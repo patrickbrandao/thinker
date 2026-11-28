@@ -162,7 +162,8 @@ describe('auto context_length', () => {
     await setTier(TEST_AGENT_ID, 'simple', { override: route('openai', 'gpt-4o-mini') });
     await setTier(TEST_AGENT_ID, 'default', { override: route('anthropic', 'claude-sonnet-4-5') });
     const res = await listAs(TEST_OTLP_KEY);
-    expect(res.body.data[0]).toEqual({
+    // Shared route facts (supported_parameters, reasoning...) may come along.
+    expect(res.body.data[0]).toMatchObject({
       id: 'auto',
       object: 'model',
       created: 0,
@@ -296,7 +297,7 @@ describe('virtual models in the list', () => {
 
   it('publishes virtual entries as thinker-owned with context_length', async () => {
     const res = await listAs(TEST_OTLP_KEY);
-    expect(entry(res.body, 'deepseek/flash')).toEqual({
+    expect(entry(res.body, 'deepseek/flash')).toMatchObject({
       id: 'deepseek/flash',
       object: 'model',
       created: 0,
@@ -335,7 +336,18 @@ describe('virtual models in the list', () => {
 
   it('never adds capabilities, cost or route metadata to auto and virtual models', async () => {
     const res = await listAs(TEST_OTLP_KEY, '?capabilities=true&cost=true&route_metadata=true');
-    const allowed = ['id', 'object', 'created', 'owned_by', 'context_length'];
+    // Only the window and the facts every reachable route shares.
+    const allowed = [
+      'id',
+      'object',
+      'created',
+      'owned_by',
+      'context_length',
+      'max_output_tokens',
+      'top_provider',
+      'supported_parameters',
+      'reasoning',
+    ];
     for (const id of ['auto', 'deepseek/flash', 'OpenAI/GPT-4o', 'mystery-vm', 'default-only']) {
       const keys = Object.keys(entry(res.body, id) ?? {});
       expect(keys.length).toBeGreaterThan(0);

@@ -1,0 +1,263 @@
+import type { ModelRoute, ProviderParamSpec } from 'thinker-shared';
+import type { DiscoveredModel } from '../../model-discovery/model-fetcher';
+import type { ResolvedCapabilityMetadata } from '../../model-discovery/model-capabilities';
+import { catalogModelMatchesRoute } from '../virtual-models/model-list-scope';
+
+/**
+ * What `/v1/models` can say about a model beyond its id and window, judged
+ * from the param catalog (MPS), models.dev and discovery. `null` always means
+ * "unknown", never "unsupported": a field is published only when known.
+ * Effort levels are in the provider's own vocabulary (`low|medium|high|max`
+ * for Claude, `none|low|...|xhigh` for OpenAI); the proxy maps any caller
+ * effort onto them (param-policy).
+ */
+export interface ModelFacts {
+  maxOutputTokens: number | null;
+  /** OpenRouter-style names of the request params the model takes. */
+  supportedParameters: readonly string[] | null;
+  efforts: readonly string[] | null;
+  defaultEffort: string | null;
+  /** Anthropic `thinking.type` values the model takes. */
+  thinkingTypes: readonly string[] | null;
+  reasoning: boolean | null;
+  imageInput: boolean | null;
+  structuredOutputs: boolean | null;
+}
+
+export const UNKNOWN_FACTS: ModelFacts = {
+  maxOutputTokens: null,
+  supportedParameters: null,
+  efforts: null,
+  defaultEffort: null,
+  thinkingTypes: null,
+  reasoning: null,
+  imageInput: null,
+  structuredOutputs: null,
+};
+
+const MAX_TOKEN_PATHS = new Set(['max_tokens', 'max_completion_tokens', 'max_output_tokens']);
+
+/** Catalog param roots published under their own (OpenRouter) name. */
+const PASSTHROUGH_PARAMS = new Set([
+  'temperature',
+  'top_p',
+  'top_k',
+  'min_p',
+  'frequency_penalty',
+  'presence_penalty',
+  'repetition_penalty',
+  'seed',
+  'stop',
+  'logprobs',
+  'top_logprobs',
+  'logit_bias',
+  'response_format',
+  'verbosity',
+  'parallel_tool_calls',
+  'web_search_options',
+]);
+
+const RENAMED_PARAMS: Record<string, string> = { stop_sequences: 'stop' };
+
+/** A spec path without the `extra_body.` wrapper some providers use. */
+function bareRoot(path: string): string {
+  const segments = path.split('.');
+  const rest = segments[0] === 'extra_body' ? segments.slice(1) : segments;
+  return rest[0] ?? '';
+}
+
+function isEffortSpec(spec: ProviderParamSpec): boolean {
+  return spec.type === 'enum' && /(^|\.)(reasoning_)?effort$/.test(spec.path);
+}
+
+function stringValues(spec: ProviderParamSpec | undefined): string[] | null {
+  if (!spec?.values) return null;
+  return spec.values.filter((v): v is string => typeof v === 'string');
+}
+
+function positive(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null;
+}
+
+/** The facts of one catalog model. */
+export function modelFacts(
+  model: DiscoveredModel,
+  specs: readonly ProviderParamSpec[],
+  resolved: ResolvedCapabilityMetadata,
+): ModelFacts {
+  const entry = resolved.modelsDevEntry;
+  const hasSpecs = specs.length > 0;
+  const maxTokensSpec = specs.find((s) => MAX_TOKEN_PATHS.has(s.path));
+  const effortSpec = specs.find(isEffortSpec);
+  const thinkingSpec = specs.find((s) => s.path === 'thinking.type');
+  const reasoning = hasSpecs
+    ? specs.some((s) => s.group === 'reasoning')
+    : (entry?.reasoning ?? null);
+  const tools = entry?.toolCall ?? (resolved.capabilities?.includes('tools') ? true : null);
+  const structuredOutputs = entry?.structuredOutput ?? null;
+  const inputModalities = resolved.inputModalities ?? model.inputModalities;
+
+  let supportedParameters: string[] | null = null;
+  if (hasSpecs) {
+    const out = new Set<string>(['max_tokens']);
+    for (const spec of specs) {
+      const root = bareRoot(spec.path);
+      const name = RENAMED_PARAMS[root] ?? root;
+      if (PASSTHROUGH_PARAMS.has(name)) out.add(name);
+    }
+    if (tools !== false) {
+      out.add('tools');
+      out.add('tool_choice');
+    }
+    if (structuredOutputs !== false) out.add('response_format');
+    if (structuredOutputs === true) out.add('structured_outputs');
+    if (reasoning) {
+      out.add('reasoning');
+      out.add('include_reasoning');
+    }
+    if (effortSpec) out.add('reasoning_effort');
+    supportedParameters = [...out].sort();
+  }
+
+  const effortDefault = effortSpec?.default;
+  return {
+    maxOutputTokens: positive(entry?.maxOutputTokens) ?? positive(maxTokensSpec?.range?.max),
+    supportedParameters,
+    efforts: hasSpecs ? (stringValues(effortSpec) ?? []) : null,
+    defaultEffort: typeof effortDefault === 'string' ? effortDefault : null,
+    thinkingTypes: hasSpecs ? (stringValues(thinkingSpec) ?? []) : null,
+    reasoning,
+    imageInput: inputModalities ? inputModalities.includes('image') : null,
+    structuredOutputs,
+  };
+}
+
+function intersect(lists: ReadonlyArray<readonly string[] | null>): readonly string[] | null {
+  if (lists.some((l) => l === null)) return null;
+  const [first, ...rest] = lists as ReadonlyArray<readonly string[]>;
+  return first.filter((v) => rest.every((l) => l.includes(v)));
+}
+
+function all(values: ReadonlyArray<boolean | null>): boolean | null {
+  if (values.some((v) => v === null)) return null;
+  return values.every(Boolean);
+}
+
+/**
+ * Facts every one of several models shares, for `auto` and virtual models:
+ * the smallest output limit and what all of them take. One unknown makes the
+ * field unknown, so a fallback never meets a param the entry promised.
+ */
+export function commonFacts(list: readonly ModelFacts[]): ModelFacts {
+  if (list.length === 0) return UNKNOWN_FACTS;
+  const outputs = list.map((f) => f.maxOutputTokens);
+  const defaults = new Set(list.map((f) => f.defaultEffort));
+  return {
+    maxOutputTokens: outputs.some((o) => o === null) ? null : Math.min(...(outputs as number[])),
+    supportedParameters: intersect(list.map((f) => f.supportedParameters)),
+    efforts: intersect(list.map((f) => f.efforts)),
+    defaultEffort: defaults.size === 1 ? [...defaults][0] : null,
+    thinkingTypes: intersect(list.map((f) => f.thinkingTypes)),
+    reasoning: all(list.map((f) => f.reasoning)),
+    imageInput: all(list.map((f) => f.imageInput)),
+    structuredOutputs: all(list.map((f) => f.structuredOutputs)),
+  };
+}
+
+/**
+ * Facts of a routed entry (`auto`, a virtual model) from the routes it can
+ * reach. A route the catalog cannot match (cold discovery, unpinned) makes
+ * everything unknown.
+ */
+export function routedFacts(
+  routes: readonly ModelRoute[] | undefined,
+  catalog: readonly DiscoveredModel[],
+  factsOf: (model: DiscoveredModel) => ModelFacts,
+): ModelFacts {
+  if (!routes || routes.length === 0) return UNKNOWN_FACTS;
+  const facts: ModelFacts[] = [];
+  for (const route of routes) {
+    const matches = catalog.filter((model) => catalogModelMatchesRoute(model, route));
+    if (matches.length === 0) return UNKNOWN_FACTS;
+    facts.push(...matches.map(factsOf));
+  }
+  return commonFacts(facts);
+}
+
+/** OpenRouter-style fields of a `/v1/models` entry (only the known ones). */
+export interface OpenRouterModelFields {
+  max_output_tokens?: number;
+  top_provider?: { context_length?: number; max_completion_tokens: number };
+  supported_parameters?: readonly string[];
+  reasoning?: { supported_efforts: readonly string[]; default_effort?: string };
+}
+
+export function openRouterFields(
+  facts: ModelFacts,
+  contextLength: number | null | undefined,
+): OpenRouterModelFields {
+  const out: OpenRouterModelFields = {};
+  if (facts.maxOutputTokens !== null) {
+    out.max_output_tokens = facts.maxOutputTokens;
+    out.top_provider = {
+      ...(contextLength ? { context_length: contextLength } : {}),
+      max_completion_tokens: facts.maxOutputTokens,
+    };
+  }
+  if (facts.supportedParameters) out.supported_parameters = facts.supportedParameters;
+  if (facts.efforts && facts.efforts.length > 0) {
+    out.reasoning = {
+      supported_efforts: facts.efforts,
+      ...(facts.defaultEffort ? { default_effort: facts.defaultEffort } : {}),
+    };
+  }
+  return out;
+}
+
+const support = (supported: boolean) => ({ supported });
+
+/**
+ * Anthropic `ModelInfo.capabilities` (SDK `ModelCapabilities`), or null when
+ * nothing is known. Thinker serves no batches, citations, code execution or
+ * context management, so those are always unsupported.
+ */
+export function anthropicCapabilities(facts: ModelFacts) {
+  const known =
+    facts.supportedParameters !== null || facts.reasoning !== null || facts.imageInput !== null;
+  if (!known) return null;
+  const efforts = facts.efforts ?? [];
+  const has = (level: string) => efforts.includes(level);
+  const thinkingTypes = facts.thinkingTypes ?? [];
+  const reasoning = facts.reasoning === true;
+  return {
+    batch: support(false),
+    citations: support(false),
+    code_execution: support(false),
+    context_management: {
+      supported: false,
+      clear_thinking_20251015: null,
+      clear_tool_uses_20250919: null,
+      compact_20260112: null,
+    },
+    effort: {
+      supported: efforts.length > 0,
+      low: support(has('low')),
+      medium: support(has('medium')),
+      high: support(has('high')),
+      xhigh: support(has('xhigh')),
+      max: support(has('max')),
+    },
+    image_input: support(facts.imageInput === true),
+    pdf_input: support(false),
+    structured_outputs: support(facts.structuredOutputs === true),
+    thinking: {
+      supported: reasoning,
+      types: {
+        adaptive: support(thinkingTypes.includes('adaptive')),
+        enabled: support(
+          thinkingTypes.includes('enabled') || (reasoning && thinkingTypes.length === 0),
+        ),
+      },
+    },
+  };
+}

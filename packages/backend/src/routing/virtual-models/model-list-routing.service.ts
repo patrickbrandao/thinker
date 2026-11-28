@@ -9,6 +9,9 @@ import { SpecificityService } from '../routing-core/specificity.service';
 import { ProviderKeyService } from '../routing-core/provider-key.service';
 import { VirtualModelService } from './virtual-model.service';
 import {
+  buildVirtualModelChain,
+  snapshotOverrideAvailable,
+  snapshotRouteState,
   virtualModelContextLength,
   virtualModelRoutable,
   type RouteSnapshot,
@@ -21,6 +24,8 @@ export interface ModelListVirtualEntry {
   name: string;
   /** Null when the window is unknown or the chain is empty (field omitted). */
   context_length: number | null;
+  /** Routes the virtual model can reach (its chain minus unavailable routes). */
+  routes?: ModelRoute[];
 }
 
 export interface ModelListRouting {
@@ -30,6 +35,8 @@ export interface ModelListRouting {
   virtuals: ModelListVirtualEntry[];
   /** The agent's listing mode; absent means `open`. */
   listing?: ModelListingMode;
+  /** Routes `auto` can reach, minus unavailable ones. */
+  autoRoutes?: ModelRoute[];
   /** Routes of `auto` and the virtual models; set only for `restricted`. */
   linkedRoutes?: ModelRoute[];
 }
@@ -97,6 +104,31 @@ export class ModelListRoutingService {
       enabled.map((row) => virtualModelContextLength(row, defaultTier, snapshot)),
     );
 
+    // The routes each entry can be served by, for the facts `/v1/models`
+    // publishes on `auto` and the virtual models (what all of them share).
+    const reachable = (routes: readonly ModelRoute[]) =>
+      routes.filter((route) => snapshotRouteState(route, snapshot).state !== 'unavailable');
+    const autoRoutes = reachable(
+      await collectLinkedRoutes({
+        complexityRoutingEnabled,
+        tiers,
+        specificity,
+        virtuals: [],
+        snapshot,
+      }),
+    );
+    const virtualRoutes = await Promise.all(
+      enabled.map(async (row) =>
+        reachable(
+          (
+            await buildVirtualModelChain(row, defaultTier, {
+              isDefaultOverrideAvailable: (route) => snapshotOverrideAvailable(route, snapshot),
+            })
+          ).map((entry) => entry.route),
+        ),
+      ),
+    );
+
     const listing: ModelListingMode = agent?.model_listing ?? 'open';
     const linkedRoutes =
       listing === 'restricted'
@@ -118,7 +150,12 @@ export class ModelListRoutingService {
         specificity,
         snapshot,
       }),
-      virtuals: enabled.map((row, i) => ({ name: row.name, context_length: contextLengths[i] })),
+      autoRoutes,
+      virtuals: enabled.map((row, i) => ({
+        name: row.name,
+        context_length: contextLengths[i],
+        routes: virtualRoutes[i],
+      })),
     };
   }
 }

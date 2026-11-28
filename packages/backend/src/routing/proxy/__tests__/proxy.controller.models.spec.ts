@@ -33,6 +33,7 @@ const request = (tenantId = 'tenant-1', agentId = 'agent-1') =>
 describe('ProxyController.models with virtual models', () => {
   let modelDiscovery: { getModelsForAgent: jest.Mock };
   let modelListRouting: { forAgent: jest.Mock };
+  let paramSpecs: { getCapabilities: jest.Mock; getSpecs: jest.Mock };
   let controller: ProxyController;
 
   const build = (withRouting = true) =>
@@ -45,7 +46,7 @@ describe('ProxyController.models with virtual models', () => {
       {} as never,
       {} as never,
       modelDiscovery as never,
-      { getCapabilities: jest.fn().mockResolvedValue(null) } as never,
+      paramSpecs as never,
       { lookupModelCapabilities: jest.fn().mockReturnValue(null) } as never,
       undefined,
       undefined,
@@ -55,6 +56,10 @@ describe('ProxyController.models with virtual models', () => {
   const routing = (value: ModelListRouting) => modelListRouting.forAgent.mockResolvedValue(value);
 
   beforeEach(() => {
+    paramSpecs = {
+      getCapabilities: jest.fn().mockResolvedValue(null),
+      getSpecs: jest.fn().mockResolvedValue([]),
+    };
     modelDiscovery = {
       getModelsForAgent: jest.fn().mockResolvedValue([
         makeModel({ id: 'gpt-4o', provider: 'openai' }),
@@ -284,5 +289,76 @@ describe('ProxyController.models with virtual models', () => {
 
     expect(res.data[0]).toEqual({ id: 'auto', object: 'model', created: 0, owned_by: 'thinker' });
     expect(res.data).toHaveLength(5);
+  });
+
+  describe('model facts', () => {
+    const effortSpec = (values: string[]) => ({
+      path: 'reasoning_effort',
+      type: 'enum',
+      group: 'reasoning',
+      values,
+      label: 'Effort',
+      description: '',
+    });
+
+    beforeEach(() => {
+      modelDiscovery.getModelsForAgent.mockResolvedValue([
+        makeModel({ id: 'gpt-4o', provider: 'openai' }),
+        makeModel({ id: 'deepseek-chat', provider: 'deepseek', contextWindow: 64000 }),
+      ]);
+      paramSpecs.getSpecs.mockImplementation(async (provider: string) =>
+        provider === 'openai'
+          ? [effortSpec(['low', 'medium', 'high', 'xhigh'])]
+          : [effortSpec(['low', 'high'])],
+      );
+    });
+
+    it('publishes supported params and effort levels on real models by default', async () => {
+      const real = (await controller.models(request())).data.find((e) => e.id === 'openai/gpt-4o');
+      expect(real?.reasoning).toEqual({ supported_efforts: ['low', 'medium', 'high', 'xhigh'] });
+      expect(real?.supported_parameters).toEqual(
+        expect.arrayContaining(['max_tokens', 'reasoning_effort', 'tools']),
+      );
+    });
+
+    it('publishes on a virtual model what all of its routes share', async () => {
+      routing({
+        autoContextLength: null,
+        virtuals: [
+          {
+            name: 'mix',
+            context_length: 64000,
+            routes: [
+              { provider: 'openai', authType: 'api_key', model: 'gpt-4o' },
+              { provider: 'deepseek', authType: 'api_key', model: 'deepseek-chat' },
+            ],
+          },
+        ],
+      });
+      const [auto, mix] = (await controller.models(request())).data;
+      expect(auto).not.toHaveProperty('reasoning');
+      expect(mix.reasoning).toEqual({ supported_efforts: ['low', 'high'] });
+    });
+
+    it('answers Anthropic callers with ModelInfo limits and capabilities', async () => {
+      const req = {
+        ingestionContext: { userId: 'u', tenantId: 't', agentId: 'a', agentName: 'x' },
+        headers: { 'anthropic-version': '2023-06-01' },
+        method: 'GET',
+        params: {},
+      } as never;
+      const list = (await controller.models(req)) as unknown as {
+        data: Array<Record<string, unknown>>;
+      };
+      const gpt = list.data.find((m) => m.id === 'openai/gpt-4o')!;
+      expect(gpt).toMatchObject({
+        type: 'model',
+        display_name: 'GPT-4o',
+        max_input_tokens: 128000,
+        max_tokens: null,
+        capabilities: { effort: { supported: true, xhigh: { supported: true } } },
+      });
+      expect(list.data[0]).toMatchObject({ id: 'auto', capabilities: null });
+    });
   });
 });

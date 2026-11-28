@@ -149,7 +149,7 @@ describe('ProxyController', () => {
   };
   let mockPricingCache: { getByModel: jest.Mock };
   let modelDiscovery: { getModelsForAgent: jest.Mock };
-  let providerParamSpecs: { getCapabilities: jest.Mock };
+  let providerParamSpecs: { getCapabilities: jest.Mock; getSpecs: jest.Mock };
   let modelsDevSync: { lookupModelCapabilities: jest.Mock };
   let recorder: ProxyMessageRecorder;
   let recordingConfig: { isRecording: jest.Mock };
@@ -190,7 +190,10 @@ describe('ProxyController', () => {
     modelDiscovery = {
       getModelsForAgent: jest.fn().mockResolvedValue([]),
     };
-    providerParamSpecs = { getCapabilities: jest.fn().mockResolvedValue(null) };
+    providerParamSpecs = {
+      getCapabilities: jest.fn().mockResolvedValue(null),
+      getSpecs: jest.fn().mockResolvedValue([]),
+    };
     modelsDevSync = { lookupModelCapabilities: jest.fn().mockReturnValue(null) };
     recordingConfig = { isRecording: jest.fn().mockResolvedValue(false) };
     attemptRecording = {
