@@ -41,7 +41,21 @@ import { ReasoningContentCache } from './reasoning-content-cache';
 import { ModelDiscoveryService } from '../../model-discovery/model-discovery.service';
 import { ModelsDevSyncService } from '../../database/models-dev-sync.service';
 import { ProviderParamSpecService } from '../routing-core/provider-param-spec.service';
-import { resolveModelCapabilityMetadata } from '../../model-discovery/model-capabilities';
+import {
+  resolveModelCapabilityMetadata,
+  type ResolvedCapabilityMetadata,
+} from '../../model-discovery/model-capabilities';
+import type { DiscoveredModel } from '../../model-discovery/model-fetcher';
+import type { ModelRoute } from 'thinker-shared';
+import {
+  anthropicCapabilities,
+  modelFacts,
+  openRouterFields,
+  routedFacts,
+  UNKNOWN_FACTS,
+  type ModelFacts,
+  type OpenRouterModelFields,
+} from './model-list-facts';
 import { classifyCaller } from './caller-classifier';
 import { clientIpInfo } from '../../common/utils/client-ip';
 import { requestReceivedAtMs } from '../../common/utils/request-received';
@@ -115,6 +129,17 @@ interface OpenAiModelObject {
   auth_type?: string;
   capabilities?: OpenAiModelCapabilities;
   cost?: OpenAiModelCost;
+  max_output_tokens?: number;
+  top_provider?: OpenRouterModelFields['top_provider'];
+  supported_parameters?: readonly string[];
+  reasoning?: OpenRouterModelFields['reasoning'];
+}
+
+/** One `/v1/models` entry plus what its Anthropic shape needs. */
+interface ModelListEntry {
+  entry: OpenAiModelObject;
+  displayName: string;
+  facts: ModelFacts;
 }
 
 interface OpenAiModelCost {
@@ -179,18 +204,21 @@ function isAnthropicCaller(req: Request): boolean {
 }
 
 /** One `/v1/models` entry in Anthropic's `ModelInfo` shape. */
-function toAnthropicModel(model: OpenAiModelObject) {
+function toAnthropicModel({ entry, displayName, facts }: ModelListEntry) {
   return {
     type: 'model',
-    id: model.id,
-    display_name: model.id,
-    created_at: new Date(model.created * 1000).toISOString(),
+    id: entry.id,
+    display_name: displayName,
+    created_at: new Date(entry.created * 1000).toISOString(),
+    max_input_tokens: entry.context_length ?? null,
+    max_tokens: facts.maxOutputTokens,
+    capabilities: anthropicCapabilities(facts),
   };
 }
 
 /** `/v1/models` in Anthropic's list shape (harness-anthropic-sdk G2). */
-function toAnthropicModelList(data: OpenAiModelObject[]) {
-  const models = data.map(toAnthropicModel);
+function toAnthropicModelList(entries: ModelListEntry[]) {
+  const models = entries.map(toAnthropicModel);
   return {
     data: models,
     has_more: false,
@@ -283,9 +311,31 @@ export class ProxyController {
     @Query('cost') cost?: string,
     @Query('route_metadata') routeMetadata?: string,
   ): Promise<OpenAiModelList> {
-    const includeCapabilities = capabilities === 'true';
-    const includeCost = cost === 'true';
-    const includeRouteMetadata = routeMetadata === 'true';
+    const entries = await this.modelEntries(req, {
+      capabilities: capabilities === 'true',
+      cost: cost === 'true',
+      routeMetadata: routeMetadata === 'true',
+    });
+    if (isAnthropicCaller(req) && req.method === 'GET' && !req.params?.id) {
+      return toAnthropicModelList(entries) as unknown as OpenAiModelList;
+    }
+    return {
+      object: 'list',
+      data: entries.map((e) => e.entry),
+    };
+  }
+
+  /**
+   * Every `/v1/models` entry, with what the Anthropic shape needs besides the
+   * OpenAI one. Real models publish what the param catalog, models.dev and
+   * discovery know about them (output limit, supported params, effort
+   * levels); `auto` and the virtual models publish only what every route they
+   * can reach shares, and nothing when one of those routes is unknown.
+   */
+  private async modelEntries(
+    req: Request & { ingestionContext: IngestionContext },
+    flags: { capabilities: boolean; cost: boolean; routeMetadata: boolean },
+  ): Promise<ModelListEntry[]> {
     const { tenantId, agentId } = req.ingestionContext;
     // One catalog snapshot per request: the real models and every
     // context_length below are judged from it (ADR 0004, section 7).
@@ -294,20 +344,48 @@ export class ProxyController {
       ? await this.modelListRouting.forAgent(agentId, tenantId, models)
       : { autoContextLength: null, virtuals: [] };
 
+    // Same resolution as the dashboard's model picker, so agents and the
+    // routing UI report identical capability facts.
+    const resolved = new Map<DiscoveredModel, ResolvedCapabilityMetadata>();
+    const facts = new Map<DiscoveredModel, ModelFacts>();
+    await Promise.all(
+      models.map(async (model) => {
+        const [meta, specs] = await Promise.all([
+          resolveModelCapabilityMetadata(model, this.providerParamSpecs, this.modelsDevSync),
+          this.providerParamSpecs.getSpecs(model.provider, model.authType ?? 'api_key', model.id),
+        ]);
+        resolved.set(model, meta);
+        facts.set(model, modelFacts(model, specs, meta));
+      }),
+    );
+    const factsOf = (model: DiscoveredModel) => facts.get(model) ?? UNKNOWN_FACTS;
+
     // The synthetic `auto` route and the agent's virtual models never carry
     // capabilities, cost or route metadata: they resolve to a different
-    // concrete model per request (availability, fallbacks), so any claim
-    // would be wrong. Only the smallest context window is safe to publish.
-    const routed = (id: string, contextLength: number | null): OpenAiModelObject => ({
-      id,
-      object: 'model',
-      created: MODEL_CREATED_UNKNOWN,
-      owned_by: 'thinker',
-      ...(contextLength !== null ? { context_length: contextLength } : {}),
-    });
-    const data: OpenAiModelObject[] = [
-      routed('auto', routing.autoContextLength),
-      ...routing.virtuals.map((v) => routed(v.name, v.context_length)),
+    // concrete model per request (availability, fallbacks). Their window and
+    // the facts every reachable route shares are safe to publish.
+    const routed = (
+      id: string,
+      contextLength: number | null,
+      routes: readonly ModelRoute[] | undefined,
+    ): ModelListEntry => {
+      const shared = routedFacts(routes, models, factsOf);
+      return {
+        entry: {
+          id,
+          object: 'model',
+          created: MODEL_CREATED_UNKNOWN,
+          owned_by: 'thinker',
+          ...(contextLength !== null ? { context_length: contextLength } : {}),
+          ...openRouterFields(shared, contextLength),
+        },
+        displayName: id,
+        facts: shared,
+      };
+    };
+    const data: ModelListEntry[] = [
+      routed('auto', routing.autoContextLength, routing.autoRoutes),
+      ...routing.virtuals.map((v) => routed(v.name, v.context_length, v.routes)),
     ];
     for (const { id, model } of listedCatalogModels(models, routing)) {
       const entry: OpenAiModelObject = {
@@ -322,35 +400,22 @@ export class ProxyController {
       // the same snapshot as `auto`: a stand-in default is never published.
       const contextLength = publishedContextWindow(model, models);
       if (contextLength !== null) entry.context_length = contextLength;
-      if (includeRouteMetadata) {
+      Object.assign(entry, openRouterFields(factsOf(model), contextLength));
+      if (flags.routeMetadata) {
         entry.provider_model_id = model.id;
         entry.auth_type = model.authType;
       }
-      if (includeCapabilities) {
-        // Same resolution as the dashboard's model picker, so agents and the
-        // routing UI report identical capability facts.
-        const resolved = await resolveModelCapabilityMetadata(
-          model,
-          this.providerParamSpecs,
-          this.modelsDevSync,
-        );
-        const modelCapabilities = openAiModelCapabilities({ ...model, ...resolved });
+      if (flags.capabilities) {
+        const modelCapabilities = openAiModelCapabilities({ ...model, ...resolved.get(model) });
         if (modelCapabilities) entry.capabilities = modelCapabilities;
       }
-      if (includeCost) {
+      if (flags.cost) {
         const modelCost = openAiModelCost(model.inputPricePerToken, model.outputPricePerToken);
         if (modelCost) entry.cost = modelCost;
       }
-      data.push(entry);
+      data.push({ entry, displayName: model.displayName || id, facts: factsOf(model) });
     }
-
-    if (isAnthropicCaller(req) && req.method === 'GET' && !req.params?.id) {
-      return toAnthropicModelList(data) as unknown as OpenAiModelList;
-    }
-    return {
-      object: 'list',
-      data,
-    };
+    return data;
   }
 
   /**
@@ -363,13 +428,17 @@ export class ProxyController {
     @Res() res: ExpressResponse,
     @Param('id') id: string,
   ): Promise<void> {
-    const list = await this.models(req);
-    const entry = list.data.find((model) => model.id === id);
-    if (!entry) {
+    const entries = await this.modelEntries(req, {
+      capabilities: false,
+      cost: false,
+      routeMetadata: false,
+    });
+    const found = entries.find((e) => e.entry.id === id);
+    if (!found) {
       res.status(404).json(passthroughError(`Model "${id}" is not available for this agent.`, 404));
       return;
     }
-    res.json(isAnthropicCaller(req) ? toAnthropicModel(entry) : entry);
+    res.json(isAnthropicCaller(req) ? toAnthropicModel(found) : found.entry);
   }
 
   /** `POST /v1/embeddings`: passthrough to the provider the model names. */

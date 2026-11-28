@@ -48,6 +48,10 @@ const vmRow = (name: string, overrides: Record<string, unknown> = {}) => ({
   ...overrides,
 });
 
+/** Name and window of each published virtual model (routes checked apart). */
+const windows = (virtuals: ReadonlyArray<{ name: string; context_length: number | null }>) =>
+  virtuals.map(({ name, context_length }) => ({ name, context_length }));
+
 describe('ModelListRoutingService', () => {
   let virtualModels: { list: jest.Mock };
   let tierService: { getTiers: jest.Mock };
@@ -99,7 +103,7 @@ describe('ModelListRoutingService', () => {
 
     const res = await service.forAgent('agent-1', 'tenant-1', CATALOG);
 
-    expect(res.virtuals).toEqual([
+    expect(windows(res.virtuals)).toEqual([
       { name: 'b-first', context_length: 128000 },
       { name: 'a-second', context_length: 200000 },
     ]);
@@ -114,7 +118,7 @@ describe('ModelListRoutingService', () => {
 
     const res = await service.forAgent('agent-1', 'tenant-1', CATALOG);
 
-    expect(res.virtuals).toEqual([
+    expect(windows(res.virtuals)).toEqual([
       { name: 'with-default', context_length: 64000 },
       { name: 'without-default', context_length: 128000 },
     ]);
@@ -152,7 +156,9 @@ describe('ModelListRoutingService', () => {
     const res = await service.forAgent('agent-1', 'tenant-1', CATALOG);
 
     // "gone" has no route left and does not continue on Default: hidden.
-    expect(res.virtuals).toEqual([{ name: 'mixed', context_length: 128000 }]);
+    expect(windows(res.virtuals)).toEqual([{ name: 'mixed', context_length: 128000 }]);
+    // The unreachable fallback is not among the routes the entry's facts come from.
+    expect(res.virtuals[0].routes?.map((r) => r.model)).not.toContain('mistral-large');
   });
 
   it('keeps the window unknown on cold discovery of a connected provider', async () => {
@@ -166,7 +172,7 @@ describe('ModelListRoutingService', () => {
 
     const res = await service.forAgent('agent-1', 'tenant-1', CATALOG);
 
-    expect(res.virtuals).toEqual([{ name: 'mixed', context_length: null }]);
+    expect(windows(res.virtuals)).toEqual([{ name: 'mixed', context_length: null }]);
   });
 
   it('uses the Default chain for auto with complexity routing off', async () => {
