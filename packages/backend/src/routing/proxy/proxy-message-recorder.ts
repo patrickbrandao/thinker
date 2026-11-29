@@ -367,6 +367,11 @@ function egressColumns(attempt: ProviderAttemptRef): Partial<AgentMessage> {
   };
 }
 
+/** What the per-route param fit changed on the attempt (param-fit.ts). */
+function paramFitColumns(attempt: ProviderAttemptRef): Partial<AgentMessage> {
+  return attempt.paramAdjustments?.length ? { param_adjustments: attempt.paramAdjustments } : {};
+}
+
 /** What the upstream says served the attempt (served-provider.ts). */
 function servedColumns(attempt: ProviderAttemptRef): Partial<AgentMessage> {
   const served = attempt.served;
@@ -653,6 +658,7 @@ export class ProxyMessageRecorder implements OnModuleDestroy {
           ...attemptIdentity(attempt, attempt.attemptNumber),
           ...egressColumns(attempt),
           ...servedColumns(attempt),
+          ...paramFitColumns(attempt),
           duration_ms: Math.max(0, (attempt.completedAtMs ?? Date.now()) - attempt.startedAtMs),
         }
       : row;
@@ -862,6 +868,7 @@ export class ProxyMessageRecorder implements OnModuleDestroy {
         ...classified,
         ...egressColumns(attempt),
         ...servedColumns(attempt),
+        ...paramFitColumns(attempt),
       },
     );
   }

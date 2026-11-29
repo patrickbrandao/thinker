@@ -1,4 +1,4 @@
-import type { ModelRoute, ProviderParamSpec } from 'thinker-shared';
+import { EFFORT_SCALE, type ModelRoute, type ProviderParamSpec } from 'thinker-shared';
 import type { DiscoveredModel } from '../../model-discovery/model-fetcher';
 import type { ResolvedCapabilityMetadata } from '../../model-discovery/model-capabilities';
 import { catalogModelMatchesRoute } from '../virtual-models/model-list-scope';
@@ -22,6 +22,7 @@ export interface ModelFacts {
   reasoning: boolean | null;
   imageInput: boolean | null;
   structuredOutputs: boolean | null;
+  tools: boolean | null;
 }
 
 export const UNKNOWN_FACTS: ModelFacts = {
@@ -33,6 +34,7 @@ export const UNKNOWN_FACTS: ModelFacts = {
   reasoning: null,
   imageInput: null,
   structuredOutputs: null,
+  tools: null,
 };
 
 const MAX_TOKEN_PATHS = new Set(['max_tokens', 'max_completion_tokens', 'max_output_tokens']);
@@ -129,45 +131,56 @@ export function modelFacts(
     reasoning,
     imageInput: inputModalities ? inputModalities.includes('image') : null,
     structuredOutputs,
+    tools,
   };
 }
 
-function intersect(lists: ReadonlyArray<readonly string[] | null>): readonly string[] | null {
-  if (lists.some((l) => l === null)) return null;
-  const [first, ...rest] = lists as ReadonlyArray<readonly string[]>;
-  return first.filter((v) => rest.every((l) => l.includes(v)));
+const rank = (level: string) => (EFFORT_SCALE as readonly string[]).indexOf(level);
+
+/** Union of the known lists, in first-seen order (efforts: scale order). */
+function union(lists: ReadonlyArray<readonly string[] | null>): readonly string[] | null {
+  const known = lists.filter((l): l is readonly string[] => l !== null);
+  if (known.length === 0) return null;
+  return [...new Set(known.flat())];
 }
 
-function all(values: ReadonlyArray<boolean | null>): boolean | null {
-  if (values.some((v) => v === null)) return null;
-  return values.every(Boolean);
+function anyTrue(values: ReadonlyArray<boolean | null>): boolean | null {
+  if (values.some((v) => v === true)) return true;
+  return values.some((v) => v === false) ? false : null;
 }
 
 /**
- * Facts every one of several models shares, for `auto` and virtual models:
- * the smallest output limit and what all of them take. One unknown makes the
- * field unknown, so a fallback never meets a param the entry promised.
+ * Facts of `auto` and virtual models: everything any of the routes they can
+ * reach offers (the union of params and effort levels, the largest output
+ * limit). The proxy fits each attempt to the route that serves it
+ * (param-fit.ts), so a level one route lacks moves to one it has, and a
+ * route without effort receives none. Unknown fields of a route add nothing.
  */
 export function commonFacts(list: readonly ModelFacts[]): ModelFacts {
   if (list.length === 0) return UNKNOWN_FACTS;
-  const outputs = list.map((f) => f.maxOutputTokens);
-  const defaults = new Set(list.map((f) => f.defaultEffort));
+  const outputs = list.map((f) => f.maxOutputTokens).filter((o): o is number => o !== null);
+  const defaults = new Set(list.map((f) => f.defaultEffort).filter((d) => d !== null));
+  const efforts = union(list.map((f) => f.efforts));
   return {
-    maxOutputTokens: outputs.some((o) => o === null) ? null : Math.min(...(outputs as number[])),
-    supportedParameters: intersect(list.map((f) => f.supportedParameters)),
-    efforts: intersect(list.map((f) => f.efforts)),
+    maxOutputTokens: outputs.length > 0 ? Math.max(...outputs) : null,
+    supportedParameters:
+      union(list.map((f) => f.supportedParameters))
+        ?.slice()
+        .sort() ?? null,
+    efforts: efforts ? [...efforts].sort((a, b) => rank(a) - rank(b)) : null,
     defaultEffort: defaults.size === 1 ? [...defaults][0] : null,
-    thinkingTypes: intersect(list.map((f) => f.thinkingTypes)),
-    reasoning: all(list.map((f) => f.reasoning)),
-    imageInput: all(list.map((f) => f.imageInput)),
-    structuredOutputs: all(list.map((f) => f.structuredOutputs)),
+    thinkingTypes: union(list.map((f) => f.thinkingTypes)),
+    reasoning: anyTrue(list.map((f) => f.reasoning)),
+    imageInput: anyTrue(list.map((f) => f.imageInput)),
+    structuredOutputs: anyTrue(list.map((f) => f.structuredOutputs)),
+    tools: anyTrue(list.map((f) => f.tools)),
   };
 }
 
 /**
  * Facts of a routed entry (`auto`, a virtual model) from the routes it can
- * reach. A route the catalog cannot match (cold discovery, unpinned) makes
- * everything unknown.
+ * reach. A route the catalog cannot match (cold discovery, unpinned) adds
+ * nothing; with no route matched everything is unknown.
  */
 export function routedFacts(
   routes: readonly ModelRoute[] | undefined,
@@ -177,9 +190,7 @@ export function routedFacts(
   if (!routes || routes.length === 0) return UNKNOWN_FACTS;
   const facts: ModelFacts[] = [];
   for (const route of routes) {
-    const matches = catalog.filter((model) => catalogModelMatchesRoute(model, route));
-    if (matches.length === 0) return UNKNOWN_FACTS;
-    facts.push(...matches.map(factsOf));
+    facts.push(...catalog.filter((model) => catalogModelMatchesRoute(model, route)).map(factsOf));
   }
   return commonFacts(facts);
 }

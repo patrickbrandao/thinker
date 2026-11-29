@@ -321,7 +321,7 @@ describe('ProxyController.models with virtual models', () => {
       );
     });
 
-    it('publishes on a virtual model what all of its routes share', async () => {
+    it('publishes on a virtual model everything its routes offer', async () => {
       routing({
         autoContextLength: null,
         virtuals: [
@@ -337,7 +337,7 @@ describe('ProxyController.models with virtual models', () => {
       });
       const [auto, mix] = (await controller.models(request())).data;
       expect(auto).not.toHaveProperty('reasoning');
-      expect(mix.reasoning).toEqual({ supported_efforts: ['low', 'high'] });
+      expect(mix.reasoning).toEqual({ supported_efforts: ['low', 'medium', 'high', 'xhigh'] });
     });
 
     it('answers Anthropic callers with ModelInfo limits and capabilities', async () => {

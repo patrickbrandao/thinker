@@ -184,6 +184,9 @@ describe('Proxy E2E — /v1/models', () => {
 
   it('lists the authenticated agent models using the OpenAI-compatible shape', async () => {
     const res = await bearer(api().get('/v1/models')).expect(200);
+    // From the param catalog (MPS): the exact list follows the catalog version.
+    const gpt4oMiniParams = res.body.data[1].supported_parameters;
+    expect(gpt4oMiniParams).toEqual(expect.arrayContaining(['max_tokens', 'temperature', 'tools']));
 
     expect(res.body).toEqual({
       object: 'list',
@@ -196,6 +199,8 @@ describe('Proxy E2E — /v1/models', () => {
           created: 0,
           owned_by: 'thinker',
           context_length: 128000,
+          // The facts of its only route (ADR 0004, section 7, amendment).
+          supported_parameters: gpt4oMiniParams,
         },
         {
           id: 'openai/gpt-4o-mini',
@@ -203,6 +208,7 @@ describe('Proxy E2E — /v1/models', () => {
           created: 0,
           owned_by: 'openai',
           context_length: 128000,
+          supported_parameters: gpt4oMiniParams,
         },
       ],
     });

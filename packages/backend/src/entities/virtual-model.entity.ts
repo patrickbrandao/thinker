@@ -1,6 +1,12 @@
 import { Entity, Column, PrimaryColumn, Index } from 'typeorm';
 import { timestampType, timestampDefault } from '../common/utils/postgres-sql';
-import type { ModelRoute, OutputModality, ResponseMode } from 'thinker-shared';
+import type {
+  CapabilityMode,
+  EffortFit,
+  ModelRoute,
+  OutputModality,
+  ResponseMode,
+} from 'thinker-shared';
 
 /**
  * A public model name an operator creates on a harness (ADR 0004). Requests
@@ -44,6 +50,12 @@ export class VirtualModel {
 
   @Column('varchar', { default: 'text' })
   output_modality!: OutputModality;
+
+  @Column('varchar', { default: 'adapt' })
+  capability_mode!: CapabilityMode;
+
+  @Column('varchar', { default: 'nearest' })
+  effort_fit!: EffortFit;
 
   @Column(timestampType(), { default: timestampDefault() })
   created_at!: string;

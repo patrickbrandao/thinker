@@ -189,6 +189,7 @@ const ptBR: Catalog<typeof en> = {
       modelId: 'ID do modelo',
       traceId: 'ID do trace',
       virtualModel: 'Modelo virtual',
+      paramsAdjusted: 'Parâmetros ajustados',
       routingTier: 'Nível de roteamento',
       reason: 'Motivo',
       serviceType: 'Tipo de serviço',

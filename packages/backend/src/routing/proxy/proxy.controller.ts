@@ -74,6 +74,7 @@ import {
   handleNonStreamResponse,
   nextResponsesSequenceNumber,
   recordSuccess,
+  paramsAdjustedHeader,
 } from './proxy-response-handler';
 import { ProxyExceptionFilter, isChatRenderingClient } from './proxy-exception.filter';
 import { sendFriendlyResponse } from './proxy-friendly-response';
@@ -850,6 +851,8 @@ export class ProxyController {
       this.trackFirstProxyRequest(tenantId);
 
       const metaHeaders = buildMetaHeaders(meta);
+      const adjustedHeader = paramsAdjustedHeader(forward.attempt?.paramAdjustments);
+      if (adjustedHeader) metaHeaders['X-Thinker-Params-Adjusted'] = adjustedHeader;
       const providerResponse = forward.response;
       const responseCapture = live
         ? live.responseCapture(forward.attempt, forward.attempt?.recordingCapture)

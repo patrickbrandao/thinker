@@ -183,6 +183,7 @@ export default {
       modelId: 'Model ID',
       traceId: 'Trace ID',
       virtualModel: 'Virtual model',
+      paramsAdjusted: 'Params adjusted',
       routingTier: 'Routing tier',
       reason: 'Reason',
       serviceType: 'Service type',

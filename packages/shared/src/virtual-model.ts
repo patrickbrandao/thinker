@@ -3,6 +3,7 @@ import type { ModelRoute } from './model-route';
 import type { ChainRouteStatus } from './route-status';
 import type { OutputModality } from './output-modality';
 import type { ResponseMode } from './response-mode';
+import type { CapabilityMode, EffortFit } from './param-fit';
 
 /**
  * Virtual models (ADR 0004): public model names an operator creates on a
@@ -67,6 +68,10 @@ export interface VirtualModel {
   continue_on_default: boolean;
   response_mode: ResponseMode;
   output_modality: OutputModality;
+  /** How a route lacking something the request uses is handled (param-fit.ts). */
+  capability_mode: CapabilityMode;
+  /** Which supported effort a missing level becomes (param-fit.ts). */
+  effort_fit: EffortFit;
   created_at: string;
   updated_at: string;
 }
@@ -116,12 +121,16 @@ export interface CreateVirtualModelRequest {
   continue_on_default?: boolean;
   response_mode?: ResponseMode;
   output_modality?: OutputModality;
+  capability_mode?: CapabilityMode;
+  effort_fit?: EffortFit;
 }
 
 export interface UpdateVirtualModelRequest {
   name?: string;
   continue_on_default?: boolean;
   output_modality?: OutputModality;
+  capability_mode?: CapabilityMode;
+  effort_fit?: EffortFit;
 }
 
 export interface ToggleVirtualModelRequest {

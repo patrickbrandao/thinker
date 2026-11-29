@@ -22,6 +22,7 @@ import {
   type ProviderUrlConnection,
 } from '../provider-urls/provider-urls';
 import { applyParamPolicy } from './param-policy';
+import { fitParamsToRoute } from './param-fit';
 import { validatePublicUrl } from '../../common/utils/url-validation';
 import { ssrfSafeFetch } from '../../common/utils/ssrf-safe-fetch';
 import {
@@ -534,6 +535,13 @@ export class ProviderClient {
       this.logger.debug(
         `Param policy for ${endpointKey}/${bareModel}: ${policyApplied.join(', ')}`,
       );
+    }
+    if (opts.paramFit) {
+      const adjusted = fitParamsToRoute(requestBody, opts.paramFit.specs, opts.paramFit.effortFit);
+      if (adjusted.length > 0) {
+        if (opts.attempt) opts.attempt.paramAdjustments = adjusted;
+        this.logger.debug(`Param fit for ${endpointKey}/${bareModel}: ${adjusted.join('; ')}`);
+      }
     }
     if (endpointKey === 'copilot' || endpointKey === 'copilot-responses') {
       Object.assign(headers, copilotRequestHeaders(requestBody));

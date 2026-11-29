@@ -27,6 +27,7 @@ import { ModelsDevReasoningCatalog } from './reasoning-model-catalog';
 import { CodexSessionAffinity } from './codex-session-affinity';
 import { ProxyExceptionFilter } from './proxy-exception.filter';
 import { AttemptRecordingService } from './attempt-recording.service';
+import { ModelFactsService } from './model-facts.service';
 import { LiveSessionModule } from '../../live-session/live-session.module';
 
 @Module({
@@ -59,6 +60,7 @@ import { LiveSessionModule } from '../../live-session/live-session.module';
     CodexSessionAffinity,
     ProxyExceptionFilter,
     AttemptRecordingService,
+    ModelFactsService,
   ],
   exports: [ProviderClient],
 })

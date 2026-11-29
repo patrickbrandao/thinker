@@ -150,6 +150,8 @@ describe('VirtualModelModal', () => {
       fallback_routes: [{ model: 'gpt-5.5', provider: 'deepseek', authType: 'api_key' }],
       continue_on_default: true,
       response_mode: 'stream',
+      capability_mode: 'adapt',
+      effort_fit: 'nearest',
     });
   });
 
