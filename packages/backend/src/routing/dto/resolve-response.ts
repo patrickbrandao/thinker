@@ -1,5 +1,7 @@
 import { ScoringReason } from '../../scoring';
 import type {
+  CapabilityMode,
+  EffortFit,
   ModelRoute,
   ResponseMode,
   OutputModality,
@@ -40,6 +42,12 @@ export interface ResolveResponse {
   virtual_model_id?: string;
   /** The virtual model's name as the operator spelled it. */
   virtual_model_name?: string;
+  /** The virtual model's capability handling (param-fit.ts). */
+  capability_mode?: CapabilityMode;
+  /** The virtual model's effort fit (param-fit.ts). */
+  effort_fit?: EffortFit;
+  /** Routes left out up front because they lack a capability the request uses (`require`). */
+  capability_skipped_models?: string[];
   /**
    * `agent_model_params` scope of each route of a virtual model's chain
    * (`virtual:<id>` for its own routes, `tier:default` for the ones appended

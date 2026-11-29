@@ -136,6 +136,8 @@ export interface MessageDetailResponse {
       egress?: Egress | null;
       /** Every item of the proxy chain tried, in order. */
       egress_hops?: EgressHop[] | null;
+      /** What Thinker fitted to this route (`output_config.effort xhigh→high`). */
+      param_adjustments?: string[] | null;
     }>;
   };
 }

@@ -1,6 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import { X } from 'lucide-react';
-import { MAX_VIRTUAL_MODEL_FALLBACKS, VIRTUAL_MODEL_NAME_MAX_LENGTH } from 'thinker-shared';
+import {
+  DEFAULT_CAPABILITY_MODE,
+  DEFAULT_EFFORT_FIT,
+  MAX_VIRTUAL_MODEL_FALLBACKS,
+  VIRTUAL_MODEL_NAME_MAX_LENGTH,
+  type CapabilityMode,
+  type EffortFit,
+  type UpdateVirtualModelRequest,
+} from 'thinker-shared';
 import ModelPickerModal from './ModelPickerModal.js';
 import VirtualModelShadowWarning from './VirtualModelShadowWarning.js';
 import {
@@ -63,6 +71,10 @@ export default function VirtualModelModal(props: Props) {
   const [touched, setTouched] = useState(false);
   const [enabled, setEnabled] = useState(editing?.enabled ?? true);
   const [continueOnDefault, setContinueOnDefault] = useState(editing?.continue_on_default ?? false);
+  const [capabilityMode, setCapabilityMode] = useState<CapabilityMode>(
+    editing?.capability_mode ?? DEFAULT_CAPABILITY_MODE,
+  );
+  const [effortFit, setEffortFit] = useState<EffortFit>(editing?.effort_fit ?? DEFAULT_EFFORT_FIT);
   const [streamMode, setStreamMode] = useState(editing?.response_mode === 'stream');
   const [primary, setPrimary] = useState<VirtualModelRouteInput | null>(null);
   const [fallbacks, setFallbacks] = useState<VirtualModelRouteInput[]>([]);
@@ -173,11 +185,15 @@ export default function VirtualModelModal(props: Props) {
       let saved: VirtualModel;
       if (editing) {
         const base = savedBase.current ?? editing;
-        const patch: { name?: string; continue_on_default?: boolean } = {};
+        const patch: UpdateVirtualModelRequest = {};
         if (name.trim() !== base.name) patch.name = name.trim();
         if (continueOnDefault !== base.continue_on_default) {
           patch.continue_on_default = continueOnDefault;
         }
+        if (capabilityMode !== (base.capability_mode ?? DEFAULT_CAPABILITY_MODE)) {
+          patch.capability_mode = capabilityMode;
+        }
+        if (effortFit !== (base.effort_fit ?? DEFAULT_EFFORT_FIT)) patch.effort_fit = effortFit;
         if (Object.keys(patch).length > 0) {
           saved = await updateVirtualModel(props.agentName, editing.id, patch);
           partial = saved;
@@ -200,6 +216,8 @@ export default function VirtualModelModal(props: Props) {
           fallback_routes: primary ? fallbacks : [],
           continue_on_default: continueOnDefault,
           response_mode: responseMode,
+          capability_mode: capabilityMode,
+          effort_fit: effortFit,
         });
       }
       props.onSaved(saved);
@@ -407,6 +425,39 @@ export default function VirtualModelModal(props: Props) {
               )}
               onClick={() => setContinueOnDefault(!continueOnDefault)}
             />
+          </div>
+
+          <div className="virtual-model-modal__select-row mt-4">
+            <label className="text-sm font-medium text-ink" htmlFor="virtual-model-capability">
+              {t('models.vmModal.capabilityMode')}
+            </label>
+            <p className="hint mt-0.5">{t('models.vmModal.capabilityDesc')}</p>
+            <select
+              id="virtual-model-capability"
+              className="field mt-1 w-full"
+              value={capabilityMode}
+              onChange={(e) => setCapabilityMode(e.target.value as CapabilityMode)}
+            >
+              <option value="adapt">{t('models.vmModal.capabilityAdapt')}</option>
+              <option value="require">{t('models.vmModal.capabilityRequire')}</option>
+            </select>
+          </div>
+
+          <div className="virtual-model-modal__select-row mt-4">
+            <label className="text-sm font-medium text-ink" htmlFor="virtual-model-effort-fit">
+              {t('models.vmModal.effortFit')}
+            </label>
+            <p className="hint mt-0.5">{t('models.vmModal.effortFitDesc')}</p>
+            <select
+              id="virtual-model-effort-fit"
+              className="field mt-1 w-full"
+              value={effortFit}
+              onChange={(e) => setEffortFit(e.target.value as EffortFit)}
+            >
+              <option value="nearest">{t('models.vmModal.effortNearest')}</option>
+              <option value="down">{t('models.vmModal.effortDown')}</option>
+              <option value="up">{t('models.vmModal.effortUp')}</option>
+            </select>
           </div>
 
           <div className="virtual-model-modal__switch-row mt-4 flex items-start justify-between gap-3">

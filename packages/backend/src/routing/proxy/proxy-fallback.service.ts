@@ -4,7 +4,7 @@ import { ProxyEgressService } from '../../proxy-servers/proxy-egress.service';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import type { AuthType, ModelRoute, RequestParamDefaults } from 'thinker-shared';
-import { applyRequestParamDefaults } from 'thinker-shared';
+import { applyRequestParamDefaults, type EffortFit } from 'thinker-shared';
 import { AgentModelParamsService } from '../routing-core/agent-model-params.service';
 import { ProviderParamSpecService } from '../routing-core/provider-param-spec.service';
 
@@ -29,6 +29,8 @@ export interface ParamMergeContext {
    * fallback the legacy inference path built without a structured route.
    */
   scopeFor(route: ModelRoute | null | undefined): string;
+  /** Effort fit of the virtual model the request named; absent means `nearest`. */
+  effortFit?: EffortFit;
 }
 
 interface ForwardProviderOptions {
@@ -1204,6 +1206,12 @@ export class ProxyFallbackService {
     const providerResource =
       authType === 'subscription' && provider.toLowerCase() === 'gemini' ? resourceUrl : undefined;
 
+    // Per-route param fit (param-fit.ts): the provider client fits the final
+    // wire body to this route's param catalog.
+    const fitSpecs = authType
+      ? await this.providerParamSpecs.getSpecs(provider, authType as AuthType, opts.model)
+      : [];
+
     const attempt = opts.startProviderAttempt?.({
       provider,
       model: opts.model,
@@ -1240,6 +1248,7 @@ export class ProxyFallbackService {
           : {}),
         clientAnthropicBeta: opts.clientAnthropicBeta,
         providerResource,
+        paramFit: { specs: fitSpecs, effortFit: opts.paramMergeContext?.effortFit },
         oauthToken:
           authType === 'subscription' &&
           !!opts.rawApiKey &&

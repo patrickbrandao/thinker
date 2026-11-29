@@ -82,6 +82,9 @@ import {
 } from './context-window-fit';
 import { snapshotRouteState, type RouteSnapshot } from '../virtual-models/virtual-model-chain';
 import type { DiscoveredModel } from '../../model-discovery/model-fetcher';
+import { ModelFactsService } from './model-facts.service';
+import { planCapabilityFit } from './route-capability-fit';
+import { catalogModelMatchesRoute } from '../virtual-models/model-list-scope';
 
 type ResolvedRouting = Awaited<ReturnType<ResolveService['resolve']>> & {
   explicit_model_override?: boolean;
@@ -179,6 +182,8 @@ export interface RoutingMeta {
   response_mode?: ResponseMode;
   /** Models skipped before any attempt because the request overflows their context window. */
   context_skipped_models?: string[];
+  /** Models skipped before any attempt because they lack a capability the request uses. */
+  capability_skipped_models?: string[];
   /** Internal persisted identity of the response-producing Attempt. */
   attempt?: ProviderAttemptRef;
   /** False when the response was produced without invoking provider transport. */
@@ -270,6 +275,7 @@ export class ProxyService {
     private readonly providerParamSpecs: ProviderParamSpecService,
     @Optional() private readonly egress?: ProxyEgressService,
     @Optional() private readonly opencodeOauth?: OpencodeOauthService,
+    @Optional() private readonly modelFacts?: ModelFactsService,
   ) {}
 
   async proxyRequest(opts: ProxyRequestOptions): Promise<ProxyResult> {
@@ -301,18 +307,23 @@ export class ProxyService {
       return buildFriendlyResponse(limitMessage, body.stream === true, 'limit_exceeded', 'M200');
     }
 
-    const resolved = await this.fitChainToContext(
+    const resolved = await this.fitChainToCapabilities(
       agentId,
       tenantId,
       body,
-      await this.resolveRouting(
+      await this.fitChainToContext(
         agentId,
         tenantId,
-        routingSource,
-        resolveRoutingChatBody,
-        sessionMomentumKey,
-        specificityOverride,
-        apiMode,
+        body,
+        await this.resolveRouting(
+          agentId,
+          tenantId,
+          routingSource,
+          resolveRoutingChatBody,
+          sessionMomentumKey,
+          specificityOverride,
+          apiMode,
+        ),
       ),
     );
     const responseMode = resolved.response_mode ?? DEFAULT_RESPONSE_MODE;
@@ -385,7 +396,7 @@ export class ProxyService {
     const scopeFor = paramsScopeLookup(resolved);
     const paramMergeContext: ParamMergeContext | undefined = explicitModelOverride
       ? undefined
-      : { agentId, scopeFor };
+      : { agentId, scopeFor, effortFit: resolved.effort_fit };
 
     // Snapshot of which known param keys are *effectively in play* for the
     // primary attempt. Stored on every `agent_messages` row recorded for
@@ -719,6 +730,45 @@ export class ProxyService {
       route: primary,
       fallback_routes: fallbacks.length > 0 ? fallbacks : null,
       context_skipped_models: skippedModels,
+    };
+  }
+
+  /**
+   * `require` mode of a virtual model (param-fit.ts): drops the routes of the
+   * resolved chain known to lack a capability the request uses (images,
+   * tools, reasoning, JSON schema), so the first route that has it becomes the
+   * primary. When none has it the chain is left as is, and the per-attempt
+   * param fit adapts the body on the first route.
+   */
+  private async fitChainToCapabilities(
+    agentId: string,
+    tenantId: string,
+    body: ProxyRequestOptions['body'],
+    resolved: ResolvedRouting,
+  ): Promise<ResolvedRouting> {
+    if (resolved.capability_mode !== 'require' || !this.modelFacts) return resolved;
+    if (!resolved.route || !resolved.fallback_routes?.length) return resolved;
+    const chain = [resolved.route, ...resolved.fallback_routes];
+    const catalog = await this.modelDiscovery.getModelsForAgent(tenantId, agentId);
+    if (!Array.isArray(catalog) || catalog.length === 0) return resolved;
+    const matched = catalog.filter((m) =>
+      chain.some((route) => catalogModelMatchesRoute(m, route)),
+    );
+    const factsOf = await this.modelFacts.lookup(matched);
+    const plan = planCapabilityFit(chain, body as Record<string, unknown>, matched, factsOf);
+    if (plan.skipped.length === 0) return resolved;
+
+    const skippedModels = plan.skipped.map((route) => route.model);
+    this.logger.log(
+      `Capability fit: agent=${agentId} skipped=${skippedModels.join(',')} ` +
+        `primary=${plan.routes[0].model}`,
+    );
+    const [primary, ...fallbacks] = plan.routes;
+    return {
+      ...resolved,
+      route: primary,
+      fallback_routes: fallbacks.length > 0 ? fallbacks : null,
+      capability_skipped_models: skippedModels,
     };
   }
 
@@ -1248,6 +1298,9 @@ export class ProxyService {
       response_mode: resolved.response_mode ?? DEFAULT_RESPONSE_MODE,
       ...(resolved.context_skipped_models
         ? { context_skipped_models: resolved.context_skipped_models }
+        : {}),
+      ...(resolved.capability_skipped_models
+        ? { capability_skipped_models: resolved.capability_skipped_models }
         : {}),
       ...overrides,
     };

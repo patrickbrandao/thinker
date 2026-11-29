@@ -105,6 +105,7 @@ describe('modelFacts', () => {
       reasoning: true,
       imageInput: true,
       structuredOutputs: true,
+      tools: true,
     });
   });
 
@@ -117,15 +118,16 @@ describe('commonFacts and routedFacts', () => {
   const claude = modelFacts(model(), CLAUDE_SPECS, meta());
   const gpt = modelFacts(model({ id: 'gpt-5.5', provider: 'openai' }), GPT_SPECS, meta());
 
-  it('keeps only what every route shares', () => {
+  it('publishes everything any route offers', () => {
     const shared = commonFacts([claude, gpt]);
-    expect(shared.efforts).toEqual(['low', 'medium', 'high']);
-    expect(shared.supportedParameters).not.toContain('temperature');
+    expect(shared.efforts).toEqual(['none', 'low', 'medium', 'high', 'xhigh', 'max']);
+    expect(shared.supportedParameters).toContain('temperature');
     expect(shared.supportedParameters).toContain('reasoning_effort');
-    expect(shared.defaultEffort).toBeNull();
+    expect(shared.reasoning).toBe(true);
+    expect(shared.defaultEffort).toBe('high');
   });
 
-  it('is unknown when a route has no catalog model', () => {
+  it('lets an uncatalogued route add nothing instead of hiding everything', () => {
     const catalog = [model()];
     const facts = routedFacts(
       [
@@ -135,7 +137,8 @@ describe('commonFacts and routedFacts', () => {
       catalog,
       () => claude,
     );
-    expect(facts).toEqual(UNKNOWN_FACTS);
+    expect(facts.efforts).toEqual(claude.efforts);
+    expect(routedFacts([], catalog, () => claude)).toEqual(UNKNOWN_FACTS);
   });
 });
 

@@ -115,6 +115,7 @@ interface Attempt {
   recording?: AttemptRecording | null;
   egress?: Egress | null;
   egress_hops?: EgressHop[] | null;
+  param_adjustments?: string[] | null;
 }
 
 function fmtDate(iso: string): string {
@@ -211,6 +212,7 @@ function buildAttempts(msg: any): Attempt[] {
       recording: att.recording ?? null,
       egress: att.egress ?? null,
       egress_hops: att.egress_hops ?? null,
+      param_adjustments: att.param_adjustments ?? null,
     }));
   }
 
@@ -363,6 +365,17 @@ function AttemptDetails({ att, attempts }: { att: Attempt; attempts: Attempt[] }
       {att.egress_hops && att.egress_hops.length > 1 ? (
         <Kv label={t('proxies.egress.hops')}>
           <EgressHops hops={att.egress_hops} />
+        </Kv>
+      ) : null}
+      {att.param_adjustments?.length ? (
+        <Kv label={t('messages.drawer.kv.paramsAdjusted')}>
+          <ul className="flex flex-col gap-0.5">
+            {att.param_adjustments.map((line) => (
+              <li key={line} className="font-mono text-xs">
+                {line}
+              </li>
+            ))}
+          </ul>
         </Kv>
       ) : null}
       {att.duration_ms != null ? (
