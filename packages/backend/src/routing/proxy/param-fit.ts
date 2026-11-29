@@ -15,7 +15,8 @@ import {
  *   them;
  * - a `thinking.type` the route lacks becomes one it takes (enabled ↔
  *   adaptive), or is removed;
- * - `max_tokens` above the route's maximum is capped;
+ * - `max_tokens` above the route's maximum is capped, and an Anthropic
+ *   `thinking.budget_tokens` shrinks with it so it stays below `max_tokens`;
  * - sampling params the catalog does not list are removed.
  * A route without a catalog entry (local, custom, a model the catalog does
  * not know yet) is left as it is: only the existing per-provider rules apply.
@@ -32,7 +33,9 @@ export function fitParamsToRoute(
   const changes: string[] = [];
   fitEffort(body, specs, effortFit, changes);
   fitThinking(body, specs, changes);
+  const maxTokensBefore = body.max_tokens;
   fitMaxTokens(body, specs, changes);
+  fitThinkingBudget(body, specs, maxTokensBefore, changes);
   dropUnlistedSampling(body, specs, changes);
   return changes;
 }
@@ -174,6 +177,45 @@ function fitMaxTokens(
       changes.push(`${path} ${value}→${max}`);
     }
   }
+}
+
+/**
+ * Anthropic requires `thinking.budget_tokens` below `max_tokens`. When the
+ * budget does not fit (because `max_tokens` was just capped, or the client
+ * sent it that way), it shrinks in proportion to the cap and always below
+ * `max_tokens`. A budget that cannot reach the route's minimum (1024 by
+ * default) turns into adaptive thinking when the route takes it, else the
+ * thinking block is removed.
+ */
+function fitThinkingBudget(
+  body: Record<string, unknown>,
+  specs: readonly ProviderParamSpec[],
+  maxTokensBefore: unknown,
+  changes: string[],
+): void {
+  const thinking = body.thinking;
+  const max = body.max_tokens;
+  if (!isRecord(thinking) || thinking.type !== 'enabled') return;
+  const budget = thinking.budget_tokens;
+  if (typeof budget !== 'number' || typeof max !== 'number' || budget < max) return;
+  const before = typeof maxTokensBefore === 'number' && maxTokensBefore > 0 ? maxTokensBefore : max;
+  const scaled = Math.floor((budget * max) / before);
+  const next = Math.min(scaled, max - 1);
+  const min = specs.find((s) => s.path === 'thinking.budget_tokens')?.range?.min ?? 1024;
+  if (next >= min) {
+    thinking.budget_tokens = next;
+    changes.push(`thinking.budget_tokens ${budget}→${next} (below max_tokens ${max})`);
+    return;
+  }
+  const types = stringValues(specs.find((s) => s.path === 'thinking.type'));
+  if (types.includes('adaptive')) {
+    thinking.type = 'adaptive';
+    delete thinking.budget_tokens;
+    changes.push(`thinking.type enabled→adaptive (max_tokens ${max} leaves no room for a budget)`);
+    return;
+  }
+  delete body.thinking;
+  changes.push(`thinking removed (max_tokens ${max} leaves no room for a budget)`);
 }
 
 function dropUnlistedSampling(
