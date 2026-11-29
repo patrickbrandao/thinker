@@ -8,6 +8,8 @@ O Thinker é desenvolvido por agentes do Claude Code. O **Principal** é a sess�
 | Manifest | `manifest-tracker.md` | Sonnet | Acompanha o upstream e abre issues `upstream` | Não (só `upstream/`) |
 | LiteLLM | `litellm-expert.md` | Sonnet | Estuda o código atual do LiteLLM Proxy (clone raso em `~/.cache/thinker/litellm`), responde como ele faz X e ranqueia recursos que o Thinker não tem, em [`docs/referencia/litellm/`](referencia/litellm/) | Não (só `docs/referencia/litellm/`) |
 | OmniRoute | `omniroute-expert.md` | Sonnet | Estuda o código atual do OmniRoute (`cheaper-inference/OmniRoute`, o "omni router"; clone raso em `~/.cache/thinker/omniroute`), responde como ele faz X e ranqueia recursos que o Thinker não tem, em [`docs/referencia/omniroute/`](referencia/omniroute/) | Não (só `docs/referencia/omniroute/`) |
+| Portkey | `portkey-expert.md` | Sonnet | Estuda o código atual do AI Gateway da Portkey (`Portkey-AI/gateway`; clone raso em `~/.cache/thinker/portkey`) e a documentação da plataforma hospedada, responde como ele faz X e ranqueia recursos que o Thinker não tem, em [`docs/referencia/portkey/`](referencia/portkey/) | Não (só `docs/referencia/portkey/`) |
+| Bifrost | `bifrost-expert.md` | Sonnet | Estuda o código atual do Bifrost (`maximhq/bifrost`, Go; clone raso em `~/.cache/thinker/bifrost`), responde como ele faz X e ranqueia recursos que o Thinker não tem, em [`docs/referencia/bifrost/`](referencia/bifrost/) | Não (só `docs/referencia/bifrost/`) |
 | QA Docker | `qa-docker.md` | Sonnet | Build da imagem e testes no Docker local | Não |
 | Revisor | `reviewer.md` | herda | Revisão sob demanda: bugs, segurança, isolamento | Não |
 | Backend | `backend-dev.md` | herda | NestJS, TypeORM, proxy, CLI, MCP | Sim |
@@ -21,6 +23,10 @@ O Thinker é desenvolvido por agentes do Claude Code. O **Principal** é a sess�
 ## LiteLLM
 
 O `litellm-expert` responde tudo sobre o [LiteLLM Proxy](https://github.com/BerriAI/litellm) a partir do código atualizado do GitHub (um clone raso compartilhado entre worktrees, atualizado quando tem mais de um dia). Ele grava em `docs/referencia/litellm/` um índice (`README.md`, com o SHA revisado), o ranking `recursos.md` (recursos que o Thinker não tem, com valor, esforço, encaixe nos ADRs e onde ficariam no código) e um `<tema>.md` por pergunta. Não abre issues nem faz commit; o Principal revisa o diff e publica (`docs(litellm): ...`).
+
+## Outros gateways
+
+O `omniroute-expert`, o `portkey-expert` e o `bifrost-expert` seguem o mesmo molde do `litellm-expert`: cada um lê um clone raso do código atual em `~/.cache/thinker/<nome>`, grava em `docs/referencia/<nome>/` um índice com o SHA revisado, o ranking `recursos.md` e um `<tema>.md` por pergunta, e não abre issues nem faz commit. Recursos que só existem na plataforma hospedada da Portkey ou na edição enterprise do Bifrost são marcados como tal e julgados pela documentação.
 
 ## Pesquisadores de sistemas externos
 
