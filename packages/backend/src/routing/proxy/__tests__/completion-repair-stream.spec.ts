@@ -1,0 +1,172 @@
+import type { RepairHints } from '../completion-repair';
+import { createCompletionRepairStream, peekFirstSseJson } from '../completion-repair-stream';
+
+const tools: RepairHints = {
+  tools: new Map([['get_weather', { type: 'object', properties: { city: { type: 'string' } } }]]),
+  wantsJson: false,
+};
+
+function chunk(delta: Record<string, unknown>, finish: string | null = null): string {
+  return `data: ${JSON.stringify({
+    id: 'c1',
+    object: 'chat.completion.chunk',
+    created: 1,
+    model: 'm',
+    choices: [{ index: 0, delta, finish_reason: finish }],
+  })}\n\n`;
+}
+
+async function run(parts: string[], hints?: RepairHints): Promise<string> {
+  const encoder = new TextEncoder();
+  const source = new ReadableStream<Uint8Array>({
+    start(controller) {
+      for (const p of parts) controller.enqueue(encoder.encode(p));
+      controller.close();
+    },
+  });
+  const out = source.pipeThrough(createCompletionRepairStream(hints));
+  return new Response(out).text();
+}
+
+function events(text: string): Array<Record<string, any>> {
+  return text
+    .split('\n\n')
+    .filter((e) => e.startsWith('data: ') && !e.includes('[DONE]'))
+    .map((e) => JSON.parse(e.slice(6)));
+}
+
+function collect(text: string) {
+  let content = '';
+  let reasoning = '';
+  const toolCalls: any[] = [];
+  let finish: string | null = null;
+  for (const e of events(text)) {
+    for (const c of e.choices) {
+      if (typeof c.delta?.content === 'string') content += c.delta.content;
+      if (typeof c.delta?.reasoning_content === 'string') reasoning += c.delta.reasoning_content;
+      if (Array.isArray(c.delta?.tool_calls)) toolCalls.push(...c.delta.tool_calls);
+      if (c.finish_reason) finish = c.finish_reason;
+    }
+  }
+  return { content, reasoning, toolCalls, finish };
+}
+
+describe('completion-repair-stream', () => {
+  it('splits a <think> block cut across chunks', async () => {
+    const text = await run([
+      chunk({ role: 'assistant', content: '<thi' }),
+      chunk({ content: 'nk>step one' }),
+      chunk({ content: ' and two</th' }),
+      chunk({ content: 'ink>\n\nAnswer' }),
+      chunk({ content: ' here' }),
+      chunk({}, 'stop'),
+      'data: [DONE]\n\n',
+    ]);
+    expect(collect(text)).toMatchObject({
+      content: 'Answer here',
+      reasoning: 'step one and two',
+      finish: 'stop',
+    });
+    expect(text.trimEnd().endsWith('data: [DONE]')).toBe(true);
+  });
+
+  it('passes plain text through unchanged', async () => {
+    const parts = [chunk({ content: 'Hello' }), chunk({ content: ' world' }), chunk({}, 'stop')];
+    expect(collect(await run(parts, tools))).toMatchObject({
+      content: 'Hello world',
+      toolCalls: [],
+    });
+  });
+
+  it('rescues a text tool call into tool_calls and finish_reason tool_calls', async () => {
+    const text = await run(
+      [
+        chunk({ content: 'Checking.<tool' }),
+        chunk({ content: '_call>{"name":"get_weather",' }),
+        chunk({ content: '"arguments":{"city":"Recife"}}</tool_call>' }),
+        chunk({}, 'stop'),
+        'data: [DONE]\n\n',
+      ],
+      tools,
+    );
+    const r = collect(text);
+    expect(r.content).toBe('Checking.');
+    expect(r.finish).toBe('tool_calls');
+    expect(r.toolCalls).toHaveLength(1);
+    expect(r.toolCalls[0].function).toEqual({
+      name: 'get_weather',
+      arguments: '{"city":"Recife"}',
+    });
+    // Chunks whose text was held are dropped, not sent with an empty delta.
+    expect(
+      events(text).some((e) =>
+        e.choices.every((c: any) => Object.keys(c.delta).length === 0 && !c.finish_reason),
+      ),
+    ).toBe(false);
+  });
+
+  it('rescues a bare JSON call and keeps a non-call JSON answer', async () => {
+    const call = collect(
+      await run(
+        [chunk({ content: '{"name":"get_weather","arguments":{"city":"X"}}' }), chunk({}, 'stop')],
+        tools,
+      ),
+    );
+    expect(call.toolCalls[0].function.name).toBe('get_weather');
+    const plain = collect(
+      await run([chunk({ content: '{"answer":42}' }), chunk({}, 'stop')], tools),
+    );
+    expect(plain).toMatchObject({ content: '{"answer":42}', toolCalls: [], finish: 'stop' });
+  });
+
+  it('leaves marker-like text alone without tools', async () => {
+    const parts = [
+      chunk({ content: '<tool_call>{"name":"get_weather"}</tool_call>' }),
+      chunk({}, 'stop'),
+    ];
+    expect(collect(await run(parts)).content).toBe('<tool_call>{"name":"get_weather"}</tool_call>');
+  });
+
+  it('stops scanning once real tool calls arrive', async () => {
+    const r = collect(
+      await run(
+        [
+          chunk({ content: '<tool' }),
+          chunk({
+            tool_calls: [
+              {
+                index: 0,
+                id: 't',
+                type: 'function',
+                function: { name: 'get_weather', arguments: '{}' },
+              },
+            ],
+          }),
+          chunk({}, 'tool_calls'),
+        ],
+        tools,
+      ),
+    );
+    expect(r.content).toBe('<tool');
+    expect(r.toolCalls).toHaveLength(1);
+    expect(r.finish).toBe('tool_calls');
+  });
+
+  it('flushes held text when the stream ends without a finish chunk', async () => {
+    expect(collect(await run([chunk({ content: 'ends <fun' })], tools)).content).toBe('ends <fun');
+  });
+
+  it('peekFirstSseJson finds the first event and replays every byte', async () => {
+    const encoder = new TextEncoder();
+    const raw = [': ping\n\n', chunk({ content: 'a' }), chunk({ content: 'b' })];
+    const source = new ReadableStream<Uint8Array>({
+      start(controller) {
+        for (const p of raw) controller.enqueue(encoder.encode(p));
+        controller.close();
+      },
+    });
+    const peek = await peekFirstSseJson(source, { timeoutMs: 1000 });
+    expect(peek.first?.model).toBe('m');
+    expect(await new Response(peek.stream).text()).toBe(raw.join(''));
+  });
+});

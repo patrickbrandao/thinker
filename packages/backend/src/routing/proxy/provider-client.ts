@@ -77,6 +77,7 @@ import { toNativeResponsesRequest } from './responses-adapter';
 import { dropUnsupportedAnthropicTools } from './anthropic-messages-adapter';
 import { responsesToolNames, ResponsesToolNames } from './responses-tools';
 import { forwardKiroChat } from './kiro-adapter';
+import { repairHintsFromChatBody, type RepairHints } from './completion-repair';
 import { markProviderSent, timeProviderResponse } from './request-timeline';
 import {
   OpencodeCatalogService,
@@ -128,6 +129,8 @@ export interface ForwardResult {
    * STREAM_IDLE_TIMEOUT_MS.
    */
   streamIdleTimeoutMs?: number;
+  /** Tools and JSON mode of the Chat Completions body sent upstream (completion-repair.ts). */
+  repairHints?: RepairHints;
 }
 
 function wireFormat(endpoint: ProviderEndpoint): ProviderWireFormat | undefined {
@@ -636,7 +639,13 @@ export class ProviderClient {
     if (affinity) {
       this.codexAffinity.capture(affinity.storeKey, qualifiedResult.response, affinity.incarnation);
     }
-    return { ...qualifiedResult, wireFormat: resolvedWireFormat };
+    return {
+      ...qualifiedResult,
+      wireFormat: resolvedWireFormat,
+      ...(endpoint.format === 'openai'
+        ? { repairHints: repairHintsFromChatBody(requestBody) }
+        : {}),
+    };
   }
 
   private async resolveEndpoint(
