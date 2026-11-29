@@ -24,6 +24,7 @@ Do the work yourself by default; it is usually faster than delegating. Use a sub
 |---|---|
 | Upstream changes / should we port X? | `manifest-tracker` |
 | LiteLLM: features, comparison, how does LiteLLM do X? | `litellm-expert` |
+| OmniRoute, Portkey or Bifrost: same, for that gateway | `omniroute-expert`, `portkey-expert`, `bifrost-expert` |
 | Large cross-cutting design | `architect` |
 | NestJS / TypeORM / auth / proxy code | `backend-dev` |
 | React dashboard | `frontend-dev` |
