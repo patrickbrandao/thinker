@@ -94,7 +94,7 @@ Cada pesquisador atualiza a própria linha (data da revisão, lacunas abertas e 
 | `api-mistral` | API | Mistral | `mistral` | [dossiê](api/api-mistral.md) | 2026-11-04 | 0 | pendente |
 | `api-moonshot` | API | Moonshot (Kimi API) | `moonshot` | [dossiê](api/api-moonshot.md) | 2026-11-04 | 2 | pendente |
 | `api-nous` | API | NousResearch API | `nous` | [dossiê](api/api-nous.md) | 2026-11-04 | 2 | pendente |
-| `api-nvidia` | API | NVIDIA NIM | `nvidia` | [dossiê](api/api-nvidia.md) | 2026-11-04 | 2 | pendente |
+| `api-nvidia` | API | NVIDIA NIM | `nvidia` | [dossiê](api/api-nvidia.md) | 2026-11-30 | 1 | doc+sonda |
 | `api-openai` | API | OpenAI | `openai` | [dossiê](api/api-openai.md) | 2026-11-15 | 3 | doc+sonda |
 | `api-pioneer` | API | Pioneer | `pioneer` | [dossiê](api/api-pioneer.md) | 2026-11-04 | 2 | pendente |
 | `api-opencode` | API | OpenCode (API: paid and free models) | `opencode` | [dossiê](api/api-opencode.md) | 2026-11-30 | 7 | doc+sonda |
