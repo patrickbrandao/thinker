@@ -21,8 +21,8 @@ const jsonResponse = (status: number, body: unknown) => ({
 
 const bodyOf = (init?: RequestInit) => JSON.parse(init?.body as string) as Record<string, unknown>;
 
-// What the OpenCode 2.2.5 client sends on every Console call.
-const CLIENT_UA = 'opencode/latest/2.2.5/cli';
+// What the OpenCode 2.4.3 client sends on every Console call.
+const CLIENT_UA = 'opencode/latest/2.4.3/cli';
 const consoleHeaders = { accept: 'application/json', 'user-agent': CLIENT_UA };
 
 describe('OpencodeOauthService', () => {

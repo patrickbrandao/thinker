@@ -548,6 +548,7 @@ interface RawModel {
   id?: unknown;
   name?: unknown;
   type?: unknown;
+  status?: unknown;
   modalities?: { input?: unknown };
   capabilities?: { tools?: { supported?: boolean }; reasoning?: { supported?: boolean } };
   limit?: { context?: unknown; output?: unknown };
@@ -587,6 +588,9 @@ function parseModels(models: unknown[]): OpencodeCatalogEntry[] {
   for (const raw of models as RawModel[]) {
     if (typeof raw?.id !== 'string' || !raw.id) continue;
     if (raw.type !== undefined && raw.type !== 'chat') continue;
+    // Retired models stay in the catalog marked deprecated; OpenCode answers
+    // them with 400 "Model is unavailable" or 410, and its client hides them.
+    if (raw.status === 'deprecated') continue;
     // Like the client, the first API listed is the model's default; take the
     // first one Thinker has an endpoint for.
     const format = Object.keys(raw.api ?? {})
