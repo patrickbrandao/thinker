@@ -1,3 +1,5 @@
+import { isSharedFreeKey } from '../../common/constants/subscription-clients';
+import { applyOpencodeCallerHeaders } from './opencode-free-caller';
 import { createHash } from 'crypto';
 import { HttpStatus, Injectable, Logger, Optional } from '@nestjs/common';
 import {
@@ -559,10 +561,15 @@ export class ProviderClient {
     // Affinity headers are routing-critical and count as adapter headers.
     // Caller-supplied extraHeaders (provider-side session hints, Playground
     // headers) never replace or duplicate any of them — see mergeExtraHeaders.
-    const finalHeaders = mergeExtraHeaders(
+    let finalHeaders = mergeExtraHeaders(
       affinity ? { ...headers, ...affinity.headers } : headers,
       extraHeaders,
     );
+    // The free OpenCode key serves only the OpenCode app (ADR 0016): send the
+    // caller's own OpenCode identity rather than Thinker's synthetic one.
+    if (opts.opencodeCaller && isSharedFreeKey(provider, apiKey)) {
+      finalHeaders = applyOpencodeCallerHeaders(finalHeaders, opts.opencodeCaller);
+    }
 
     const attempt = opts.attempt;
     if (resolvedWireFormat) {

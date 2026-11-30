@@ -84,6 +84,7 @@ import { snapshotRouteState, type RouteSnapshot } from '../virtual-models/virtua
 import type { DiscoveredModel } from '../../model-discovery/model-fetcher';
 import { ModelFactsService } from './model-facts.service';
 import { planCapabilityFit } from './route-capability-fit';
+import { opencodeCallerHeaders } from './opencode-free-caller';
 import { catalogModelMatchesRoute } from '../virtual-models/model-list-scope';
 
 type ResolvedRouting = Awaited<ReturnType<ResolveService['resolve']>> & {
@@ -488,6 +489,7 @@ export class ProxyService {
           startProviderAttempt,
           credentialDashboardUrl: dashboardUrl,
           clientAnthropicBeta: headers?.['anthropic-beta'],
+          opencodeCaller: opencodeCallerHeaders(headers),
         });
         if (fallbackResult) return fallbackResult;
       }
@@ -530,6 +532,7 @@ export class ProxyService {
       signatureLookup,
       thinkingLookup,
       clientAnthropicBeta: headers?.['anthropic-beta'],
+      opencodeCaller: opencodeCallerHeaders(headers),
       paramMergeContext,
       paramsRoute: route,
       tenantProviderId: credentials.tenantProviderId,
@@ -582,6 +585,7 @@ export class ProxyService {
         startProviderAttempt,
         credentialDashboardUrl: dashboardUrl,
         clientAnthropicBeta: headers?.['anthropic-beta'],
+        opencodeCaller: opencodeCallerHeaders(headers),
       });
       if (fallbackResult) return fallbackResult;
     }
@@ -1081,6 +1085,8 @@ export class ProxyService {
     credentialDashboardUrl?: string;
     /** The caller's raw `anthropic-beta` header, forwarded on an Anthropic hop. */
     clientAnthropicBeta?: string | string[];
+    /** The caller's OpenCode identity headers, or null when it is not OpenCode. */
+    opencodeCaller?: Record<string, string> | null;
   }): Promise<ProxyResult | null> {
     const {
       agentId,
@@ -1134,6 +1140,7 @@ export class ProxyService {
       providerCacheKey,
       sessionCacheKey,
       args.clientAnthropicBeta,
+      args.opencodeCaller,
     );
 
     this.recordTierIfScoring(sessionMomentumKey, resolved.tier);

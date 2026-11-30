@@ -10,7 +10,10 @@ export default {
     typeChosen: 'Type:',
     variant: {
       zen: { label: 'Zen (paid)', hint: 'Your OpenCode API key, billed per use.' },
-      free: { label: 'Free', hint: 'The public key `public`: only the free models.' },
+      free: {
+        label: 'Free',
+        hint: 'The public key `public`: only the free models, and only for requests from the OpenCode app.',
+      },
       console: { label: 'Console', hint: 'Sign in to the OpenCode Console.' },
       go: { label: 'Go', hint: 'OpenCode Go plan: sign in or paste its key.' },
       minimaxLogin: { label: 'Sign in', hint: 'Log in with your MiniMax account.' },
@@ -116,7 +119,7 @@ export default {
   keyForm: {
     nameTaken: 'A connection named {{ label }} already exists. Pick another name.',
     freeKeyHint:
-      'The key {{ key }} gives only the free models, like a fresh OpenCode install, with a daily limit set by the provider. Some of them may use your data for training. Paste your API key to unlock every model.',
+      'The key {{ key }} gives only the free models, like a fresh OpenCode install, with a daily limit set by the provider. OpenCode serves them only to its own app, so Thinker uses this account only for requests that come from OpenCode; other harnesses skip it and fall back to the next route. Some of them may use your data for training. Paste your API key to unlock every model for every harness.',
     nounApiKey: 'API key',
     nounSetupToken: 'setup token',
     pasteToken: 'Paste token',
