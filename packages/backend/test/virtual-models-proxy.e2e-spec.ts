@@ -451,7 +451,7 @@ describe('shadowing a native model id', () => {
   it('a disabled virtual with no real model behind it is M302', async () => {
     await createVirtual('ghost', { enabled: false });
 
-    const res = await send('/v1/chat/completions', 'ghost').expect(200);
+    const res = await send('/v1/chat/completions', 'ghost').expect(404);
 
     expect(JSON.stringify(res.body)).toContain('M302');
     expect(upstream).toHaveLength(0);
@@ -464,7 +464,7 @@ describe('M301 and continue_on_default', () => {
     async (endpoint) => {
       const id = await createVirtual('broken', { primary: openai('gpt-gone') });
 
-      const res = await send(endpoint, 'broken').expect(200);
+      const res = await send(endpoint, 'broken').expect(503);
 
       expect(JSON.stringify(res.body)).toContain('M301');
       expect(JSON.stringify(res.body)).toContain('broken');
@@ -506,7 +506,7 @@ describe('M301 and continue_on_default', () => {
     await setTier('default', null);
     await createVirtual('broken', { primary: openai('gpt-gone'), continueOnDefault: true });
 
-    const res = await send('/v1/chat/completions', 'broken').expect(200);
+    const res = await send('/v1/chat/completions', 'broken').expect(503);
 
     const text = JSON.stringify(res.body);
     expect(text).toContain('M301');

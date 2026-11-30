@@ -77,7 +77,7 @@ import {
   paramsAdjustedHeader,
 } from './proxy-response-handler';
 import { ProxyExceptionFilter, isChatRenderingClient } from './proxy-exception.filter';
-import { sendFriendlyResponse } from './proxy-friendly-response';
+import { sendFriendlyResponse, sendThinkerStubError } from './proxy-friendly-response';
 import { formatThinkerError, type ThinkerErrorCode } from '../../common/errors/error-codes';
 import {
   THINKER_CODE_TO_REASON,
@@ -858,6 +858,34 @@ export class ProxyController {
         ? live.responseCapture(forward.attempt, forward.attempt?.recordingCapture)
         : forward.attempt?.recordingCapture;
 
+      // A routing stub (no key, no model, model unavailable, usage limit) is a
+      // 200 assistant message only for chat UIs. Tools and pipelines get the
+      // real status so the error text is never taken for the model's answer.
+      if (meta.thinker_error_code && !isChatRenderingClient(req)) {
+        await providerResponse.body?.cancel().catch(() => undefined);
+        const httpStatus = sendThinkerStubError(
+          res,
+          meta.thinker_error_code,
+          meta.thinker_error_message ?? formatThinkerError(meta.thinker_error_code),
+          apiMode,
+          metaHeaders,
+        );
+        headersSent = true;
+        this.recordThinkerStub(
+          req,
+          meta,
+          requestId,
+          traceId,
+          sessionKey,
+          callerAttribution,
+          requestHeaders,
+          Date.now() - startTime,
+          apiMode,
+          httpStatus,
+        );
+        return;
+      }
+
       if (!providerResponse.ok) {
         const errorBody = await providerResponse.text();
         await forward.attempt?.finishRecording?.(recordingResponseFromText(errorBody));
@@ -1079,12 +1107,14 @@ export class ProxyController {
     requestHeaders: ReturnType<typeof recordedRequestHeaders>,
     durationMs: number,
     apiMode: ProxyApiMode,
+    httpStatus?: number,
   ): void {
     const code = meta.thinker_error_code;
     if (!code || !isRecordableThinkerCode(code)) return;
     this.recorder
       .recordThinkerBlockedRequest(req.ingestionContext, {
         requestId,
+        ...(httpStatus ? { httpStatus } : {}),
         errorMessage: meta.thinker_error_message ?? formatThinkerError(code),
         errorCode: code,
         reason: THINKER_CODE_TO_REASON[code],

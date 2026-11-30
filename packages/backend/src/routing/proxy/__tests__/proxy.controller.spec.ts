@@ -2425,7 +2425,88 @@ describe('ProxyController', () => {
       await expect(controller.chatCompletions(req as never, res as never)).resolves.toBeUndefined();
       await flushRecorderMicrotasks();
 
-      expect(res.status).toHaveBeenCalledWith(200);
+      expect(res.status).toHaveBeenCalledWith(503);
+    });
+
+    const stubResult = (code: 'M302' | 'M200', message: string) => ({
+      forward: {
+        response: new Response('{}', {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+        isGoogle: false,
+        isAnthropic: false,
+        isChatGpt: false,
+      },
+      meta: {
+        tier: 'simple',
+        model: 'thinker',
+        provider: 'thinker',
+        confidence: 1,
+        reason: code === 'M302' ? 'model_not_available' : 'limit_exceeded',
+        thinker_error_code: code,
+        thinker_error_message: message,
+      },
+      failedFallbacks: [],
+    });
+
+    it('sends a routing stub to a non-stream caller as a real HTTP error', async () => {
+      const blocked = jest.spyOn(recorder, 'recordThinkerBlockedRequest');
+      const message = '[🦚 Thinker M302] Model "x" is not available for this agent.';
+      proxyService.proxyRequest.mockResolvedValue(stubResult('M302', message));
+
+      const req = mockRequest({ model: 'x', messages: [{ role: 'user', content: 'hi' }] });
+      const { res, headers } = mockResponse();
+      await controller.chatCompletions(req as never, res as never);
+      await flushRecorderMicrotasks();
+
+      expect(res.status).toHaveBeenCalledWith(404);
+      expect(res.json).toHaveBeenCalledWith({
+        error: {
+          message,
+          type: 'invalid_request_error',
+          code: 'model_not_found',
+          param: 'model',
+        },
+      });
+      expect(headers['X-Thinker-Error-Code']).toBe('M302');
+      expect(blocked).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ errorCode: 'M302', httpStatus: 404 }),
+      );
+    });
+
+    it('uses the Anthropic error envelope on /v1/messages', async () => {
+      proxyService.proxyRequest.mockResolvedValue(stubResult('M200', '[🦚 Thinker M200] limit'));
+
+      const req = mockRequest({
+        model: 'x',
+        max_tokens: 16,
+        messages: [{ role: 'user', content: 'hi' }],
+      });
+      const { res } = mockResponse();
+      await controller.messages(req as never, res as never);
+
+      expect(res.status).toHaveBeenCalledWith(429);
+      expect(res.json).toHaveBeenCalledWith({
+        type: 'error',
+        error: { type: 'rate_limit_error', message: '[🦚 Thinker M200] limit' },
+      });
+    });
+
+    it('keeps the 200 assistant-message stub for a streaming chat client', async () => {
+      proxyService.proxyRequest.mockResolvedValue(stubResult('M302', '[🦚 Thinker M302] gone'));
+
+      const req = mockRequest({
+        model: 'x',
+        stream: true,
+        messages: [{ role: 'user', content: 'hi' }],
+      });
+      const { res, headers } = mockResponse();
+      await controller.chatCompletions(req as never, res as never);
+
+      expect(res.status).not.toHaveBeenCalledWith(404);
+      expect(headers['X-Thinker-Error-Code']).toBeUndefined();
     });
 
     it('records M301 with the virtual model and its header', async () => {
