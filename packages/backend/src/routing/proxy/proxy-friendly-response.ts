@@ -171,3 +171,54 @@ export function sendFriendlyResponse(res: ExpressResponse, content: string, stre
     res.status(200).json(responseBody);
   }
 }
+
+/**
+ * HTTP status for a routing stub (M1xx/M2xx/M3xx) sent to a caller that does
+ * not render chat: a missing model is 404, a spent usage limit 429, and a
+ * route Thinker cannot reach right now (no key, no model, no available route)
+ * 503.
+ */
+export function thinkerStubStatus(code: ThinkerErrorCode): number {
+  if (code === 'M302') return 404;
+  if (code === 'M200') return 429;
+  return 503;
+}
+
+/**
+ * Send a routing stub as a real HTTP error to a tool or pipeline caller (no
+ * stream). The 200 assistant-message stub suits chat UIs, but a pipeline such
+ * as a memory extractor would read `[🦚 Thinker M302] …` as the model's answer
+ * and store it. The envelope follows the caller's protocol.
+ */
+export function sendThinkerStubError(
+  res: ExpressResponse,
+  code: ThinkerErrorCode,
+  message: string,
+  apiMode: 'chat_completions' | 'responses' | 'messages',
+  headers: Record<string, string> = {},
+): number {
+  const status = thinkerStubStatus(code);
+  for (const [k, v] of Object.entries(headers)) res.setHeader(k, v);
+  res.setHeader('X-Thinker-Error-Code', code);
+  if (apiMode === 'messages') {
+    const type =
+      status === 404 ? 'not_found_error' : status === 429 ? 'rate_limit_error' : 'api_error';
+    res.status(status).json({ type: 'error', error: { type, message } });
+    return status;
+  }
+  const type =
+    status === 404
+      ? 'invalid_request_error'
+      : status === 429
+        ? 'rate_limit_error'
+        : 'service_unavailable';
+  res.status(status).json({
+    error: {
+      message,
+      type,
+      code: status === 404 ? 'model_not_found' : code,
+      param: status === 404 ? 'model' : null,
+    },
+  });
+  return status;
+}

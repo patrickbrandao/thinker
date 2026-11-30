@@ -2,6 +2,8 @@
 
 Toda falha gerada pelo próprio Thinker (e não pelo provedor) traz um código `M###` no texto, no formato `[🦚 Thinker M100] ... See <link>`. O link aponta para a seção correspondente desta página. O catálogo canônico fica em `packages/backend/src/common/errors/error-codes.ts`.
 
+**Como o erro chega ao cliente.** Para quem pede stream (`stream: true` ou `Accept: text/event-stream`), os erros de roteamento (`M100`, `M101`, `M102`, `M200`, `M301`, `M302`) vêm como uma resposta HTTP 200 do assistente, para a interface de chat exibir o texto. Os demais clientes (ferramentas, pipelines, extratores de memória) recebem o status real com o envelope do protocolo (`{error}` da OpenAI ou `{type: "error"}` da Anthropic) e o cabeçalho `X-Thinker-Error-Code`: `404 model_not_found` para `M302`, `429` para `M200` e `503` para os demais. Assim o texto do erro nunca é tomado como resposta do modelo.
+
 ## M001
 
 **Cabeçalho Authorization ausente.** Envie a chave como `Authorization: Bearer thk_<sua-chave>` ou `x-api-key: thk_<sua-chave>`.
