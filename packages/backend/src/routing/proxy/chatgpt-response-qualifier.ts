@@ -59,8 +59,15 @@ function outputTextParts(item: Record<string, unknown>): { index: number; text: 
   });
 }
 
+// Any tool-call item counts as output: Codex declares freeform `custom` tools
+// (apply_patch -> `custom_tool_call`) and hosted tools (`tool_search_call`,
+// `web_search_call`, `local_shell_call`), not only `function_call`.
+function isToolCallItem(item: Record<string, unknown> | undefined): boolean {
+  return typeof item?.type === 'string' && item.type.endsWith('_call');
+}
+
 function hasUsableOutput(output: Record<string, unknown>[]): boolean {
-  return output.some((item) => item.type === 'function_call' || outputTextParts(item).length > 0);
+  return output.some((item) => isToolCallItem(item) || outputTextParts(item).length > 0);
 }
 
 function isDeliverable(event: ParsedEvent): boolean {
@@ -69,7 +76,7 @@ function isDeliverable(event: ParsedEvent): boolean {
   }
   if (event.type !== 'response.output_item.added') return false;
   const item = isObjectRecord(event.data.item) ? event.data.item : undefined;
-  return item?.type === 'function_call';
+  return isToolCallItem(item);
 }
 
 function formatEvent(type: string, data: Record<string, unknown>): string {
