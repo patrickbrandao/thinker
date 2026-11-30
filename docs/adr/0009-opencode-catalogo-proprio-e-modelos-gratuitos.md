@@ -1,6 +1,6 @@
 # ADR 0009 — OpenCode: fim do nome Zen, catálogo próprio e modelos gratuitos
 
-- **Status:** aceito
+- **Status:** aceito; itens 4 e 5 alterados pelo [ADR 0016](0016-opencode-gratis-so-para-o-opencode.md) (a chave `public` só atende pedidos do app OpenCode)
 - **Data:** 2026-11-02
 - **Atualizado:** 2026-11-03 (catálogo em `models.opencode.ai` e monitoramento contínuo das contas, itens 2 e 9)
 - **Altera:** [ADR 0003](0003-excecao-catalogos-publicos.md), que permitia buscar o documento do OpenCode Go em `raw.githubusercontent.com`

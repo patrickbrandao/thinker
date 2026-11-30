@@ -337,10 +337,11 @@ describe('ST-08: Hard limit blocks', () => {
 
     const res = await smokeBearer(api().post('/v1/chat/completions'))
       .send({ messages: [{ role: 'user', content: 'blocked?' }], stream: false })
-      .expect(200);
+      .expect(429);
 
-    // Limit exceeded returns a friendly chat completion message
-    expect(res.body.choices[0].message.content).toContain('You hit your tokens limit');
+    // A non-stream caller gets the limit as a real HTTP error (#571), still
+    // carrying the friendly message.
+    expect(JSON.stringify(res.body)).toContain('You hit your tokens limit');
     // Mock server should NOT have been called — blocked before forwarding
     expect(mockCallLog.length).toBe(0);
   });

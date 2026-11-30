@@ -155,6 +155,8 @@ export interface ForwardOptions {
    * `<field>: Extra inputs are not permitted`. Sanitized at the merge.
    */
   clientAnthropicBeta?: string | string[];
+  /** The caller's OpenCode identity headers, sent in place of Thinker's with the free key. */
+  opencodeCaller?: Record<string, string> | null;
   /**
    * Provider-specific routing field carried in the OAuth token blob's `u`
    * slot. For Gemini OAuth this is the CodeAssist

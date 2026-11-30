@@ -226,6 +226,46 @@ describe('ProxyFallbackService', () => {
       expect(result.response.ok).toBe(true);
     });
 
+    it('skips the free OpenCode key for a caller that is not OpenCode', async () => {
+      const result = await service.tryForwardToProvider({
+        provider: 'opencode',
+        apiKey: 'public',
+        model: 'big-pickle',
+        body,
+        stream: false,
+        sessionKey: 'sess-1',
+      });
+
+      expect(result.response.status).toBe(403);
+      expect(result.providerCallStarted).toBe(false);
+      expect(providerClient.forward).not.toHaveBeenCalled();
+    });
+
+    it('forwards the free OpenCode key with the OpenCode caller identity', async () => {
+      providerClient.forward.mockResolvedValue({
+        response: new Response('{}', { status: 200 }),
+        isGoogle: false,
+        isAnthropic: false,
+        isChatGpt: false,
+      });
+      const opencodeCaller = { 'user-agent': 'opencode/latest/2.4.3/cli' };
+
+      const result = await service.tryForwardToProvider({
+        provider: 'opencode',
+        apiKey: 'public',
+        model: 'big-pickle',
+        body,
+        stream: false,
+        sessionKey: 'sess-1',
+        opencodeCaller,
+      });
+
+      expect(result.response.ok).toBe(true);
+      expect(providerClient.forward).toHaveBeenCalledWith(
+        expect.objectContaining({ opencodeCaller }),
+      );
+    });
+
     it('passes Anthropic thinking lookup with route-specific replay context', async () => {
       providerClient.forward.mockResolvedValue({
         response: new Response('{}', { status: 200 }),
