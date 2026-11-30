@@ -4,7 +4,7 @@ import { ProxyEgressService } from '../../proxy-servers/proxy-egress.service';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import type { AuthType, ModelRoute, RequestParamDefaults } from 'thinker-shared';
-import { applyRequestParamDefaults } from 'thinker-shared';
+import { applyRequestParamDefaults, type EffortFit } from 'thinker-shared';
 import { AgentModelParamsService } from '../routing-core/agent-model-params.service';
 import { ProviderParamSpecService } from '../routing-core/provider-param-spec.service';
 
@@ -29,6 +29,8 @@ export interface ParamMergeContext {
    * fallback the legacy inference path built without a structured route.
    */
   scopeFor(route: ModelRoute | null | undefined): string;
+  /** Effort fit of the virtual model the request named; absent means `nearest`. */
+  effortFit?: EffortFit;
 }
 
 interface ForwardProviderOptions {
@@ -147,6 +149,19 @@ import {
   isEmptyResponseFallbackEnabled,
   isEmptySuccessPayload,
 } from './empty-response';
+import {
+  isCompletionRepairEnabled,
+  repairChatCompletionBody,
+  repairFailureResponse,
+  servedModelCheckApplies,
+  servedModelMismatch,
+} from './completion-repair';
+import { createCompletionRepairStream, peekFirstSseJson } from './completion-repair-stream';
+
+/** Largest non-streaming body the completion repair parses. */
+const COMPLETION_REPAIR_MAX_BYTES = 8 * 1024 * 1024;
+/** Most time spent reading a stream's first event for the served-model check. */
+const STREAM_IDENTITY_PEEK_MS = 15_000;
 import { inferProviderFromModelName } from '../../common/utils/provider-aliases';
 import { normalizeProviderModel } from '../../common/utils/anthropic-model-id';
 import {
@@ -693,7 +708,7 @@ export class ProxyFallbackService {
       const idle = validStreamIdleOverride(opts.streamIdleTimeoutMs);
       if (idle !== undefined) result.streamIdleTimeoutMs = idle;
       const buffered = await this.bufferNonStreamBody(result, opts);
-      const peeked = await this.peekStreamBody(buffered, opts);
+      const peeked = await this.repairStream(await this.peekStreamBody(buffered, opts), opts);
       // An error rebuilt from a 200 body or stream start counts like a real
       // one: a 429 starts the same cooldown.
       if (peeked.response.headers.get(EMBEDDED_UPSTREAM_ERROR_HEADER)) {
@@ -818,9 +833,13 @@ export class ProxyFallbackService {
           providerCallStarted: true,
         };
       }
+      const repaired = this.repairNonStreamBody(forward, body, opts);
+      if (repaired instanceof Response) {
+        return { ...forward, response: repaired, providerCallStarted: true };
+      }
       return {
         ...forward,
-        response: new Response(body, {
+        response: new Response(repaired, {
           status: response.status,
           statusText: response.statusText,
           headers: response.headers,
@@ -840,6 +859,99 @@ export class ProxyFallbackService {
       );
       return { ...forward, response: failureResponse, providerCallStarted: true };
     }
+  }
+
+  /**
+   * Repair a buffered Chat Completions 200 (completion-repair.ts): `<think>`
+   * to reasoning, text tool calls to `tool_calls`, double-encoded arguments,
+   * JSON out of prose. A body that is not a real answer (another model
+   * served, a gateway banner, no JSON when JSON was asked) becomes a 502 so
+   * the next route gets its turn. Returns the bytes to send, or that 502.
+   */
+  private repairNonStreamBody(
+    forward: ForwardResult,
+    body: ArrayBuffer,
+    opts: { provider: string; model: string },
+  ): ArrayBuffer | Response {
+    if (forward.wireFormat !== 'openai_chat_completions' || !isCompletionRepairEnabled()) {
+      return body;
+    }
+    if (body.byteLength === 0 || body.byteLength > COMPLETION_REPAIR_MAX_BYTES) return body;
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(new TextDecoder().decode(body));
+    } catch {
+      return body;
+    }
+    const result = repairChatCompletionBody(parsed, forward.repairHints, {
+      requested: opts.model,
+      checkIdentity: servedModelCheckApplies(opts.provider),
+    });
+    if (result.failure) {
+      this.logger.warn(
+        `Provider answer rejected: provider=${opts.provider} model=${opts.model} reason=${result.failure.kind} message=${result.failure.message}`,
+      );
+      return repairFailureResponse(result.failure);
+    }
+    if (!result.changed) return body;
+    this.logger.debug(
+      `Completion repaired: provider=${opts.provider} model=${opts.model} ${result.notes.join(',')}`,
+    );
+    return new TextEncoder().encode(JSON.stringify(parsed)).buffer as ArrayBuffer;
+  }
+
+  /**
+   * Streaming side of repairNonStreamBody: the served-model check reads the
+   * first event before the hop is committed, then the stream goes through
+   * the `<think>` and text-tool-call repair (completion-repair-stream.ts).
+   */
+  private async repairStream(
+    forward: ForwardResult,
+    opts: ForwardProviderOptions,
+  ): Promise<ForwardResult> {
+    const { response } = forward;
+    if (
+      !opts.stream ||
+      forward.wireFormat !== 'openai_chat_completions' ||
+      !response.ok ||
+      !response.body ||
+      !isCompletionRepairEnabled() ||
+      !(response.headers.get('content-type') ?? '').toLowerCase().includes('event-stream')
+    ) {
+      return forward;
+    }
+    let source: ReadableStream<Uint8Array> = response.body;
+    if (servedModelCheckApplies(opts.provider)) {
+      const peek = await peekFirstSseJson(source, {
+        timeoutMs: STREAM_IDENTITY_PEEK_MS,
+        signal: opts.signal,
+      });
+      source = peek.stream;
+      const served = typeof peek.first?.model === 'string' ? peek.first.model : undefined;
+      if (servedModelMismatch(opts.model, served)) {
+        source.cancel().catch(() => {});
+        if (forward.attempt) forward.attempt.completedAtMs = Date.now();
+        const failure = {
+          kind: 'served_model_mismatch' as const,
+          message: `Provider served "${served}" for requested model "${opts.model}"`,
+        };
+        this.logger.warn(
+          `Provider answer rejected: provider=${opts.provider} model=${opts.model} reason=${failure.kind} message=${failure.message}`,
+        );
+        return { ...forward, response: repairFailureResponse(failure), providerCallStarted: true };
+      }
+    }
+    return {
+      ...forward,
+      response: new Response(
+        source.pipeThrough(createCompletionRepairStream(forward.repairHints)),
+        {
+          status: response.status,
+          statusText: response.statusText,
+          headers: response.headers,
+        },
+      ),
+    };
   }
 
   private getActiveRateLimitCooldown(opts: ForwardProviderOptions): number | null {
@@ -1204,6 +1316,12 @@ export class ProxyFallbackService {
     const providerResource =
       authType === 'subscription' && provider.toLowerCase() === 'gemini' ? resourceUrl : undefined;
 
+    // Per-route param fit (param-fit.ts): the provider client fits the final
+    // wire body to this route's param catalog.
+    const fitSpecs = authType
+      ? await this.providerParamSpecs.getSpecs(provider, authType as AuthType, opts.model)
+      : [];
+
     const attempt = opts.startProviderAttempt?.({
       provider,
       model: opts.model,
@@ -1240,6 +1358,7 @@ export class ProxyFallbackService {
           : {}),
         clientAnthropicBeta: opts.clientAnthropicBeta,
         providerResource,
+        paramFit: { specs: fitSpecs, effortFit: opts.paramMergeContext?.effortFit },
         oauthToken:
           authType === 'subscription' &&
           !!opts.rawApiKey &&

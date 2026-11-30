@@ -70,6 +70,41 @@ describe('ProviderClient', () => {
       expect(mockFetch).toHaveBeenCalledTimes(1);
     });
 
+    it('fits the wire body to the route param catalog and records the change', async () => {
+      mockFetch.mockResolvedValue(new Response('{}', { status: 200 }));
+      const attempt = { id: 'a1' } as never as { paramAdjustments?: string[] };
+      await client.forward({
+        provider: 'openai',
+        apiKey: 'sk-test',
+        model: 'gpt-5',
+        body: {
+          model: 'gpt-5',
+          messages: [{ role: 'user', content: 'hi' }],
+          reasoning_effort: 'xhigh',
+        },
+        stream: false,
+        attempt: attempt as never,
+        paramFit: {
+          specs: [
+            {
+              provider: 'openai',
+              authType: 'api_key',
+              model: 'gpt-5',
+              path: 'reasoning_effort',
+              type: 'enum',
+              group: 'reasoning',
+              label: 'Effort',
+              description: '',
+              values: ['minimal', 'low', 'medium', 'high'],
+            },
+          ],
+        },
+      });
+      const sent = JSON.parse(mockFetch.mock.calls[0][1].body as string);
+      expect(sent.reasoning_effort).toBe('high');
+      expect(attempt.paramAdjustments).toEqual(['reasoning_effort xhigh→high']);
+    });
+
     it('builds correct URL and headers for openai', async () => {
       mockFetch.mockResolvedValue(new Response('{}', { status: 200 }));
 

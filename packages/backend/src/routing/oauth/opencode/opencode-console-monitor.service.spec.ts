@@ -13,7 +13,7 @@ jest.mock('../../../common/utils/crypto.util', () => ({
 const fetchMock = outboundFetch as jest.MockedFunction<typeof outboundFetch>;
 const T0 = 1_760_000_000_000;
 const HOUR = 3_600_000;
-const CLIENT_UA = 'opencode/latest/2.2.5/cli';
+const CLIENT_UA = 'opencode/latest/2.4.3/cli';
 
 interface Row {
   id: string;

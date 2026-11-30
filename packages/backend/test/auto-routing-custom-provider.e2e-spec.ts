@@ -99,8 +99,8 @@ describe('fresh install, custom provider only', () => {
   it('auto with an empty default tier explains what is missing (M101)', async () => {
     const res = await harness(api().post('/v1/chat/completions'))
       .send({ model: 'auto', messages: [{ role: 'user', content: 'ping' }] })
-      .expect(200);
-    const text = res.body.choices[0].message.content as string;
+      .expect(503);
+    const text = res.body.error.message as string;
     expect(text).toContain('M101');
     expect(text).toContain('"auto" uses the default tier, which has no model set.');
   });
@@ -113,8 +113,8 @@ describe('fresh install, custom provider only', () => {
     }
     const res = await harness(api().post('/v1/chat/completions'))
       .send({ model: 'auto', messages: [{ role: 'user', content: 'ping' }] })
-      .expect(200);
-    const text = res.body.choices[0].message.content as string;
+      .expect(503);
+    const text = res.body.error.message as string;
     expect(text).toContain('M101');
     expect(text).toContain('Complexity routing is off for this agent');
     expect(text).toContain('simple/standard/complex/reasoning');
@@ -164,8 +164,8 @@ describe('fresh install, custom provider only', () => {
 
     const res = await harness(api().post('/v1/chat/completions'))
       .send({ model: 'auto', messages: [{ role: 'user', content: 'hi' }] })
-      .expect(200);
-    const text = res.body.choices[0].message.content as string;
+      .expect(503);
+    const text = res.body.error.message as string;
     expect(text).toContain('M101');
     expect(text).toContain('scored as the simple tier');
     expect(text).toContain('default tier it falls back to has no model either');

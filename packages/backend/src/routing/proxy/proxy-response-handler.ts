@@ -151,7 +151,28 @@ export function buildMetaHeaders(meta: RoutingMeta): Record<string, string> {
       .map((model) => model.replace(/[^\x21-\x7e]/g, ''))
       .join(',');
   }
+  // Routes dropped up front because they lack a capability the request uses
+  // (virtual model `require` mode).
+  if (meta.capability_skipped_models?.length) {
+    headers['X-Thinker-Capability-Skipped'] = meta.capability_skipped_models
+      .map((model) => model.replace(/[^\x21-\x7e]/g, ''))
+      .join(',');
+  }
   return headers;
+}
+
+/**
+ * `X-Thinker-Params-Adjusted`: what the per-route param fit changed on the
+ * attempt that answered (`output_config.effort xhigh->high; thinking removed`).
+ * Printable ASCII only, so the arrow becomes `->`.
+ */
+export function paramsAdjustedHeader(adjustments: readonly string[] | undefined): string | null {
+  if (!adjustments?.length) return null;
+  return adjustments
+    .join('; ')
+    .replace(/\u2192/g, '->')
+    .replace(/[^\x20-\x7e]/g, '')
+    .slice(0, 1024);
 }
 
 function setHeaders(res: ExpressResponse, headers: Record<string, string>): void {

@@ -14,6 +14,10 @@ import {
   AUTH_TYPES,
   MAX_VIRTUAL_MODEL_FALLBACKS,
   OUTPUT_MODALITIES,
+  CAPABILITY_MODES,
+  EFFORT_FITS,
+  type CapabilityMode,
+  type EffortFit,
   RESPONSE_MODES,
   type AuthType,
   type OutputModality,
@@ -81,6 +85,14 @@ export class CreateVirtualModelDto {
   @IsOptional()
   @IsIn(OUTPUT_MODALITIES)
   output_modality?: OutputModality;
+
+  @IsOptional()
+  @IsIn(CAPABILITY_MODES)
+  capability_mode?: CapabilityMode;
+
+  @IsOptional()
+  @IsIn(EFFORT_FITS)
+  effort_fit?: EffortFit;
 }
 
 export class UpdateVirtualModelDto {
@@ -95,6 +107,14 @@ export class UpdateVirtualModelDto {
   @IsOptional()
   @IsIn(OUTPUT_MODALITIES)
   output_modality?: OutputModality;
+
+  @IsOptional()
+  @IsIn(CAPABILITY_MODES)
+  capability_mode?: CapabilityMode;
+
+  @IsOptional()
+  @IsIn(EFFORT_FITS)
+  effort_fit?: EffortFit;
 }
 
 export class ToggleVirtualModelDto {

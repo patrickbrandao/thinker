@@ -164,6 +164,17 @@ export default {
     streamOff: 'Responses are returned as a single payload once the model finishes generating.',
     noStreamOne: 'This model does not support streaming.',
     noStreamMany: 'These models do not support streaming.',
+    capabilityMode: 'Unsupported capability',
+    capabilityDesc:
+      'When the request uses something a model of the chain lacks (images, tools, reasoning, JSON schema).',
+    capabilityAdapt: 'Adapt the request to each model',
+    capabilityRequire: 'Skip models that lack it',
+    effortFit: 'Effort level fit',
+    effortFitDesc:
+      'When a model lacks the effort level the request asks for. Models without effort never receive one.',
+    effortNearest: 'Nearest level',
+    effortDown: 'Next lower level',
+    effortUp: 'Next higher level',
   },
   vmCard: {
     inactive: 'Inactive',

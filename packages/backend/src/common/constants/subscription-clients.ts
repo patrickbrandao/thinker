@@ -18,11 +18,11 @@
  * `OPENCODE_CLIENT_VERSION` to track the `anomalyco/opencode` release.
  */
 
-export const CODEX_CLI_VERSION = '0.166.0';
+export const CODEX_CLI_VERSION = '0.172.0';
 export const CODEX_CLI_ORIGINATOR = 'codex_cli_rs';
 export const CODEX_CLI_USER_AGENT = 'codex_cli_rs/0.0.0 (Unknown 0; unknown) unknown';
 
-export const OPENCODE_CLIENT_VERSION = '2.2.5';
+export const OPENCODE_CLIENT_VERSION = '2.4.3';
 export const OPENCODE_CLIENT_NAME = 'cli';
 export const OPENCODE_USER_AGENT = `opencode/latest/${OPENCODE_CLIENT_VERSION}/${OPENCODE_CLIENT_NAME}`;
 /** The key OpenCode sends when it has none: unlocks only the free models. */

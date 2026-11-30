@@ -1,3 +1,4 @@
+import type { EffortFit, ProviderParamSpec } from 'thinker-shared';
 import type { ProviderUrlConnection } from '../provider-urls/provider-url-scope';
 import type { EgressHop, EgressSummary, OutboundScope } from '../../common/outbound/outbound-proxy';
 import type { IncomingHttpHeaders } from 'http';
@@ -89,6 +90,8 @@ export interface ProviderAttemptRef {
   recordingCapture?: AttemptRecordingCapture;
   startRecording?: (recording: ProviderAttemptRecordingStart) => void;
   finishRecording?: (response?: RecordingResponseBody | null) => Promise<void>;
+  /** What the per-route param fit changed on the wire body: set by ProviderClient. */
+  paramAdjustments?: string[];
   /** Where this provider call went out (Proxy Servers): set by ProviderClient. */
   egress?: { summary: EgressSummary | null; hops: EgressHop[] };
   /** What the upstream says served the call (served-provider.ts). */
@@ -162,6 +165,8 @@ export interface ForwardOptions {
   oauthToken?: boolean;
   /** Persisted identity of this exact upstream call. */
   attempt?: ProviderAttemptRef;
+  /** The route's param catalog and effort fit, for the per-route param fit (param-fit.ts). */
+  paramFit?: { specs: readonly ProviderParamSpec[]; effortFit?: EffortFit };
   /** Outbound proxy scope of the connection serving this call. */
   egressScope?: OutboundScope | null;
 }

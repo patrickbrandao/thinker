@@ -81,6 +81,8 @@ export interface MessageDetailResponse {
       /** Where the attempt went out (Proxy Servers) and the chain hops. */
       egress: EgressSummary | null;
       egress_hops: EgressHop[] | null;
+      /** What the per-route param fit changed on the attempt (`effort xhigh→high`). */
+      param_adjustments: string[] | null;
     }>;
   };
 }
@@ -256,6 +258,7 @@ export class MessageDetailsService {
                 recording: recordingsByAttempt.get(attempt.id) ?? null,
                 egress: attempt.egress ?? null,
                 egress_hops: attempt.egress_hops ?? null,
+                param_adjustments: attempt.param_adjustments ?? null,
               })),
             }
           : {}),

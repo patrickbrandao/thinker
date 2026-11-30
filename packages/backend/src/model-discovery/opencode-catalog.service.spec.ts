@@ -88,6 +88,17 @@ describe('parseOpencodeCatalog', () => {
   it('returns nothing for a body without a data array', () => {
     expect(parseOpencodeCatalog({ error: 'x' })).toEqual([]);
   });
+
+  it('skips models the catalog marks deprecated', () => {
+    const model = { type: 'chat', api: { 'chat-completions': {} }, cost: { text: {} } };
+    const ids = parseOpencodeCatalog({
+      data: [
+        { ...model, id: 'live-free' },
+        { ...model, id: 'retired-free', status: 'deprecated' },
+      ],
+    }).map((e) => e.id);
+    expect(ids).toEqual(['live-free']);
+  });
 });
 
 describe('opencodeCatalogProvider', () => {
@@ -208,7 +219,7 @@ describe('OpencodeCatalogService', () => {
     expect(url).toBe(
       'https://models.opencode.ai/experimental/v2.0/api.json?type=chat,decision,image',
     );
-    expect(init?.headers).toEqual({ 'user-agent': 'opencode/latest/2.2.5/cli' });
+    expect(init?.headers).toEqual({ 'user-agent': 'opencode/latest/2.4.3/cli' });
     expect(await service.resolveFormat('opencode-go', 'opencode-go/qwen3.8-max')).toBe('anthropic');
   });
 
@@ -231,7 +242,7 @@ describe('OpencodeCatalogService', () => {
     expect(await service.list('opencode')).toBe(first);
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(fetchMock.mock.calls[1][1]?.headers).toEqual({
-      'user-agent': 'opencode/latest/2.2.5/cli',
+      'user-agent': 'opencode/latest/2.4.3/cli',
       'if-none-match': '"v1"',
     });
     // The 304 renewed the window for both providers.

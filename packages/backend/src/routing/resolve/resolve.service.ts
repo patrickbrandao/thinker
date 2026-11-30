@@ -23,6 +23,8 @@ import { scoreRequest, ScorerInput, MomentumInput, scanMessages } from '../../sc
 import { ResolveResponse, RouteParamsScope } from '../dto/resolve-response';
 import { Agent } from '../../entities/agent.entity';
 import {
+  DEFAULT_CAPABILITY_MODE,
+  DEFAULT_EFFORT_FIT,
   DEFAULT_RESPONSE_MODE,
   DEFAULT_OUTPUT_MODALITY,
   DEFAULT_TIER_SLOT,
@@ -413,6 +415,8 @@ export class ResolveService {
       reason: 'virtual-model' as const,
       virtual_model_id: match.id,
       virtual_model_name: match.name,
+      capability_mode: match.capability_mode ?? DEFAULT_CAPABILITY_MODE,
+      effort_fit: match.effort_fit ?? DEFAULT_EFFORT_FIT,
     };
     if (!effective.primaryRoute) {
       return {

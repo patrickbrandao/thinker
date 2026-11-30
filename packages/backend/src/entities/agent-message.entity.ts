@@ -211,6 +211,10 @@ export class AgentMessage {
   @Column('jsonb', { nullable: true })
   request_params!: object | null;
 
+  /** What the per-route param fit changed on this attempt (`effort xhigh→high`). */
+  @Column('jsonb', { nullable: true })
+  param_adjustments!: string[] | null;
+
   // Virtual model the request named (ADR 0004), denormalized so historical rows
   // keep the name used at the time.
   @Column('varchar', { nullable: true })

@@ -97,7 +97,7 @@ Cada pesquisador atualiza a própria linha (data da revisão, lacunas abertas e 
 | `api-nvidia` | API | NVIDIA NIM | `nvidia` | [dossiê](api/api-nvidia.md) | 2026-11-04 | 2 | pendente |
 | `api-openai` | API | OpenAI | `openai` | [dossiê](api/api-openai.md) | 2026-11-15 | 3 | doc+sonda |
 | `api-pioneer` | API | Pioneer | `pioneer` | [dossiê](api/api-pioneer.md) | 2026-11-04 | 2 | pendente |
-| `api-opencode` | API | OpenCode (API: paid and free models) | `opencode` | [dossiê](api/api-opencode.md) | 2026-11-18 | 4 | pendente |
+| `api-opencode` | API | OpenCode (API: paid and free models) | `opencode` | [dossiê](api/api-opencode.md) | 2026-11-30 | 7 | doc+sonda |
 | `api-openrouter` | API | OpenRouter | `openrouter` | [dossiê](api/api-openrouter.md) | 2026-11-18 | 6 | pendente |
 | `api-requesty` | API | Requesty | `requesty` | [dossiê](api/api-requesty.md) | 2026-11-12 | 4 | pendente |
 | `api-xai` | API | xAI | `xai` | [dossiê](api/api-xai.md) | 2026-11-04 | 3 | pendente |

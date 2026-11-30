@@ -646,7 +646,11 @@ export function applyAnthropicMessagesMutations(
   // custom tools' `input_schema` both survive unchanged.
   if (Array.isArray(body.tools)) {
     const tools = (body.tools as Array<Record<string, unknown>>).map((t) => ({ ...t }));
-    tryAddCacheControl(tools[tools.length - 1], cacheBudget);
+    // Anthropic refuses `cache_control` on a `defer_loading` tool (tool search);
+    // deferred tools sit outside the cached prefix, so mark the last loaded one.
+    let lastLoaded = tools.length - 1;
+    while (lastLoaded >= 0 && tools[lastLoaded].defer_loading === true) lastLoaded -= 1;
+    tryAddCacheControl(tools[lastLoaded], cacheBudget);
     result.tools = tools;
   }
 

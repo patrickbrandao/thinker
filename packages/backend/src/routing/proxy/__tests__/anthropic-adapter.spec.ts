@@ -2740,6 +2740,19 @@ describe('Anthropic Adapter', () => {
       expect(tools[0].cache_control).toEqual({ type: 'ephemeral' });
     });
 
+    it('skips defer_loading tools when placing the tool cache breakpoint', () => {
+      const result = applyAnthropicMessagesMutations({
+        messages: [{ role: 'user', content: 'hi' }],
+        tools: [
+          { name: 'read', input_schema: { type: 'object' } },
+          { name: 'later', input_schema: { type: 'object' }, defer_loading: true },
+        ],
+      });
+      const tools = result.tools as Array<Record<string, unknown>>;
+      expect(tools[0].cache_control).toEqual({ type: 'ephemeral' });
+      expect(tools[1]).not.toHaveProperty('cache_control');
+    });
+
     it('caps Thinker cache_control injection when Claude Code already supplies three breakpoints', () => {
       const cache = { type: 'ephemeral' };
       const inbound = {

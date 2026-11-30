@@ -13,6 +13,12 @@ import {
   DEFAULT_TIER_SLOT,
   MAX_VIRTUAL_MODEL_FALLBACKS,
   isOutputModality,
+  isCapabilityMode,
+  isEffortFit,
+  DEFAULT_CAPABILITY_MODE,
+  DEFAULT_EFFORT_FIT,
+  type CapabilityMode,
+  type EffortFit,
   isResponseMode,
   modelParamsScopeForVirtualModel,
   validateVirtualModelName,
@@ -54,12 +60,16 @@ export interface CreateVirtualModelInput {
   continue_on_default?: boolean;
   response_mode?: ResponseMode;
   output_modality?: OutputModality;
+  capability_mode?: CapabilityMode;
+  effort_fit?: EffortFit;
 }
 
 export interface UpdateVirtualModelInput {
   name?: string;
   continue_on_default?: boolean;
   output_modality?: OutputModality;
+  capability_mode?: CapabilityMode;
+  effort_fit?: EffortFit;
 }
 
 /**
@@ -140,6 +150,8 @@ export class VirtualModelService {
     const name = this.validateName(input.name);
     const responseMode = this.validateResponseMode(input.response_mode);
     const outputModality = this.validateOutputModality(input.output_modality);
+    const capabilityMode = this.validateCapabilityMode(input.capability_mode);
+    const effortFit = this.validateEffortFit(input.effort_fit);
     if (input.continue_on_default !== undefined && typeof input.continue_on_default !== 'boolean') {
       throw new BadRequestException('continue_on_default must be a boolean');
     }
@@ -184,6 +196,8 @@ export class VirtualModelService {
       continue_on_default: input.continue_on_default ?? false,
       response_mode: responseMode,
       output_modality: outputModality,
+      capability_mode: capabilityMode,
+      effort_fit: effortFit,
       created_at: now,
       updated_at: now,
     });
@@ -220,6 +234,12 @@ export class VirtualModelService {
     }
     if (patch.output_modality !== undefined) {
       row.output_modality = this.validateOutputModality(patch.output_modality);
+    }
+    if (patch.capability_mode !== undefined) {
+      row.capability_mode = this.validateCapabilityMode(patch.capability_mode);
+    }
+    if (patch.effort_fit !== undefined) {
+      row.effort_fit = this.validateEffortFit(patch.effort_fit);
     }
     return this.persist(agentId, tenantId, row);
   }
@@ -442,6 +462,8 @@ export class VirtualModelService {
       continue_on_default: row.continue_on_default,
       response_mode: row.response_mode,
       output_modality: row.output_modality,
+      capability_mode: row.capability_mode ?? DEFAULT_CAPABILITY_MODE,
+      effort_fit: row.effort_fit ?? DEFAULT_EFFORT_FIT,
       created_at: row.created_at,
       updated_at: row.updated_at,
       shadows: computeShadows(row.name, catalog),
@@ -605,6 +627,18 @@ export class VirtualModelService {
   private validateResponseMode(raw: unknown): ResponseMode {
     if (raw === undefined || raw === null) return DEFAULT_RESPONSE_MODE;
     if (!isResponseMode(raw)) throw new BadRequestException('Invalid response_mode');
+    return raw;
+  }
+
+  private validateCapabilityMode(raw: unknown): CapabilityMode {
+    if (raw === undefined || raw === null) return DEFAULT_CAPABILITY_MODE;
+    if (!isCapabilityMode(raw)) throw new BadRequestException('Invalid capability_mode');
+    return raw;
+  }
+
+  private validateEffortFit(raw: unknown): EffortFit {
+    if (raw === undefined || raw === null) return DEFAULT_EFFORT_FIT;
+    if (!isEffortFit(raw)) throw new BadRequestException('Invalid effort_fit');
     return raw;
   }
 

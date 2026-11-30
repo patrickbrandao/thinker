@@ -22,6 +22,7 @@ import {
   type ProviderUrlConnection,
 } from '../provider-urls/provider-urls';
 import { applyParamPolicy } from './param-policy';
+import { fitParamsToRoute } from './param-fit';
 import { validatePublicUrl } from '../../common/utils/url-validation';
 import { ssrfSafeFetch } from '../../common/utils/ssrf-safe-fetch';
 import {
@@ -76,6 +77,7 @@ import { toNativeResponsesRequest } from './responses-adapter';
 import { dropUnsupportedAnthropicTools } from './anthropic-messages-adapter';
 import { responsesToolNames, ResponsesToolNames } from './responses-tools';
 import { forwardKiroChat } from './kiro-adapter';
+import { repairHintsFromChatBody, type RepairHints } from './completion-repair';
 import { markProviderSent, timeProviderResponse } from './request-timeline';
 import {
   OpencodeCatalogService,
@@ -127,6 +129,8 @@ export interface ForwardResult {
    * STREAM_IDLE_TIMEOUT_MS.
    */
   streamIdleTimeoutMs?: number;
+  /** Tools and JSON mode of the Chat Completions body sent upstream (completion-repair.ts). */
+  repairHints?: RepairHints;
 }
 
 function wireFormat(endpoint: ProviderEndpoint): ProviderWireFormat | undefined {
@@ -535,6 +539,13 @@ export class ProviderClient {
         `Param policy for ${endpointKey}/${bareModel}: ${policyApplied.join(', ')}`,
       );
     }
+    if (opts.paramFit) {
+      const adjusted = fitParamsToRoute(requestBody, opts.paramFit.specs, opts.paramFit.effortFit);
+      if (adjusted.length > 0) {
+        if (opts.attempt) opts.attempt.paramAdjustments = adjusted;
+        this.logger.debug(`Param fit for ${endpointKey}/${bareModel}: ${adjusted.join('; ')}`);
+      }
+    }
     if (endpointKey === 'copilot' || endpointKey === 'copilot-responses') {
       Object.assign(headers, copilotRequestHeaders(requestBody));
     }
@@ -628,7 +639,13 @@ export class ProviderClient {
     if (affinity) {
       this.codexAffinity.capture(affinity.storeKey, qualifiedResult.response, affinity.incarnation);
     }
-    return { ...qualifiedResult, wireFormat: resolvedWireFormat };
+    return {
+      ...qualifiedResult,
+      wireFormat: resolvedWireFormat,
+      ...(endpoint.format === 'openai'
+        ? { repairHints: repairHintsFromChatBody(requestBody) }
+        : {}),
+    };
   }
 
   private async resolveEndpoint(

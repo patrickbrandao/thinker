@@ -88,6 +88,17 @@ export type { ResponseMode } from './response-mode';
 export { DEFAULT_OUTPUT_MODALITY, OUTPUT_MODALITIES, isOutputModality } from './output-modality';
 export type { OutputModality } from './output-modality';
 export {
+  CAPABILITY_MODES,
+  DEFAULT_CAPABILITY_MODE,
+  DEFAULT_EFFORT_FIT,
+  EFFORT_FITS,
+  EFFORT_SCALE,
+  fitEffortLevel,
+  isCapabilityMode,
+  isEffortFit,
+} from './param-fit';
+export type { CapabilityMode, EffortFit } from './param-fit';
+export {
   routeEquals,
   isModelRoute,
   isModelRouteArray,

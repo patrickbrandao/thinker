@@ -170,6 +170,17 @@ const ptBR: Catalog<typeof en> = {
     streamOff: 'As respostas chegam em um único payload quando o modelo termina de gerar.',
     noStreamOne: 'Este modelo não suporta streaming.',
     noStreamMany: 'Estes modelos não suportam streaming.',
+    capabilityMode: 'Capacidade não suportada',
+    capabilityDesc:
+      'Quando a requisição usa algo que um modelo da cadeia não tem (imagens, ferramentas, raciocínio, JSON schema).',
+    capabilityAdapt: 'Adaptar a requisição a cada modelo',
+    capabilityRequire: 'Pular os modelos que não têm',
+    effortFit: 'Ajuste do nível de esforço',
+    effortFitDesc:
+      'Quando um modelo não tem o nível de esforço pedido. Modelos sem esforço nunca recebem um.',
+    effortNearest: 'Nível mais próximo',
+    effortDown: 'Nível abaixo',
+    effortUp: 'Nível acima',
   },
   vmCard: {
     inactive: 'Inativo',
