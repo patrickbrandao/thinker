@@ -79,6 +79,7 @@ export const SUBSCRIPTION_PROVIDER_CONFIGS: Readonly<
     subscriptionLabel: 'ChatGPT Plus/Pro/Team',
     subscriptionAuthMode: 'popup_oauth' as const,
     knownModels: Object.freeze([
+      'gpt-6.2-astra',
       'gpt-6-astra',
       'gpt-6.1-sol',
       'gpt-6.1-terra',

@@ -80,6 +80,34 @@ describe('qualifyChatGptResponse', () => {
     await expect(response.text()).resolves.toBe(added);
   });
 
+  it('recognizes a Codex freeform custom tool call as deliverable output', async () => {
+    const added = event('response.output_item.added', {
+      output_index: 0,
+      item: { type: 'custom_tool_call', call_id: 'call_1', name: 'apply_patch', input: '' },
+    });
+
+    const response = await qualifyChatGptResponse(codexResponse(added), {
+      downstreamFormat: 'responses',
+    });
+
+    expect(response.status).toBe(200);
+    await expect(response.text()).resolves.toBe(added);
+  });
+
+  it('accepts a terminal custom tool call as usable output', async () => {
+    const completed = event('response.completed', {
+      response: {
+        output: [{ type: 'custom_tool_call', call_id: 'call_1', name: 'apply_patch', input: 'x' }],
+      },
+    });
+
+    const response = await qualifyChatGptResponse(codexResponse(completed), {
+      downstreamFormat: 'responses',
+    });
+
+    expect(response.status).toBe(200);
+  });
+
   it('turns an empty completed event into a retryable HTTP failure', async () => {
     const response = await qualifyChatGptResponse(
       codexResponse(event('response.completed', { response: { output: [] } }), {
