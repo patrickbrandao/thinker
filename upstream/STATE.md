@@ -10,7 +10,7 @@ Os cortes são timestamps ISO-8601 em UTC. A seleção usa `updated_at >= corte`
 |---|---|
 | Commits | `2598da6ebb8f78604ac6fa012f2b9108b3c8d20f` |
 | Releases | `manifest@6.30.0` |
-| Issues e PRs | `2026-11-23T12:10:13Z` |
+| Issues e PRs | `2026-11-30T12:09:40Z` |
 | Discussions | `2026-11-12T17:18:55Z` |
 | Backlog de itens abertos anteriores ao baseline | **triado** em 2026-10-12 (57 issues/PRs abertos revisados) |
 
