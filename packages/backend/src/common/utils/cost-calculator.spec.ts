@@ -111,7 +111,7 @@ describe('computeTokenCost', () => {
     expect(result).toBeCloseTo(0.0074298, 10);
   });
 
-  it('falls back to input price for cache-read tokens without cache-read pricing', () => {
+  it('estimates cache reads at a quarter of the input price without cache-read pricing', () => {
     const result = computeTokenCost({
       inputTokens: 1000,
       outputTokens: 500,
@@ -120,7 +120,21 @@ describe('computeTokenCost', () => {
       pricing,
     });
 
-    expect(result).toBeCloseTo(0.0075, 10);
+    // 600 uncached + 400 * 0.25 at $2.5/M, plus 500 output at $10/M.
+    expect(result).toBeCloseTo(600 * 0.0000025 + 400 * 0.0000025 * 0.25 + 0.005, 10);
+  });
+
+  it('estimates cache reads at a tenth of the input price for Anthropic', () => {
+    const result = computeTokenCost({
+      inputTokens: 1000,
+      outputTokens: 0,
+      cacheReadTokens: 900,
+      model: 'claude-x',
+      provider: 'anthropic',
+      pricing,
+    });
+
+    expect(result).toBeCloseTo(100 * 0.0000025 + 900 * 0.0000025 * 0.1, 10);
   });
 
   it('uses cache-write pricing for cache-creation tokens when available', () => {

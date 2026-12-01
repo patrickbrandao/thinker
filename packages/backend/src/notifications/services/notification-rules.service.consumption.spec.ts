@@ -58,7 +58,7 @@ describe('NotificationRulesService.getConsumption', () => {
     service = module.get(NotificationRulesService);
   });
 
-  it('sums input+output tokens for tokens metric', async () => {
+  it('sums input (minus cache reads) and output tokens for tokens metric', async () => {
     const qb = makeQb({ total: '12345' });
     messageRepo.createQueryBuilder.mockReturnValueOnce(qb);
 
@@ -72,7 +72,9 @@ describe('NotificationRulesService.getConsumption', () => {
 
     expect(result).toBe(12345);
     expect(qb.select).toHaveBeenCalledWith(
-      expect.stringContaining('SUM(at.input_tokens + at.output_tokens)'),
+      expect.stringContaining(
+        'GREATEST(at.input_tokens - COALESCE(at.cache_read_tokens, 0), 0) + at.output_tokens',
+      ),
       'total',
     );
   });

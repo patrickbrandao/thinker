@@ -130,7 +130,10 @@ export class NotificationRulesService {
   ): Promise<number> {
     const expr =
       metric === 'tokens'
-        ? 'COALESCE(SUM(at.input_tokens + at.output_tokens), 0)'
+        ? // Cache reads are excluded: agent traffic is mostly cache hits, which
+          // cost a fraction of fresh input, so counting them in full burned a
+          // token limit several times faster than real use. Cache writes stay.
+          'COALESCE(SUM(GREATEST(at.input_tokens - COALESCE(at.cache_read_tokens, 0), 0) + at.output_tokens), 0)'
         : 'COALESCE(SUM(at.cost_usd), 0)';
 
     const row = await this.messageRepo
