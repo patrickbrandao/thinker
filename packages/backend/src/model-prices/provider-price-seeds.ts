@@ -115,6 +115,80 @@ export const PROVIDER_PRICE_SEEDS: Readonly<Record<string, Readonly<Record<strin
   },
 };
 
+/**
+ * Input-only per-provider price seeds for decision endpoints (`/v1/systemone`,
+ * `/v1/decisions`, `/v1beta/decisions`). All values are USD per 1M input tokens
+ * with output tokens billed at $0 (`output: 0`).
+ *
+ * Kept separate from `PROVIDER_PRICE_SEEDS` so hybrid models such as OpenAI
+ * `gpt-6-luna` ($0.10/$0.50 in chat vs $0.10/$0 in Decisions) resolve exact
+ * per-endpoint pricing via `ModelPricingCacheService.getByModel(model, provider, 'decisions')`.
+ */
+export const DECISION_PRICE_SEEDS: Readonly<Record<string, Readonly<Record<string, PriceSeed>>>> = {
+  typesafe: {
+    'jev-1.14.0': { input: 0.042, output: 0 },
+    'jev-1.13.0': { input: 0.042, output: 0 },
+    'jev-latest': { input: 0.042, output: 0 },
+    'jev-preview': { input: 0.042, output: 0 },
+  },
+  openai: {
+    'gpt-6-luna': { input: 0.1, output: 0, cacheRead: 0.01, cacheWrite: 0.125 },
+  },
+  gemini: {
+    'gemini-decision-1': { input: 0.1, output: 0 },
+  },
+  fireworks: {
+    'accounts/fireworks/models/rune': { input: 0.042, output: 0 },
+  },
+  pioneer: {
+    'fastino/GLiDE': { input: 0.04, output: 0 },
+    'fastino/GLiDE-27B-RO': { input: 0.04, output: 0 },
+  },
+  qwen: {
+    'decision-model': { input: 0.042, output: 0 },
+    'decision-model-preview': { input: 0.042, output: 0 },
+  },
+  commandcode: {
+    'typesafe/jev': { input: 0.042, output: 0 },
+    'typesafe/jev-1.14.0': { input: 0.042, output: 0 },
+    'jev-1.14.0': { input: 0.042, output: 0 },
+  },
+  'ollama-cloud': {
+    'clef:27b': { input: 0.24, output: 0 },
+    'clef:cloud': { input: 0.24, output: 0 },
+  },
+  openrouter: {
+    'typesafe/jev-1.14': { input: 0.042, output: 0 },
+    'typesafe/jev-1.14.0': { input: 0.042, output: 0 },
+    'typesafe/jev-1.13': { input: 0.042, output: 0 },
+    'typesafe/jev-1.13.0': { input: 0.042, output: 0 },
+    'microsoft/decision-1': { input: 0.042, output: 0 },
+    'perplexity/pplx-decider': { input: 0.02, output: 0 },
+    'inception/mercury-decide': { input: 0.02, output: 0 },
+  },
+  opencode: {
+    'jev-1.14': { input: 0.042, output: 0 },
+    'jev-1.13': { input: 0.042, output: 0 },
+    'jev-1.13-free': { input: 0, output: 0 },
+    'gpt-6-luna-decision': { input: 0.1, output: 0 },
+    'gemini-decision-1': { input: 0.1, output: 0 },
+  },
+  'opencode-go': {
+    'jev-1.14': { input: 0.042, output: 0 },
+    'gpt-6-luna-decision': { input: 0.1, output: 0 },
+    'gemini-decision-1': { input: 0.1, output: 0 },
+  },
+  ollama: {
+    '*': { input: 0, output: 0 },
+  },
+  llamacpp: {
+    '*': { input: 0, output: 0 },
+  },
+  lmstudio: {
+    '*': { input: 0, output: 0 },
+  },
+};
+
 const PER_MILLION = 1_000_000;
 const perToken = (value: number | undefined): number | null =>
   value === undefined ? null : value / PER_MILLION;

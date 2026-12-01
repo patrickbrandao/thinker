@@ -183,6 +183,11 @@ interface OpenAIModelEntry {
   /** Non-standard, but sent by some OpenAI-compatible providers (e.g. Groq). */
   input_modalities?: unknown;
   output_modalities?: unknown;
+  /** Sent by llama.cpp (since b11361) and OpenRouter-style gateways. */
+  architecture?: {
+    input_modalities?: unknown;
+    output_modalities?: unknown;
+  };
 }
 
 interface PioneerModelEntry extends OpenAIModelEntry {
@@ -232,8 +237,10 @@ const parseOpenAI = createModelParser<OpenAIModelEntry>({
   filter: (entry) => typeof entry.id === 'string' && entry.id.length > 0,
   getId: (entry) => entry.id,
   getDisplayName: (_entry, id) => id,
-  inputModalities: (entry) => parseModalities(entry.input_modalities),
-  outputModalities: (entry) => parseModalities(entry.output_modalities),
+  inputModalities: (entry) =>
+    parseModalities(entry.input_modalities ?? entry.architecture?.input_modalities),
+  outputModalities: (entry) =>
+    parseModalities(entry.output_modalities ?? entry.architecture?.output_modalities),
 });
 
 interface BedrockInferenceProfileEntry {
@@ -355,24 +362,35 @@ function enrichPioneerModels(
   models: DiscoveredModel[],
   catalog: Map<string, PioneerBaseModelEntry>,
 ): DiscoveredModel[] {
-  // Only `decoder` base models answer chat completions (encoders, GLiDE
-  // `systemone`); models absent from the catalog (fine-tunes) stay (api-pioneer G4).
-  const chat = models.filter((model) => {
+  // Keep `decoder` (chat) and `systemone` (decisions) base models; drop encoders.
+  // Models absent from the catalog (fine-tunes) stay (api-pioneer G4).
+  const kept = models.filter((model) => {
     const base = catalog.get(model.id);
     if (!base) return true;
-    return typeof base.task_type !== 'string' || base.task_type === 'decoder';
+    return (
+      typeof base.task_type !== 'string' ||
+      base.task_type === 'decoder' ||
+      base.task_type === 'systemone'
+    );
   });
-  return chat.map((model) => {
+  return kept.map((model) => {
     const base = catalog.get(model.id);
     if (!base) return model;
+    const isDecision = base.task_type === 'systemone';
     return {
       ...model,
       displayName: base.label || model.displayName,
       contextWindow: base.context_window ?? model.contextWindow,
-      inputPricePerToken: perMillionToPerToken(base.input_price_per_million),
-      outputPricePerToken: perMillionToPerToken(base.output_price_per_million),
-      capabilityCode: base.is_chat_model !== false ? model.capabilityCode : false,
+      inputPricePerToken:
+        perMillionToPerToken(base.input_price_per_million) ?? (isDecision ? 4e-8 : null),
+      outputPricePerToken: isDecision ? 0 : perMillionToPerToken(base.output_price_per_million),
+      capabilityCode: isDecision
+        ? false
+        : base.is_chat_model !== false
+          ? model.capabilityCode
+          : false,
       ...(base.supports_image_input ? { inputModalities: ['text', 'image'] as const } : {}),
+      ...(isDecision ? { outputModalities: ['decisions'] as const } : {}),
     };
   });
 }
@@ -568,6 +586,8 @@ export function filterNonChatModels(
   const providerFilter = PROVIDER_NON_CHAT[configKey];
   const blocklist = PROVIDER_BLOCKLIST[configKey];
   return models.filter((m) => {
+    // Decision models are first-class citizens routed via /v1/systemone and /v1/decisions.
+    if (m.outputModalities?.includes('decisions')) return true;
     if (UNIVERSAL_NON_CHAT_RE.test(m.id)) return false;
     if (isRetired(configKey, m.id)) return false;
     if (providerFilter && providerFilter.test(m.id)) return false;
@@ -747,7 +767,11 @@ function parseOpenRouter(body: unknown, provider: string): DiscoveredModel[] {
         if (Number.isFinite(expiresAt) && expiresAt <= Date.now()) return false;
       }
       const output = entry.architecture?.output_modalities?.map((o) => o.toLowerCase());
-      if (output && output.length > 0 && !output.every((o) => o === 'text')) {
+      if (
+        output &&
+        output.length > 0 &&
+        !output.every((o) => o === 'text' || o === 'decisions' || o === 'decision')
+      ) {
         return false;
       }
       return true;
@@ -825,7 +849,11 @@ function parseKilo(body: unknown, provider: string): DiscoveredModel[] {
         if (Number.isFinite(expiresAt) && expiresAt <= Date.now()) return false;
       }
       const output = entry.architecture?.output_modalities?.map((o) => o.toLowerCase());
-      if (output && output.length > 0 && !output.every((o) => o === 'text')) {
+      if (
+        output &&
+        output.length > 0 &&
+        !output.every((o) => o === 'text' || o === 'decisions' || o === 'decision')
+      ) {
         return false;
       }
       return true;
@@ -854,20 +882,30 @@ function parseKilo(body: unknown, provider: string): DiscoveredModel[] {
 }
 
 interface LmStudioModelEntry extends OpenAIModelEntry {
+  key?: string;
   type?: string;
+  decision_type?: string;
+  has_vision_adapter?: boolean;
   max_context_length?: number;
   loaded_context_length?: number;
   capabilities?: string[];
 }
 
-/** LM Studio `/api/v0/models`: chat models (`llm`, `vlm`) with their windows. */
+/** LM Studio `/api/v1/models` and `/api/v0/models`: chat (`llm`, `vlm`) and `decision` models. */
 const parseLmStudio = createModelParser<LmStudioModelEntry>({
   arrayKey: 'data',
-  filter: (entry) =>
-    typeof entry.id === 'string' &&
-    entry.id.length > 0 &&
-    (entry.type === undefined || entry.type === 'llm' || entry.type === 'vlm'),
-  getId: (entry) => entry.id,
+  filter: (entry) => {
+    const id = typeof entry.id === 'string' && entry.id.length > 0 ? entry.id : entry.key;
+    return (
+      typeof id === 'string' &&
+      id.length > 0 &&
+      (entry.type === undefined ||
+        entry.type === 'llm' ||
+        entry.type === 'vlm' ||
+        entry.type === 'decision')
+    );
+  },
+  getId: (entry) => (typeof entry.id === 'string' && entry.id.length > 0 ? entry.id : entry.key!),
   getDisplayName: (_entry, id) => id,
   contextWindow: (entry) =>
     (typeof entry.loaded_context_length === 'number' && entry.loaded_context_length > 0
@@ -876,13 +914,20 @@ const parseLmStudio = createModelParser<LmStudioModelEntry>({
     (typeof entry.max_context_length === 'number' && entry.max_context_length > 0
       ? entry.max_context_length
       : undefined),
-  capabilityCode: (entry) => entry.capabilities?.includes('tool_use') === true,
+  capabilityCode: (entry) =>
+    entry.type !== 'decision' && entry.capabilities?.includes('tool_use') === true,
+  outputModalities: (entry) => (entry.type === 'decision' ? ['decisions'] : undefined),
 });
 
 interface OllamaModelEntry {
   name: string;
   details?: { family?: string; parameter_size?: string };
 }
+
+const OLLAMA_CLOUD_DECISION_PRICES: Record<string, number> = {
+  'clef:27b': 2.4e-7,
+  'clef:cloud': 2.4e-7,
+};
 
 const parseOllama = createModelParser<OllamaModelEntry>({
   arrayKey: 'models',
@@ -893,6 +938,19 @@ const parseOllama = createModelParser<OllamaModelEntry>({
   outputPricePerToken: 0,
   qualityScore: 2,
 });
+
+function parseOllamaCloud(body: unknown, provider: string): DiscoveredModel[] {
+  return parseOllama(body, provider).map((model) => {
+    const decisionPrice = OLLAMA_CLOUD_DECISION_PRICES[model.id.toLowerCase()];
+    if (decisionPrice === undefined) return model;
+    return {
+      ...model,
+      inputPricePerToken: decisionPrice,
+      outputPricePerToken: 0,
+      outputModalities: ['decisions'] as const,
+    };
+  });
+}
 
 /* ── OpenAI subscription (Codex CLI models API) ── */
 
@@ -930,6 +988,9 @@ interface CopilotTokenPriceTier {
 }
 
 interface CopilotModelEntry extends OpenAIModelEntry {
+  capabilities?: {
+    type?: unknown;
+  };
   billing?: {
     token_prices?: {
       batch_size?: unknown;
@@ -998,6 +1059,21 @@ function parseCopilot(body: unknown, provider: string): DiscoveredModel[] {
       copilotContextMax(tokenPrices?.long_context) ?? longContextThreshold,
     );
     const supportedEndpoints = getStringArray(entry.supported_endpoints);
+    const capType =
+      typeof entry.capabilities?.type === 'string' ? entry.capabilities.type.toLowerCase() : null;
+    const isDecisionByType = capType === 'decision' || capType === 'decisions';
+    const isDecisionByEndpoints =
+      supportedEndpoints !== undefined &&
+      supportedEndpoints.length > 0 &&
+      supportedEndpoints.every(
+        (ep) =>
+          ep === '/v1/systemone' ||
+          ep === '/v1/decisions' ||
+          ep === '/systemone' ||
+          ep === '/decisions',
+      );
+    const isDecision = isDecisionByType || isDecisionByEndpoints;
+    if (capType === 'embeddings' || capType === 'embedding') return [];
 
     return [
       {
@@ -1006,7 +1082,7 @@ function parseCopilot(body: unknown, provider: string): DiscoveredModel[] {
         provider,
         ...contextFields,
         inputPricePerToken: defaultPricing?.inputPricePerToken ?? 0,
-        outputPricePerToken: defaultPricing?.outputPricePerToken ?? 0,
+        outputPricePerToken: isDecision ? 0 : (defaultPricing?.outputPricePerToken ?? 0),
         ...(defaultPricing?.cacheReadPricePerToken !== undefined
           ? { cacheReadPricePerToken: defaultPricing.cacheReadPricePerToken }
           : {}),
@@ -1016,6 +1092,7 @@ function parseCopilot(body: unknown, provider: string): DiscoveredModel[] {
         ...(longContextPricing ? { longContextPricing } : {}),
         capabilityReasoning: false,
         capabilityCode: false,
+        ...(isDecision ? { outputModalities: ['decisions'] as const } : {}),
         ...(supportedEndpoints ? { supportedEndpoints } : {}),
         qualityScore: 3,
       },
@@ -1253,7 +1330,10 @@ function parseRequesty(body: unknown, provider: string): DiscoveredModel[] {
   return data.flatMap((raw): DiscoveredModel[] => {
     const entry = raw as RequestyModelEntry;
     if (typeof entry.id !== 'string' || entry.id.length === 0) return [];
-    if (entry.api !== undefined && entry.api !== 'chat') return [];
+    const apiKind = typeof entry.api === 'string' ? entry.api.toLowerCase() : undefined;
+    const isDecisionApi =
+      apiKind === 'decision' || apiKind === 'decisions' || apiKind === 'systemone';
+    if (apiKind !== undefined && apiKind !== 'chat' && !isDecisionApi) return [];
     if (entry.supports_image_generation === true) return [];
     if (typeof entry.retires === 'number' && entry.retires > 0 && entry.retires <= nowSeconds) {
       return [];
@@ -1278,7 +1358,7 @@ function parseRequesty(body: unknown, provider: string): DiscoveredModel[] {
     const cacheWritePricePerToken = nonNegativePrice(entry.caching_price);
     const inputModalities: ModelModality[] =
       entry.supports_vision === true ? ['text', 'image'] : ['text'];
-    const tools = entry.supports_tool_calling === true;
+    const tools = !isDecisionApi && entry.supports_tool_calling === true;
     return [
       {
         id: entry.id,
@@ -1286,19 +1366,110 @@ function parseRequesty(body: unknown, provider: string): DiscoveredModel[] {
         provider,
         ...contextWindowFields(entry.context_window),
         inputPricePerToken: nonNegativePrice(entry.input_price),
-        outputPricePerToken: nonNegativePrice(entry.output_price),
+        outputPricePerToken: isDecisionApi ? 0 : nonNegativePrice(entry.output_price),
         ...(cacheReadPricePerToken !== null ? { cacheReadPricePerToken } : {}),
         ...(cacheWritePricePerToken !== null ? { cacheWritePricePerToken } : {}),
         ...(longContextPricing ? { longContextPricing } : {}),
-        capabilityReasoning: entry.supports_reasoning === true,
+        capabilityReasoning: !isDecisionApi && entry.supports_reasoning === true,
         capabilityCode: tools,
-        capabilities: gatewayCapabilities(inputModalities, tools),
+        capabilities: isDecisionApi ? inputModalities : gatewayCapabilities(inputModalities, tools),
         inputModalities,
-        outputModalities: ['text'],
+        outputModalities: isDecisionApi ? ['decisions'] : ['text'],
         qualityScore: 3,
       },
     ];
   });
+}
+
+function parseRequestyDecision(body: unknown, provider: string): DiscoveredModel[] {
+  const data = (body as { data?: unknown })?.data;
+  if (!Array.isArray(data)) return [];
+  const nowSeconds = Date.now() / 1000;
+  return data.flatMap((raw): DiscoveredModel[] => {
+    const entry = raw as RequestyModelEntry;
+    if (typeof entry.id !== 'string' || entry.id.length === 0) return [];
+    const apiKind = typeof entry.api === 'string' ? entry.api.toLowerCase() : undefined;
+    if (apiKind === 'embedding' || apiKind === 'audio' || apiKind === 'image') return [];
+    if (entry.supports_image_generation === true) return [];
+    if (typeof entry.retires === 'number' && entry.retires > 0 && entry.retires <= nowSeconds) {
+      return [];
+    }
+    const inputModalities: ModelModality[] =
+      entry.supports_vision === true ? ['text', 'image'] : ['text'];
+    return [
+      {
+        id: entry.id,
+        displayName: entry.id,
+        provider,
+        ...contextWindowFields(entry.context_window),
+        inputPricePerToken: nonNegativePrice(entry.input_price),
+        outputPricePerToken: 0,
+        capabilityReasoning: false,
+        capabilityCode: false,
+        inputModalities,
+        outputModalities: ['decisions'],
+        qualityScore: 3,
+      },
+    ];
+  });
+}
+
+interface TypeSafeModelEntry {
+  name?: string;
+  description?: string;
+  release_date?: string;
+}
+
+const PINNED_TYPESAFE_MODELS: readonly { id: string; displayName: string; supportsBox: boolean }[] =
+  [
+    { id: 'jev-1.14.0', displayName: 'Jev 1.14.0', supportsBox: true },
+    { id: 'jev-1.13.0', displayName: 'Jev 1.13.0', supportsBox: false },
+    { id: 'jev-latest', displayName: 'Jev Latest', supportsBox: true },
+    { id: 'jev-preview', displayName: 'Jev Preview', supportsBox: true },
+  ];
+
+function parseTypeSafe(body: unknown, provider: string): DiscoveredModel[] {
+  const live = Array.isArray((body as { models?: unknown })?.models)
+    ? (body as { models: TypeSafeModelEntry[] }).models.filter(
+        (m): m is TypeSafeModelEntry & { name: string } =>
+          typeof m?.name === 'string' && m.name.length > 0,
+      )
+    : [];
+  const byId = new Map<string, DiscoveredModel>();
+  for (const pinned of PINNED_TYPESAFE_MODELS) {
+    byId.set(pinned.id, {
+      id: pinned.id,
+      displayName: pinned.displayName,
+      provider,
+      contextWindow: 65_536,
+      contextWindowSource: 'provider',
+      inputPricePerToken: 4.2e-8,
+      outputPricePerToken: 0,
+      capabilityReasoning: false,
+      capabilityCode: false,
+      inputModalities: ['text', 'image'],
+      outputModalities: ['decisions'],
+      qualityScore: 4,
+    });
+  }
+  for (const entry of live) {
+    if (byId.has(entry.name)) continue;
+    byId.set(entry.name, {
+      id: entry.name,
+      displayName: entry.name,
+      provider,
+      contextWindow: 65_536,
+      contextWindowSource: 'provider',
+      inputPricePerToken: 4.2e-8,
+      outputPricePerToken: 0,
+      capabilityReasoning: false,
+      capabilityCode: false,
+      inputModalities: ['text', 'image'],
+      outputModalities: ['decisions'],
+      qualityScore: 4,
+    });
+  }
+  return Array.from(byId.values());
 }
 
 /* ── Provider configs ── */
@@ -1490,9 +1661,14 @@ export const PROVIDER_CONFIGS: Record<string, FetcherConfig> = {
     parse: parseGemini,
   },
   openrouter: {
-    endpoint: 'https://openrouter.ai/api/v1/models',
+    endpoint: 'https://openrouter.ai/api/v1/models?output_modalities=all',
     buildHeaders: () => ({}),
     parse: parseOpenRouter,
+  },
+  typesafe: {
+    endpoint: 'https://api.typesafe.ai/v1/models',
+    buildHeaders: bearerHeaders,
+    parse: parseTypeSafe,
   },
   ollama: {
     endpoint: `${OLLAMA_HOST}/api/tags`,
@@ -1502,12 +1678,12 @@ export const PROVIDER_CONFIGS: Record<string, FetcherConfig> = {
   'ollama-cloud': {
     endpoint: `${OLLAMA_CLOUD_HOST}/api/tags`,
     buildHeaders: bearerHeaders,
-    parse: parseOllama,
+    parse: parseOllamaCloud,
   },
-  // LM Studio's REST `/api/v0/models` carries type, context and state, which
-  // OpenAI's `/v1/models` lacks (local-lmstudio G1); llama-server lists on `/v1/models`.
+  // LM Studio's REST `/api/v1/models` (then `/api/v0/models`) carries type (`llm`, `vlm`, `decision`),
+  // decision_type, vision adapter and context, which OpenAI's `/v1/models` lacks.
   lmstudio: {
-    endpoint: () => `${getLocalServerBaseUrl('lmstudio')}/api/v0/models`,
+    endpoint: () => `${getLocalServerBaseUrl('lmstudio')}/api/v1/models`,
     buildHeaders: buildLocalServerHeaders,
     parse: parseLmStudio,
   },
@@ -1786,6 +1962,14 @@ export class ProviderModelFetcherService {
       return this.fetchLmStudioModels(config, url, apiKey, providerId);
     }
 
+    if (configKey === 'requesty') {
+      return this.fetchRequestyModels(config, url, headers, apiKey, providerId, modelsUrl);
+    }
+
+    if (configKey === 'ollama') {
+      return this.fetchOllamaLocalModels(config, url, headers, apiKey, providerId, modelsUrl);
+    }
+
     return this.fetchModelList(url, headers, config, apiKey, providerId, configKey, modelsUrl);
   }
 
@@ -1851,20 +2035,140 @@ export class ProviderModelFetcherService {
     providerId: string,
   ): Promise<DiscoveredModel[]> {
     const headers = config.buildHeaders(apiKey);
-    const rich = await this.requestModelsJson(url, headers, apiKey, providerId);
-    // A 2xx that is not a model list (a proxy answering every path alike) is as
-    // unusable as a 404.
-    if (Array.isArray((rich as { data?: unknown } | undefined)?.data)) {
-      return filterNonChatModels(config.parse(rich, providerId), 'lmstudio');
+    const richV1 = await this.requestModelsJson(url, headers, apiKey, providerId);
+    if (Array.isArray((richV1 as { data?: unknown } | undefined)?.data)) {
+      return filterNonChatModels(config.parse(richV1, providerId), 'lmstudio');
     }
-    const openai = await this.requestModelsJson(
-      `${getLocalServerBaseUrl('lmstudio')}/v1/models`,
+    const base = getLocalServerBaseUrl('lmstudio');
+    const richV0 = await this.requestModelsJson(
+      `${base}/api/v0/models`,
       headers,
       apiKey,
       providerId,
     );
+    if (Array.isArray((richV0 as { data?: unknown } | undefined)?.data)) {
+      return filterNonChatModels(config.parse(richV0, providerId), 'lmstudio');
+    }
+    const openai = await this.requestModelsJson(`${base}/v1/models`, headers, apiKey, providerId);
     if (openai === undefined) return [];
     return filterNonChatModels(parseOpenAI(openai, providerId), 'lmstudio');
+  }
+
+  /**
+   * Requesty lists decision models inside `GET /v1/models` with `api: "chat"`.
+   * Fetching `GET /v1/models/decision` alongside it separates decision-only
+   * models (`outputModalities: ['decisions']`, `outputPricePerToken: 0`) from
+   * chat models, while preserving hybrid models like `openai/gpt-6-luna`.
+   */
+  private async fetchRequestyModels(
+    config: FetcherConfig,
+    url: string,
+    headers: Record<string, string>,
+    apiKey: string,
+    providerId: string,
+    resolved?: ResolvedProviderUrl,
+  ): Promise<DiscoveredModel[]> {
+    const decisionUrl = url.replace(/\/models(?:\?.*)?$/, '/models/decision');
+    const [chatBody, decisionBody] = await Promise.all([
+      this.requestModelsJson(url, headers, apiKey, providerId, resolved),
+      this.requestModelsJson(decisionUrl, headers, apiKey, providerId),
+    ]);
+    const chatModels = chatBody !== undefined ? config.parse(chatBody, providerId) : [];
+    const decisionModels =
+      decisionBody !== undefined && decisionBody !== chatBody
+        ? parseRequestyDecision(decisionBody, providerId)
+        : [];
+    if (decisionModels.length === 0) {
+      return filterNonChatModels(chatModels, 'requesty');
+    }
+    const decisionById = new Map(decisionModels.map((m) => [m.id, m]));
+    const HYBRID_REQUESTY_IDS = new Set(['openai/gpt-6-luna']);
+    const merged: DiscoveredModel[] = [];
+    const seen = new Set<string>();
+    for (const model of chatModels) {
+      seen.add(model.id);
+      const dec = decisionById.get(model.id);
+      if (!dec) {
+        merged.push(model);
+      } else if (HYBRID_REQUESTY_IDS.has(model.id)) {
+        merged.push({ ...model, outputModalities: ['text', 'decisions'] });
+      } else {
+        // Decision-only model that Requesty mislabelled as `api: "chat"` in /v1/models.
+        merged.push({
+          ...dec,
+          inputPricePerToken: dec.inputPricePerToken ?? model.inputPricePerToken,
+        });
+      }
+    }
+    for (const dec of decisionModels) {
+      if (!seen.has(dec.id)) merged.push(dec);
+    }
+    return filterNonChatModels(merged, 'requesty');
+  }
+
+  /**
+   * Local Ollama `/api/tags` does not distinguish decision models from chat
+   * models; probing `POST /api/show` detects `capabilities: ["decision"]` and
+   * marks them with `outputModalities: ['decisions']`.
+   */
+  private async fetchOllamaLocalModels(
+    config: FetcherConfig,
+    url: string,
+    headers: Record<string, string>,
+    apiKey: string,
+    providerId: string,
+    resolved?: ResolvedProviderUrl,
+  ): Promise<DiscoveredModel[]> {
+    const models = await this.fetchModelList(
+      url,
+      headers,
+      config,
+      apiKey,
+      providerId,
+      'ollama',
+      resolved,
+    );
+    if (models.length === 0) return models;
+    const showUrl = url.replace(/\/api\/tags(?:\?.*)?$/, '/api/show');
+    const enriched = await Promise.all(
+      models.map(async (model) => {
+        try {
+          const controller = new AbortController();
+          const timer = setTimeout(() => controller.abort(), 2_000);
+          const res = await fetchProviderUrl(
+            builtInProviderUrl(showUrl),
+            {
+              method: 'POST',
+              headers: { ...headers, 'Content-Type': 'application/json' },
+              body: JSON.stringify({ name: model.id }),
+              signal: controller.signal,
+            },
+            showUrl,
+          );
+          clearTimeout(timer);
+          if (!res.ok) return model;
+          const info = (await res.json()) as { capabilities?: unknown };
+          const caps = Array.isArray(info?.capabilities)
+            ? info.capabilities
+                .filter((c): c is string => typeof c === 'string')
+                .map((c) => c.toLowerCase())
+            : [];
+          if (caps.includes('decision') || caps.includes('decisions')) {
+            const hasChat = caps.includes('completion') || caps.includes('chat');
+            return {
+              ...model,
+              outputModalities: hasChat
+                ? (['text', 'decisions'] as const)
+                : (['decisions'] as const),
+            };
+          }
+          return model;
+        } catch {
+          return model;
+        }
+      }),
+    );
+    return enriched;
   }
 
   /**
@@ -2213,8 +2517,9 @@ function opencodeDiscoveredModel(
       ? { cacheWritePricePerToken: entry.cacheWritePricePerToken }
       : {}),
     capabilityReasoning: entry.reasoning,
-    capabilityCode: true,
+    capabilityCode: !entry.decision,
     inputModalities,
+    ...(entry.decision ? { outputModalities: ['decisions'] as const } : {}),
     qualityScore: 3,
   };
 }

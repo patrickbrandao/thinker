@@ -149,6 +149,9 @@ const INPUT_WIRE_FORMATS: Record<ProxyApiMode, ProviderWireFormat> = {
   chat_completions: 'openai_chat_completions',
   messages: 'anthropic_messages',
   responses: 'openai_responses',
+  systemone: 'typesafe_systemone',
+  decisions: 'openai_decisions',
+  evaluate: 'typesafe_systemone',
 };
 
 interface BuiltProviderRequest {

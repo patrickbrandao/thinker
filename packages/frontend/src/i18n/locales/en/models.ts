@@ -12,6 +12,7 @@ export default {
     video: 'Video',
     stream: 'Stream',
     tools: 'Tools',
+    decisions: 'Decisions',
     unknown: 'Capabilities unknown',
     textOnly: 'Text only',
     summary: 'Capabilities: {{ list }}',

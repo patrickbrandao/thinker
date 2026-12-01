@@ -14,6 +14,7 @@ const ptBR: Catalog<typeof en> = {
     video: 'Vídeo',
     stream: 'Stream',
     tools: 'Ferramentas',
+    decisions: 'Decisões',
     unknown: 'Capacidades desconhecidas',
     textOnly: 'Somente texto',
     summary: 'Capacidades: {{ list }}',

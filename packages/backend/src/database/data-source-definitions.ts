@@ -104,6 +104,7 @@ import { AddProviderAttemptRecordings1806200000000 } from './migrations/18062000
 import { KeyIpRestriction1806300000000 } from './migrations/1806300000000-KeyIpRestriction';
 import { TriggerAllowPrivateDestination1806400000000 } from './migrations/1806400000000-TriggerAllowPrivateDestination';
 import { ParamFit1806500000000 } from './migrations/1806500000000-ParamFit';
+import { SystemOneDecisionSupport1806600000000 } from './migrations/1806600000000-SystemOneDecisionSupport';
 import { InitialSchema1771464895790 } from './migrations/1771464895790-InitialSchema';
 import { HashApiKeys1771500000000 } from './migrations/1771500000000-HashApiKeys';
 import { ModelPricingImprovements1771600000000 } from './migrations/1771600000000-ModelPricingImprovements';
@@ -456,4 +457,5 @@ export const migrations = [
   KeyIpRestriction1806300000000,
   TriggerAllowPrivateDestination1806400000000,
   ParamFit1806500000000,
+  SystemOneDecisionSupport1806600000000,
 ];

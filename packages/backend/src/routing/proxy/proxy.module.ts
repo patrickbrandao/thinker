@@ -3,6 +3,8 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { AgentMessage } from '../../entities/agent-message.entity';
 import { CustomProvider } from '../../entities/custom-provider.entity';
 import { ReasoningContentCacheEntry } from '../../entities/reasoning-content-cache-entry.entity';
+import { ThinkerRequest } from '../../entities/request.entity';
+import { VirtualModel } from '../../entities/virtual-model.entity';
 import { RoutingCoreModule } from '../routing-core/routing-core.module';
 import { ModelPricesModule } from '../../model-prices/model-prices.module';
 import { ModelDiscoveryModule } from '../../model-discovery/model-discovery.module';
@@ -29,10 +31,18 @@ import { ProxyExceptionFilter } from './proxy-exception.filter';
 import { AttemptRecordingService } from './attempt-recording.service';
 import { ModelFactsService } from './model-facts.service';
 import { LiveSessionModule } from '../../live-session/live-session.module';
+import { DecisionsController } from '../decisions/decisions.controller';
+import { DecisionProxyService } from '../decisions/decision-proxy.service';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([AgentMessage, CustomProvider, ReasoningContentCacheEntry]),
+    TypeOrmModule.forFeature([
+      AgentMessage,
+      CustomProvider,
+      ReasoningContentCacheEntry,
+      ThinkerRequest,
+      VirtualModel,
+    ]),
     RoutingCoreModule,
     ModelPricesModule,
     ModelDiscoveryModule,
@@ -44,7 +54,7 @@ import { LiveSessionModule } from '../../live-session/live-session.module';
     VirtualModelsModule,
     LiveSessionModule,
   ],
-  controllers: [ProxyController],
+  controllers: [ProxyController, DecisionsController],
   providers: [
     ProxyService,
     ProxyFallbackService,
@@ -61,7 +71,8 @@ import { LiveSessionModule } from '../../live-session/live-session.module';
     ProxyExceptionFilter,
     AttemptRecordingService,
     ModelFactsService,
+    DecisionProxyService,
   ],
-  exports: [ProviderClient],
+  exports: [ProviderClient, DecisionProxyService],
 })
 export class ProxyModule {}

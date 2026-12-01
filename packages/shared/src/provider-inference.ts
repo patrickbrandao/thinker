@@ -31,6 +31,7 @@ const MODEL_PREFIX_MAP: [RegExp, string][] = [
   [/^opencode-zen\//, 'opencode'],
   [/^kiro\//, 'kiro'],
   [/^llamacpp\//, 'llamacpp'],
+  [/^(?:~?typesafe(?:-ai)?\/|^jev-)/, 'typesafe'],
   [/^[a-z][\w-]*\//, 'openrouter'],
 ];
 

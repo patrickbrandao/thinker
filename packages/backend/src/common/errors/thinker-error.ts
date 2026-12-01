@@ -19,6 +19,9 @@ export const THINKER_BLOCKED_REQUEST_REASONS = [
   'thinker_ip_rate_limited',
   'thinker_concurrency_limited',
   'thinker_invalid_request',
+  'decision_model_on_chat_route',
+  'decision_provider_unsupported',
+  'decision_emulation_required',
   // No longer raised (it was the M303 cloud-only rejection), but kept so rows
   // recorded before the single self-hosted mode still classify.
   'local_provider_unavailable',
@@ -63,6 +66,9 @@ export const THINKER_CODE_TO_REASON: Record<RecordableThinkerCode, ThinkerBlocke
   M301: 'virtual_model_unavailable',
   M302: 'model_not_available',
   M303: 'thinker_invalid_request',
+  M304: 'decision_model_on_chat_route',
+  M305: 'decision_provider_unsupported',
+  M306: 'decision_emulation_required',
   M500: 'thinker_internal_error',
 };
 
