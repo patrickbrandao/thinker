@@ -393,6 +393,7 @@ export class PlaygroundService {
         cacheReadTokens,
         cacheCreationTokens,
         model: dto.model,
+        provider: canonicalProvider,
         pricing: opencode?.pricing ?? this.pricingCache.getByModel(dto.model, dto.provider),
         isSubscription: authType === 'subscription' && !opencode?.pricing,
         // Same source order as the proxy recorder: a playground run against

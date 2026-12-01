@@ -50,6 +50,25 @@ export interface CostInput {
    * seconds of the response.
    */
   at?: Date;
+  /**
+   * Provider that served the request. Only used to estimate the cache-read
+   * rate when the pricing entry has none (see `fallbackCacheReadRatio`).
+   */
+  provider?: string | null;
+}
+
+/**
+ * Share of the input price a cache hit costs when the catalogue has no
+ * cache-read rate for the model. Billing a cache hit at the full input price
+ * overstated agent traffic, which is mostly cache reads, several times over
+ * (and tripped cost limits early). Anthropic, DeepSeek, Google and current
+ * OpenAI models bill cache hits at a tenth of the input price; most other
+ * sellers at a quarter or more, so a quarter is the cautious default.
+ */
+export function fallbackCacheReadRatio(provider: string | null | undefined): number {
+  const id = (provider ?? '').toLowerCase();
+  if (/^(anthropic|claude|deepseek|gemini|google|vertex|openai|chatgpt|azure)/.test(id)) return 0.1;
+  return 0.25;
 }
 
 /**
@@ -219,7 +238,7 @@ export function computeTokenCost(input: CostInput): number | null {
   const cacheReadPrice =
     effective.cache_read_price_per_token != null
       ? Number(effective.cache_read_price_per_token)
-      : inputPrice;
+      : inputPrice * fallbackCacheReadRatio(input.provider);
   const cacheWritePrice =
     effective.cache_write_price_per_token != null
       ? Number(effective.cache_write_price_per_token)
