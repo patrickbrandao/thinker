@@ -1,9 +1,10 @@
 import { Entity, Column, PrimaryColumn } from 'typeorm';
 import { timestampType, timestampDefault } from '../common/utils/postgres-sql';
 import type { LocalServerConfig, LocalServerType } from '../common/constants/local-servers';
+import type { CustomProviderDecisionFormat } from 'thinker-shared';
 
 /** What a local server reports a model can do (Ollama `/api/show`, LM Studio `/api/v1/models`). */
-export type LocalModelCapability = 'tools' | 'vision' | 'reasoning';
+export type LocalModelCapability = 'tools' | 'vision' | 'reasoning' | 'decision';
 
 export interface CustomProviderModel {
   model_name: string;
@@ -58,6 +59,14 @@ export class CustomProvider {
 
   @Column('varchar', { default: 'openai' })
   api_kind!: CustomProviderApiKind;
+
+  /** Optional decision API format for custom providers (vLLM, SGLang, Baseten, Laya, etc.). */
+  @Column('varchar', { nullable: true, default: null })
+  decision_api_format!: CustomProviderDecisionFormat | null;
+
+  /** Optional custom decision endpoint path override (defaults to /v1/systemone or /v1/decisions). */
+  @Column('varchar', { nullable: true, default: null })
+  decision_path!: string | null;
 
   /**
    * Set when the row is a local server (Ollama, LM Studio, llama.cpp). Such

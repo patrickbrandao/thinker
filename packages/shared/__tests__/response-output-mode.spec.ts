@@ -17,10 +17,11 @@ describe('response-mode', () => {
 });
 
 describe('output-modality', () => {
-  it('defines text as the only supported output modality today', () => {
+  it('defines text and decisions as supported output modalities', () => {
     expect(DEFAULT_OUTPUT_MODALITY).toBe('text');
-    expect(OUTPUT_MODALITIES).toEqual(['text']);
+    expect(OUTPUT_MODALITIES).toEqual(['text', 'decisions']);
     expect(isOutputModality('text')).toBe(true);
+    expect(isOutputModality('decisions')).toBe(true);
     expect(isOutputModality('image')).toBe(false);
     expect(isOutputModality(undefined)).toBe(false);
   });

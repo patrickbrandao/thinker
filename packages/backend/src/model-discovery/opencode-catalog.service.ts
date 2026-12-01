@@ -19,13 +19,16 @@ import type { PricingEntry, PricingTimeTier } from '../model-prices/model-pricin
 export type OpencodeCatalogProvider = 'opencode' | 'opencode-go';
 
 /** Wire protocol a model is served on, named after Thinker's endpoint formats. */
-export type OpencodeApiFormat = 'openai' | 'responses' | 'anthropic' | 'google';
+export type OpencodeApiFormat =
+  'openai' | 'responses' | 'anthropic' | 'google' | 'systemone' | 'decisions';
 
 export interface OpencodeCatalogEntry {
   /** Bare model id (e.g. "glm-5.3-flash"). */
   id: string;
   name: string;
   format: OpencodeApiFormat;
+  /** True when the catalog marks `type: "decision"` (System One / OpenAI Decisions). */
+  decision?: boolean;
   contextWindow: number | null;
   maxOutputTokens: number | null;
   reasoning: boolean;
@@ -84,6 +87,8 @@ const API_FORMATS: Record<string, OpencodeApiFormat> = {
   responses: 'responses',
   messages: 'anthropic',
   'generate-content': 'google',
+  systemone: 'systemone',
+  decisions: 'decisions',
 };
 
 const ISO_DAYS: Record<string, number> = {
@@ -587,7 +592,8 @@ function parseModels(models: unknown[]): OpencodeCatalogEntry[] {
   const entries: OpencodeCatalogEntry[] = [];
   for (const raw of models as RawModel[]) {
     if (typeof raw?.id !== 'string' || !raw.id) continue;
-    if (raw.type !== undefined && raw.type !== 'chat') continue;
+    const isDecision = raw.type === 'decision';
+    if (raw.type !== undefined && raw.type !== 'chat' && !isDecision) continue;
     // Retired models stay in the catalog marked deprecated; OpenCode answers
     // them with 400 "Model is unavailable" or 410, and its client hides them.
     if (raw.status === 'deprecated') continue;
@@ -598,17 +604,18 @@ function parseModels(models: unknown[]): OpencodeCatalogEntry[] {
       .find((value): value is OpencodeApiFormat => value !== undefined);
     if (!format) continue;
     const input = perToken(raw.cost?.text?.input?.price);
-    const output = perToken(raw.cost?.text?.output?.price);
+    const output = isDecision ? 0 : perToken(raw.cost?.text?.output?.price);
     const cacheRead = perToken(raw.cost?.text?.input?.cache?.read);
     const cacheWrite = perToken(raw.cost?.text?.input?.cache?.write);
     entries.push({
       id: raw.id,
       name: typeof raw.name === 'string' && raw.name ? raw.name : raw.id,
       format,
+      ...(isDecision ? { decision: true } : {}),
       contextWindow: positiveInt(raw.limit?.context),
       maxOutputTokens: positiveInt(raw.limit?.output),
-      reasoning: raw.capabilities?.reasoning?.supported === true,
-      tools: raw.capabilities?.tools?.supported !== false,
+      reasoning: !isDecision && raw.capabilities?.reasoning?.supported === true,
+      tools: !isDecision && raw.capabilities?.tools?.supported !== false,
       inputModalities: Array.isArray(raw.modalities?.input)
         ? (raw.modalities.input as unknown[]).filter((m): m is string => typeof m === 'string')
         : ['text'],
@@ -618,7 +625,7 @@ function parseModels(models: unknown[]): OpencodeCatalogEntry[] {
       cacheWritePricePerToken: cacheWrite,
       timeTiers: parseMultipliers(raw.cost?.multipliers, input, output, cacheRead, cacheWrite),
       longContext: parseOverrides(raw.cost?.text?.input, raw.cost?.text?.output),
-      free: input === 0 && output === 0,
+      free: input === 0 && (output === 0 || output === null),
     });
   }
   return entries;

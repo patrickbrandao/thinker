@@ -29,6 +29,7 @@ import {
   createProxyPreAuthMiddleware,
   skipRefusedProxyBodies,
 } from './common/middleware/body-parser-limits';
+import { createSystemOneBodyMiddleware } from './common/middleware/systemone-body.middleware';
 import { AgentKeyAuthGuard } from './otlp/guards/agent-key-auth.guard';
 import {
   applyPrivateNetworkAllow,
@@ -245,6 +246,15 @@ export async function bootstrap() {
     '/v1',
     createProxyPreAuthMiddleware((req) => agentKeyGuard.authenticate(req)),
   );
+  expressApp.use(
+    '/typesafe/v1',
+    createProxyPreAuthMiddleware((req) => agentKeyGuard.authenticate(req)),
+  );
+  // System One routes accept single-layer zstd/gzip compression, multipart/form-data
+  // with binary image parts, and chunked transfer encoding up to 32 MiB.
+  const systemOneBodyMiddleware = createSystemOneBodyMiddleware();
+  expressApp.use('/v1/systemone', systemOneBodyMiddleware);
+  expressApp.use('/typesafe/v1/systemone', systemOneBodyMiddleware);
   expressApp.use('/v1', createProxyBodyBudgetMiddleware());
   expressApp.use('/v1', skipRefusedProxyBodies(express.json({ limit: PROXY_BODY_LIMIT })));
   expressApp.use(

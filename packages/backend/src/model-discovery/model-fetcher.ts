@@ -6,7 +6,12 @@
  * DiscoveredModel objects cached in tenant_providers.cached_models.
  */
 
-import type { AuthType, ModelCapability, ModelModality } from 'thinker-shared';
+import type {
+  AuthType,
+  DecisionCapabilities,
+  ModelCapability,
+  ModelModality,
+} from 'thinker-shared';
 
 /**
  * Default context-window size assumed when a provider's API or the pricing
@@ -77,6 +82,7 @@ export interface DiscoveredModel {
   capabilities?: readonly ModelCapability[];
   inputModalities?: readonly ModelModality[];
   outputModalities?: readonly ModelModality[];
+  decisionCapabilities?: DecisionCapabilities;
   supportedEndpoints?: readonly string[];
   qualityScore: number;
   authType?: AuthType;

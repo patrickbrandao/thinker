@@ -2,6 +2,7 @@ import { Entity, Column, PrimaryColumn, Index } from 'typeorm';
 import { timestampType, timestampDefault } from '../common/utils/postgres-sql';
 import type {
   CapabilityMode,
+  DecisionEscalationPolicy,
   EffortFit,
   ModelRoute,
   OutputModality,
@@ -56,6 +57,12 @@ export class VirtualModel {
 
   @Column('varchar', { default: 'nearest' })
   effort_fit!: EffortFit;
+
+  @Column('boolean', { default: false })
+  decision_emulation_enabled!: boolean;
+
+  @Column('jsonb', { nullable: true, default: null })
+  decision_escalation_policy!: DecisionEscalationPolicy | null;
 
   @Column(timestampType(), { default: timestampDefault() })
   created_at!: string;

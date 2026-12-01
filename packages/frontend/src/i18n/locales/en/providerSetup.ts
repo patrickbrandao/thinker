@@ -356,6 +356,7 @@ export default {
       huggingface: 'Open models through Hugging Face Inference Providers',
       kilo: 'Kilo Gateway unified model access',
       requesty: 'OpenAI-compatible router with fallback and EU routing',
+      typesafe: 'System One decision models (Jev 1.14 / 1.13, calibrated probabilities)',
       llamacpp: 'OpenAI-compatible server for GGUF models on CPU / Metal / CUDA',
       lmstudio: 'Run GGUF models with a local server',
       meta: 'Muse Spark 1.2, Contributor, and 1.1',

@@ -26,7 +26,8 @@ export type ThinkingBlockLookup = (
   routeContext?: ThinkingBlockRouteContext,
 ) => ThinkingBlock[] | null;
 
-export type ProxyApiMode = 'chat_completions' | 'responses' | 'messages';
+export type ProxyApiMode =
+  'chat_completions' | 'responses' | 'messages' | 'systemone' | 'decisions' | 'evaluate';
 
 /** Lazily derive the Chat Completions view used by legacy routing or cross-protocol adapters. */
 export type ResolveChatBody = () => Promise<Record<string, unknown>>;
@@ -38,7 +39,10 @@ export type ProviderWireFormat =
   | 'anthropic_messages'
   | 'google_generate_content'
   | 'google_code_assist'
-  | 'kiro_chat';
+  | 'kiro_chat'
+  | 'typesafe_systemone'
+  | 'openai_decisions'
+  | 'gemini_decisions';
 
 export interface ProviderAttemptRecordingStart {
   requestBody: Record<string, unknown>;

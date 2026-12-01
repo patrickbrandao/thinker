@@ -364,6 +364,7 @@ const ptBR: Catalog<typeof en> = {
       huggingface: 'Modelos abertos pelos Inference Providers do Hugging Face',
       kilo: 'Acesso unificado a modelos pelo Kilo Gateway',
       requesty: 'Roteador compatível com OpenAI, com fallback e roteamento na UE',
+      typesafe: 'Modelos de decisão System One (Jev 1.14 / 1.13, probabilidades calibradas)',
       llamacpp: 'Servidor compatível com OpenAI para modelos GGUF em CPU / Metal / CUDA',
       lmstudio: 'Rode modelos GGUF com um servidor local',
       meta: 'Muse Spark 1.2, Contributor e 1.1',

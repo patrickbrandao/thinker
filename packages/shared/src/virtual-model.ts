@@ -4,6 +4,7 @@ import type { ChainRouteStatus } from './route-status';
 import type { OutputModality } from './output-modality';
 import type { ResponseMode } from './response-mode';
 import type { CapabilityMode, EffortFit } from './param-fit';
+import type { DecisionEscalationPolicy } from './decision-capabilities';
 
 /**
  * Virtual models (ADR 0004): public model names an operator creates on a
@@ -72,6 +73,10 @@ export interface VirtualModel {
   capability_mode: CapabilityMode;
   /** Which supported effort a missing level becomes (param-fit.ts). */
   effort_fit: EffortFit;
+  /** Optional opt-in LLM emulation for decision virtual models. */
+  decision_emulation_enabled?: boolean;
+  /** Optional stage-2 uncertainty escalation policy for decision virtual models. */
+  decision_escalation_policy?: DecisionEscalationPolicy | null;
   created_at: string;
   updated_at: string;
 }
@@ -123,6 +128,8 @@ export interface CreateVirtualModelRequest {
   output_modality?: OutputModality;
   capability_mode?: CapabilityMode;
   effort_fit?: EffortFit;
+  decision_emulation_enabled?: boolean;
+  decision_escalation_policy?: DecisionEscalationPolicy | null;
 }
 
 export interface UpdateVirtualModelRequest {
@@ -131,6 +138,8 @@ export interface UpdateVirtualModelRequest {
   output_modality?: OutputModality;
   capability_mode?: CapabilityMode;
   effort_fit?: EffortFit;
+  decision_emulation_enabled?: boolean;
+  decision_escalation_policy?: DecisionEscalationPolicy | null;
 }
 
 export interface ToggleVirtualModelRequest {

@@ -33,6 +33,7 @@ Legenda: **U** = unitário (Jest ou Vitest, ao lado do código ou em `packages/f
 | Responses API (Codex, n8n) | U `responses-adapter.spec.ts`, `responses-stream-tools.spec.ts`, `responses-call-ids.spec.ts`, `chatgpt-*.spec.ts`; E `codex-responses` |
 | Gemini, Bedrock, Vertex, Kiro, Copilot | U `google-adapter.spec.ts`, `bedrock-*.spec.ts`, `vertex-deployment.spec.ts`, `kiro-adapter.spec.ts`, `copilot-token.service.spec.ts` |
 | Rotas de passagem (embeddings, transcrição, `count_tokens`, `/v1/models`) | U `passthrough.spec.ts`, `proxy.controller.models.spec.ts` |
+| Modelos de decisão (System One, OpenAI Decisions, Gemini Decisions, `/v1/evaluate`) | U `routing/decisions/*.spec.ts`, `systemone-body.middleware.spec.ts`, `decision-catalog-bugs.spec.ts`, `shared/__tests__/decision-capabilities.spec.ts`; E `decisions.e2e-spec.ts`; C `decisions.test.mjs` |
 | Fallback, cooldown e reset de cota | U `proxy-fallback*.spec.ts`, `quota-reset.spec.ts`, `credential-rejection-cooldown.spec.ts`; E `proxy-fallback-auth` |
 | Política de parâmetros e reasoning | U `param-policy.spec.ts`, `reasoning-*.spec.ts`, `sanitize-model-params.spec.ts`; E `tier-model-params` |
 | Roteamento por nível, especificidade e modelos virtuais | U `tier.controller`, `specificity.controller`, `virtual-models/*.spec.ts`; E `routing-flow`, `virtual-models*.e2e-spec.ts`, `auto-routing-custom-provider` |

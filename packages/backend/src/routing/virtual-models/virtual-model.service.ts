@@ -18,6 +18,7 @@ import {
   DEFAULT_CAPABILITY_MODE,
   DEFAULT_EFFORT_FIT,
   type CapabilityMode,
+  type DecisionEscalationPolicy,
   type EffortFit,
   isResponseMode,
   modelParamsScopeForVirtualModel,
@@ -62,6 +63,8 @@ export interface CreateVirtualModelInput {
   output_modality?: OutputModality;
   capability_mode?: CapabilityMode;
   effort_fit?: EffortFit;
+  decision_emulation_enabled?: boolean;
+  decision_escalation_policy?: DecisionEscalationPolicy | null;
 }
 
 export interface UpdateVirtualModelInput {
@@ -70,6 +73,8 @@ export interface UpdateVirtualModelInput {
   output_modality?: OutputModality;
   capability_mode?: CapabilityMode;
   effort_fit?: EffortFit;
+  decision_emulation_enabled?: boolean;
+  decision_escalation_policy?: DecisionEscalationPolicy | null;
 }
 
 /**
@@ -198,6 +203,8 @@ export class VirtualModelService {
       output_modality: outputModality,
       capability_mode: capabilityMode,
       effort_fit: effortFit,
+      decision_emulation_enabled: input.decision_emulation_enabled === true,
+      decision_escalation_policy: input.decision_escalation_policy ?? null,
       created_at: now,
       updated_at: now,
     });
@@ -240,6 +247,12 @@ export class VirtualModelService {
     }
     if (patch.effort_fit !== undefined) {
       row.effort_fit = this.validateEffortFit(patch.effort_fit);
+    }
+    if (patch.decision_emulation_enabled !== undefined) {
+      row.decision_emulation_enabled = patch.decision_emulation_enabled === true;
+    }
+    if (patch.decision_escalation_policy !== undefined) {
+      row.decision_escalation_policy = patch.decision_escalation_policy;
     }
     return this.persist(agentId, tenantId, row);
   }
@@ -464,6 +477,8 @@ export class VirtualModelService {
       output_modality: row.output_modality,
       capability_mode: row.capability_mode ?? DEFAULT_CAPABILITY_MODE,
       effort_fit: row.effort_fit ?? DEFAULT_EFFORT_FIT,
+      decision_emulation_enabled: row.decision_emulation_enabled === true,
+      decision_escalation_policy: row.decision_escalation_policy ?? null,
       created_at: row.created_at,
       updated_at: row.updated_at,
       shadows: computeShadows(row.name, catalog),

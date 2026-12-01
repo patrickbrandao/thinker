@@ -93,6 +93,21 @@ export const THINKER_ERRORS = {
     template:
       '`{field}` is not supported: Thinker does not store responses. Send the full conversation in `input` and set `store: false`.',
   },
+  M304: {
+    title: 'Decision model cannot be used on chat endpoints',
+    template:
+      'Model "{model}" is a decision-only model and cannot be called on chat, responses, or messages endpoints. Use POST /v1/systemone or POST /v1/decisions instead.',
+  },
+  M305: {
+    title: 'Provider or account does not support decision endpoints',
+    template:
+      'Provider "{provider}" ({authType}) does not support native decision endpoints.{detail}',
+  },
+  M306: {
+    title: 'Chat model requires explicit opt-in for decision emulation',
+    template:
+      'Model "{model}" is a generative chat model and cannot be called on decision endpoints unless LLM emulation is explicitly enabled.',
+  },
   M500: {
     title: 'Internal server error',
     template: 'Something broke on our end. Try again in a moment.',

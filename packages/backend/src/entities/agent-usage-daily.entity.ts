@@ -27,7 +27,7 @@ export class AgentUsageDaily {
   @Column('bigint', { default: 0 })
   output_tokens!: string;
 
-  @Column('decimal', { precision: 20, scale: 8, default: 0 })
+  @Column('decimal', { precision: 22, scale: 10, default: 0 })
   cost_usd!: string;
 
   @Column(timestampType(), { nullable: true })

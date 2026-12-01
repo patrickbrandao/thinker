@@ -51,10 +51,29 @@ export function parseModalities(value: unknown): readonly ModelModality[] | unde
   const upstream = new Set(
     value
       .filter((entry): entry is string => typeof entry === 'string')
-      .map((entry) => entry.toLowerCase()),
+      .map((entry) => {
+        const lowered = entry.toLowerCase();
+        return lowered === 'decision' ? 'decisions' : lowered;
+      }),
   );
   const modalities = MODEL_MODALITIES.filter((modality) => upstream.has(modality));
   return modalities.length > 0 ? modalities : undefined;
+}
+
+/** True when a model is exclusively a decision model (cannot serve chat/text generation). */
+export function isDecisionOnlyModel(
+  model: Pick<DiscoveredModel, 'outputModalities'> | null | undefined,
+): boolean {
+  const out = model?.outputModalities;
+  return Array.isArray(out) && out.length > 0 && out.includes('decisions') && !out.includes('text');
+}
+
+/** True when a model supports the `decisions` output modality (exclusive or hybrid like gpt-6-luna). */
+export function supportsDecisionModality(
+  model: Pick<DiscoveredModel, 'outputModalities'> | null | undefined,
+): boolean {
+  const out = model?.outputModalities;
+  return Array.isArray(out) && out.includes('decisions');
 }
 
 export interface ModelModalities {

@@ -1,4 +1,4 @@
-import { PROVIDER_PRICE_SEEDS, priceSeedEntry } from './provider-price-seeds';
+import { DECISION_PRICE_SEEDS, PROVIDER_PRICE_SEEDS, priceSeedEntry } from './provider-price-seeds';
 import { Injectable, Logger, OnApplicationBootstrap, Inject, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -76,6 +76,8 @@ export interface PricingEntry {
   source?: 'models.dev' | 'openrouter' | 'custom';
 }
 
+export type PricingEndpointKind = 'chat' | 'decisions';
+
 @Injectable()
 export class ModelPricingCacheService implements OnApplicationBootstrap {
   private readonly logger = new Logger(ModelPricingCacheService.name);
@@ -92,6 +94,8 @@ export class ModelPricingCacheService implements OnApplicationBootstrap {
    * belongs to that seller and to no other.
    */
   private readonly providerScoped = new Map<string, PricingEntry>();
+  /** Decision-endpoint rates keyed by `(providerId, model)` (input-only). */
+  private readonly decisionScoped = new Map<string, PricingEntry>();
   private aliasMap = new Map<string, string>();
 
   /** Key for `providerScoped`. `::` cannot collide with the `vendor/model` keys in `cache`. */
@@ -185,6 +189,7 @@ export class ModelPricingCacheService implements OnApplicationBootstrap {
   async reload(): Promise<void> {
     this.cache.clear();
     this.providerScoped.clear();
+    this.decisionScoped.clear();
 
     // Load OpenRouter data first (broad coverage, will be overridden by models.dev)
     const orCache = this.pricingSync.getAll();
@@ -254,21 +259,64 @@ export class ModelPricingCacheService implements OnApplicationBootstrap {
    * still used rather than returning nothing — a missing cost reads as "free"
    * on every dashboard, which is a worse answer than an approximate one.
    */
-  getByModel(modelName: string, provider?: string | null): PricingEntry | undefined {
+  getByModel(
+    modelName: string,
+    provider?: string | null,
+    endpointKind?: PricingEndpointKind,
+  ): PricingEntry | undefined {
+    if (endpointKind === 'decisions') {
+      const decisionHit = this.getDecisionScoped(modelName, provider);
+      if (decisionHit) return decisionHit;
+    }
+
     if (provider) {
       const scoped = this.getProviderScoped(modelName, provider);
-      if (scoped) return scoped;
+      if (scoped) {
+        return endpointKind === 'decisions' ? { ...scoped, output_price_per_token: 0 } : scoped;
+      }
       this.logger.debug(
         `No ${provider} price for ${modelName}; falling back to the shared catalogue entry`,
       );
     }
 
     const exact = this.cache.get(modelName);
-    if (exact) return exact;
+    if (exact) {
+      return endpointKind === 'decisions' ? { ...exact, output_price_per_token: 0 } : exact;
+    }
 
     const resolved = resolveModelName(modelName, this.aliasMap);
-    if (resolved) return this.cache.get(resolved);
+    if (resolved) {
+      const hit = this.cache.get(resolved);
+      if (hit) {
+        return endpointKind === 'decisions' ? { ...hit, output_price_per_token: 0 } : hit;
+      }
+    }
 
+    return undefined;
+  }
+
+  private getDecisionScoped(modelName: string, provider?: string | null): PricingEntry | undefined {
+    const providerId = provider ? ModelPricingCacheService.resolveProviderId(provider) : undefined;
+    const bare = stripProviderPrefix(modelName);
+    const candidates = [modelName, bare, modelName.toLowerCase(), bare.toLowerCase()];
+
+    if (providerId) {
+      for (const candidate of candidates) {
+        if (!candidate) continue;
+        const hit = this.decisionScoped.get(
+          ModelPricingCacheService.scopedKey(providerId, candidate),
+        );
+        if (hit) return hit;
+      }
+      const wildcard = this.decisionScoped.get(ModelPricingCacheService.scopedKey(providerId, '*'));
+      if (wildcard) return { ...wildcard, model_name: modelName };
+    }
+
+    for (const candidate of candidates) {
+      if (!candidate) continue;
+      const hit = this.decisionScoped.get(candidate);
+      if (hit) return hit;
+    }
     return undefined;
   }
 
@@ -368,6 +416,16 @@ export class ModelPricingCacheService implements OnApplicationBootstrap {
           ModelPricingCacheService.scopedKey(providerId, modelId),
           priceSeedEntry(modelId, displayName, seed),
         );
+      }
+    }
+    for (const [providerId, models] of Object.entries(DECISION_PRICE_SEEDS)) {
+      const displayName = PROVIDER_BY_ID.get(providerId)?.displayName ?? providerId;
+      for (const [modelId, seed] of Object.entries(models)) {
+        const entry = priceSeedEntry(modelId, displayName, seed);
+        this.decisionScoped.set(ModelPricingCacheService.scopedKey(providerId, modelId), entry);
+        if (modelId !== '*' && !this.decisionScoped.has(modelId)) {
+          this.decisionScoped.set(modelId, entry);
+        }
       }
     }
   }

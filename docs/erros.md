@@ -85,6 +85,18 @@ As duas correções ficam na tela Routing do harness. O cabeçalho `X-Thinker-Vi
 
 **Estado de resposta não suportado.** A requisição da Responses API trouxe `previous_response_id`, `conversation` ou um item `item_reference`. O Thinker não guarda respostas, então não consegue resolver essas referências. Reenvie a conversa inteira em `input` com `store: false` (no Vercel AI SDK, `providerOptions: { openai: { store: false } }`).
 
+## M304
+
+**Modelo de decisão não aceito em rotas de chat.** O modelo solicitado é exclusivamente de decisão (`output_modality: 'decisions'`) e não suporta geração de texto em `/v1/chat/completions`, `/v1/responses` ou `/v1/messages`. Use `POST /v1/systemone` ou `POST /v1/decisions`.
+
+## M305
+
+**Provedor ou tipo de conta sem suporte a decisões.** A combinação `(provider, auth_type)` escolhida não oferece API nativa de decisões (ex.: assinaturas ChatGPT `sub-openai` e Code Assist `sub-gemini`, ou provedores sem endpoint de decisão) ou possui restrição contratual para emulação (`sub-byteplus`, `sub-xiaomi`).
+
+## M306
+
+**Emulação por LLM exige habilitação explícita.** O modelo solicitado é um LLM generativo de chat e não pode responder em rotas de decisão sem opt-in explícito (`decision_emulation_enabled` no modelo virtual ou cabeçalho `x-thinker-decision-emulate: true`).
+
 ## M500
 
 **Erro interno.** Algo falhou no Thinker. Tente de novo em instantes; se persistir, veja os logs do servidor.

@@ -37,6 +37,9 @@ const INBOUND_FORMAT: Record<ProxyApiMode, LiveWireFormat> = {
   messages: 'anthropic_messages',
   chat_completions: 'openai_chat_completions',
   responses: 'openai_responses',
+  systemone: 'openai_chat_completions',
+  decisions: 'openai_chat_completions',
+  evaluate: 'openai_chat_completions',
 };
 
 /**

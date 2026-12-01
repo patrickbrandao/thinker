@@ -1,6 +1,6 @@
 # ADR 0016: modelos gratuitos do OpenCode só para o próprio OpenCode
 
-- Status: aceita
+- Status: aceita (atualizada em 2026-12-01: exceção explícita para modelos de decisão gratuitos como `jev-1.13-free`, que respondem HTTP 200 sem restrição de app)
 - Data: 2026-11-30
 - Altera: [ADR 0009](0009-opencode-catalogo-proprio-e-modelos-gratuitos.md), itens 4 e 5 e o risco "Identidade de cliente"
 
@@ -14,7 +14,7 @@ O ADR 0009 apostava que, enviando os headers do cliente OpenCode (`User-Agent: o
 
 ## Decisão
 
-1. **A chave `public` só é usada em pedidos que vêm do app OpenCode**, reconhecidos pelo `User-Agent: opencode/<canal>/<versão>/<nome>` que o OpenCode envia ao Thinker (`routing/proxy/opencode-free-caller.ts`).
+1. **A chave `public` só é usada em pedidos de chat/geração que vêm do app OpenCode**, reconhecidos pelo `User-Agent: opencode/<canal>/<versão>/<nome>` que o OpenCode envia ao Thinker (`routing/proxy/opencode-free-caller.ts`). **Exceção (2026-12-01):** modelos de decisão gratuitos (`output_modality: 'decisions'`, ex.: `jev-1.13-free`) respondem HTTP 200 com a chave `public` para qualquer harness e ficam liberados nas rotas de decisão.
 2. **Nesses pedidos o Thinker envia a identidade real do chamador**: `User-Agent`, `x-opencode-client` e os headers de sessão e projeto que vieram do OpenCode substituem os sintéticos do Thinker. O corpo segue como em qualquer rota no mesmo formato: prompt de sistema e ferramentas não mudam.
 3. **Pedidos de outros harnesses pulam a rota localmente**, sem chamar o OpenCode e sem gastar a cota gratuita compartilhada: a tentativa vira 403 local ("uses the free public key, which OpenCode serves only to the OpenCode app") e a cadeia segue para a próxima rota.
 4. **O formulário da conta avisa** que a conta com `public` atende só pedidos do OpenCode e que uma chave de API libera todos os modelos para qualquer harness.

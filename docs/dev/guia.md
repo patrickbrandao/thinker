@@ -50,7 +50,7 @@ Módulos do backend (`packages/backend/src/`):
 | `database/` | Configuração do TypeORM, migrações, sincronização de preços, retenção, re-cifragem |
 | `entities/` | Entidades TypeORM |
 | `common/` | Guards, DTOs, filtros, erros (`M###`), cifragem, validação de URL/SSRF, serviços de gravação |
-| `routing/` | Provedores, tiers, resolução, proxy (`/v1/*`), fallback, OAuth de assinaturas, provedores customizados, modelos virtuais |
+| `routing/` | Provedores, tiers, resolução, proxy (`/v1/*`), decisões (`/v1/systemone`, `/typesafe/v1/*`, `/v1/decisions`, `/v1/evaluate`), fallback, OAuth de assinaturas, provedores customizados, modelos virtuais |
 | `scoring/` | Pontuação de complexidade das requisições |
 | `model-discovery/`, `model-prices/` | Descoberta de modelos por provedor e preços |
 | `analytics/` | Análises do dashboard (visão geral, tokens, custos, requisições) |

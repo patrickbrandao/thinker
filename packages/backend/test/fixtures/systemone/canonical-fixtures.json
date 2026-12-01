@@ -1,0 +1,154 @@
+{
+  "version": "0.2.0",
+  "typesafe": {
+    "noulRequest": {
+      "model": "jev-latest",
+      "state": "I was charged twice for my subscription this month. Please refund the extra charge.",
+      "questions": {
+        "billing": {
+          "type": "noul",
+          "instructions": "Is this message about billing?"
+        }
+      }
+    },
+    "choiceRequest": {
+      "model": "jev-latest",
+      "state": "I was charged twice for my subscription this month. Please refund the extra charge.",
+      "questions": {
+        "tone": {
+          "type": "choice",
+          "instructions": "What is the tone of this message?",
+          "criteria": {
+            "angry": "An upset or hostile message",
+            "calm": "A neutral or polite message",
+            "excited": "An enthusiastic or eager message"
+          }
+        }
+      }
+    },
+    "scoreRequest": {
+      "model": "jev-latest",
+      "state": "I was charged twice for my subscription this month. Please refund the extra charge.",
+      "questions": {
+        "urgency": {
+          "type": "score",
+          "instructions": "How urgent is this message?",
+          "criteria": [
+            "Can wait",
+            "Needs attention this week",
+            "Needs attention today"
+          ]
+        }
+      }
+    },
+    "combinedResponse": {
+      "model": "jev-1.13.0",
+      "answers": {
+        "department": {
+          "type": "choice",
+          "choice": "technical",
+          "confidence": 1.0,
+          "probabilities": { "technical": 1.0, "billing": 0.0, "sales": 0.0 }
+        },
+        "frustration": {
+          "type": "score",
+          "score": 0.67,
+          "confidence": 0.5,
+          "legend": {
+            "0": "Calm, just stating facts",
+            "1": "Frustrated but civil",
+            "2": "Very angry, strong language"
+          },
+          "probabilities": { "0": 0.33, "1": 0.67, "2": 0.0 }
+        },
+        "is_urgent": { "type": "noul", "noul": 0.99 }
+      },
+      "usage": { "input_tokens": 428, "output_tokens": 73 }
+    },
+    "boxResponse": {
+      "model": "jev-1.14.0",
+      "answers": {
+        "mug": {
+          "type": "box",
+          "box": { "top": 0.25, "bottom": 0.82, "left": 0.44, "right": 0.84 },
+          "confidence": 0.92
+        }
+      },
+      "usage": { "input_tokens": 290, "output_tokens": 21 }
+    },
+    "modelsResponse": {
+      "models": [
+        { "name": "jev-latest", "description": "Latest stable Jev decision model", "release_date": "2026-10-14" },
+        { "name": "jev-preview", "description": "Preview Jev decision model", "release_date": "2026-10-14" }
+      ]
+    }
+  },
+  "openaiDecisions": {
+    "request": {
+      "model": "gpt-6-luna",
+      "input": "The package arrived with a crushed corner.",
+      "questions": [
+        { "type": "predicate", "name": "damaged", "instructions": "Does the message report physical damage?" },
+        {
+          "type": "choice",
+          "name": "flag",
+          "instructions": "Select the flag",
+          "choices": [
+            { "value": true, "description": "Boolean true" },
+            { "value": "true", "description": "String true" },
+            { "value": "other", "description": "Other" }
+          ]
+        },
+        {
+          "type": "score",
+          "name": "severity",
+          "instructions": "Rate severity",
+          "levels": [
+            { "label": "low", "description": "Cosmetic only" },
+            { "label": "high", "description": "Unusable" }
+          ]
+        }
+      ]
+    },
+    "responseWithRefusal": {
+      "model": "gpt-6-luna",
+      "answers": [
+        { "type": "predicate", "name": "damaged", "probability": 0.95 },
+        { "type": "refusal", "name": "flag" }
+      ],
+      "usage": {
+        "input_tokens": 42,
+        "input_tokens_details": { "cached_tokens": 0, "cache_write_tokens": 0 },
+        "output_tokens": 0,
+        "output_tokens_details": { "reasoning_tokens": 0 },
+        "total_tokens": 42
+      }
+    }
+  },
+  "pioneer": {
+    "scoreResponse": {
+      "model": "fastino/GLiDE-27B-RO",
+      "answers": {
+        "urgency": {
+          "type": "score",
+          "score": 1,
+          "expected_level": 1.35,
+          "confidence": 0.5,
+          "legend": { "0": "Low", "1": "Medium", "2": "High" },
+          "probabilities": { "0": 0.1, "1": 0.45, "2": 0.45 }
+        }
+      },
+      "usage": { "input_tokens": 120, "output_tokens": 0 }
+    }
+  },
+  "negativeCases": {
+    "missingState": { "model": "jev-latest", "questions": { "q": { "type": "noul", "instructions": "x" } } },
+    "nullState": { "model": "jev-latest", "state": null, "questions": { "q": { "type": "noul", "instructions": "x" } } },
+    "missingQuestions": { "model": "jev-latest", "state": "hello" },
+    "emptyQuestions": { "model": "jev-latest", "state": "hello", "questions": {} },
+    "unknownQuestionType": { "model": "jev-latest", "state": "hello", "questions": { "q": { "type": "unknown", "instructions": "x" } } },
+    "noulWithoutInstructionsOrCriteria": { "model": "jev-latest", "state": "hello", "questions": { "q": { "type": "noul" } } },
+    "choiceWithoutCriteria": { "model": "jev-latest", "state": "hello", "questions": { "q": { "type": "choice" } } },
+    "scoreWithOneLevel": { "model": "jev-latest", "state": "hello", "questions": { "q": { "type": "score", "criteria": ["only"] } } }
+  }
+}
