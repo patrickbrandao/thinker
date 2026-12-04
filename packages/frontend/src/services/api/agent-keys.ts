@@ -30,7 +30,10 @@ export function listAgentKeys(agentName: string) {
   return fetchJson<{ keys: AgentKeyView[] }>(base(agentName));
 }
 
-export function createAgentKey(agentName: string, body: { name: string; expiresAt: string }) {
+export function createAgentKey(
+  agentName: string,
+  body: { name: string; expiresAt: string | null },
+) {
   return fetchMutate<{ key: AgentKeyView; apiKey: string }>(base(agentName), {
     method: 'POST',
     headers: json,

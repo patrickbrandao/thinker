@@ -265,11 +265,11 @@ export function registerAgentTools(
     {
       title: 'Create an agent key',
       description:
-        'Create an extra API key for a harness. It must expire (expiresAt ISO date-time, at most 365 days ahead). The full key is returned only once.',
+        'Create an extra API key for a harness. expiresAt is an ISO date-time at most 365 days ahead, or null for a key that never expires. The full key is returned only once.',
       inputSchema: z.object({
         agent: z.string().min(1),
         name: z.string().min(1).max(100),
-        expiresAt: z.string().min(1),
+        expiresAt: z.string().min(1).nullable(),
       }),
     },
     async ({ agent, name, expiresAt }) =>
