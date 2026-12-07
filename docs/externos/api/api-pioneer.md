@@ -4,8 +4,8 @@ categoria: api
 entidade: Pioneer
 agente: api-pioneer
 thinker_ids: [pioneer]
-revisado_em: 2026-11-04
-versao_observada: docs.fastino.ai 2026-11-04 (OpenAPI v2.0.0)
+revisado_em: 2026-12-07
+versao_observada: docs.fastino.ai 2026-12-07 (OpenAPI v2.0.0) + @fastino-ai/cli 1.0.0
 ---
 
 # Pioneer (acesso por API)
@@ -14,50 +14,55 @@ Especificação mantida pelo agente `api-pioneer` conforme [`.claude/external-re
 
 ## Resumo
 
-- **A Pioneer virou Fastino.** O host `api.pioneer.ai` foi aposentado: responde HTTP 410 `host_retired` com `moved_to` apontando para `https://api.fastino.ai`. `pioneer.ai` e `docs.pioneer.ai` não resolvem mais (DNS). A empresa é Fastino Labs (<https://fastino.ai>), painel em <https://agent.fastino.ai>, docs em <https://docs.fastino.ai>.
-- Chaves novas começam com `fast_sk_`; as `pio_sk_` estão aposentadas.
-- O path de chat não mudou: `POST /v1/chat/completions`, com `X-API-Key` (Bearer também aceito).
-- O catálogo é pequeno (14 modelos em `/v1/models`): dois Nemotron da NVIDIA, dois fine-tunes Nemotron da Fastino (decoders de chat) e encoders GLiNER/GLiGuard (não são chat). Hoje o Thinker não funciona com este provider (G1, G2).
+- **A Pioneer virou Fastino** (Fastino Labs). Host `https://api.fastino.ai`; `api.pioneer.ai` responde 410 `host_retired`. Painel em <https://agent.fastino.ai>, docs em <https://docs.fastino.ai>. Chaves `fast_sk_` (as `pio_sk_` estão aposentadas).
+- Três protocolos de chat (Chat Completions, Responses, Anthropic Messages) e o endpoint de decisões `POST /v1/systemone` (GLiDE). O Thinker usa Chat Completions para chat e `/v1/systemone` para Decisions.
+- Cobrança **pré-paga em créditos (USD)**, com auto-refill opcional e tetos de gasto diário/mensal por time ou projeto. Sem janelas de plano. Há endpoint de saldo, **não documentado**, usado pela CLI oficial, que aceita a mesma chave de inferência (`GET /v1/billing/ledger/balance`).
+- Desde 2026-12-03 existe CLI oficial (`@fastino-ai/cli`, alias `pioneer`), focada em fine-tune e cobrança; mapa em [fontes/fastino-cli.md](../fontes/fastino-cli.md).
 
 ## Fontes da verdade
 
 | Fonte | Link | Última versão vista |
 |---|---|---|
-| Docs Fastino (índice para agentes) | <https://docs.fastino.ai/llms.txt> | 2026-11-04 |
-| OpenAPI oficial | <https://docs.fastino.ai/openapi.json> | v2.0.0, 2026-11-04 |
-| Autenticação | <https://docs.fastino.ai/authentication.md> | 2026-11-04 |
-| Erros e retries | <https://docs.fastino.ai/troubleshooting/errors.md>, `.../retries.md` | 2026-11-04 |
-| Preços | <https://docs.fastino.ai/pricing.md> | 2026-11-04 |
-| Catálogo vivo (público, sem chave) | <https://api.fastino.ai/v1/models>, <https://api.fastino.ai/v1/base-models> | 2026-11-04 |
-| Site da empresa | <https://fastino.ai> | publicado 2026-10-29 |
+| Docs Fastino (índice para agentes) | <https://docs.fastino.ai/llms.txt> | 2026-12-07 |
+| OpenAPI oficial | <https://docs.fastino.ai/openapi.json> | v2.0.0, 2026-12-07 |
+| Autenticação | <https://docs.fastino.ai/authentication.md> | 2026-12-07 |
+| Erros e retries | <https://docs.fastino.ai/troubleshooting/errors.md>, <https://docs.fastino.ai/troubleshooting/retries.md> | 2026-12-07 |
+| Preços | <https://docs.fastino.ai/pricing.md> | 2026-12-07 |
+| CLI (docs) | <https://docs.fastino.ai/cli.md>, `cli/commands.md`, `cli/configuration.md`, `cli/ci.md` | 2026-12-07 |
+| CLI (código, pacote fechado) | npm `@fastino-ai/cli` + `@fastino-ai/cli-<os>-<arch>`; mapa [fontes/fastino-cli.md](../fontes/fastino-cli.md) | 1.0.0 (publicado 2026-12-03) |
+| Catálogo vivo (público, sem chave) | <https://api.fastino.ai/v1/models>, <https://api.fastino.ai/v1/base-models> | sonda 2026-12-07 |
+| Status | <https://status.fastino.ai> | responde 200 em 2026-12-07 |
+| Site da empresa | <https://fastino.ai> | 2026-10-29 |
 | Pioneer site antigo (semente) | <https://pioneer.ai> | morto (DNS não resolve) |
 
-Observação: as páginas de docs trazem um bloco "Agent instructions" dirigido a agentes; foi tratado como dado e ignorado.
+Observação: as páginas de docs e `llms.txt` trazem blocos "Agent instructions"; foram tratados como dado e ignorados.
 
 ## Contrato
 
 ### Endpoints e protocolos
 
-Base URL única: `https://api.fastino.ai` (produção). Existem `https://api-stg.fastino.ai` e `https://api-dev.fastino.ai` (citados só na mensagem de 410; não confirmado que sejam públicos). Sem regiões.
+Base URL única: `https://api.fastino.ai`. A CLI oficial conhece também `api-stg.fastino.ai` e `api-dev.fastino.ai` (staging/dev, não públicos; mapa da CLI). Sem regiões.
 
-Autenticação: `X-API-Key: <chave>` nas chamadas nativas; SDKs compatíveis com OpenAI/Anthropic enviam `Authorization: Bearer <chave>` e a mesma chave serve (docs/authentication). Chaves criadas em agent.fastino.ai > Settings > API Keys; a API pública não gerencia chaves. Formato `fast_sk_...`; `pio_sk_...` aposentado.
+Autenticação: `X-API-Key: <chave>` ou `Authorization: Bearer <chave>` (OpenAPI `securitySchemes` `ApiKeyAuth` e `BearerAuth`). Chaves criadas em agent.fastino.ai > Settings > API Keys; cada chave pertence a um time. Formato `fast_sk_...`.
 
 | Endpoint | Protocolo | Observações |
 |---|---|---|
-| `POST /v1/chat/completions` | OpenAI Chat Completions | `model` e `messages` obrigatórios; aceita `stream`, `tools`, `tool_choice`, `response_format`, `reasoning`, `temperature`, `max_tokens` etc.; extensões Fastino `schema`, `task_type`, `include_spans`, `include_confidence`, `threshold` (GLiNER) |
-| `POST /v1/responses` | OpenAI Responses | `model` obrigatório; `previous_response_id`, `prompt_cache_key`, `store` presentes no schema |
-| `POST /v1/messages` | Anthropic Messages | `anthropic-version` faz o erro vir em formato Anthropic; `thinking`, `output_config`, `cache_control` no schema |
-| `POST /v1/systemone` | nativo (GLiDE) | só `fastino/GLiDE`; não é chat |
-| `POST /v1/gliner-2` (+ `/async`, `/jobs/{id}`) | nativo (GLiNER) | extração; não é chat |
-| `GET /v1/models` | lista compat | pública, aceita chamada sem chave |
-| `GET /v1/base-models` | catálogo rico | público; filtra por inferência/treino |
+| `POST /v1/chat/completions` | OpenAI Chat Completions | `model`, `messages` obrigatórios; extensões Fastino `schema`, `task_type`, `include_spans`, `include_confidence`, `threshold`, `truncate_overflow_text`, `system` |
+| `POST /v1/responses` | OpenAI Responses | `previous_response_id`, `prompt_cache_key`, `store` no schema |
+| `POST /v1/messages` | Anthropic Messages | com `anthropic-version`, erros em formato Anthropic; `thinking`, `output_config`, `cache_control`, `speed` no schema |
+| `POST /v1/systemone` | nativo GLiDE (decisões) | `model: "fastino/GLiDE"`; não é chat |
+| `POST /v1/gliner-2` (+ `/async`, `/jobs/{id}`) | nativo GLiNER | extração; não é chat |
+| `GET /v1/model-status/{model_id}` | nativo | `state` (`ready`, `starting`, `cold`) e `retry_after_seconds`; exige chave |
+| `POST /v1/model-status/{model_id}/warm` | nativo | liga um modelo frio, `202`, não cobrado |
+| `GET /v1/models` | lista compat | pública (`security: []`) |
+| `GET /v1/base-models` | catálogo rico | pública; inclui `systemone` (GLiDE) |
 | `/v1/training/*`, `/v1/datasets*`, `/v1/inferences*` | treino, datasets, histórico | fora do escopo do gateway |
 
-Fonte: OpenAPI v2.0.0 (2026-11-04). Quais modelos aceitam cada protocolo de chat não está documentado por modelo (não confirmado); os decoders (Nemotron) são os candidatos a chat.
+Cabeçalho opcional `X-Fastino-Wait-For-Model: true` (aceita `true`/`1`/`yes`) em chat, messages, responses, systemone e gliner-2: o pedido espera até 150 s o modelo frio subir em vez de devolver 425; ignorado em stream. Recomenda read timeout acima de 170 s ([retries.md](https://docs.fastino.ai/troubleshooting/retries.md), 2026-12-07).
 
 ### Modelos
 
-`GET /v1/models` (sem chave, 2026-11-04) devolve `data[]` com `id`, `display_name`, `max_input_tokens`, `max_tokens`, `deprecated`, `capabilities{...}` e preços `input/output/cache_read/cache_write_price_per_million`, além de `object`, `created`, `owned_by`. `GET /v1/base-models` devolve `models[]` com `task_type` (`decoder`, `encoder`, `systemone`), `context_window`, `max_output_tokens`, `is_chat_model`, `supports_inference`, `supports_on_demand_inference`, `supports_image_input`, `deprecated`, `replacement_model`, `deprecation_date`, `sunset_date`.
+`GET /v1/models` (sonda sem chave, 2026-12-07) devolve `data[]` com `id`, `display_name`, `max_input_tokens`, `max_tokens`, `deprecated`, `capabilities{...}` e `input/output/cache_read/cache_write_price_per_million`. **Não lista GLiDE.** `GET /v1/base-models` devolve `models[]` com `task_type` (`decoder`, `encoder`, `systemone`), `context_window`, `max_output_tokens`, `supports_inference`, `supports_on_demand_inference`, `supports_image_input`, `supports_zdr`, `tier`, `deprecated`, `replacement_model`, `deprecation_date`, `sunset_date` e benchmarks.
 
 | id | task_type | contexto | saída máx | US$/1M in / out |
 |---|---|---|---|---|
@@ -65,96 +70,149 @@ Fonte: OpenAPI v2.0.0 (2026-11-04). Quais modelos aceitam cada protocolo de chat
 | `nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-BF16` | decoder | 65536 | 4096 | 0,07 / 0,20 (cache leitura 0,035) |
 | `fastino/Fastino-Nemotron-3.5-Lightning-Finance` | decoder | 8192 | 4096 | 0,50 / 0,50 |
 | `fastino/Fastino-Nemotron-3.5-Lightning-Healthcare` | decoder | 8192 | 4096 | 0,50 / 0,50 |
-| `fastino/GLiDE` | systemone | 65536 | n/d | 0,04 / 0 (só em `/base-models`) |
-| `fastino/gliner2-*`, `fastino/gliner2.5-*`, `fastino/GLiNER-2.5-Decide`, `fastino/gliguard-*`, `fastino/gliner2-privacy-filter-PII-multi` | encoder | 2048 a 8192 | n/d | 0,03 a 0,15 |
+| `fastino/GLiDE` | systemone | 196608 | n/d | 0,04 / 0 (`supports_inference: true`, imagem sim) |
+| `fastino/GLiDE-27B-RO` | systemone | 196608 | n/d | 0,04 / 0 (`supports_inference: true`) |
+| `fastino/GLiDE-27B`, `-9B`, `-2B`, `-0.8B`, `-0.4B` | systemone | 7999 a 65536 | n/d | só treino (`supports_inference: false`); fine-tunes de 2B/0.8B custam 0,02/0,01 |
+| `fastino/gliner2*`, `fastino/gliner2.5-*`, `fastino/GLiNER-2.5-Decide`, `fastino/gliguard-*`, `fastino/gliner2-privacy-filter-PII-multi` | encoder | 2048 a 8192 | n/d | 0,03 a 0,15 |
 
-- Todos `deprecated: false`; nenhuma aposentadoria anunciada na data da revisão.
-- `/base-models` marca `is_chat_model: true` até para encoders; portanto esse campo não separa chat de não-chat, use `task_type` (não confirmado se é a intenção da Fastino).
-- Modelos fine-tuned do usuário (via treino) são servidos por deploy próprio e retornam 409 enquanto não estão provisionados (docs/errors); aparecer ou não em `/v1/models` com chave é não confirmado.
+- Nenhum modelo `deprecated`; nenhuma aposentadoria anunciada (2026-12-07).
+- Fine-tunes do usuário saem por deploy próprio e retornam 409 enquanto provisionam; se aparecem em `/v1/models` com chave é não confirmado.
 
 ### Capacidades
 
-- Em `/v1/models` todos os modelos trazem `capabilities.*.supported: false` (inclusive `image_input` do "Super-VL" e `thinking`); os flags não parecem refletir a realidade (não confirmado). O "VL" sugere visão, `supports_image_input` é `false` em `/base-models`.
-- O schema aceita `tools`/`tool_choice`/`response_format`/`reasoning`, mas não há doc dizendo quais modelos honram (não confirmado).
-- Prompt caching: preços de cache leitura/escrita aparecem no catálogo; semântica de ativação não documentada (não confirmado).
+- Em `/v1/models` todos os `capabilities.*.supported` vêm `false` (inclusive `image_input` do Super-VL e `thinking`); não refletem a realidade (não confirmado). Em `/base-models`, `supports_image_input` é `false` para os decoders e `true` para `fastino/GLiDE`.
+- O schema de chat aceita `tools`/`tool_choice`/`response_format`/`reasoning` e a mensagem tem `reasoning_content`; quais modelos honram não está documentado (não confirmado).
+- Prompt caching: preços de cache no catálogo e `prompt_tokens_details.cached_tokens`/`cache_write_tokens` no uso; regra de ativação não documentada.
 
 ### Streaming e uso
 
-`stream: true` suportado nos três protocolos de chat. Respostas de sucesso trazem os headers `X-Fastino-Served-Model` (modelo canônico que atendeu) e `X-Fastino-Data-Retention` (`zero`, `not-stored` ou `stored`); ausentes em erros e em streams que falham antes do despacho. Campos de `usage` (cached/reasoning) não estão detalhados na doc (não confirmado). `store: false` desliga o histórico de inferência.
+`stream: true` nos três protocolos. Respostas de sucesso trazem `X-Fastino-Served-Model` e `X-Fastino-Data-Retention` (`zero`, `not-stored`, `stored`). `store: false` desliga o histórico de inferência. Uso de chat: `prompt_tokens` **inclui** cache leitura e escrita; o detalhamento vem em `prompt_tokens_details{cached_tokens, cache_write_tokens}` (OpenAPI `ChatCompletionUsage`). Uso Anthropic: `input_tokens`, `output_tokens`, `cache_creation_input_tokens`, `cache_read_input_tokens`, `thinking_tokens`, `speed`, `service_tier`.
 
 ### Preços
 
-Fonte: <https://docs.fastino.ai/pricing.md> (2026-11-04), US$ por 1M tokens; coincide com os valores de `/v1/models` na tabela acima. Treino cobra por GPU-minuto (config jobs) ou por token (interativo), fora do escopo. Há créditos pré-pagos, teto de gasto diário/mensal e overage por plano; tiers gratuitos não estão documentados na parte lida (não confirmado).
+Fonte: <https://docs.fastino.ai/pricing.md> (2026-12-07), US$ por 1M tokens; coincide com `/v1/models`. GLiDE cobra só entrada (`usage.output_tokens` vem preenchido mas a US$ 0). Treino: config jobs por GPU-minuto (US$ 0,07 A100, US$ 0,13 H100), interativo por token; armazenamento de checkpoint US$ 0,05/GB-mês. Fora do escopo do gateway.
 
 ### Limites e erros
 
-Envelope padrão `{"error":{"message","type","param","code"}}`; validação (422) acrescenta `error.errors[]`.
+Envelope padrão `{"error":{"message","type","param","code"}}`; validação (422) acrescenta `error.errors[]`. Cobrança (402 e alguns 403) usa `{code, message, resolution_url}` sem envelope. 500 usa `{error, message}`.
 
 | Status | Significado | Retentar? |
 |---|---|---|
-| 401 | chave ausente, malformada, expirada ou revogada (inclui `pio_sk_` aposentada) | não |
-| 402 | sem créditos: `out_of_credits`, `funding_required`, `spend_limit_reached`, `billing_required` (corpo `{code,message,resolution_url}`) | não |
-| 403 | `credit_ceiling_reached` ou `card_required` (mesmo formato do 402) | não |
+| 401 | chave ausente/inválida/revogada ou conta bloqueada; sem chave: `code: "invalid_credentials"` | não |
+| 402 | sem crédito: `out_of_credits`, `funding_required`, `spend_limit_reached` (teto diário/mensal), `billing_required` | não |
+| 403 | `credit_ceiling_reached` (teto mensal de overage do plano) ou `card_required` | não |
 | 404 | modelo/recurso inexistente | não |
-| 409 | modelo existe mas não está servível (só treino, ou deploy ainda provisionando) | depois do provisionamento |
+| 409 | modelo existe mas não está servível | após provisionar |
 | 410 | host aposentado (`host_retired`, `moved_to`) | não, trocar URL |
-| 413 | corpo grande demais | não |
-| 422 | validação | não |
-| 425 | modelo aquecendo (`code: model_warming`, `Retry-After`) | sim |
-| 429 | rate limit (`Retry-After`, `X-RateLimit-Scope`, `X-RateLimit-Code`; corpo com `code`, `scope`, `detail`) | sim |
-| 451 | modelo indisponível por restrição de exportação/sanções | não |
-| 500 / 503 | erro do servidor / indisponível | 503 sim, com backoff |
-| 529 | só em `/v1/messages` (Anthropic-compat), sobrecarga | sim, manual |
+| 413 / 422 | corpo grande / validação | não |
+| 425 | modelo aquecendo: `code: "model_warming"`, `Retry-After` (segundos; 30 se ausente), `x-should-retry: true` (OpenAI) ou `false` (Anthropic) | sim |
+| 429 | rate limit: `Retry-After`, `X-RateLimit-Scope`, `X-RateLimit-Code`; corpo com `code`, `scope`, `detail` | sim |
+| 451 | restrição de exportação/sanções | não |
+| 500 / 503 | erro / dependência indisponível | 503 sim, com backoff |
+| 529 | só `/v1/messages`, sobrecarga | sim, manual |
 
-Cold start: a doc recomenda read timeout de pelo menos 300 s para modelos ociosos. Limites numéricos de rate limit não estão documentados (não confirmado).
+Valores numéricos de rate limit não são publicados.
+
+### Cotas, créditos e saldo
+
+**Modelo de cobrança.** Pré-pago em créditos (USD) por time. Sem plano com janelas nem tier gratuito publicado ("included credits" aparecem só na descrição do 402). Controles do time: auto-refill (`overage_enabled`, recarga "adds"/"tops up to" quando o saldo cai abaixo de um limiar), teto mensal de auto-refill do plano (`credit_ceiling_reached` em 403) e tetos de gasto `daily`/`monthly` por time ou projeto (`spend_limit_reached` em 402). Fontes: [errors.md](https://docs.fastino.ai/troubleshooting/errors.md), [cli/commands.md](https://docs.fastino.ai/cli/commands.md) (2026-12-07), CLI 1.0.0.
+
+**Endpoints de consulta** (todos **não documentados** no OpenAPI; vistos na CLI oficial `@fastino-ai/cli@1.0.0`, âncoras em [fontes/fastino-cli.md](../fontes/fastino-cli.md); a CLI manda `X-API-Key` com a mesma chave `fast_sk_` de inferência; nenhum foi chamado ao vivo):
+
+| Método e URL | Auth | Resposta (campos lidos pela CLI) | Âncora |
+|---|---|---|---|
+| `GET /v1/teams` | chave | `teams[0].{id, name, current_user_role}`, `app_url` | `async function xd(` |
+| `GET /v1/billing/ledger/balance` | chave, sem permissão extra | `total` em **USD** (número; CLI formata `$x.xx`) | `async function Mc(` |
+| `GET /v1/billing/team/{team_id}/usage` | chave | `team_name`, `total_usage` e `members[].{total_credits, request_count, email}` em **centavos**; mês corrente em UTC | `async function m9(`, `function BI(` |
+| `GET /v1/billing/team/{team_id}/spend-limits` (e `/projects/{id}/spend-limits`) | chave | `configured`, `cap_usd`, `window_kind` (`daily`/`monthly`) | `function Jc(` |
+| `GET /v1/billing/team/{team_id}/overage-settings` | permissão `MANAGE_BILLING` | `overage_enabled`, `topup_mode`, `topup_amount`, `charge_threshold`, `max_monthly_spend`, `effective_monthly_cap`, `current_month_charged` (centavos) | `function W8(`, `function O9(` |
+| `GET /v1/billing/team/{team_id}/full-status` | permissão `MANAGE_BILLING` | `payment_methods[]` (cartão) | `function P9(` |
+
+A CLI não consulta nada disso em intervalo; lê sob demanda (`fastino billing status`, `fastino spend`). A doc pública só documenta custo de treino (`GET /v1/training/jobs/{id}/billing`, `GET /v1/training/usage` para armazenamento). Chamadas de leitura não aparecem como cobradas (não confirmado).
+
+**Cabeçalhos da inferência.** Nenhum cabeçalho de saldo ou cota em resposta de sucesso documentado. Só em erro: `Retry-After` (425, 429), `X-RateLimit-Scope` e `X-RateLimit-Code` (429), `x-should-retry` (425). A sonda 401 sem chave não trouxe nenhum `x-ratelimit-*`. Se esses cabeçalhos vêm no stream é não confirmado.
+
+**Erros de cota/saldo.** Saldo zerado ou teto atingido: 402 (`out_of_credits`, `funding_required`, `spend_limit_reached`, `billing_required`) e 403 (`credit_ceiling_reached`, `card_required`), corpo `{code, message, resolution_url}`, sem horário de reset (o teto `spend_limit_reached` reseta na virada do dia/mês da janela, fuso não documentado). Rate limit comum: 429 com `Retry-After`. Cold start: 425 (não é cota).
+
+**Terceiros.** Nenhuma ferramenta pública lê o saldo da Fastino (busca web 2026-12-07 sem resultado).
+
+**Recomendação para o Thinker.**
+- Monitorável: saldo em USD por `GET /v1/billing/ledger/balance` e gasto do mês por `GET /v1/teams` + `GET /v1/billing/team/{id}/usage`, com a chave já guardada; tetos diário/mensal por `/spend-limits`. Consulta sob demanda (abrir painel) ou polling lento (≥ 5 min); é tráfego para o provider configurado, compatível com no-phone-home.
+- Passivo: tratar 402 e os dois códigos de 403 como "saldo esgotado" (cooldown longo) e 429 como rate limit com `Retry-After`.
+- Riscos: endpoints fora do OpenAPI (a doc diz para não inferir rotas não documentadas), podem mudar sem aviso; chave de papel `viewer` pode receber 403 nos endpoints de time; a CLI envia `X-Fastino-Client*` e o servidor pode bloquear clientes (`cli_disabled`), o Thinker não deve imitar a CLI.
+
+**O que o Thinker já faz.** 402 de qualquer provider esfria a rota por 1 h (`proxy-fallback.service.ts:1069-1080`, `QUOTA_COOLDOWN_DEFAULT_MS` linha 213); 429 esfria pelo `Retry-After` (até 5 min, linhas 205-206, 1095-1101). `parseQuotaSignal` (`quota-reset.ts:23-24,117-134`) não reconhece nenhum código da Fastino, então o 403 `credit_ceiling_reached`/`card_required` não esfria (G7). Nenhuma leitura de saldo nem painel de saldo para a Fastino.
 
 ### Formato na rede
 
-Pendente: estrutura de pedido e resposta ainda não pesquisada (regras em [`.claude/external-research.md`](../../../.claude/external-research.md#wire-format)). Até a revisão, use a seção canônica do protocolo base listada no [índice](../README.md#formato-na-rede) e trate qualquer diferença desta entidade como não verificada.
+Superfície usada pelo Thinker para chat: `POST /v1/chat/completions`. Base: [OpenAI Chat Completions](api-openai.md#formato-na-rede). As superfícies `/v1/responses` e `/v1/messages` não são usadas pelo Thinker; diferenças não pesquisadas.
+
+#### POST /v1/chat/completions (diferenças em relação a OpenAI Chat Completions)
+
+| Item | Formato | Fonte | Ao vivo |
+|---|---|---|---|
+| Pedido | Campos extras Fastino: `schema`, `task_type`, `include_spans`, `include_confidence`, `threshold`, `truncate_overflow_text` (GLiNER), `system` no topo, `store`, `reasoning`, `metadata`, `extra_body`/`extra_headers`; cabeçalho `X-Fastino-Wait-For-Model` | openapi docs.fastino.ai/openapi.json v2.0.0 (2026-12-07) | não verificado em produção |
+| Resposta | `choices[].message` com `reasoning_content` opcional além de `content`/`tool_calls`; extensão `x_fastino{inference_id, default_schema_applied, truncated}`; cabeçalhos `X-Fastino-Served-Model`, `X-Fastino-Data-Retention` | openapi v2.0.0; doc errors.md | não verificado em produção |
+| Uso | `prompt_tokens` inclui cache; `prompt_tokens_details{cached_tokens, cache_write_tokens}` (não `cache_creation_*`) | openapi v2.0.0 `ChatCompletionUsage` | não verificado em produção |
+| Stream | `data:`-only SSE, termina em `data: [DONE]`; `x_fastino` vem num chunk de metadados próprio depois do chunk com `finish_reason` e antes do chunk de uso | openapi v2.0.0 (descrição do `text/event-stream`) | não verificado em produção |
+| Ferramentas | Sem diferenças documentadas; suporte por modelo não documentado | openapi v2.0.0 | não verificado em produção |
+| Raciocínio | `reasoning_content` (string) na mensagem; campo `reasoning` no pedido | openapi v2.0.0 | não verificado em produção |
+| Erro | Envelope OpenAI; cobrança em `{code, message, resolution_url}` (402/403); 429 com `code`, `scope`, `detail` no topo; 500 com `{error, message}`; sem chave: 401 `{"error":{"message":"Authentication required","type":"authentication_error","param":null,"code":"invalid_credentials"}}` com `x-request-id`, `server: Fastino`, atrás de CloudFront | doc errors.md (2026-12-07) | sonda 2026-12-07 (POST sem chave, `max_tokens: 1`: 401 com esse corpo; sem `x-ratelimit-*`) |
+
+#### POST /v1/systemone (GLiDE, nativo)
+
+Usada pelo Thinker em Decisions. Estrutura no codec do Thinker (`routing/decisions/decision-dialects/systemone.codec.ts`) e na doc [inference/systemone.md](https://docs.fastino.ai/inference/systemone.md); não pesquisada em detalhe nesta revisão. Uso `SystemOneUsage{input_tokens, output_tokens}` (openapi v2.0.0); até 4 imagens `image_url` por pedido (doc errors.md). Ao vivo: não verificado em produção.
 
 ## Como o Thinker implementa hoje
 
-Estado conferido no código em 2026-11-04 (worktree `onda3`):
+Estado conferido no código em 2026-12-07 (`main`, após `b357e722`):
 
-- Base URL `https://api.pioneer.ai` (`provider-endpoints.ts:202`), endpoint `pioneer` em `provider-endpoints.ts:330-336`: formato `openai`, path `/v1/chat/completions` (`openaiPath`, linha 96), headers `X-API-Key` + `Content-Type` (`pioneerHeaders`, linhas 91-94), `openaiStreamUsage`.
-- O id do modelo é enviado inteiro, sem remover prefixo de vendor (`provider-client.ts:340-361`), correto porque os ids têm barra (`nvidia/...`, `fastino/...`).
-- Descoberta (`provider-model-fetcher.service.ts`): `GET https://api.pioneer.ai/v1/models` com `X-API-Key` (linhas 71, 508-510, 1334-1366), enriquece com `GET https://api.pioneer.ai/base-models` sem chave (linhas 72, 302-330, 1368+) usando `label`, `context_window`, `input/output_price_per_million`, `is_chat_model`, `supports_image_input`. Timeout 5 s (`FETCH_TIMEOUT_MS`, linha 54). Falha em `/v1/models` devolve lista vazia.
-- Filtro de não-chat para pioneer: `/(?:gliner|gliguard|privacy-filter|^fastino\/)/i` (linha 466).
-- Chave: `keyPrefix 'pio_sk_'`, `minKeyLength 20`, placeholder `pio_sk_...` (`packages/shared/src/providers.ts:419-429`); teste em `packages/frontend/tests/services/providers.test.ts:142-157,618-627`.
-- Roteamento por prefixo `pioneer/` (`provider-inference.ts:24`); provider "capability-only" sincronizado com models.dev (`models-dev-sync.service.ts:64`, `model-capabilities.ts:148`, `model-discovery.service.ts:807`).
-- UI: URL da chave `https://pioneer.ai` (`provider-api-key-urls.ts:22`), ícone `pioneer.svg` e detecção por URL `pioneer.ai` (`ProviderIcon.tsx:116,747-748,775`), subtítulo em `providerSetup` en/pt-BR.
-- Sem tratamento específico de 425 (`model_warming`) nem do 410; o timeout de inferência é o global `PROVIDER_TIMEOUT_MS` (`provider-client.ts:143-144`).
+- Chat: endpoint `pioneer` em `packages/backend/src/routing/proxy/provider-endpoints.ts:409-415`, base `PIONEER_BASE = 'https://api.fastino.ai'` (linha 249), formato `openai`, `/v1/chat/completions` (`openaiPath`, linha 138), `openaiStreamUsage`; headers `X-API-Key` + `Content-Type` (`pioneerHeaders`, linhas 133-136).
+- Decisions: `pioneer` em `provider-endpoints.ts:936-942` (`FASTINO_BASE_URL`, linha 48), `POST /v1/systemone`, `wireFormat: 'typesafe_systemone'`, timeout 5 s; capacidades em `routing/decisions/local-decision-profiles.ts:220-235` (`retryableStatuses: [425, 429, 503]`); 425 vira 529 retentável sem cooldown em `routing/decisions/decision-error-mapper.ts:333-345`.
+- Id do modelo enviado inteiro (`routing/proxy/model-prefix.ts:48`); roteamento por prefixo `pioneer/` (`packages/shared/src/provider-inference.ts:27`).
+- Descoberta: `GET https://api.fastino.ai/v1/models` com `X-API-Key` (`model-discovery/provider-model-fetcher.service.ts:98,603-605,1563-1566,2275-2308`), enriquecida por `GET /v1/base-models` sem chave (linhas 99, 2310-2325): mantém `decoder` e `systemone`, descarta `encoder` (`enrichPioneerModels`, 361-395) e filtro extra `/(?:gliner|gliguard|privacy-filter)/i` (linha 536). Só considera ids presentes em `/v1/models`, então GLiDE não aparece (G8).
+- Preços-semente de GLiDE em `model-prices/provider-price-seeds.ts:143-145`.
+- Chave: `displayName 'Fastino'`, `keyPrefix 'fast_sk_'`, `legacyKeyPrefixes ['pio_sk_']`, `minKeyLength 20` (`packages/shared/src/providers.ts:453-464`).
+- UI: link da chave `https://agent.fastino.ai` (`frontend/src/services/provider-api-key-urls.ts:24`), ícone por URL `fastino.ai|pioneer.ai` (`ProviderIcon.tsx:775`), subtítulo "formerly Pioneer" (`i18n/locales/en/providerSetup.ts:354`, `pt-BR/providerSetup.ts:362`).
+- Erros no proxy de chat: qualquer status ≥ 400 dispara fallback (`routing/proxy/fallback-status-codes.ts:1-2`); 402 e cotas reconhecidas esfriam 1 h, 429 pelo `Retry-After` (`proxy-fallback.service.ts:1062-1101`); 425 só cai no fallback, sem retry nem `X-Fastino-Wait-For-Model`; timeout de chat é o global `PROVIDER_TIMEOUT_MS` (`provider-client.ts:177-178`).
+- Sem leitura de saldo/gasto da Fastino.
 
 Pontos no código:
 
 - `packages/shared/src/providers.ts`
+- `packages/shared/src/provider-inference.ts`
 - `packages/backend/src/routing/proxy/provider-endpoints.ts`
+- `packages/backend/src/routing/proxy/model-prefix.ts`
+- `packages/backend/src/routing/proxy/proxy-fallback.service.ts`
+- `packages/backend/src/routing/proxy/quota-reset.ts`
+- `packages/backend/src/routing/decisions/local-decision-profiles.ts`
+- `packages/backend/src/routing/decisions/decision-error-mapper.ts`
+- `packages/backend/src/routing/decisions/decision-dialects/systemone.codec.ts`
 - `packages/backend/src/model-discovery/provider-model-fetcher.service.ts`
-- `packages/backend/src/model-discovery/known-model-prices.ts`
-
-Arquivos que citam `pioneer`:
-
+- `packages/backend/src/model-prices/provider-price-seeds.ts`
 - `packages/backend/src/database/models-dev-sync.service.ts`
-- `packages/backend/src/routing/proxy/provider-client.ts`
+- `packages/backend/src/model-discovery/model-capabilities.ts`
+- `packages/backend/src/model-discovery/model-discovery.service.ts`
 - `packages/frontend/src/components/ProviderIcon.tsx`
 - `packages/frontend/src/services/providers.ts`
 - `packages/frontend/src/services/provider-api-key-urls.ts`
-- `packages/shared/src/provider-inference.ts`
-- `packages/backend/src/model-discovery/model-capabilities.ts`
-- `packages/backend/src/model-discovery/model-discovery.service.ts`
 
 ## Lacunas
 
 | ID | Severidade | Lacuna | Dono | Issue | Status |
 |---|---|---|---|---|---|
-| G1 | quebra | `api.pioneer.ai` responde 410 `host_retired`; Thinker usa esse host para inferência, `/v1/models` e `/base-models`. Trocar para `https://api.fastino.ai` (`provider-endpoints.ts:202`, `provider-model-fetcher.service.ts:71-72`, spec do fetcher). | providers | [#445](https://github.com/patrickbrandao/thinker/issues/445) | resolvida (host api.fastino.ai) |
-| G2 | quebra | Chaves `pio_sk_` aposentadas; novas são `fast_sk_`. Validação em `shared/providers.ts:426-428` e no frontend rejeita chaves novas. | providers | [#446](https://github.com/patrickbrandao/thinker/issues/446) | resolvida (prefixo fast_sk_, pio_sk_ aceito como legado) |
-| G3 | degradação | Rebranding Pioneer para Fastino: link de chave morto (`provider-api-key-urls.ts:22`), ícone por URL só reconhece `pioneer.ai`, textos de setup. | frontend-dev | [#447](https://github.com/patrickbrandao/thinker/issues/447) | resolvida (nome Fastino, link agent.fastino.ai, ícone por fastino.ai) |
-| G4 | degradação | Filtro `^fastino\/` (fetcher linha 466) esconde os decoders de chat `fastino/Fastino-Nemotron-3.5-Lightning-*`; filtrar por `task_type` de `/base-models`. | providers | [#448](https://github.com/patrickbrandao/thinker/issues/448) | resolvida (filtro de não-chat/aposentados na descoberta) |
-| G5 | oportunidade | `/v1/responses` e `/v1/messages` (Anthropic-compat) existem; `/v1/models` expõe preço de cache leitura/escrita. Thinker usa só Chat Completions e ignora preços de cache. Sem issue (baixo valor, catálogo pequeno). | providers | — | aberta |
-| G6 | oportunidade | Tratar 425 `model_warming` como retentável com `Retry-After` e permitir read timeout de 300 s para cold start. Sem issue. | backend-dev | — | aberta |
+| G1 | quebra | `api.pioneer.ai` responde 410 `host_retired`; trocar para `https://api.fastino.ai`. | providers | [#445](https://github.com/patrickbrandao/thinker/issues/445) | resolvida (host api.fastino.ai) |
+| G2 | quebra | Chaves `pio_sk_` aposentadas; novas são `fast_sk_`. | providers | [#446](https://github.com/patrickbrandao/thinker/issues/446) | resolvida (prefixo fast_sk_, pio_sk_ aceito como legado) |
+| G3 | degradação | Rebranding Pioneer para Fastino (link de chave, ícone, textos). | frontend-dev | [#447](https://github.com/patrickbrandao/thinker/issues/447) | resolvida (nome Fastino, link agent.fastino.ai, ícone por fastino.ai) |
+| G4 | degradação | Filtro `^fastino\/` escondia os decoders `fastino/Fastino-Nemotron-3.5-Lightning-*`; filtrar por `task_type`. | providers | [#448](https://github.com/patrickbrandao/thinker/issues/448) | resolvida (filtro por task_type) |
+| G5 | oportunidade | `/v1/responses` e `/v1/messages` existem; `/v1/models` expõe preço de cache leitura/escrita; Thinker usa só Chat Completions e ignora preços de cache. | providers | — | aberta |
+| G6 | oportunidade | 425 `model_warming`: retentar com `Retry-After` ou mandar `X-Fastino-Wait-For-Model: true` (espera até 150 s; read timeout > 170 s) em vez de cair direto no fallback (`proxy-fallback.service.ts`, `fallback-status-codes.ts`). | backend-dev | — | aberta |
+| G7 | degradação | 403 `credit_ceiling_reached`/`card_required` (corpo `{code,message,resolution_url}`) não é reconhecido por `parseQuotaSignal` (`quota-reset.ts:23-24`) nem esfria a rota (`proxy-fallback.service.ts:1062-1080`): todo pedido volta a bater na Fastino até o mantenedor agir. Incluir esses códigos (e os de 402) como cota esgotada. | backend-dev | [#631](https://github.com/patrickbrandao/thinker/issues/631) | aberta |
+| G8 | degradação | GLiDE (`task_type: systemone`) não está em `/v1/models` (sonda sem chave); a descoberta parte dessa lista (`provider-model-fetcher.service.ts:2275-2308`), então Decisions da Fastino fica sem modelo descoberto. Adicionar os `systemone` com `supports_inference` de `/base-models`. Confirmar com chave. | providers | [#632](https://github.com/patrickbrandao/thinker/issues/632) | aberta |
+| G9 | oportunidade | Saldo (USD) e gasto do mês legíveis com a mesma chave via `GET /v1/billing/ledger/balance`, `GET /v1/teams` + `/v1/billing/team/{id}/usage` e `/spend-limits` (não documentados, CLI 1.0.0). Thinker não mostra saldo da Fastino. Sem issue (vai para o plano consolidado de cotas). | backend-dev, frontend-dev | — | aberta |
 
 ## Histórico
 
 - 2026-11-03: esqueleto criado, sem pesquisa.
-- 2026-11-04: primeira revisão completa. Descoberta a aposentadoria de `api.pioneer.ai` (410) e a migração para Fastino (`api.fastino.ai`, chaves `fast_sk_`). Contrato escrito a partir do OpenAPI v2.0.0, docs e catálogos públicos. Abertas G1 a G4 (#445 a #448).
+- 2026-11-04: primeira revisão completa. Descoberta a aposentadoria de `api.pioneer.ai` (410) e a migração para Fastino (`api.fastino.ai`, chaves `fast_sk_`). Abertas G1 a G4 (#445 a #448).
+- 2026-12-07: revisão completa + rodada de cotas. G1 a G4 confirmadas resolvidas no código. Novidades: CLI oficial `@fastino-ai/cli` 1.0.0 (mapa em `fontes/fastino-cli.md`), endpoints de saldo/gasto não documentados, `X-Fastino-Wait-For-Model`, `/v1/model-status` e `/warm`, família GLiDE em `/base-models` (fora de `/v1/models`), detalhes de uso de cache. Formato na rede escrito (doc + sonda 401). Novas G7 (#631), G8 (#632) e G9.

@@ -4,8 +4,8 @@ categoria: api
 entidade: OpenCode (API: paid and free models)
 agente: api-opencode
 thinker_ids: [opencode]
-revisado_em: 2026-11-30
-versao_observada: opencode v2.4.3 (4e517ca) e console legado v1.19.6 (f4e363c); catálogos vivos em 2026-11-30 (revisão parcial: modelos gratuitos)
+revisado_em: 2026-12-07
+versao_observada: opencode v2.4.5 (891bb1b) e docs da Console na mesma tag; catálogos vivos em 2026-12-07
 ---
 
 # OpenCode (API: paid and free models) (acesso por API)
@@ -15,26 +15,28 @@ Especificação mantida pelo agente `api-opencode` conforme [`.claude/external-r
 ## Resumo
 
 - O OpenCode (antigo "Zen") serve inferência paga por uso e modelos gratuitos em `https://opencode.ai/inference/...`, uma base por protocolo (Chat Completions, Responses, Messages, Google). O catálogo público `GET /inference/v1/models` (sem autenticação) diz, por modelo, qual protocolo, base URL, preços, limites e capacidades.
-- Os modelos gratuitos só atendem o próprio OpenCode. Os headers não bastam: o cliente oficial 2.4.3 não manda nada que o Thinker já não mande, e em 2026-11-30 o conjunto completo de headers e um curl sem header nenhum receberam o mesmo 429 `FreeUsageLimitError`. Relato da comunidade indica que o servidor reconhece o OpenCode pelo corpo (prompt de sistema e ferramentas). Pelo Thinker, com o corpo de outro harness, os gratuitos não são atendíveis (G7, [#573](https://github.com/patrickbrandao/thinker/issues/573)).
-- A lista de ~54 gratuitos no Thinker vem do documento models.dev v2 do OpenCode, que mantém 44 gratuitos `deprecated`; o Thinker não os descarta, o cliente oficial sim (G8, [#574](https://github.com/patrickbrandao/thinker/issues/574)). Gratuitos vivos: 11.
-- Bases e rota por protocolo seguem corretas. Versão do cliente no Thinker `2.2.5`, a última é `2.4.3` (G9).
-- Nesta revisão o catálogo vivo trazia 110 modelos (pago); models.opencode.ai v2 trazia 147 de chat em `opencode` e 44 em `opencode-go`.
+- Os modelos gratuitos só atendem o próprio OpenCode (reconhecido pelo corpo, não pelos headers; docs: outros clientes recebem 403, observado 429 `FreeUsageLimitError`). O Thinker usa a chave `public` só para pedidos do app OpenCode (ADR 0016, G7 resolvida). A cota gratuita é diária, contada **por rede** (IP), reinicia 00:00 UTC e não tem tamanho publicado; `subq-savant-1.4-free` tem limite diário próprio.
+- Cobrança paga é **pré-paga** (créditos em USD por workspace; saldo zerado = HTTP 402) ou por fatura (402 ao atingir o limite de crédito). Não há endpoint público que devolva o **saldo**; o que se lê sem gastar inferência: orçamentos (`/console/api/policies/current-budgets`, não documentado, sessão do Console), export diário de uso (`/console/api/v2/usage/export`, documentado, chave com Usage › Read) e o custo por pedido em `usage.cost` / `usage.opencode` da própria resposta. Ver "Cotas, créditos e saldo".
+- O Thinker esfria a rota em 402 e nos erros tipados de cota, mas por modelo; saldo vazio e orçamento `coverage: "all"` valem para a chave inteira (G10, [#617](https://github.com/patrickbrandao/thinker/issues/617)).
+- Catálogo vivo em 2026-12-07: 111 modelos (84 chat), 12 gratuitos; dois gratuitos novos falam **Responses** (`subq-savant-1.4-free`, `tinsel-alpha-free`). Novo campo `recommended_api`; Gemini agora lista `generate-content` e `interactions`. Cliente oficial `v2.4.5`, Thinker imita `2.4.3` (G9).
 
 ## Fontes da verdade
 
 | Fonte | Link | Última versão vista |
 |---|---|---|
 | OpenCode Zen docs | <https://opencode.ai/docs/zen/> | lida em 2026-11-03 (redireciona 302; sem data de versão) |
-| OpenCode repository | <https://github.com/anomalyco/opencode> | tag `v2.4.3` (4e517ca, 2026-11-29); backend legado do Console em `packages/console/*` só na linha `v1.19.6` (f4e363c, 2026-11-17); o backend novo de inferência não é público |
+| OpenCode repository | <https://github.com/anomalyco/opencode> | tag `v2.4.5` (891bb1b, 2026-12-04), cópia local em `tmp/fontes/opencode` (mapa do `sub-opencode`, `docs/externos/fontes/opencode.md`, ainda não escrito nesta data); backend legado do Console em `packages/console/*` só na linha `v1.19.6` (f4e363c, 2026-11-17); o backend novo de inferência não é público |
+| Docs de cobrança e uso da Console | `services/site/src/docs/content/console/billing.mdx`, `api/usage-export.mdx`, `api/models.mdx`, `api/inference.mdx` (seção "Cost") | tag `v2.4.5` (2026-12-04) |
+| Plugins de cota de terceiros | [slkiser/opencode-quota](https://github.com/slkiser/opencode-quota), [mtrojnar/pi-usage](https://cdn.jsdelivr.net/gh/mtrojnar/pi-usage@main/README.md) | READMEs lidos em 2026-12-07; nenhum lê saldo Zen por API `(não confirmado)` |
 | Issue fixada dos gratuitos | <https://github.com/anomalyco/opencode/issues/59387> | lida em 2026-11-30 (comentários até 2026-11-29); fonte da comunidade, `(não confirmado)` |
 | models.dev v2 do OpenCode (fonte do cliente e do Thinker) | <https://models.opencode.ai/experimental/v2.0/api.json?type=chat,decision,image> | 2026-11-30: `opencode` 155 modelos (147 chat), `opencode-go` 47 |
-| Docs da Console (API, chaves, orçamentos) | <https://opencode.ai/docs/console/api>, <https://opencode.ai/docs/console/budgets>; fonte em `services/site/src/docs/content/console/` | lidas em 2026-11-18 (`v2.3.2`) |
-| Catálogo pago (API) | <https://opencode.ai/inference/v1/models> | 2026-11-30, 110 modelos (11 gratuitos) |
+| Docs da Console (API, chaves, orçamentos) | <https://opencode.ai/docs/console/api>, <https://opencode.ai/docs/console/budgets>; fonte em `services/site/src/docs/content/console/` | relidas na tag `v2.4.5` (2026-12-07) |
+| Catálogo pago (API) | <https://opencode.ai/inference/v1/models> | 2026-12-07, 111 modelos (84 chat, 12 gratuitos) |
 | Catálogo Go (API) | <https://opencode.ai/inference/go/v1/models> | 2026-11-03, 28 modelos |
 | ADR 0009 (internal) | [0009-opencode-catalogo-proprio-e-modelos-gratuitos.md](../../adr/0009-opencode-catalogo-proprio-e-modelos-gratuitos.md) | 2026-11-02 |
 | models.dev catalog | <https://models.dev> | `api.json` 2026-11-03: `opencode` (132 modelos) e `opencode-go` (37), base `https://opencode.ai/inference/openai/v1` |
 
-Código do cliente lido: `packages/core/src/session/model-request.ts` (headers), `app.ts` (User-Agent), `plugin/provider/opencode.ts` (chave `public`), `models-dev.ts` (fonte e filtro de modelos), `session/to-session-error.ts` (erros) na tag `v2.4.3`; `packages/console/app/src/lib/inference-proxy.ts` e `routes/zen/util/handler.ts` na `v1.19.6`.
+Código do cliente lido: `packages/core/src/session/model-request.ts` (headers), `app.ts` (User-Agent), `plugin/provider/opencode.ts` (chave `public`), `models-dev.ts` (fonte e filtro de modelos), `session/to-session-error.ts` (erros) na tag `v2.4.3`, relidos em `v2.4.5` junto com `core/src/usage-limits.ts`, `core/src/console-access.ts`, `ai/src/provider-error.ts`, `ai/src/route/executor.ts` e `app/src/session/composer/free-limit-panel.tsx`; `packages/console/app/src/lib/inference-proxy.ts` e `routes/zen/util/handler.ts` na `v1.19.6`.
 
 ## Contrato
 
@@ -42,15 +44,16 @@ Código do cliente lido: `packages/core/src/session/model-request.ts` (headers),
 
 Base `https://opencode.ai/inference` (Go: `https://opencode.ai/inference/go`). Fonte: catálogo `api.<protocolo>.base_url` e docs Zen.
 
-| Protocolo (chave `api` do catálogo) | URL | Modelos (2026-11-03) |
+| Protocolo (chave `api` do catálogo) | URL | Modelos de chat (catálogo 2026-12-07) |
 |---|---|---|
-| `chat-completions` | `{base}/openai/v1/chat/completions` | GLM 5.x, DeepSeek V4.x, Kimi K2.5-K3, MiniMax M2.5-M3, Mistral Large 4, Qwen3.8 Max, e todos os gratuitos |
-| `responses` | `{base}/openai/v1/responses` | GPT 5.x/6.x, Grok 4.5-4.7 e Build, Muse |
-| `messages` | `{base}/anthropic/v1/messages` | Claude (Fable, Opus, Sonnet, Haiku), Qwen 3.5/3.6/3.8 Flash |
-| `generate-content` | `{base}/google/v1beta/models/<id>` (`:generateContent` / `:streamGenerateContent`) | Gemini 3.x e 4 Argon |
-| Jev (SystemOne) | `{base}/systemone/v1/systemone` | modelo de decisão tipado, fora de escopo (ADR 0009) |
+| `chat-completions` | `{base}/openai/v1/chat/completions` | GLM 5.3 e 5.3 Flash, DeepSeek V4.x, Kimi K3/K3.1 Pro, MiniMax M2.5-M3, Mistral Large 4, Qwen3.8 Max, e os gratuitos `big-pickle`, `deepseek-v4.1-flash-free`, `flint-40b-free`, `hy4-flash-free`, `iceman-free`, `mimo-v2.6-flash-free`, `nemotron-3.5-*-free`, `seaglass-alpha-free` |
+| `responses` | `{base}/openai/v1/responses` | GPT 5.x/6.x, Grok 4.5-4.7 e Build, Muse, e os gratuitos `subq-savant-1.4-free` e `tinsel-alpha-free` |
+| `messages` | `{base}/anthropic/v1/messages` | Claude (Fable, Opus, Sonnet, Haiku), Qwen 3.5 Plus, 3.6 Plus, 3.8 Flash |
+| `generate-content` | `{base}/google/v1beta/models/<id>` (`:generateContent` / `:streamGenerateContent`) | Gemini 3.5-3.8 Flash, 4 Argon/Carbon/Hydrogen/Neon (também listam `interactions`, que é o `recommended_api`) |
+| `systemone` / `decisions` | `{base}/systemone/v1/systemone`, `{base}/openai/v1/decisions` | modelos de decisão (Jev, Gemini Decision, GPT 6 Luna Decision) |
+| Outros tipos | `/openai/v1/embeddings`, `images`, `videos`, `transcriptions`, `live`; `/inference/v1/batches` (Batch API) | `type` ≠ `chat`; fora de escopo do proxy de chat |
 
-- Cada modelo do catálogo declara exatamente um protocolo. No Go o mapeamento difere do pago: `minimax-m3` e `qwen3.8-max` são `messages` no Go, mas `chat-completions` no pago; `qwen3.8-flash` é `messages` nos dois. Por isso o catálogo de cada provedor é a fonte, não a família.
+- Cada modelo de chat declara um protocolo; exceção: os Gemini listam `generate-content` e `interactions`, e o item traz `recommended_api` (novo, 2026-12-07) apontando o preferido. O Thinker pega a primeira chave que conhece (`generate-content`), o que continua correto. No Go o mapeamento difere do pago: `minimax-m3` e `qwen3.8-max` são `messages` no Go, mas `chat-completions` no pago; `qwen3.8-flash` é `messages` nos dois. Por isso o catálogo de cada provedor é a fonte, não a família.
 - Segundo os docs Zen, todo modelo de texto também funciona pelas outras APIs (o Console traduz); lista completa de bases em `/console/harnesses#base-urls` (não lida). (não confirmado em chamada real)
 - Os caminhos antigos `/zen/v1/...` ainda respondem (testado só o erro de cota igual ao de `/inference`); os docs atuais não os citam. O catálogo e o medidor Go usam `opencode.ai/zen/go/v1/usage` (cliente v2.2.5, `core/src/usage-limits.ts`).
 - Autenticação: chave do Console como `Authorization: Bearer <key>` (OpenAI/Responses); Anthropic aceita `x-api-key` e Bearer (Bearer é o que o cliente usa com token OAuth do Console); Google usa `x-goog-api-key` (não conferido na fonte). Sem chave, o cliente oficial usa `Bearer public` e só habilita modelos com preço zero (`plugin/provider/opencode.ts`).
@@ -60,7 +63,8 @@ Base `https://opencode.ai/inference` (Go: `https://opencode.ai/inference/go`). F
 
 - Listagem: `GET /inference/v1/models` e `/inference/go/v1/models`, públicos. Formato: `{"object":"list","data":[...]}`; cada item tem `id`, `name`, `type` (`chat` em todos hoje), `family`, `canonical_id` (Go), `modalities.{input,output}`, `capabilities`, `limit.{context,input,output}`, `cost`, `api`, `knowledge`, `release_date`.
 - Ids são nus (`glm-5.3`), o Thinker prefixa com `opencode/` ou `opencode-go/`.
-- Gratuitos vivos no pago (catálogo `/inference/v1/models`, 2026-11-30): `big-pickle`, `mimo-v2.6-flash-free`, `deepseek-v4.1-flash-free`, `iceman-free`, `beam-free`, `flint-40b-free`, `nemotron-3.5-super-vl-free`, `nemotron-3.5-lightning-free`, `hy4-flash-free`, `seaglass-alpha-free` (todos `chat-completions`) e `jev-1.13-free` (`systemone`, fora de escopo). O models.dev v2 ainda lista `tidepool-alpha-free` sem `status`, mas ele saiu do catálogo vivo; os docs da Console (`console/models.mdx` em `v2.4.3`) ainda o citam. Saíram desde 2026-11-03: `glm-5.3-flash-free`, `pulse-alpha-free`, `crouton-alpha-free`.
+- Gratuitos vivos no pago (catálogo `/inference/v1/models`, 2026-12-07): `big-pickle`, `mimo-v2.6-flash-free`, `deepseek-v4.1-flash-free`, `iceman-free`, `flint-40b-free`, `nemotron-3.5-super-vl-free`, `nemotron-3.5-lightning-free`, `hy4-flash-free`, `seaglass-alpha-free` (`chat-completions`), `subq-savant-1.4-free` (`responses`, `status: "beta"`, contexto 4M, limite diário próprio pelos docs) e `tinsel-alpha-free` (`responses`, novo em 2026-12-04), mais `jev-1.13-free` (`systemone`). Saiu desde 2026-11-30: `beam-free`. Os docs (`console/models.mdx` em `v2.4.5`) ainda citam `tidepool-alpha-free`, ausente do catálogo vivo.
+- O catálogo com chave lista só os modelos que o workspace da chave pode usar; sem chave, todos os públicos. Privados e `deprecated` nunca aparecem (`console/api/models.mdx`, `v2.4.5`).
 - Gratuitos vivos no Go (models.dev v2): `beam-free`, `hungerg-free`, `hy4-flash-free`, `iceman-contributor-free`.
 - **Aposentados ficam no models.dev** com `status: "deprecated"` e preço 0: em `opencode`, 44 dos 55 gratuitos (p.ex. `kimi-k2.5-free`, `glm-5-free`, `minimax-m3-free`, `qwen3.6-plus-free`, `grok-code`, `longcat-2.5-free`, `ling-*-free`, `mimo-v2*-free` antigos, `nemotron-3-*-free`, `pulse-alpha-free`); no `opencode-go`, 6 de 10. O cliente oficial descarta todo modelo `deprecated` e todo sem `tools.supported` (`v2.4.3` `packages/core/src/models-dev.ts:253`). Chamá-los dá 400 "Model is unavailable" ou 410 (relato de usuário do Thinker, 2026-11-30; não sondado aqui). O catálogo `/inference/v1/models` só traz os vivos.
 - Aposentadorias: a tabela "deprecated" dos docs lista datas (p.ex. família Codex em 2026-07-23, Claude Sonnet 4 em 2026-06-15, GLM 5 em 2026-05-14); o catálogo é a lista viva.
@@ -81,7 +85,7 @@ Do campo `capabilities` do catálogo (por modelo):
 
 - Cada protocolo se comporta como o upstream nativo (SSE de Chat Completions, Responses, Messages, Gemini). Campos de uso: `cached` / escrita de cache seguem o protocolo; preço de escrita de cache só existe onde o catálogo traz `cache.write`.
 - Requisições levam sessão em `x-opencode-session` (pina a sessão a um upstream). O cliente oficial envia mais (ver "Headers do cliente").
-- `usage.cost`, quando devolvido pelo gateway, vale no pago; no Go dentro da cota é $0 (ADR 0009 item 6).
+- Toda resposta traz o custo junto do uso do protocolo (`usage` em OpenAI/Anthropic, `usageMetadata` no Gemini): `cost` (USD debitado do saldo; 0 em gratuito e Go dentro da cota) e o objeto `opencode` com `billing_source` (`free`, `balance`, `go`, `go-plus`, `byok`), `list_cost` (preço de lista com pico e contexto longo), `tokens.{input, output, reasoning, cache_read, cache_write_5m, cache_write_1h}` (input sem cache; output inclui reasoning), `allowance` (só Go) e `estimated` (só BYOK). No stream, vem no evento do uso final: último chunk de Chat com `stream_options.include_usage`, `response.completed`, `message_delta`, último chunk Gemini. O custo é fechado antes do débito; se o saldo acabar no meio, cobra-se menos, nunca mais (`console/api/inference.mdx` "Cost", `v2.4.5`).
 
 ### Preços
 
@@ -93,15 +97,16 @@ Do campo `capabilities` do catálogo (por modelo):
 
 ### Limites e erros
 
-- Cota gratuita diária, reinicia 00:00 UTC, tamanho não publicado (por IP no legado, `ipRateLimiter.ts`; no backend novo, privado, não confirmado). Esgotada ou cliente não reconhecido: HTTP 429, `retry-after` em segundos até 00:00 UTC, corpo `{"type":"error","error":{"type":"FreeUsageLimitError","message":"Free usage limit reached. Free models work in OpenCode (https://opencode.ai); subscribe to OpenCode Go to keep going: https://opencode.ai/go"}}` (sonda 2026-11-30). Ver "Modelos gratuitos: como o servidor reconhece o OpenCode".
-- Outros tipos tratados pelo cliente oficial: `GoUsageLimitError` (`to-session-error.ts`). O Thinker ainda reconhece `BudgetLimitError`, `CreditLimitExceeded`, `insufficient_quota`.
+- Cota gratuita diária, reinicia 00:00 UTC, tamanho não publicado, contada por rede (o cliente `v2.4.5` diz "Free usage is counted per network, not per session", `app/src/session/composer/free-limit-panel.tsx`; no legado, por IP em `ipRateLimiter.ts`). Atrás do Thinker, todos os usuários do mesmo IP de saída dividem a cota. Esgotada ou cliente não reconhecido: HTTP 429, `retry-after` em segundos até 00:00 UTC, corpo `{"type":"error","error":{"type":"FreeUsageLimitError","message":"Free usage limit reached. Free models work in OpenCode (https://opencode.ai); subscribe to OpenCode Go to keep going: https://opencode.ai/go"}}` (sonda 2026-11-30). Ver "Modelos gratuitos: como o servidor reconhece o OpenCode".
+- Outros tipos tratados pelo cliente oficial: `GoUsageLimitError` (`to-session-error.ts`). O cliente classifica como cota (não como throttle, sem retry) todo 402 e os códigos `freeusagelimiterror`, `budgetlimiterror`, `gousagelimiterror`, `creditlimitexceeded`, `insufficient_quota`, `billing_error` (`v2.4.5` `ai/src/provider-error.ts:80-89`, `:244-249`).
+- Saldo zerado (pré-pago) ou limite de crédito/fatura vencida (faturado): HTTP 402 em todo pedido pago; o saldo nunca fica negativo (`console/billing.mdx`, `v2.4.5`). Corpos conhecidos: `CreditLimitExceeded` "Credit limit exceeded." (teste do cliente), "Insufficient account funds" (docs) e `invalid_request_error` "Your balance is empty. Switch to an OpenCode Go model" (visto pelo mantenedor com chave de login Go, #598; não capturado). Não há reset: volta só com recarga (manual ou auto-recharge).
 - Modelos gratuitos de outro cliente: os docs dizem 403; o observado é o mesmo 429 `FreeUsageLimitError` da cota. Outras mensagens citadas na issue #59387: "OpenCode's free tier can only be used from within OpenCode", "OpenCode 1.18.0 or newer is required to use the free tier", "This version of OpenCode Desktop no longer supports free models" (status e corpo não confirmados). 401 para chave inválida.
 - Orçamento de política atingido: 429 `BudgetLimitError` com `metadata.{coverage, resetsAt}` (ver "Chaves de API do Console").
 - `Retry-After` / `retry-after-ms` são honrados pelo cliente oficial (`ai/src/route/executor.ts`).
 
-### Headers do cliente oficial (v2.4.3)
+### Headers do cliente oficial (v2.4.5)
 
-`core/src/session/model-request.ts:320-332` (sem mudança desde a 2.2.5): `User-Agent: opencode/<channel>/<version>/<name>` (`app.ts:22`; release estável usa canal `latest`, nome do artefato `cli` por padrão ou `OPENCODE_CLIENT`), `x-opencode-client: <name>`, `x-opencode-session`, `x-opencode-session-id`, `x-session-affinity` e `X-Session-Id` (os quatro com o id de afinidade: o da sessão raiz, `ses_...`), `x-opencode-project`, e só em subagente `x-opencode-parent-session-id` e `x-parent-session-id`. Chave: `Authorization: Bearer public` sem conta (`plugin/provider/opencode.ts:481-486`). Fora de inferência: `x-opencode-org-id`. Sem assinatura, token de dispositivo, id de instalação ou campo extra de corpo para o OpenCode (rotas `openai-compatible`; `prompt_cache_key` não é enviado por essa rota).
+`core/src/session/model-request.ts:326-336` (sem mudança desde a 2.2.5): `User-Agent: opencode/<channel>/<version>/<name>` (`app.ts:22`; release estável usa canal `latest`, nome do artefato `cli` por padrão ou `OPENCODE_CLIENT`), `x-opencode-client: <name>`, `x-opencode-session-id` (id da sessão atual), `x-opencode-session`, `x-session-affinity` e `X-Session-Id` (os três com o id de afinidade: o da sessão raiz, `ses_...`), `x-opencode-project`, e só em subagente `x-opencode-parent-session-id` e `x-parent-session-id`. Chave: `Authorization: Bearer public` sem conta (`plugin/provider/opencode.ts:481-486`). Fora de inferência: `x-opencode-org-id`. Sem assinatura, token de dispositivo, id de instalação ou campo extra de corpo para o OpenCode (rotas `openai-compatible`; `prompt_cache_key` não é enviado por essa rota).
 
 ### Modelos gratuitos: como o servidor reconhece o OpenCode
 
@@ -147,12 +152,61 @@ Erros ligados à chave (corpo sempre `{"type":"error","error":{"type","message"}
 | Modelo gratuito de cliente que não é OpenCode | 403 | não documentado | doc `console/api/inference.mdx` |
 | Orçamento de política atingido | 429 | `error.type: "BudgetLimitError"`, mensagem "Policy budget exceeded" ou "A budget policy for this model has been reached.", `metadata: {coverage: "all"\|"models", resetsAt}`; no Gemini, envelope Google `RESOURCE_EXHAUSTED` com `ErrorInfo{reason: "BudgetLimitError", domain: "opencode.ai", metadata}`. Não diz qual política | doc `console/budgets.mdx`; sdk `@v2.3.2` `packages/core/test/session-error.test.ts`, `core/src/session/to-session-error.ts` |
 | Limite mensal legado (workspace / membro), sem saldo | 401 | `MonthlyLimitError`, `UserLimitError`, `CreditsError` | fonte `handler.ts` (o legado devolve 401, não 429) |
-| Crédito esgotado (novo) | 402 | `CreditLimitExceeded` "Credit limit exceeded." | sdk `@v2.3.2` `session-error.test.ts` |
+| Crédito esgotado (novo) | 402 | `CreditLimitExceeded` "Credit limit exceeded."; docs citam "Insufficient account funds"; mantenedor viu `invalid_request_error` "Your balance is empty. Switch to an OpenCode Go model" | sdk `@v2.4.5` `session-error.test.ts`; doc `console/billing.mdx` |
 | Região ou política de dados | 403 | `RegionError`, `DataPolicyError` | fonte `handler.ts` |
+
+### Cotas, créditos e saldo
+
+Escopo: chave de API do Console (`oc_sk_...` ou legada `sk-...`) e a chave compartilhada `public` dos gratuitos. A cota do plano Go e o login OAuth do Console são dos dossiês `sub-opencode-go` e `sub-opencode`; aqui só aparecem quando a mesma chave os alcança.
+
+**Modelo de cobrança e limites** (docs `console/billing.mdx`, `budgets.mdx`, `models.mdx`, `api/usage-export.mdx`, tag `v2.4.5`):
+
+| Mecanismo | Como funciona | Reset |
+|---|---|---|
+| Saldo pré-pago (créditos USD por workspace) | compra de $10/$50/$100 ou valor livre, taxa 4,6% + $0,31; auto-recharge opcional (limiar e valor; desliga se a cobrança falhar). Saldo zerado: 402 em todo modelo pago; nunca negativo | não há; volta com recarga |
+| Faturado (acordo de crédito) | consome um limite de crédito; fatura no dia 1 (UTC), vence em 14 dias; 402 ao atingir o limite ou com fatura vencida | pagamento |
+| Orçamentos de política | limite mensal em USD por workspace, membro, tag, conta de serviço ou modelo; 429 `BudgetLimitError` com `metadata.{coverage, resetsAt}` | dia 1, 00:00 UTC |
+| Gratuitos | cota diária por rede (IP), tamanho não publicado; 429 `FreeUsageLimitError` com `retry-after` até 00:00 UTC; `subq-savant-1.4-free` tem limite diário próprio | 00:00 UTC |
+| Rate limit da inferência paga | não publicado para o backend novo (legado: 1000 req/min por chave e modelo) | n/a |
+| Rate limit da API da Console | 300 req/min por conta, compartilhado entre os endpoints da Console; 429 com `Retry-After` em segundos | 1 min |
+
+**Endpoints de consulta** (nenhum devolve o saldo em USD a uma chave de API):
+
+| Endpoint | Credencial | Resposta | Documentado? |
+|---|---|---|---|
+| `GET https://opencode.ai/console/api/v2/usage/export?range=7d\|30d\|90d[&user_id=]` | Bearer chave com **Usage › Read** (conta de serviço, ou chave pessoal de owner/admin; membro comum recebe 403) | CSV, uma linha por dia UTC × pessoa × provedor × modelo: `requests`, `input_tokens`, `output_tokens`, `cache_read_tokens`, `cache_write_5m_tokens`, `cache_write_1h_tokens`, `cost_micro_cents` (1 USD = 100000000), `cost_usd`. Atrasa ~1 min; dia de hoje cresce até 00:00 UTC; 503 quando os totais do dia ainda não estão prontos. Grátis, conta no limite de 300/min | sim, `console/api/usage-export.mdx` |
+| `GET https://opencode.ai/console/api/policies/current-budgets` | Bearer (token OAuth do login do Console ou chave) **e** `x-org-id: <workspace>`; chave de conta de serviço recebe 403 | array `{ruleID, limitDollars, spentDollars, scope: each\|combined, per: set\|model, coverage: all\|models, models[{providerID, modelID, name, spentDollars?}], vendors[], inputPriceAtLeast?, picked, shared, resetsAt}` (ISO) | não; usado pelo cliente `v2.4.5` `core/src/usage-limits.ts:75-146`, só com login do Console (precisa de `orgID` nos metadados; com chave pura o cliente não chama) |
+| `GET https://opencode.ai/console/api/v1/models` e `GET /inference/v1/models` com chave | chave com **Models › Read** | lista do que o workspace pode usar. Um teste e2e do cliente diz que a Console desabilita os modelos pagos de um workspace sem saldo nem faturamento (`app/e2e/regression/settings.spec.ts:2410`); se isso valer para essas listas, sumir os pagos seria um sinal "sem saldo" sem gastar inferência `(não confirmado)` | listas sim; efeito do saldo não |
+| `GET https://opencode.ai/zen/go/v1/usage` | Bearer + `x-opencode-org-id` | janelas Go `rolling`/`weekly`/`monthly` com `percent`, `status`, `resetsAt` | não; dono `sub-opencode-go` |
+
+**Cabeçalhos de resposta da inferência:** nenhum de cota ou saldo é documentado. Nas sondas sem credencial (401) e no 429 gratuito só vieram `x-opencode-log-id`, `server-timing` e, no 429, `retry-after` (segundos). O cliente oficial lê genericamente `retry-after-ms`, `retry-after` (segundos ou data), `x-ratelimit-{limit,remaining,reset}-*` e `anthropic-ratelimit-*` (`ai/src/route/executor.ts:57-110`), mas nada indica que o OpenCode os envie em respostas 200 `(não confirmado; precisa de captura)`.
+
+**Erros de cota/saldo** (corpo sempre `{"type":"error","error":{"type","message"}, "metadata"?}`):
+
+| Situação | Status | Como distinguir | Reset |
+|---|---|---|---|
+| Saldo zerado / limite de crédito | 402 | status 402 (corpo varia: `CreditLimitExceeded`, "Insufficient account funds", "Your balance is empty") | nenhum; recarga |
+| Orçamento de política | 429 | `error.type: "BudgetLimitError"`; `metadata.coverage` `all` (pausa todos os pagos) ou `models` | `metadata.resetsAt` (dia 1 00:00 UTC) |
+| Cota gratuita / cliente não reconhecido | 429 (docs dizem 403 para cliente errado) | `FreeUsageLimitError` | `retry-after` até 00:00 UTC |
+| Janela Go (chave que chama `/inference/go`) | 429 | `GoUsageLimitError`, `metadata.limitName` (`5 hour`, `weekly`, `monthly`) | `retry-after` |
+| Rate limit comum | 429 | sem tipo de cota | `retry-after` se houver |
+
+**Terceiros:** nenhum leitor de cota conhecido lê o saldo Zen por API. `slkiser/opencode-quota` cobre o Go raspando o painel com cookie `auth` e ID do workspace; `pi-usage` testa a disponibilidade da chave Zen com um pedido de 1 token (gasta inferência) e marca "rate limited" a partir de 429; o plugin `provider-usage` do Hermes declara que não acompanha o Zen pago `(não confirmado)`.
+
+**Recomendação para o Thinker:**
+
+- **Saldo em USD: não monitorável** com a chave de API. Não há endpoint documentado nem usado pelo cliente oficial; o painel da Console é a única fonte. Raspar o painel exigiria cookie de sessão, fora do que o Thinker guarda.
+- **Gasto, sem custo de inferência:** já dá para contar localmente, porque toda resposta traz `usage.cost` (o Thinker já lê). Ler também `usage.opencode.billing_source` permitiria separar gasto de saldo, Go e BYOK (G11). Para reconciliar, um polling lento (por exemplo a cada 15-60 min) de `/console/api/v2/usage/export?range=7d` com chave que tenha Usage › Read; é tráfego para o provedor cadastrado, sem custo, dentro de 300 req/min.
+- **Estado "sem saldo":** inferir do 402 e marcar a chave inteira como sem saldo até uma resposta paga dar certo (G10). Opcional: checar a lista de modelos com chave depois de um 402, se a captura confirmar que os pagos somem.
+- **Orçamentos:** ler `metadata.resetsAt` do `BudgetLimitError` (G6). Ler `current-budgets` só para conexões de login do Console (dono `sub-opencode`); com chave pura a chamada não é usada pelo cliente e não é documentada.
+- **Gratuitos:** só reação ao 429 com `retry-after`; não há contador consultável, e a cota é do IP de saída.
+- **Riscos:** `current-budgets` e `/zen/go/v1/usage` não são documentados e podem mudar; `usage/export` exige permissão que chaves de membro comum não têm (403), então a UI deve tratar a ausência sem erro.
+
+**O que o Thinker já faz:** regex de cota em `packages/backend/src/routing/proxy/quota-reset.ts:23-24` (inclui `balance is empty` desde #598); 402 vira cota esgotada sem reset (1 h padrão, teto 24 h, `Retry-After` vence) em `proxy-fallback.service.ts:207-213` e `:1062-1100`, com chave de cooldown por agente, provedor, chave e **modelo** (`:1138-1153`); custo reportado lido de `usage.cost` (`stream-writer.ts:249-257`), preço de lista do catálogo quando não vem (`proxy-message-recorder.ts:539-543`); o medidor Go existe só para o login OAuth (`routing/oauth/opencode/opencode-oauth.service.ts:534-`, dono `sub-opencode-go`). Não lê `metadata.resetsAt`, `billing_source` nem nenhum endpoint de gasto ou orçamento para chaves de API.
 
 ### Formato na rede
 
-Revisão parcial (2026-11-30): só a superfície de Chat Completions, foco nos modelos gratuitos. Responses, Messages e Google continuam pendentes: use as seções canônicas do [índice](../README.md#formato-na-rede) e trate diferenças como não verificadas.
+Chat Completions coberto; Responses e Messages só com o que vale para todas as superfícies (uso com custo, envelope de erro). Google continua pendente: use a seção canônica do [índice](../README.md#formato-na-rede) e trate diferenças como não verificadas.
 
 #### `POST /inference/openai/v1/chat/completions` (diferenças em relação a [OpenAI Chat Completions](api-openai.md#post-v1chatcompletions-openai-chat-completions))
 
@@ -160,23 +214,47 @@ Revisão parcial (2026-11-30): só a superfície de Chat Completions, foco nos m
 |---|---|---|---|
 | Pedido | Corpo padrão. Modelo gratuito exige ser reconhecido como OpenCode: headers `User-Agent: opencode/<canal>/<versão>/<artefato>`, `x-opencode-client`, `x-opencode-session[-id]`, `x-session-affinity`, `X-Session-Id`, `x-opencode-project`, `Authorization: Bearer public` não bastam; o reconhecimento depende do corpo (prompt de sistema e ferramentas do OpenCode) (não confirmado). Nenhum campo extra de corpo é enviado pelo cliente | sdk `anomalyco/opencode@v2.4.3` `packages/core/src/session/model-request.ts:320-332`; issue #59387 (não confirmado) | sonda 2026-11-30: headers completos e curl sem headers recebem o mesmo 429 |
 | Resposta | Raciocínio em `message.reasoning_content` (campo declarado em `api.chat-completions.compatibility.reasoning_field`) | catálogo `/inference/v1/models` (2026-11-30) | não verificado em produção |
-| Uso | Sem diferenças conhecidas | doc <https://opencode.ai/docs/console/api/inference> (2026-11-30) | não verificado em produção |
-| Stream | Raciocínio em `delta.reasoning_content`; demais sem diferenças conhecidas | catálogo (2026-11-30) | não verificado em produção |
+| Uso | Campos extras em `usage`: `cost` (USD) e `opencode.{billing_source, list_cost, tokens, allowance?, estimated?}` | doc `console/api/inference.mdx` "Cost" (`v2.4.5`, 2026-12-07) | não verificado em produção |
+| Stream | Raciocínio em `delta.reasoning_content`; `usage` com `cost`/`opencode` só no chunk final quando `stream_options.include_usage`; demais sem diferenças conhecidas | catálogo (2026-12-07); doc `console/api/inference.mdx` | não verificado em produção |
 | Ferramentas | Sem diferenças conhecidas | doc (2026-11-30) | não verificado em produção |
 | Raciocínio | `reasoning_content`, sem assinatura | catálogo (2026-11-30) | não verificado em produção |
-| Erro | Envelope próprio, não o da OpenAI: `{"type":"error","error":{"type","message"}}`. Header `x-opencode-log-id` (UUID v7) em toda resposta; `retry-after` em segundos no 429. Tipos: `AuthError` (401), `FreeUsageLimitError` (429, cota ou cliente não reconhecido; `retry-after` até 00:00 UTC), `BudgetLimitError` (429, com `metadata`), `CreditLimitExceeded` (402). Modelo aposentado: 400 "Model is unavailable" ou 410 (corpo não registrado) | sdk `@v2.4.3` `core/src/session/to-session-error.ts:38-60`; legado `@v1.19.6` `lib/inference-proxy.ts` (404 vira 400) | sonda 2026-11-18 (401 `AuthError`) e 2026-11-30 (429 `FreeUsageLimitError`, `retry-after: 45933`, `server-timing: gateway;dur=0`); 400/410 só por relato de usuário |
+| Erro | Envelope próprio, não o da OpenAI: `{"type":"error","error":{"type","message"}}`. Header `x-opencode-log-id` (UUID v7) em toda resposta; `retry-after` em segundos no 429. Tipos: `AuthError` (401), `FreeUsageLimitError` (429, cota ou cliente não reconhecido; `retry-after` até 00:00 UTC), `BudgetLimitError` (429, com `metadata`), `GoUsageLimitError` (429, `metadata.limitName`), 402 de saldo (corpo varia, ver "Cotas, créditos e saldo"). Sem `x-ratelimit-*`. Modelo aposentado: 400 "Model is unavailable" ou 410 (corpo não registrado) | sdk `@v2.4.5` `core/src/session/to-session-error.ts:37-131`, `ai/src/provider-error.ts:80-89`; doc `console/billing.mdx`; legado `@v1.19.6` `lib/inference-proxy.ts` (404 vira 400) | sonda 2026-11-18 (401 `AuthError`) e 2026-11-30 (429 `FreeUsageLimitError`, `retry-after: 45933`, `server-timing: gateway;dur=0`); 402 e 400/410 só por relato |
+
+#### `POST /inference/openai/v1/responses` (diferenças em relação a [OpenAI Responses](api-openai.md#post-v1responses-openai-responses))
+
+| Item | Formato | Fonte | Ao vivo |
+|---|---|---|---|
+| Pedido | Corpo padrão; os gratuitos `subq-savant-1.4-free` e `tinsel-alpha-free` também vêm por aqui, com a mesma restrição de cliente OpenCode | catálogo `/inference/v1/models` (2026-12-07) | não verificado em produção |
+| Resposta | Sem diferenças conhecidas | doc `console/api/inference.mdx` (`v2.4.5`) | não verificado em produção |
+| Uso | `usage.cost` e `usage.opencode` também aqui; no stream, em `response.completed` | doc `console/api/inference.mdx` "Cost" (`v2.4.5`) | não verificado em produção |
+| Stream | Sem diferenças conhecidas | doc (`v2.4.5`) | não verificado em produção |
+| Ferramentas | Sem diferenças conhecidas | doc (`v2.4.5`) | não verificado em produção |
+| Raciocínio | Sem diferenças conhecidas | doc (`v2.4.5`) | não verificado em produção |
+| Erro | Envelope do OpenCode `{"type":"error","error":{"type","message"}}` em vez do envelope OpenAI; tipos iguais aos do Chat | sdk `@v2.4.5` `to-session-error.ts` | sonda 2026-12-07: sem credencial, `gpt-5-nano`, corpo trivial → 401 `{"type":"error","error":{"type":"AuthError","message":"Missing API key."}}`, headers `x-opencode-log-id`, `server-timing` |
+
+#### `POST /inference/anthropic/v1/messages` (diferenças em relação a [Anthropic Messages](api-anthropic.md#post-v1messages-anthropic-messages))
+
+| Item | Formato | Fonte | Ao vivo |
+|---|---|---|---|
+| Pedido | Corpo padrão; `max_tokens` obrigatório; autenticação por `x-api-key` ou Bearer | doc `console/api/inference.mdx` (`v2.4.5`) | não verificado em produção |
+| Resposta | Sem diferenças conhecidas | doc (`v2.4.5`) | não verificado em produção |
+| Uso | `usage.cost` e `usage.opencode` em `usage`; no stream, em `message_delta` | doc `console/api/inference.mdx` "Cost" (`v2.4.5`) | não verificado em produção |
+| Stream | Sem diferenças conhecidas | doc (`v2.4.5`) | não verificado em produção |
+| Ferramentas | Sem diferenças conhecidas | doc (`v2.4.5`) | não verificado em produção |
+| Raciocínio | Sem diferenças conhecidas | doc (`v2.4.5`) | não verificado em produção |
+| Erro | Mesmo formato de envelope do Anthropic (`type: "error"`), mas `error.type` com os tipos do OpenCode (`AuthError`, `BudgetLimitError`...) em vez de `authentication_error` etc.; sem `request-id` / `anthropic-ratelimit-*`, só `x-opencode-log-id` | sdk `@v2.4.5` `to-session-error.ts` | sonda 2026-12-07: sem credencial, `claude-haiku-4-5`, `max_tokens: 1` → 401 `{"type":"error","error":{"type":"AuthError","message":"Missing API key."}}`, headers `x-opencode-log-id`, `server-timing` |
 
 ## Como o Thinker implementa hoje
 
 - Bases `https://opencode.ai/inference` e `.../inference/go`, quatro endpoints por provedor: `opencode` (Chat), `-responses`, `-anthropic`, `-google` (`packages/backend/src/routing/proxy/provider-endpoints.ts:195`, `:610-611`, `:621-662`).
-- Headers: `User-Agent: opencode/latest/2.2.5/cli` e `x-opencode-client: cli` em todo request (`subscription-clients.ts:25-27`, `provider-endpoints.ts:715-727`); `x-opencode-session`, `x-opencode-session-id`, `x-session-affinity`, `X-Session-Id` com um id `ses_...` estável por conversa (ou agente) e `x-opencode-project` (sha1 do agente ou `global`) (`packages/backend/src/routing/proxy/provider-hooks.ts:54-66`, `:79-`). Igual ao cliente 2.4.3, exceto a versão. Anthropic envia `x-api-key` e `Authorization: Bearer` (`provider-endpoints.ts:641-647`); Google `x-goog-api-key` e caminhos `:generateContent` / `:streamGenerateContent` (`:650-659`).
-- Escolha do endpoint: `ProviderClient.resolveOpencodeEndpoint` consulta `OpencodeCatalogService.resolveFormat` e cai na heurística por família (`provider-client.ts:634-635`, `:654-671`, `:1069-1076`). A heurística erra para `qwen3.5/3.6/3.8-flash` no pago (catálogo diz Messages) e qualquer fora do catálogo; os docs dizem que a tradução do Console cobre, então o impacto é baixo (não confirmado).
-- Catálogo: `OpencodeCatalogService` busca `opencode.ai/inference[/go]/v1/models`, cache de 1 h, backoff de 5 min com último bom, aquecimento só com provedor cadastrado e `THINKER_CATALOG_SYNC` (`model-discovery/opencode-catalog.service.ts:45`, `:52-57`, `:331-`). O parse usa uma única chave `api` na ordem chat > responses > messages > google (`:52`, `:338`), lê `limit`, `capabilities`, preços base e multiplicadores só de horário (`:381-`).
-- Modo gratuito: variante "free" do assistente com chave `public` (`packages/frontend/src/components/ProviderWizard.tsx:57`, `packages/frontend/src/services/providers.ts:613`, `subscription-clients.ts:29`). O corpo enviado é o do harness chamador.
-- Fonte do catálogo: o documento models.dev v2 do OpenCode (`OPENCODE_MODELS_URL`, `opencode-catalog.service.ts:54-55`), com os catálogos `/inference[/go]/v1/models` só quando `THINKER_CATALOG_SYNC=false` ou sem resposta (`:62-65`, `:319-330`). `parseModels` filtra só `type` e protocolo conhecido, **não descarta `status: "deprecated"`**, e marca `free` por preço 0 (`:584-618`). Com chave `public` a descoberta mostra todos os `free` (`provider-model-fetcher.service.ts:2041-2043`, `:2062-2064`); sem catálogo, o fallback do models.dev filtra preço 0 igual (`model-discovery.service.ts:247-253`, `:297-303`). Resultado em 2026-11-30: 55 "gratuitos", 44 deles aposentados.
+- Headers: `User-Agent: opencode/latest/2.4.3/cli` e `x-opencode-client: cli` em todo request (`subscription-clients.ts:25-27`, `provider-endpoints.ts:715-727`); `x-opencode-session`, `x-opencode-session-id`, `x-session-affinity`, `X-Session-Id` com um id `ses_...` estável por conversa (ou agente) e `x-opencode-project` (sha1 do agente ou `global`) (`packages/backend/src/routing/proxy/provider-hooks.ts:54-66`, `:79-`). Igual ao cliente 2.4.5, exceto a versão (e `x-opencode-session-id`, que no cliente é o id da sessão atual, não o da raiz). Anthropic envia `x-api-key` e `Authorization: Bearer` (`provider-endpoints.ts:641-647`); Google `x-goog-api-key` e caminhos `:generateContent` / `:streamGenerateContent` (`:650-659`).
+- Escolha do endpoint: `ProviderClient.resolveOpencodeEndpoint` consulta `OpencodeCatalogService.resolveFormat` e cai na heurística por família (`provider-client.ts:634-635`, `:654-671`, `:1069-1076`). A heurística erra para `qwen3.5-plus`, `qwen3.6-plus` e `qwen3.8-flash` no pago (catálogo diz Messages) e qualquer fora do catálogo; os docs dizem que a tradução do Console cobre, então o impacto é baixo (não confirmado).
+- Catálogo: `OpencodeCatalogService` busca `opencode.ai/inference[/go]/v1/models`, cache de 1 h, backoff de 5 min com último bom, aquecimento só com provedor cadastrado e `THINKER_CATALOG_SYNC` (`model-discovery/opencode-catalog.service.ts:45`, `:52-57`, `:331-`). O parse pega a primeira chave de `api` que o Thinker conhece (`chat-completions`, `responses`, `messages`, `generate-content`, `systemone`, `decisions`; `opencode-catalog.service.ts:85-92`, `:600-605`), ignora `recommended_api` e `interactions` (os Gemini caem corretamente em `generate-content`), lê `limit`, `capabilities`, preços base e multiplicadores só de horário (`:381-`).
+- Modo gratuito: variante "free" do assistente com chave `public` (`packages/frontend/src/components/ProviderWizard.tsx:57`, `packages/frontend/src/services/providers.ts:613`, `subscription-clients.ts:29-34`). ADR 0016: só pedidos do app OpenCode (`User-Agent: opencode/...`) usam a chave, saindo com os headers de identidade do próprio chamador (`routing/proxy/opencode-free-caller.ts:35-58`, `provider-client.ts:571-574`); outros harnesses pulam a rota com 403 local (`proxy-fallback.service.ts:990-999`). Vale para qualquer protocolo, inclusive os gratuitos novos em Responses.
+- Fonte do catálogo: o documento models.dev v2 do OpenCode (`OPENCODE_MODELS_URL`, `opencode-catalog.service.ts:54-55`), com os catálogos `/inference[/go]/v1/models` só quando `THINKER_CATALOG_SYNC=false` ou sem resposta (`:62-65`, `:319-330`). `parseModels` filtra `type` (`chat` e `decision`), pula `status: "deprecated"` e protocolo desconhecido, e marca `free` por preço 0 (`opencode-catalog.service.ts:590-635`). Com chave `public` a descoberta mostra só os `free` (`provider-model-fetcher.service.ts:2345`, `:2366`); sem catálogo, o fallback do models.dev filtra preço 0 igual (`model-discovery.service.ts:252`).
 - Modelos descobertos: `opencode/<id>` com preços, cache, reasoning, imagem; Go grava preço 0 (cota) (`provider-model-fetcher.service.ts:1516-1545`).
-- Custo: `costInputs` usa preço de lista do catálogo, `ignoreReportedCost` só no Go (`opencode-catalog.service.ts:224`).
-- Cota esgotada: regex `freeusagelimiterror|gousagelimiterror|budgetlimiterror|creditlimitexceeded|insufficient_quota|credit_balance_exhausted` (`routing/proxy/quota-reset.ts:19-20`); `Retry-After` explícito é respeitado, sem ele a rota esfria 1 h, teto 24 h (`routing/proxy/proxy-fallback.service.ts:194-205`). O 429 `FreeUsageLimitError` de cliente não reconhecido é tratado como cota com reset. `metadata.resetsAt` do `BudgetLimitError` não é lido.
+- Custo: lê `usage.cost` da resposta quando vem (`routing/proxy/stream-writer.ts:249-257`); senão preço de lista do catálogo; `ignoreReportedCost` só no Go (`opencode-catalog.service.ts:291-305`, `proxy-message-recorder.ts:539-543`). `usage.opencode.billing_source` não é lido.
+- Cota esgotada: regex `freeusagelimiterror|gousagelimiterror|budgetlimiterror|creditlimitexceeded|insufficient_quota|credit_balance_exhausted|...|balance is empty` (`routing/proxy/quota-reset.ts:23-24`); qualquer 402 também conta como cota esgotada (`proxy-fallback.service.ts:1069-1077`, desde 0.48.2, #598). `Retry-After` explícito é respeitado, sem ele a rota esfria 1 h, teto 24 h (`proxy-fallback.service.ts:207-213`, `:1095-1100`). O cooldown é por agente + provedor + tipo de auth + rótulo da chave + **modelo** (`:1138-1153`), então saldo vazio e orçamento `coverage: "all"` esfriam um modelo de cada vez (G10). `metadata.resetsAt` do `BudgetLimitError` não é lido (G6). Nenhum endpoint de gasto, orçamento ou saldo é consultado para chaves de API.
 - Alias `opencode-zen` / `opencodezen` (`packages/shared/src/providers.ts:443-454`).
 
 Pontos no código:
@@ -193,6 +271,9 @@ Pontos no código:
 - `packages/backend/src/model-discovery/known-model-prices.ts`
 - `packages/backend/src/model-discovery/model-fallback.ts`
 - `packages/backend/src/routing/proxy/quota-reset.ts`
+- `packages/backend/src/routing/proxy/opencode-free-caller.ts`
+- `packages/backend/src/routing/proxy/stream-writer.ts`
+- `packages/backend/src/routing/proxy/proxy-message-recorder.ts`
 - `packages/frontend/src/components/ProviderWizard.tsx`
 
 Arquivos que citam `opencode`:
@@ -221,11 +302,14 @@ Arquivos que citam `opencode`:
 | G6 | oportunidade | O 429 `BudgetLimitError` do Console traz `metadata.resetsAt` (reset do orçamento, dia 1 00:00 UTC) e `coverage` (`all` pausa o workspace; `models` só aquele modelo). `parseQuotaSignal` só casa o regex genérico, então a rota volta a ser tentada a cada 1 h (`quota-reset.ts:19-20`, `proxy-fallback.service.ts:166`). Sugestão: ler `resetsAt` (também no `ErrorInfo.metadata` do envelope Google), respeitando o teto de 24 h. | backend-dev | — | aberta |
 | G7 | quebra | Modelos gratuitos só atendem pedidos reconhecidos como do próprio OpenCode. Os headers do cliente não bastam (sonda 2026-11-30: headers completos e curl sem headers dão o mesmo 429 `FreeUsageLimitError`); relato da comunidade indica reconhecimento pelo prompt de sistema e ferramentas (não confirmado). Docs e issue fixada: outros clientes e proxies não usam gratuitos. O Thinker oferece a variante "free" com chave `public` e repassa o corpo de qualquer harness (`ProviderWizard.tsx:57`, `provider-endpoints.ts:715-727`), premissa do ADR 0009 que não vale mais. Sugestão (decisão de produto, revisa o ADR 0009): limitar a chave `public` a pedidos do harness OpenCode com corpo intacto (precisa de captura) ou retirar a variante; avisar na UI; com chave `public`, tratar o 429 como "cliente recusado" e não como cota. Forjar prompt e ferramentas do OpenCode está fora de questão. | providers | [#573](https://github.com/patrickbrandao/thinker/issues/573) | resolvida (ADR 0016: chave `public` só para pedidos do app OpenCode, com a identidade do chamador; outros harnesses pulam a rota) |
 | G8 | quebra | O models.dev v2 do OpenCode mantém aposentados com `status: "deprecated"` (44 dos 55 gratuitos em `opencode`, 6 de 10 no Go); o cliente oficial os descarta (`models-dev.ts:253`), o `parseModels` do Thinker não (`opencode-catalog.service.ts:584-618`). Usuário vê ~54 gratuitos e 44 falham com 400 "Model is unavailable"/410. Sugestão: pular `status === 'deprecated'` (e `tools.supported === false`) no parse; tratar 400 "Model is unavailable" e 410 do OpenCode como modelo indisponível. | providers | [#574](https://github.com/patrickbrandao/thinker/issues/574) | resolvida (v0.47.6: `parseModels` pula `status: "deprecated"`) |
-| G9 | oportunidade | `OPENCODE_CLIENT_VERSION` é `2.2.5`; a última release é `2.4.3` (2026-11-29). Há gate de versão citado ("OpenCode 1.18.0 or newer is required to use the free tier"), que a 2.2.5 já passa, e a versão não mudou o resultado na sonda. Atualizar é barato e mantém o UA igual ao cliente (`subscription-clients.ts:25`). | providers | — | aberta |
+| G9 | oportunidade | `OPENCODE_CLIENT_VERSION` foi a `2.4.3` em v0.47.6; a última release agora é `2.4.5` (2026-12-04). Histórico: era `2.2.5` contra `2.4.3` em 2026-11-30. Há gate de versão citado ("OpenCode 1.18.0 or newer is required to use the free tier"), que a 2.2.5 já passa, e a versão não mudou o resultado na sonda. Atualizar é barato e mantém o UA igual ao cliente (`subscription-clients.ts:25`). | providers | — | aberta |
+| G10 | degradação | Saldo zerado dá 402 em **todo** modelo pago da chave (docs `console/billing.mdx`, `v2.4.5`); `BudgetLimitError` com `coverage: "all"` pausa todos os pagos; `FreeUsageLimitError` vale para todos os gratuitos do mesmo IP. O Thinker esfria por modelo (`proxy-fallback.service.ts:1138-1153`), então cada outro modelo da mesma chave leva um 402/429 por hora antes de esfriar. Sugestão: no `opencode`, 402 e `BudgetLimitError` `coverage: "all"` esfriam todos os modelos pagos da chave; `FreeUsageLimitError` com `public` esfria todos os gratuitos. | backend-dev | [#617](https://github.com/patrickbrandao/thinker/issues/617) | aberta |
+| G11 | oportunidade | Monitoramento de gasto sem inferência: toda resposta traz `usage.cost` e `usage.opencode.{billing_source, list_cost, tokens}`; `GET /console/api/v2/usage/export` dá o gasto diário por modelo (chave com Usage › Read). O saldo em USD não é exposto a chaves de API. Sugestão: gravar `billing_source` (separa saldo, Go, gratuito, BYOK), mostrar estado "sem saldo" na conexão depois de um 402 até um pedido pago dar certo, e opcionalmente reconciliar com o export a cada 15-60 min. Ver "Cotas, créditos e saldo". | backend-dev, frontend-dev | — | aberta |
 | G5 | oportunidade | Capacidades por modelo no catálogo (`reasoning.effort`, `cache.explicit` com ttl/breakpoints, parâmetros não aceitos como `temperature: false`) não são usadas no roteamento e na sanitização de parâmetros. | providers | — | aberta |
 
 ## Histórico
 
+- 2026-12-07: revisão completa com foco em cotas, créditos e saldo. Lidos: cliente `v2.4.5` (891bb1b; `usage-limits.ts`, `console-access.ts`, `ai/src/provider-error.ts`, `ai/src/route/executor.ts`, `free-limit-panel.tsx`, `model-request.ts`) e docs da Console na mesma tag (`billing`, `budgets`, `api/inference` seção Cost, `api/models`, `api/usage-export`); catálogo vivo (111 modelos, 12 gratuitos, dois em Responses, campo novo `recommended_api`, Gemini com `interactions`); READMEs de plugins de cota de terceiros. Sondas sem credencial em Messages e Responses: 401 `AuthError` no envelope do OpenCode. Nova subseção "Cotas, créditos e saldo"; `### Formato na rede` ganhou blocos de Responses e Messages. Abertas G10 ([#617](https://github.com/patrickbrandao/thinker/issues/617)) e G11; G9 atualizada (2.4.5).
 - 2026-11-30: revisão parcial, só modelos gratuitos (usuário sem nenhum gratuito atendendo: 41 com 400, 9 com 429, 3 com 410). Lidos: cliente `v2.4.3` (headers, chave `public`, filtro de modelos), legado `v1.19.6` (`inference-proxy.ts`, `handler.ts`), docs da Console em `v2.4.3`, catálogo vivo (110 modelos, 11 gratuitos), models.dev v2 do OpenCode, issue #59387. Sondas: `big-pickle` com os headers completos do cliente 2.4.3 e sem headers, as duas 429 `FreeUsageLimitError` idênticas. Abertas G7 ([#573](https://github.com/patrickbrandao/thinker/issues/573)), G8 ([#574](https://github.com/patrickbrandao/thinker/issues/574)) e G9. `### Formato na rede` passou a cobrir Chat Completions (diferenças).
 - 2026-11-18: revisão parcial, só chaves de API do Console (pedido para planejar várias chaves por harness e listas de IP). Lidos: docs da Console `v2.3.2` (api, budgets, members, workspaces, go, models, policies), backend legado `packages/console/*` em `v1.19.6`, `usage-limits.ts` e `to-session-error.ts` do cliente `v2.3.2`. Nova subseção "Chaves de API do Console". Sonda sem credencial confirmou 401 `AuthError` "Missing API key." e o header `x-opencode-log-id`. Aberta G6 (oportunidade, sem issue). Catálogo, preços e protocolos não foram revistos nesta rodada.
 - 2026-11-03: primeira revisão completa. Fontes lidas: catálogos vivos (80 + 28 modelos), docs Zen, cliente `v2.2.5`, models.dev. Contrato escrito; Thinker alinhado em bases, protocolo por modelo, UA 2.2.5 e erro de cota. Abertas G1, G2 (issues #317, #319); G3-G5 como oportunidade sem issue. Uma chamada com a chave pública a um modelo gratuito confirmou o 429 `FreeUsageLimitError` e que `/zen/v1` ainda responde.
