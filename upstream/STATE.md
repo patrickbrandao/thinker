@@ -8,9 +8,9 @@ Os cortes são timestamps ISO-8601 em UTC. A seleção usa `updated_at >= corte`
 
 | Campo | Valor |
 |---|---|
-| Commits | `2598da6ebb8f78604ac6fa012f2b9108b3c8d20f` |
-| Releases | `manifest@6.30.0` |
-| Issues e PRs | `2026-11-30T12:09:40Z` |
+| Commits | `f22ccd366` (HEAD de `main` em 2026-12-07) |
+| Releases | `manifest@6.31.1` |
+| Issues e PRs | `2026-12-07T12:08:14Z` |
 | Discussions | `2026-11-12T17:18:55Z` |
 | Backlog de itens abertos anteriores ao baseline | **triado** em 2026-10-12 (57 issues/PRs abertos revisados) |
 
@@ -26,3 +26,4 @@ Os cortes são timestamps ISO-8601 em UTC. A seleção usa `updated_at >= corte`
 | 2026-11-16 | 0 novos (HEAD `6e4b2f4`) | 0 novas (último: `manifest@6.29.1`) | 2 (#538, #539: adotar) | #3128 (issue aberta: completion vazia vira 502/fallback pago no Cloud; Thinker não tem fallback por conteúdo vazio) | Commits: git local; Releases: `gh api`; Issues e PRs: `gh api` (REST); Discussions: GraphQL bloqueado nesta sessão | Corte de Discussions **não avançado** (mantido). Merge de `origin/main` na branch teve conflito em STATE.md, resolvido mantendo as duas linhas. PRs #3127 e #3129 ainda abertos no upstream. |
 | 2026-11-23 | 9 novos (`6e4b2f4`..`34bb5b5`) | 2 novas (6.29.2, 6.29.3) | 4 (#556 adotar, #557 adotar, #558 adotar, #559 adotar) | #3130 (completion vazia passa a 200; Thinker não adotou o fallback por vazio, ver #129), #3128, #3126/#3114 (Fable 5.1, já na #497), #3085 (dist vazio da imagem upstream), #3103 (aberta, Fable/Terra, coberta pela #497), Dependabot (#3011, #3015, #3100, #3124), Version Packages (#3123, #3134, #3135) | Commits: git local; Releases: `gh api`; Issues e PRs: `gh api` (REST); Discussions: GraphQL não tentado | Corte de Discussions **não avançado** (mantido). PR #3136 (tool_use input) ainda aberto no upstream. |
 | 2026-11-30 | 33 novos (`34bb5b5`..`2598da6`) | 3 novas (6.29.4, 6.30.0; 6.29.3 já vista) | 6 (#576-#581: 3 adotar, 3 adaptar; #581 `prioridade:alta`) | #3151, #3155, #3144, #3136, #3148 (já cobertos por #558/#559/#556 ou já presentes no Thinker; cache entre instâncias não se aplica a instância única), #3145 (DCR do MCP), #3154 (UA Claude Code, Thinker já em 2.1.318), #3139 (CrowLLM, PR aberto), #3156 (Nix flake), #3140 (billing), #3179 e CI, correções de UI de conexões (#3163-#3171), Dependabot | Commits: git local; Releases: `gh api`; Issues e PRs: `gh api` (REST); Discussions: GraphQL bloqueado | Corte de Discussions **não avançado** (mantido). PRs abertos #3150, #3178 e #3181 podem mudar. |
+| 2026-12-07 | 27 novos (`2598da6`..`f22ccd366`) | 2 novas (6.31.0, 6.31.1) | 6 (#592, #593, #594: adotar; #595, #596, #597: adaptar) | #3184 (aviso de modelos obsoletos: lê catálogo em manifest.build, viola o ADR de sem phone-home), #3140/#3185/#3201 (billing Stripe), #3198 (telemetria), #3188 (sino do Autofix), #3186 (waitlist), #3180 (overview do Cloud), #3181 (já na #581), #3193 (OLLAMA_HOST; Thinker usa local-servers), #3196 (force-disable de provedor, abertos), #3195 (IteraCompute, PR aberto, provedor marginal), #3178 (já na #580), Version Packages, Dependabot, CI #3179 | Commits: git local; Releases: `gh api`; Issues e PRs: `gh api` (REST); Discussions: GraphQL bloqueado | Corte de Discussions **não avançado** (mantido). PRs abertos #3194, #3197, #3199 podem mudar. |
