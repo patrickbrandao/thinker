@@ -346,3 +346,32 @@ export type {
   ProviderUrlSlot,
   ProviderUrlOverrides,
 } from './provider-urls';
+export {
+  DECISION_QUESTION_TYPES,
+  DECISION_CONFIDENCE_FORMULAS,
+  DECISION_IMAGE_MODES,
+  DECISION_WIRE_FORMATS,
+  DECISION_SCORE_FORMATS,
+  CUSTOM_PROVIDER_DECISION_FORMATS,
+  DECISION_PROVIDER_ELIGIBILITY,
+  defaultDecisionCapabilities,
+  getDecisionProviderEligibility,
+  supportsNativeDecisions,
+  isDecisionEmulationVetoed,
+} from './decision-capabilities';
+export type {
+  DecisionQuestionType,
+  DecisionConfidenceFormula,
+  DecisionImageMode,
+  DecisionWireFormat,
+  DecisionScoreFormat,
+  CustomProviderDecisionFormat,
+  DecisionCapabilityLimits,
+  DecisionCapabilities,
+  DecisionEscalationLeafCondition,
+  DecisionEscalationCondition,
+  DecisionEscalationPolicy,
+  DecisionAttemptMetadata,
+  DecisionProviderSupportStatus,
+  DecisionProviderEligibility,
+} from './decision-capabilities';

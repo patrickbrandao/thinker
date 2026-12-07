@@ -90,10 +90,13 @@ function NewKeyModal({
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!name.trim() || !expiresAt) return;
+    if (!name.trim() || (!expiresAt && expiry.kind !== 'never')) return;
     setBusy(true);
     try {
-      const res = await createAgentKey(agentName, { name: name.trim(), expiresAt });
+      const res = await createAgentKey(agentName, {
+        name: name.trim(),
+        expiresAt: expiresAt ?? null,
+      });
       toast.success(t('harnessKeys.toast.created'));
       setName('');
       setExpiry({ kind: 'preset', days: 90 });
@@ -120,12 +123,17 @@ function NewKeyModal({
             required
           />
         </Field>
-        <ExpiryPicker value={expiry} onChange={setExpiry} idPrefix="agent-key" />
+        <ExpiryPicker value={expiry} onChange={setExpiry} allowNever idPrefix="agent-key" />
         <div className="actions flex justify-end gap-2">
           <Button variant="ghost" size="sm" onClick={onClose} disabled={busy}>
             {t('common.cancel')}
           </Button>
-          <Button type="submit" size="sm" busy={busy} disabled={!name.trim() || !expiresAt}>
+          <Button
+            type="submit"
+            size="sm"
+            busy={busy}
+            disabled={!name.trim() || (!expiresAt && expiry.kind !== 'never')}
+          >
             {t('harnessKeys.create.submit')}
           </Button>
         </div>

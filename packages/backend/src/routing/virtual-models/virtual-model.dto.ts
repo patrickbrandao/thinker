@@ -4,6 +4,7 @@ import {
   IsBoolean,
   IsIn,
   IsNotEmpty,
+  IsObject,
   IsOptional,
   IsString,
   MaxLength,
@@ -17,6 +18,7 @@ import {
   CAPABILITY_MODES,
   EFFORT_FITS,
   type CapabilityMode,
+  type DecisionEscalationPolicy,
   type EffortFit,
   RESPONSE_MODES,
   type AuthType,
@@ -93,6 +95,14 @@ export class CreateVirtualModelDto {
   @IsOptional()
   @IsIn(EFFORT_FITS)
   effort_fit?: EffortFit;
+
+  @IsOptional()
+  @IsBoolean()
+  decision_emulation_enabled?: boolean;
+
+  @IsOptional()
+  @IsObject()
+  decision_escalation_policy?: DecisionEscalationPolicy | null;
 }
 
 export class UpdateVirtualModelDto {
@@ -115,6 +125,14 @@ export class UpdateVirtualModelDto {
   @IsOptional()
   @IsIn(EFFORT_FITS)
   effort_fit?: EffortFit;
+
+  @IsOptional()
+  @IsBoolean()
+  decision_emulation_enabled?: boolean;
+
+  @IsOptional()
+  @IsObject()
+  decision_escalation_policy?: DecisionEscalationPolicy | null;
 }
 
 export class ToggleVirtualModelDto {

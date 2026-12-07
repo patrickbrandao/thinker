@@ -512,6 +512,18 @@ export const SHARED_PROVIDERS: readonly SharedProviderEntry[] = [
     keyPlaceholder: 'Requesty API key',
   },
   {
+    id: 'typesafe',
+    displayName: 'TypeSafe AI',
+    aliases: ['typesafe-ai', 'typesafe ai'],
+    openRouterPrefixes: ['typesafe'],
+    requiresApiKey: true,
+    localOnly: false,
+    color: '#0F172A',
+    keyPrefix: '',
+    minKeyLength: 10,
+    keyPlaceholder: 'TypeSafe API key',
+  },
+  {
     id: 'xai',
     displayName: 'xAI',
     aliases: [],

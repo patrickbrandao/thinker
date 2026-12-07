@@ -25,6 +25,7 @@ export const ROUTING_PROVIDER_API_KEY_URLS: Record<string, string> = {
   opencode: 'https://opencode.ai/auth',
   openrouter: 'https://openrouter.ai/keys',
   requesty: 'https://app.requesty.ai/api-keys',
+  typesafe: 'https://console.typesafe.ai/keys',
   qwen: 'https://www.alibabacloud.com/help/en/model-studio/developer-reference/get-api-key',
   xiaomi: 'https://platform.xiaomimimo.com/console/api-keys',
   xai: 'https://docs.x.ai/docs/api-reference',

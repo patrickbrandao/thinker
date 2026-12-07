@@ -14,7 +14,10 @@ const ptBR: Catalog<typeof en> = {
     typeChosen: 'Tipo:',
     variant: {
       zen: { label: 'Zen (pago)', hint: 'Sua chave de API do OpenCode, cobrada por uso.' },
-      free: { label: 'Grátis', hint: 'A chave pública `public`: só os modelos gratuitos.' },
+      free: {
+        label: 'Grátis',
+        hint: 'A chave pública `public`: só os modelos gratuitos, e só para pedidos do app OpenCode.',
+      },
       console: { label: 'Console', hint: 'Entrar no OpenCode Console.' },
       go: { label: 'Go', hint: 'Plano OpenCode Go: entrar ou colar a chave.' },
       minimaxLogin: { label: 'Entrar', hint: 'Login com a sua conta MiniMax.' },
@@ -120,7 +123,7 @@ const ptBR: Catalog<typeof en> = {
   keyForm: {
     nameTaken: 'Já existe uma conexão chamada {{ label }}. Escolha outro nome.',
     freeKeyHint:
-      'A chave {{ key }} dá só os modelos gratuitos, como numa instalação nova do OpenCode, com limite diário definido pelo provedor. Alguns podem usar seus dados para treinamento. Cole sua chave de API para liberar todos os modelos.',
+      'A chave {{ key }} dá só os modelos gratuitos, como numa instalação nova do OpenCode, com limite diário definido pelo provedor. O OpenCode só os serve ao próprio app, então o Thinker usa esta conta só para pedidos que vêm do OpenCode; outros harnesses a pulam e seguem para a próxima rota. Alguns podem usar seus dados para treinamento. Cole sua chave de API para liberar todos os modelos para qualquer harness.',
     nounApiKey: 'chave de API',
     nounSetupToken: 'token de configuração',
     pasteToken: 'Cole o token',
@@ -361,6 +364,7 @@ const ptBR: Catalog<typeof en> = {
       huggingface: 'Modelos abertos pelos Inference Providers do Hugging Face',
       kilo: 'Acesso unificado a modelos pelo Kilo Gateway',
       requesty: 'Roteador compatível com OpenAI, com fallback e roteamento na UE',
+      typesafe: 'Modelos de decisão System One (Jev 1.14 / 1.13, probabilidades calibradas)',
       llamacpp: 'Servidor compatível com OpenAI para modelos GGUF em CPU / Metal / CUDA',
       lmstudio: 'Rode modelos GGUF com um servidor local',
       meta: 'Muse Spark 1.2, Contributor e 1.1',

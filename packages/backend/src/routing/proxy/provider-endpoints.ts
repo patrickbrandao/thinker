@@ -30,6 +30,22 @@ import {
   type LocalServerId,
 } from '../../common/constants/local-servers';
 import { buildKiroHeaders, KIRO_BASE_URL, KIRO_CHAT_TARGET } from './kiro-adapter';
+import type { DecisionWireFormat } from 'thinker-shared';
+
+/** Explicit upstream decision endpoint definition — never derived by suffix-replacing `/chat/completions`. */
+export interface DecisionProviderEndpoint {
+  baseUrl: string;
+  buildPath: (model: string, preferredFormat?: DecisionWireFormat) => string;
+  buildHeaders: (apiKey: string, authType?: string) => Record<string, string>;
+  wireFormat: DecisionWireFormat;
+  alternateWireFormat?: DecisionWireFormat;
+  timeoutMs?: number;
+  requiresSsrfRevalidation?: boolean;
+  allowPrivateDestination?: boolean;
+}
+
+export const TYPESAFE_BASE_URL = 'https://api.typesafe.ai';
+export const FASTINO_BASE_URL = 'https://api.fastino.ai';
 
 export interface ProviderEndpoint {
   baseUrl: string;
@@ -463,6 +479,13 @@ export const PROVIDER_ENDPOINTS: Record<string, ProviderEndpoint> = {
     format: 'openai',
     ...openaiStreamUsage,
   },
+  typesafe: {
+    baseUrl: TYPESAFE_BASE_URL,
+    buildHeaders: openaiHeaders,
+    buildPath: () => '/v1/systemone',
+    format: 'openai',
+    timeoutMs: 3_000,
+  },
   nous: {
     baseUrl: NOUS_PORTAL_BASE,
     buildHeaders: openaiHeaders,
@@ -869,4 +892,218 @@ export function resolveEndpointKey(provider: string): string | null {
   }
 
   return null;
+}
+
+/**
+ * Explicit decision endpoints keyed by `(provider, authType)` or canonical
+ * provider id. Every capable provider declares its exact decision path here —
+ * never by replacing the suffix of `/chat/completions`.
+ */
+export const DECISION_PROVIDER_ENDPOINTS: Readonly<Record<string, DecisionProviderEndpoint>> = {
+  typesafe: {
+    baseUrl: TYPESAFE_BASE_URL,
+    buildPath: () => '/v1/systemone',
+    buildHeaders: openaiHeaders,
+    wireFormat: 'typesafe_systemone',
+    timeoutMs: 3_000,
+  },
+  openai: {
+    baseUrl: 'https://api.openai.com',
+    buildPath: () => '/v1/decisions',
+    buildHeaders: openaiHeaders,
+    wireFormat: 'openai_decisions',
+    timeoutMs: 5_000,
+  },
+  gemini: {
+    baseUrl: 'https://generativelanguage.googleapis.com',
+    buildPath: () => '/v1beta/decisions',
+    buildHeaders: (apiKey: string) => ({
+      'x-goog-api-key': apiKey,
+      'Content-Type': 'application/json',
+    }),
+    wireFormat: 'gemini_decisions',
+    timeoutMs: 5_000,
+  },
+  fireworks: {
+    baseUrl: 'https://api.fireworks.ai',
+    buildPath: (_model, fmt) =>
+      fmt === 'openai_decisions' ? '/inference/v1/decisions' : '/inference/v1/systemone',
+    buildHeaders: openaiHeaders,
+    wireFormat: 'typesafe_systemone',
+    alternateWireFormat: 'openai_decisions',
+    timeoutMs: 5_000,
+  },
+  pioneer: {
+    baseUrl: FASTINO_BASE_URL,
+    buildPath: () => '/v1/systemone',
+    buildHeaders: pioneerHeaders,
+    wireFormat: 'typesafe_systemone',
+    timeoutMs: 5_000,
+  },
+  qwen: {
+    // Qwen decisions only work on the workspace host (legacy/Singapore hosts return 404).
+    baseUrl: 'https://dashscope.aliyuncs.com',
+    buildPath: () => '/compatible-mode/v1/systemone',
+    buildHeaders: openaiHeaders,
+    wireFormat: 'typesafe_systemone',
+    timeoutMs: 5_000,
+  },
+  requesty: {
+    baseUrl: 'https://router.requesty.ai',
+    buildPath: () => '/v1/systemone',
+    buildHeaders: openaiHeaders,
+    wireFormat: 'typesafe_systemone',
+    timeoutMs: 5_000,
+  },
+  openrouter: {
+    baseUrl: 'https://openrouter.ai',
+    buildPath: () => '/api/v1/systemone',
+    buildHeaders: (apiKey: string) => ({
+      Authorization: `Bearer ${apiKey}`,
+      'Content-Type': 'application/json',
+      'HTTP-Referer': 'https://thinker.local',
+      'X-Title': 'Thinker',
+    }),
+    wireFormat: 'typesafe_systemone',
+    timeoutMs: 5_000,
+  },
+  opencode: {
+    baseUrl: 'https://opencode.ai',
+    buildPath: (model, fmt) => {
+      const bare = model.replace(/^opencode(?:-go)?\//, '');
+      if (fmt === 'openai_decisions' || bare === 'gpt-6-luna-decision') {
+        return '/inference/openai/v1/decisions';
+      }
+      return '/inference/systemone/v1/systemone';
+    },
+    buildHeaders: (apiKey: string) => ({
+      Authorization: `Bearer ${apiKey}`,
+      'Content-Type': 'application/json',
+      'User-Agent': OPENCODE_USER_AGENT,
+      'x-opencode-client': OPENCODE_CLIENT_NAME,
+    }),
+    wireFormat: 'typesafe_systemone',
+    alternateWireFormat: 'openai_decisions',
+    timeoutMs: 5_000,
+  },
+  'opencode-go': {
+    baseUrl: 'https://opencode.ai',
+    buildPath: (model, fmt) => {
+      const bare = model.replace(/^opencode(?:-go)?\//, '');
+      if (fmt === 'openai_decisions' || bare === 'gpt-6-luna-decision') {
+        return '/inference/go/openai/v1/decisions';
+      }
+      return '/inference/go/systemone/v1/systemone';
+    },
+    buildHeaders: (apiKey: string) => ({
+      Authorization: `Bearer ${apiKey}`,
+      'Content-Type': 'application/json',
+      'User-Agent': OPENCODE_USER_AGENT,
+      'x-opencode-client': OPENCODE_CLIENT_NAME,
+    }),
+    wireFormat: 'typesafe_systemone',
+    alternateWireFormat: 'openai_decisions',
+    timeoutMs: 5_000,
+  },
+  commandcode: {
+    baseUrl: 'https://api.commandcode.ai',
+    buildPath: () => '/provider/v1/systemone',
+    buildHeaders: openaiHeaders,
+    wireFormat: 'typesafe_systemone',
+    timeoutMs: 5_000,
+  },
+  edenai: {
+    baseUrl: 'https://api.edenai.run',
+    buildPath: () => '/v3/alpha/decisions',
+    buildHeaders: openaiHeaders,
+    wireFormat: 'typesafe_systemone',
+    timeoutMs: 5_000,
+  },
+  kilo: {
+    baseUrl: 'https://api.kilo.ai',
+    buildPath: () => '/api/v1/systemone',
+    buildHeaders: openaiHeaders,
+    wireFormat: 'typesafe_systemone',
+    timeoutMs: 5_000,
+  },
+  nous: {
+    baseUrl: 'https://inference-api.nousresearch.com',
+    buildPath: () => '/v1/decisions',
+    buildHeaders: openaiHeaders,
+    wireFormat: 'typesafe_systemone',
+    timeoutMs: 5_000,
+  },
+  copilot: {
+    baseUrl: 'https://api.githubcopilot.com',
+    buildPath: (model, fmt) => {
+      const bare = model.replace(/^copilot\//, '');
+      if (fmt === 'openai_decisions' || bare.startsWith('gpt-6-luna')) {
+        return '/v1/decisions';
+      }
+      return '/v1/systemone';
+    },
+    buildHeaders: (apiKey: string) => ({
+      Authorization: `Bearer ${apiKey}`,
+      'Content-Type': 'application/json',
+      'User-Agent': COPILOT_USER_AGENT,
+      'Editor-Version': COPILOT_EDITOR_VERSION,
+      'Editor-Plugin-Version': COPILOT_PLUGIN_VERSION,
+    }),
+    wireFormat: 'typesafe_systemone',
+    alternateWireFormat: 'openai_decisions',
+    timeoutMs: 5_000,
+  },
+  ollama: {
+    baseUrl: OLLAMA_HOST,
+    buildPath: () => '/v1/systemone',
+    buildHeaders: () => ({ 'Content-Type': 'application/json' }),
+    wireFormat: 'typesafe_systemone',
+    timeoutMs: 30_000,
+  },
+  'ollama-cloud': {
+    baseUrl: OLLAMA_CLOUD_HOST,
+    buildPath: () => '/v1/systemone',
+    buildHeaders: openaiHeaders,
+    wireFormat: 'typesafe_systemone',
+    timeoutMs: 10_000,
+  },
+  llamacpp: {
+    baseUrl: getLocalServerBaseUrl('llamacpp'),
+    buildPath: () => '/v1/systemone',
+    buildHeaders: (apiKey: string) => ({
+      ...buildLocalServerHeaders(apiKey),
+      'Content-Type': 'application/json',
+    }),
+    wireFormat: 'typesafe_systemone',
+    timeoutMs: 30_000,
+  },
+  lmstudio: {
+    baseUrl: getLocalServerBaseUrl('lmstudio'),
+    buildPath: (_model, fmt) => (fmt === 'openai_decisions' ? '/v1/decisions' : '/v1/systemone'),
+    buildHeaders: (apiKey: string) => ({
+      ...buildLocalServerHeaders(apiKey),
+      'Content-Type': 'application/json',
+    }),
+    wireFormat: 'typesafe_systemone',
+    alternateWireFormat: 'openai_decisions',
+    timeoutMs: 30_000,
+  },
+};
+
+export function resolveDecisionEndpoint(
+  provider: string,
+  baseUrlOverride?: string | null,
+  allowPrivateDestination?: boolean,
+): DecisionProviderEndpoint | null {
+  const lower = provider.toLowerCase();
+  const canonical = PROVIDER_BY_ID_OR_ALIAS.get(lower)?.id ?? lower;
+  const template = DECISION_PROVIDER_ENDPOINTS[canonical];
+  if (!template) return null;
+  if (!baseUrlOverride) return template;
+  return {
+    ...template,
+    baseUrl: baseUrlOverride.replace(/\/+$/, ''),
+    requiresSsrfRevalidation: true,
+    allowPrivateDestination,
+  };
 }

@@ -1,5 +1,5 @@
 import type { OutboundScope } from '../../common/outbound/outbound-proxy';
-import { Injectable, Logger, HttpStatus, Optional } from '@nestjs/common';
+import { Injectable, Logger, HttpStatus, Optional, BadRequestException } from '@nestjs/common';
 import { ProxyEgressService } from '../../proxy-servers/proxy-egress.service';
 import { ConfigService } from '@nestjs/config';
 import { ResolveService } from '../resolve/resolve.service';
@@ -82,8 +82,10 @@ import {
 } from './context-window-fit';
 import { snapshotRouteState, type RouteSnapshot } from '../virtual-models/virtual-model-chain';
 import type { DiscoveredModel } from '../../model-discovery/model-fetcher';
+import { isDecisionOnlyModel } from '../../model-discovery/model-capabilities';
 import { ModelFactsService } from './model-facts.service';
 import { planCapabilityFit } from './route-capability-fit';
+import { opencodeCallerHeaders } from './opencode-free-caller';
 import { catalogModelMatchesRoute } from '../virtual-models/model-list-scope';
 
 type ResolvedRouting = Awaited<ReturnType<ResolveService['resolve']>> & {
@@ -488,6 +490,7 @@ export class ProxyService {
           startProviderAttempt,
           credentialDashboardUrl: dashboardUrl,
           clientAnthropicBeta: headers?.['anthropic-beta'],
+          opencodeCaller: opencodeCallerHeaders(headers),
         });
         if (fallbackResult) return fallbackResult;
       }
@@ -530,6 +533,7 @@ export class ProxyService {
       signatureLookup,
       thinkingLookup,
       clientAnthropicBeta: headers?.['anthropic-beta'],
+      opencodeCaller: opencodeCallerHeaders(headers),
       paramMergeContext,
       paramsRoute: route,
       tenantProviderId: credentials.tenantProviderId,
@@ -582,6 +586,7 @@ export class ProxyService {
         startProviderAttempt,
         credentialDashboardUrl: dashboardUrl,
         clientAnthropicBeta: headers?.['anthropic-beta'],
+        opencodeCaller: opencodeCallerHeaders(headers),
       });
       if (fallbackResult) return fallbackResult;
     }
@@ -872,7 +877,41 @@ export class ProxyService {
     }
     const models = await this.modelDiscovery.getModelsForAgent(tenantId, agentId);
     const catalogRoute = routeForOpenAiModelId(requestedModel, models);
-    if (catalogRoute) return this.explicitRouting(agentId, tenantId, catalogRoute);
+    if (catalogRoute) {
+      const matchedModel = models.find(
+        (m) =>
+          m.id === catalogRoute.model &&
+          m.provider.toLowerCase() === catalogRoute.provider.toLowerCase() &&
+          m.authType === catalogRoute.authType,
+      );
+      if (isDecisionOnlyModel(matchedModel)) {
+        throw new BadRequestException({
+          error: {
+            message: formatThinkerError('M304', { model: requestedModel }),
+            type: 'invalid_request_error',
+            code: 'M304',
+          },
+        });
+      }
+      return this.explicitRouting(agentId, tenantId, catalogRoute);
+    }
+
+    // Reject uncatalogued TypeSafe Jev models on chat routes deterministically.
+    // Note: `typesafe/jev-router` is a chat router model and is explicitly allowed.
+    const loweredReq = requestedModel.toLowerCase();
+    if (
+      loweredReq !== 'typesafe/jev-router' &&
+      !loweredReq.endsWith('/jev-router') &&
+      /^(?:~?typesafe(?:-ai)?\/)?jev(?:-\d+\.\d+(?:\.\d+)?|-latest|-preview)?$/i.test(loweredReq)
+    ) {
+      throw new BadRequestException({
+        error: {
+          message: formatThinkerError('M304', { model: requestedModel }),
+          type: 'invalid_request_error',
+          code: 'M304',
+        },
+      });
+    }
 
     // A bare ID served by both the subscription and api_key connections of
     // one provider is not ambiguous: the flat-fee subscription already covers
@@ -1081,6 +1120,8 @@ export class ProxyService {
     credentialDashboardUrl?: string;
     /** The caller's raw `anthropic-beta` header, forwarded on an Anthropic hop. */
     clientAnthropicBeta?: string | string[];
+    /** The caller's OpenCode identity headers, or null when it is not OpenCode. */
+    opencodeCaller?: Record<string, string> | null;
   }): Promise<ProxyResult | null> {
     const {
       agentId,
@@ -1134,6 +1175,7 @@ export class ProxyService {
       providerCacheKey,
       sessionCacheKey,
       args.clientAnthropicBeta,
+      args.opencodeCaller,
     );
 
     this.recordTierIfScoring(sessionMomentumKey, resolved.tier);

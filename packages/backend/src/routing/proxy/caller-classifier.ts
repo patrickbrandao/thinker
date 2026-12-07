@@ -46,11 +46,13 @@ export function classifyCaller(headers: HeaderMap): CallerAttribution | null {
   const stainlessRuntimeVer = headerValue(headers, 'x-stainless-runtime-version');
   const stainlessOs = headerValue(headers, 'x-stainless-os');
   const stainlessArch = headerValue(headers, 'x-stainless-arch');
+  const typesafeSdk = headerValue(headers, 'x-typesafe-sdk');
+  const typesafeRuntime = headerValue(headers, 'x-typesafe-runtime');
 
-  const { sdk, sdkVersion } = detectSdk(ua, stainlessLang, stainlessVersion);
+  const { sdk, sdkVersion } = detectSdk(ua, stainlessLang, stainlessVersion, typesafeSdk);
   const appUrl = normalizeOrigin(referer);
   const categories = parseCategories(categoriesRaw);
-  const runtime = sanitize(stainlessRuntime, MAX_RUNTIME);
+  const runtime = sanitize(stainlessRuntime ?? typesafeRuntime, MAX_RUNTIME);
   const runtimeVersion = sanitize(stainlessRuntimeVer, MAX_RUNTIME);
   const os = sanitize(stainlessOs, MAX_OS);
   const arch = sanitize(stainlessArch, MAX_ARCH);
@@ -92,7 +94,15 @@ function detectSdk(
   ua: string | undefined,
   stainlessLang: string | undefined,
   stainlessVersion: string | undefined,
+  typesafeSdk?: string,
 ): SdkInfo {
+  const tsHeader = typesafeSdk ?? ua;
+  if (tsHeader) {
+    const tsMatch = tsHeader.match(/^typesafe-sdk\/([\d.]+(?:-[\w.]+)?)/i);
+    if (tsMatch) {
+      return { sdk: 'typesafe-sdk', sdkVersion: tsMatch[1] };
+    }
+  }
   if (ua) {
     // `<ClientClass>/<Lang> <version>`: OpenAI, AsyncOpenAI, AzureOpenAI (harness-openai-sdk G4).
     const openai = ua.match(/^(?:Async|Azure)?OpenAI\/(\w+)\s+([\d.]+)/i);

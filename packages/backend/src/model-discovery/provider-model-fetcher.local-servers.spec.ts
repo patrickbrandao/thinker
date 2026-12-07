@@ -32,7 +32,7 @@ describe('ProviderModelFetcherService — LM Studio and llama.cpp', () => {
   });
 
   it.each([
-    ['lmstudio', 'http://127.0.0.1:41234/api/v0/models'],
+    ['lmstudio', 'http://127.0.0.1:41234/api/v1/models'],
     ['llamacpp', 'http://127.0.0.1:48080/v1/models'],
   ])('lists %s models from %s', async (provider, url) => {
     fetchSpy.mockResolvedValue(
@@ -65,10 +65,10 @@ describe('ProviderModelFetcherService — LM Studio and llama.cpp', () => {
       () => new Response(JSON.stringify({ object: 'chat.completion' }), { status: 200 }),
     ],
   ])(
-    'falls back to the OpenAI /v1/models when LM Studio /api/v0/models answers %s',
+    'falls back to /api/v0/models and OpenAI /v1/models when LM Studio /api/v1/models answers %s',
     async (_label, rich) => {
       fetchSpy.mockImplementation(async (url: string) =>
-        url.endsWith('/api/v0/models')
+        url.endsWith('/api/v1/models') || url.endsWith('/api/v0/models')
           ? rich()
           : new Response(
               JSON.stringify({
@@ -85,6 +85,7 @@ describe('ProviderModelFetcherService — LM Studio and llama.cpp', () => {
       const models = await service.fetch('lmstudio', '', 'local');
 
       expect(fetchSpy.mock.calls.map(([url]) => url)).toEqual([
+        'http://127.0.0.1:41234/api/v1/models',
         'http://127.0.0.1:41234/api/v0/models',
         'http://127.0.0.1:41234/v1/models',
       ]);

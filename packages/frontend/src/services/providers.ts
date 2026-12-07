@@ -620,6 +620,17 @@ const PROVIDER_UI: Record<string, ProviderUIOverlay> = {
     },
     models: [],
   },
+  typesafe: {
+    initial: 'TS',
+    get subtitle() {
+      return t('providerSetup.catalog.subtitles.typesafe');
+    },
+    models: [
+      { label: 'Jev 1.14.0', value: 'jev-1.14.0' },
+      { label: 'Jev 1.13.0', value: 'jev-1.13.0' },
+      { label: 'Jev Latest', value: 'jev-latest' },
+    ],
+  },
   openrouter: {
     initial: 'OR',
     get subtitle() {
@@ -719,6 +730,7 @@ const PROVIDER_ORDER = [
   'opencode-go',
   'openrouter',
   'requesty',
+  'typesafe',
   'xai',
   'xiaomi',
   'zai',

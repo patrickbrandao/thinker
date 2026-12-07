@@ -111,7 +111,9 @@ function positiveInt(value: unknown): number | undefined {
     : undefined;
 }
 
-function caps(flags: Record<LocalModelCapability, boolean>): LocalModelCapability[] | undefined {
+function caps(
+  flags: Partial<Record<LocalModelCapability, boolean>>,
+): LocalModelCapability[] | undefined {
   const list = (Object.keys(flags) as LocalModelCapability[]).filter((k) => flags[k]);
   return list.length ? list : undefined;
 }

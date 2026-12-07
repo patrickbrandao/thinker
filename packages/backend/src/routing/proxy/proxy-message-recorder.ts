@@ -544,6 +544,7 @@ export class ProxyMessageRecorder implements OnModuleDestroy {
           ? undefined
           : usage?.reported_cost_usd,
       at,
+      provider: canonicalProvider ?? provider,
     });
   }
 

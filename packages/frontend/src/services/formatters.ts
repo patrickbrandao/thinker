@@ -44,6 +44,21 @@ export function formatCost(n: number): string | null {
 }
 
 /**
+ * High-precision USD formatter for micro-dollar decision calls (e.g. $0.00000504)
+ * so tiny non-zero costs never render as a misleading "$0.0000".
+ */
+export function formatMicroCost(n: number | null | undefined): string | null {
+  if (n == null) return null;
+  const val = Number(n);
+  if (!Number.isFinite(val) || val < 0) return null;
+  if (val === 0) return usd(0, 2);
+  if (val >= 0.01) return usd(val, 2);
+  if (val >= 0.0001) return usd(val, 4);
+  if (val >= 0.000001) return usd(val, 6);
+  return usd(val, 8);
+}
+
+/**
  * Format a per-request subscription quota burn rate (e.g. OpenCode Go's
  * docs-attributed USD per call) as a compact included-plan label. Returns null
  * for a missing, zero, or negative value so callers fall back to a flat-fee label.

@@ -109,6 +109,7 @@ import {
 } from '../virtual-models/model-list-routing.service';
 import { listedCatalogModels } from '../virtual-models/model-list';
 import { LiveSessionHubService } from '../../live-session/live-session-hub.service';
+import { DecisionProxyService } from '../decisions/decision-proxy.service';
 
 const MAX_SEEN_TENANTS = 10_000;
 const SEEN_TENANT_TTL_MS = 24 * 60 * 60 * 1000;
@@ -204,6 +205,18 @@ function isAnthropicCaller(req: Request): boolean {
   return typeof req.headers['anthropic-version'] === 'string';
 }
 
+/** TypeSafe SDKs send `X-TypeSafe-SDK` or `User-Agent: typesafe-sdk/...` (or explicit override). */
+function isTypeSafeCaller(req: Request): boolean {
+  const sdkHeader = req.headers['x-typesafe-sdk'];
+  if (typeof sdkHeader === 'string' && sdkHeader.trim().length > 0) return true;
+  if (Array.isArray(sdkHeader) && sdkHeader.length > 0) return true;
+  const ua = req.headers['user-agent'];
+  if (typeof ua === 'string' && /^typesafe-sdk\//i.test(ua.trim())) return true;
+  const fmt = req.headers['x-thinker-models-format'];
+  if (typeof fmt === 'string' && fmt.trim().toLowerCase() === 'systemone') return true;
+  return false;
+}
+
 /** One `/v1/models` entry in Anthropic's `ModelInfo` shape. */
 function toAnthropicModel({ entry, displayName, facts }: ModelListEntry) {
   return {
@@ -286,6 +299,8 @@ export class ProxyController {
     // controllers in unit tests.
     @Optional()
     private readonly liveSessions?: LiveSessionHubService,
+    @Optional()
+    private readonly decisionProxy?: DecisionProxyService,
   ) {}
 
   /**
@@ -312,6 +327,13 @@ export class ProxyController {
     @Query('cost') cost?: string,
     @Query('route_metadata') routeMetadata?: string,
   ): Promise<OpenAiModelList> {
+    if (isTypeSafeCaller(req) && this.decisionProxy) {
+      const { tenantId, agentId } = req.ingestionContext;
+      return (await this.decisionProxy.listTypeSafeModels(
+        tenantId,
+        agentId,
+      )) as unknown as OpenAiModelList;
+    }
     const entries = await this.modelEntries(req, {
       capabilities: capabilities === 'true',
       cost: cost === 'true',
@@ -867,7 +889,7 @@ export class ProxyController {
           res,
           meta.thinker_error_code,
           meta.thinker_error_message ?? formatThinkerError(meta.thinker_error_code),
-          apiMode,
+          apiMode as 'chat_completions' | 'responses' | 'messages',
           metaHeaders,
         );
         headersSent = true;

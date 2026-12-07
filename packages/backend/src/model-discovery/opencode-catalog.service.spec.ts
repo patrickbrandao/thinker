@@ -57,14 +57,16 @@ describe('parseOpencodeCatalog', () => {
   const entries = parseOpencodeCatalog(BODY);
   const byId = new Map(entries.map((e) => [e.id, e]));
 
-  it('maps each catalog protocol to an endpoint format and skips decision models', () => {
+  it('maps each catalog protocol to an endpoint format including decision models', () => {
     expect(entries.map((e) => [e.id, e.format])).toEqual([
       ['big-pickle', 'openai'],
       ['gpt-6-luna', 'responses'],
       ['claude-haiku-5-5', 'anthropic'],
       ['gemini-4-argon', 'google'],
       ['deepseek-v4.1-flash', 'openai'],
+      ['jev-1.13', 'systemone'],
     ]);
+    expect(byId.get('jev-1.13')?.decision).toBe(true);
   });
 
   it('converts prices to per-token and flags free models', () => {
@@ -141,6 +143,7 @@ describe('parseOpencodeModelsDev', () => {
       ['claude-haiku-5-5', 'anthropic'],
       ['gemini-4-argon', 'google'],
       ['deepseek-v4.1-flash', 'openai'],
+      ['jev-1.13', 'systemone'],
     ]);
     expect(parsed['opencode-go'].map((e) => [e.id, e.format])).toEqual([
       ['glm-5.3-flash', 'openai'],
@@ -258,13 +261,13 @@ describe('OpencodeCatalogService', () => {
       .mockResolvedValueOnce(response(200));
     const loading = service.list('opencode');
     await jest.advanceTimersByTimeAsync(1_000);
-    expect(await loading).toHaveLength(5);
+    expect(await loading).toHaveLength(6);
     expect(fetchMock).toHaveBeenCalledTimes(3);
 
     fetchMock.mockReset().mockResolvedValue(response(502));
     const refreshing = service.refresh('opencode');
     await jest.advanceTimersByTimeAsync(1_000);
-    expect(await refreshing).toHaveLength(5);
+    expect(await refreshing).toHaveLength(6);
     expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 

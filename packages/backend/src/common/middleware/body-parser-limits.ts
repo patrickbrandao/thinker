@@ -38,6 +38,11 @@ export function createProxyPreAuthMiddleware(
       next();
       return;
     }
+    // Already parsed by a route-specific body parser (e.g. System One zstd/multipart middleware).
+    if ((req as express.Request & { _body?: boolean })._body === true) {
+      next();
+      return;
+    }
     const holder = req as WithPreAuth;
     const refuse = (error: unknown) => {
       holder[PROXY_PRE_AUTH] = { ok: false, error };
@@ -104,6 +109,11 @@ export function createProxyBodyBudgetMiddleware(): express.RequestHandler {
 
   return (req, res, next) => {
     if (BODYLESS_METHODS.has(req.method)) {
+      next();
+      return;
+    }
+    // Already parsed by a route-specific body parser (e.g. System One zstd/multipart middleware).
+    if ((req as express.Request & { _body?: boolean })._body === true) {
       next();
       return;
     }

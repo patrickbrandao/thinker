@@ -211,7 +211,8 @@ export class ApiKeyGeneratorService {
   ): Promise<{ key: AgentKeyView; apiKey: string }> {
     const agent = await this.findAgent(tenantId, agentName);
     const name = parseKeyName(input.name);
-    const expiresAt = parseKeyExpiry(input.expiresAt);
+    // `expiresAt: null` asks explicitly for a key that never expires.
+    const expiresAt = input.expiresAt === null ? null : parseKeyExpiry(input.expiresAt);
     const count = await this.keyRepo.count({ where: { agent_id: agent.id, revoked_at: IsNull() } });
     if (count >= MAX_KEYS_PER_AGENT) {
       throw new ConflictException(
@@ -231,7 +232,7 @@ export class ApiKeyGeneratorService {
       agent_id: agent.id,
       is_active: true,
       is_primary: false,
-      expires_at: toLocalSqlTimestamp(expiresAt),
+      expires_at: expiresAt ? toLocalSqlTimestamp(expiresAt) : null,
     };
     await this.keyRepo.insert(row);
     this.otlpAuthGuard.clearCache();
@@ -430,7 +431,7 @@ export function parseKeyName(raw: unknown): string {
 /** ISO date-time in the future, at most MAX_KEY_LIFETIME_DAYS ahead. */
 export function parseKeyExpiry(raw: unknown, now = Date.now()): Date {
   if (typeof raw !== 'string' || raw.trim() === '') {
-    throw new BadRequestException('expiresAt is required: new keys must expire');
+    throw new BadRequestException('expiresAt is required (null for a key that never expires)');
   }
   const at = new Date(raw);
   if (Number.isNaN(at.getTime())) throw new BadRequestException('expiresAt is not a valid date');

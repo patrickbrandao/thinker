@@ -66,6 +66,11 @@ interface ForwardProviderOptions {
   thinkingLookup?: ThinkingBlockLookup;
   /** The caller's raw `anthropic-beta` header, merged in when the endpoint is Anthropic. */
   clientAnthropicBeta?: string | string[];
+  /**
+   * The caller's OpenCode identity headers, or null when it is not OpenCode.
+   * The shared free key is used only with it (opencode-free-caller.ts).
+   */
+  opencodeCaller?: Record<string, string> | null;
   paramMergeContext?: ParamMergeContext;
   /** The chain route this attempt serves; picks its params scope. */
   paramsRoute?: ModelRoute | null;
@@ -186,6 +191,7 @@ import {
 } from './route-credentials';
 import { recordingResponseFromText } from './attempt-recording-capture';
 import { parseQuotaSignal, type QuotaSignal } from './quota-reset';
+import { isSharedFreeKey } from '../../common/constants/subscription-clients';
 import {
   CredentialRejectionCooldown,
   type RejectedCredentialRef,
@@ -323,6 +329,7 @@ export class ProxyFallbackService {
     reasoningCacheKey?: string,
     /** The caller's raw `anthropic-beta` header; a fallback hop onto Anthropic needs it too. */
     clientAnthropicBeta?: string | string[],
+    opencodeCaller?: Record<string, string> | null,
   ): Promise<{
     success: {
       forward: ForwardResult;
@@ -459,6 +466,7 @@ export class ProxyFallbackService {
         signatureLookup,
         thinkingLookup,
         clientAnthropicBeta,
+        opencodeCaller,
         paramMergeContext,
         paramsRoute: route,
         tenantProviderId,
@@ -682,6 +690,9 @@ export class ProxyFallbackService {
   }
 
   private async forwardWithKeyInScope(opts: ForwardProviderOptions): Promise<ForwardResult> {
+    if (isSharedFreeKey(opts.provider, opts.apiKey) && !opts.opencodeCaller) {
+      return this.buildOpencodeFreeCallerForward(opts);
+    }
     const cooldown = this.getActiveRateLimitCooldown(opts);
     if (cooldown) {
       return this.buildRateLimitCooldownForward(opts, cooldown);
@@ -974,6 +985,19 @@ export class ProxyFallbackService {
       `Provider route temporarily cooling down after an upstream 429: ` +
       `${opts.provider}/${opts.model}`;
     return this.buildLocalSkipForward(opts, 429, message, expiresAt);
+  }
+
+  /**
+   * OpenCode free models serve only the OpenCode app (ADR 0016): any other
+   * caller would get a 429 FreeUsageLimitError, so the route is skipped
+   * locally and the chain moves on without spending the shared free quota.
+   */
+  private buildOpencodeFreeCallerForward(opts: ForwardProviderOptions): ForwardResult {
+    const message =
+      `${opts.provider}/${opts.model} uses the free "public" key, which OpenCode serves only ` +
+      `to the OpenCode app. This request came from another client; use an OpenCode API key ` +
+      `or call it from OpenCode.`;
+    return this.buildLocalSkipForward(opts, 403, message, Date.now());
   }
 
   private buildCredentialRejectedForward(
@@ -1357,6 +1381,7 @@ export class ProxyFallbackService {
             }
           : {}),
         clientAnthropicBeta: opts.clientAnthropicBeta,
+        opencodeCaller: opts.opencodeCaller,
         providerResource,
         paramFit: { specs: fitSpecs, effortFit: opts.paramMergeContext?.effortFit },
         oauthToken:

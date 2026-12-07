@@ -2,6 +2,7 @@ import type { EgressHop, EgressSummary } from '../common/outbound/outbound-proxy
 import { Entity, Column, PrimaryColumn, Index } from 'typeorm';
 import { timestampType } from '../common/utils/postgres-sql';
 import type { CallerAttribution } from '../routing/proxy/caller-classifier';
+import type { DecisionAttemptMetadata } from 'thinker-shared';
 
 @Entity('agent_messages')
 @Index(['tenant_id', 'agent_id', 'timestamp'])
@@ -83,7 +84,7 @@ export class AgentMessage {
   @Column('integer', { default: 0 })
   cache_creation_tokens!: number;
 
-  @Column('decimal', { precision: 10, scale: 6, nullable: true })
+  @Column('decimal', { precision: 16, scale: 10, nullable: true })
   cost_usd!: number | null;
 
   @Column('varchar', { default: 'pending' })
@@ -242,4 +243,8 @@ export class AgentMessage {
   // it). NULL for pre-upgrade history, local/Ollama, and blind-proxy paths.
   @Column('varchar', { nullable: true })
   tenant_provider_id!: string | null;
+
+  /** Decision-request attempt metadata (question count, native formula, emulation, escalation). */
+  @Column('jsonb', { nullable: true })
+  decision_metadata!: DecisionAttemptMetadata | null;
 }

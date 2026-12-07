@@ -188,6 +188,9 @@ const THINKER_REASON_TO_CLASSIFICATION: Record<
   thinker_concurrency_limited: { origin: 'policy', errorClass: 'rate_limit' },
   provider_cooldown: { origin: 'policy', errorClass: 'rate_limit' },
   thinker_invalid_request: { origin: 'request', errorClass: 'invalid_request' },
+  decision_model_on_chat_route: { origin: 'request', errorClass: 'invalid_request' },
+  decision_provider_unsupported: { origin: 'request', errorClass: 'invalid_request' },
+  decision_emulation_required: { origin: 'request', errorClass: 'invalid_request' },
   model_not_available: { origin: 'request', errorClass: 'not_found' },
   // M301: a virtual model matched but none of its routes is reachable — the
   // operator's chain needs fixing, like M101 for a tier with no model.

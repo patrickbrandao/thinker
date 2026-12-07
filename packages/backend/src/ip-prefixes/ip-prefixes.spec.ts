@@ -56,7 +56,7 @@ describe('harness key rules', () => {
   const now = Date.parse('2026-11-18T12:00:00Z');
 
   it('requires a future expiry within the maximum lifetime', () => {
-    expect(() => parseKeyExpiry(undefined, now)).toThrow('must expire');
+    expect(() => parseKeyExpiry(undefined, now)).toThrow('expiresAt is required');
     expect(() => parseKeyExpiry('soon', now)).toThrow('valid date');
     expect(() => parseKeyExpiry('2026-11-17T00:00:00Z', now)).toThrow('future');
     const tooFar = new Date(now + (MAX_KEY_LIFETIME_DAYS + 2) * 86_400_000).toISOString();

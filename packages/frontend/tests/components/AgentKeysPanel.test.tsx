@@ -152,6 +152,24 @@ describe('AgentKeysPanel', () => {
     ).toBeTruthy();
   });
 
+  it('creates a key that never expires', async () => {
+    api.createAgentKey.mockResolvedValue({
+      key: key({ id: 'k4', name: 'Forever' }),
+      apiKey: 'thk_forever',
+    });
+    render(<AgentKeysPanel agentName="demo" />);
+    await screen.findByText('CI runner');
+    fireEvent.click(screen.getByRole('button', { name: 'New key' }));
+    const dialog = screen.getByRole('dialog', { name: 'New API key' });
+    fireEvent.change(within(dialog).getByLabelText('Name'), { target: { value: 'Forever' } });
+    fireEvent.click(within(dialog).getByRole('radio', { name: 'Never expires' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Create key' }));
+
+    await waitFor(() =>
+      expect(api.createAgentKey).toHaveBeenCalledWith('demo', { name: 'Forever', expiresAt: null }),
+    );
+  });
+
   it('rejects a custom date beyond 365 days', async () => {
     render(<AgentKeysPanel agentName="demo" />);
     await screen.findByText('CI runner');

@@ -225,3 +225,6 @@ Os demais erros chegam **sem** cabeçalhos `X-Thinker-*`: autenticação (`M001`
 ## Limites e custos
 
 Os custos vêm dos preços dos catálogos (veja `THINKER_CATALOG_SYNC` em [Configuração](configuracao.md)). Limites de uso e notificações por e-mail são configurados na página de limites do harness; estourar um limite responde `M200`.
+
+- **Limite de tokens** conta a entrada sem as leituras de cache, mais a saída. Escritas de cache contam. Agentes leem quase tudo do cache, e contar essas leituras cheias esgotava o limite muito antes do uso real.
+- **Limite de custo** soma o custo gravado em cada requisição. Quando o catálogo não tem preço de leitura de cache para o modelo, a leitura é estimada em 10% do preço de entrada (Anthropic, OpenAI, Google, DeepSeek) ou 25% (demais provedores e provedores custom), em vez do preço cheio. Cadastre o preço de cache de um provedor custom para ter o valor exato. Requisições gravadas antes da versão 0.47.9 mantêm o custo calculado na época.

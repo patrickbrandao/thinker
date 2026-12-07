@@ -287,6 +287,7 @@ const SPECS: Record<string, SlotSpec[]> = {
   nvidia: apiKeyBasic,
   openrouter: apiKeyBasic,
   fireworks: apiKeyBasic,
+  typesafe: apiKeyBasic,
 };
 
 /** Every provider's slots, keyed by canonical provider id. */

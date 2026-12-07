@@ -1,8 +1,8 @@
 # ADR 0009 — OpenCode: fim do nome Zen, catálogo próprio e modelos gratuitos
 
-- **Status:** aceito
+- **Status:** aceito; itens 4 e 5 alterados pelo [ADR 0016](0016-opencode-gratis-so-para-o-opencode.md) (a chave `public` só atende pedidos do app OpenCode)
 - **Data:** 2026-11-02
-- **Atualizado:** 2026-11-03 (catálogo em `models.opencode.ai` e monitoramento contínuo das contas, itens 2 e 9)
+- **Atualizado:** 2026-12-01 (modelos de decisão SystemOne/OpenAI Decisions habilitados no OpenCode e OpenCode Go; `jev-1.13-free` liberado na chave `public` para qualquer harness — ver ADR 0016)
 - **Altera:** [ADR 0003](0003-excecao-catalogos-publicos.md), que permitia buscar o documento do OpenCode Go em `raw.githubusercontent.com`
 
 ## Contexto
@@ -29,7 +29,7 @@ O Thinker tinha três problemas com esses provedores:
 8. **Login no OpenCode Console** (device code) serve aos dois provedores. Na página do OpenCode Go, o painel mostra o medidor da cota (5 horas, semana e mês) lido de `opencode.ai/zen/go/v1/usage` só quando a página abre.
 9. **Monitoramento contínuo, como um cliente aberto.** Enquanto uma conta com login no Console existe e está ativa, o `OpencodeConsoleMonitor` age como um cliente OpenCode deixado aberto: a cada 60 segundos, por login, renova o token quando faltam 5 minutos ou menos para expirar (pelo mesmo coordenador e trava de linha do proxy, então a rotação é gravada uma vez só) e lê `opencode.ai/console/api/v2/config` com os cabeçalhos do cliente (`authorization`, `x-org-id`, User-Agent). Um login é a organização no workspace: uma conta `opencode` e uma `opencode-go` da mesma organização formam um só login e leem a config uma vez. A leitura acontece também logo após o login, e nunca mais de uma vez por minuto por login, venha de onde vier. As chamadas saem pela cadeia de proxy de saída da conexão. Contas novas entram e contas removidas ou desativadas saem sem reiniciar (varredura do banco a cada minuto). Um `invalid_grant` na renovação para o monitoramento daquele login; o token de renovação fica marcado e não é mais enviado, e o proxy responde M102 ("reconecte o OAuth") quando o token de acesso expira. Um novo login retoma o monitoramento. Falhas são registradas no log uma vez por mudança de estado. Contas com chave colada ou `public` não têm sessão no Console: só a atualização do catálogo (item 2) vale para elas.
 
-Ficam de fora: aplicar a config remota do Console (`/api/v2/config`, com BYOK, MCP e skills; o Thinker só a lê, como prova de cliente conectado), os budgets do workspace, a busca web, a voz GPT-Live e os modelos SystemOne/Jev do tipo `decision`.
+Ficam de fora: aplicar a config remota do Console (`/api/v2/config`, com BYOK, MCP e skills; o Thinker só a lê, como prova de cliente conectado), os budgets do workspace, a busca web e a voz GPT-Live. Modelos SystemOne/Jev e OpenAI Decisions (`type: "decision"`) passam a ser importados com `outputModalities: ['decisions']` e roteados para `/inference/systemone/v1/systemone` e `/inference/openai/v1/decisions` (e variantes `/inference/go/...` no Go).
 
 ## Riscos
 
