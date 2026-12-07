@@ -4,8 +4,8 @@ categoria: api
 entidade: OpenAI
 agente: api-openai
 thinker_ids: [openai]
-revisado_em: 2026-11-15
-versao_observada: docs 2026-11-15; openai-openapi f437d0e (2026-11-14); openai-node v7.57.0
+revisado_em: 2026-12-07
+versao_observada: docs 2026-12-07; openai-openapi ec68e2e (2026-12-07); openai-node v7.71.0
 ---
 
 # OpenAI (acesso por API)
@@ -15,8 +15,9 @@ Especificação mantida pelo agente `api-openai` conforme [`.claude/external-res
 ## Resumo
 
 - Base `https://api.openai.com`, `Authorization: Bearer`. Duas superfícies de inferência: `/v1/chat/completions` e `/v1/responses`. Os docs migraram de platform.openai.com para `developers.openai.com/api/docs` (redirect 301).
-- Linha atual: `gpt-6-astra`, `gpt-6.1-sol`, `gpt-6.1-terra`, `gpt-6-sol`, `gpt-6-luna` (contexto 1.050.000, saída máx. 128K), mais `gpt-5.6-*`, `gpt-5.5`, `gpt-5.4*`.
-- **Mudança grande:** nos modelos GPT-6, tool calling em Chat Completions é limitado (Astra, 6.1 Sol, 6.1 Terra exigem Responses; 6 Sol e 6 Luna só com `reasoning_effort: "none"`). O Thinker os manda a Chat Completions (G1, quebra).
+- Linha atual (2026-12-07): `gpt-6.2-astra` (flagship) e `gpt-6.2-sol` (2026-11-17), `gpt-6.1-terra`, `gpt-6-luna`, mais `gpt-6-astra`, `gpt-6.1-sol`, `gpt-6-sol`, `gpt-5.6-*`, `gpt-5.5`, `gpt-5.4*` (contexto 1.050.000, saída máx. 128K na família 6).
+- Nos modelos GPT-6, tool calling em Chat Completions é limitado: Astra, 6.1 Sol, 6.1 Terra, **6.2 Astra e 6.2 Sol** exigem Responses; 6 Sol e 6 Luna só com `reasoning_effort: "none"`. O Thinker cobre a geração 6/6.1 (G1 resolvida), mas não a 6.2 (G9, quebra, #608).
+- Cobrança pré-paga em créditos; limites de gasto mensais (organização, projeto e, desde 2026-12-02, por chave) devolvem 429 com `*_spend_limit_exceeded`. Não há endpoint de saldo; uso e custo só pela Admin API (`/v1/organization/usage/*`, `/v1/organization/costs`), que exige chave admin. Ver "Cotas, créditos e saldo".
 - Reasoning: `reasoning_effort` (Chat) / `reasoning.effort` (Responses) com `none|minimal|low|medium|high|xhigh|max`, cada modelo aceita um subconjunto; Astra e 6.1 Sol rejeitam `none`. Com effort diferente de `none`, `temperature`, `top_p`, `top_logprobs` (e `logprobs` em Chat) devem sair do pedido (G2).
 - Preço tem faixa longa (>272K), cache write (1,25x/2,5x) e multiplicadores Batch/Flex/Fast/Ultrafast; o Thinker não os modela (G3).
 
@@ -25,18 +26,23 @@ Especificação mantida pelo agente `api-openai` conforme [`.claude/external-res
 | Fonte | Link | Última versão vista |
 |---|---|---|
 | API reference | <https://platform.openai.com/docs/api-reference> (redireciona para developers.openai.com/api/docs) | não lida diretamente; contrato extraído da OpenAPI |
-| Models | <https://developers.openai.com/api/docs/models> | 2026-11-04 |
-| Pricing | <https://developers.openai.com/api/docs/pricing> | 2026-11-04 |
-| Changelog | <https://developers.openai.com/api/docs/changelog> | 2026-11-15 (entradas até 2026-11-05) |
+| Models | <https://developers.openai.com/api/docs/models> e páginas `models/gpt-6.2-astra`, `models/gpt-6.2-sol` | 2026-12-07 |
+| Pricing | <https://developers.openai.com/api/docs/pricing> | 2026-12-07 |
+| Changelog | <https://developers.openai.com/api/docs/changelog> | 2026-12-07 (entradas até 2026-12-04) |
 | Guia de reasoning | <https://developers.openai.com/api/docs/guides/reasoning> | 2026-11-15 |
-| Guia do modelo mais recente | <https://developers.openai.com/api/docs/guides/latest-model> | 2026-11-04 |
-| Códigos de erro | <https://developers.openai.com/api/docs/guides/error-codes> | 2026-11-15 |
-| Rate limits (cabeçalhos) | <https://developers.openai.com/api/docs/guides/rate-limits> | 2026-11-15 |
+| Guia do modelo mais recente | <https://developers.openai.com/api/docs/guides/latest-model> (agora GPT-6.2) | 2026-12-07 |
+| Códigos de erro | <https://developers.openai.com/api/docs/guides/error-codes> | 2026-12-07 |
+| Rate limits (cabeçalhos, tiers) | <https://developers.openai.com/api/docs/guides/rate-limits> | 2026-12-07 |
+| Spend limits | <https://developers.openai.com/api/docs/guides/spend-limits> | 2026-12-07 |
+| Admin APIs (Usage, Costs, spend limits, rate limits por projeto) | <https://developers.openai.com/api/docs/guides/admin-apis>; referência `api/reference/resources/admin/...` | 2026-12-07 |
+| Créditos de API para assinantes ChatGPT | <https://developers.openai.com/api/docs/guides/chatgpt-api-credits> | 2026-12-07 |
+| Background mode (janelas 2h/8h) | <https://developers.openai.com/api/docs/guides/background> | 2026-12-07 |
 | Referência Chat create e eventos de stream | <https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create>, `.../completions/streaming-events` | 2026-11-15 |
 | Referência Responses create e eventos de stream | <https://developers.openai.com/api/reference/resources/responses/methods/create>, `.../responses/streaming-events` | 2026-11-15 |
 | Guias function calling, preserved reasoning, compaction | <https://developers.openai.com/api/docs/guides/function-calling>, `.../preserved-reasoning`, `.../compaction` | 2026-11-15 |
-| OpenAPI spec | <https://github.com/openai/openai-openapi> | commit `f437d0e` (2026-11-14); sem tags recentes (última release 2.0.0 de 2023) |
-| SDK Node (referência) | <https://github.com/openai/openai-node> | `v7.57.0` (2026-11-13) |
+| OpenAPI spec | <https://github.com/openai/openai-openapi> | commit `ec68e2e` (2026-12-07); sem tags recentes (última release 2.0.0 de 2023) |
+| SDK Node (referência) | <https://github.com/openai/openai-node> | `v7.71.0` (2026-12-05) |
+| Mapa de fontes de agente próprio | sem agente próprio de API; o Codex (`docs/externos/fontes/codex.md`) é do `sub-openai`. O `openai-cli` oficial é cliente da API/Admin API, não agente | 2026-12-07 |
 
 ## Contrato
 
@@ -45,26 +51,30 @@ Especificação mantida pelo agente `api-openai` conforme [`.claude/external-res
 - Base `https://api.openai.com`; sem regiões na chave padrão. Endpoints de residência de dados têm acréscimo de 10% (modelos de 2026-03-05 em diante) (pricing, 2026-11-04). Cabeçalho: `Authorization: Bearer <key>`.
 - Chat Completions: `POST /v1/chat/completions`. Responses: `POST /v1/responses` (também WebSocket mode, desde 2026-02-23, e Batch). Embeddings, imagem, áudio, realtime e moderação são endpoints separados, fora do escopo do Thinker.
 - Todos os modelos da página de modelos aparecem na Responses; a página não marca modelos "só Responses" (não confirmado se a lista completa omite algum). Exigem Responses na prática: variantes `-codex`, `-pro` (gpt-5.x-pro, o1-pro, o3-pro) e deep-research (comportamento já tratado pelo Thinker; fonte: código, não reconferida nos docs de 2026-11-04) (não confirmado).
-- Matriz GPT-6 em Chat Completions (guia latest-model, 2026-11-04):
+- Matriz GPT-6 em Chat Completions (guia latest-model, 2026-11-04 e 2026-12-07; changelog 2026-11-17):
 
 | Modelo | Chat Completions | Tool calling |
 |---|---|---|
+| gpt-6.2-astra, gpt-6.2-sol | sim | só Responses |
 | gpt-6-astra, gpt-6.1-sol, gpt-6.1-terra | sim | só Responses |
 | gpt-6-sol, gpt-6-luna | sim | só com `reasoning_effort: "none"` |
 
+- Background mode (Responses, beta pública desde 2026-11-17): `background: true` + `background_options{completion_window: soonest|2h|8h, continuation_id?}`; `2h`/`8h` exigem `stream` ausente ou `false` e Standard, custam 30%/40% menos e contam num limite próprio de tokens enfileirados (OpenAPI `39ab615`, `BackgroundOptionsParam`; guia background, 2026-12-07). Flex (`service_tier: "flex"`) não existe em modelos novos (GPT-6.2) e está sendo encerrado.
+- GPT-6.2 na Responses (guia latest-model, 2026-12-07): `instructions` de topo passa a ser anexado **depois** do `input` (instruções estáveis devem ir como mensagem `developer` no início do `input` para cache); edições no prefixo da conversa, troca de modelo ou de usuário final descartam os itens `reasoning` anteriores.
 - Changelog 2026-09-03: Responses ganhou tool calling assíncrono, steering por WebSocket e troca de reasoning effort no meio da conversa. 2026-06-04: Responses e Chat aceitam objeto `moderation`.
 
 ### Modelos
 
 - Listagem: `GET /v1/models` (`{object:"list", data:[{id, object, created, owned_by}]}`); sem contexto, capacidades ou preço (por isso o Thinker depende de catálogos externos).
-- Ids vigentes (changelog/pricing, 2026-11-04): `gpt-6-astra` (2026-09-03), `gpt-6.1-sol` (2026-10-08), `gpt-6.1-terra` (2026-10-26), `gpt-6-sol`, `gpt-6-luna` (2026-09-22), `gpt-6-rosalind` (acesso aprovado), `gpt-5.6-sol|terra|luna` (alias `gpt-5.6` aponta para Sol; 2026-07-09), `gpt-5.6-cyber` (aprovação separada), `gpt-5.5` e `gpt-5.5-pro`, `gpt-5.4`, `gpt-5.4-pro`, `-mini`, `-nano`, `gpt-5.3-codex`, `gpt-5.3-chat-latest`, `gpt-5.2`, `gpt-5.2-pro`, `gpt-5.1`, `gpt-5`, `gpt-5-mini`, `gpt-5-nano`, `gpt-5-pro`, `gpt-4.1(-mini)`, `gpt-4o(-mini)`, `o3`, `o3-pro`.
-- Não são chat (devem ficar fora): `gpt-live-1`, `gpt-live-transcribe`, `gpt-transcribe`, `gpt-realtime-*`, `gpt-image-2.5-*`, `gpt-audio-*`, `whisper-1`.
-- Retiradas: `whisper-1`, `gpt-4o-transcribe`, `gpt-4o-mini-transcribe` e `gpt-4o-transcribe-diarize` com desligamento em 2027-02-26, junto com a Assistants API (anunciado em 2026-08-26); DALL-E 2/3 e Realtime Beta removidos em 2026-05-12; `POST /v1/videos/{id}/remix` será trocado por `/v1/videos/edits`. A lista completa fica em "Deprecated models" (não lida).
+- Ids vigentes (changelog/pricing/models, 2026-12-07): `gpt-6.2-astra` e `gpt-6.2-sol` (2026-11-17; o default dos exemplos da OpenAPI passou a ser `gpt-6.2-astra`, commit `45f52f2`), `gpt-6-cyber` (2026-11-05, Trusted Access/Daybreak), configurações healthcare `gpt-6.2-astra-healthcare`, `gpt-6.2-sol-healthcare`, `gpt-6-astra-healthcare`, `gpt-6.1-sol-healthcare` (só Responses, 2026-11-24), `chat-latest` (snapshot do ChatGPT, atualizado em 2026-11-24), `gpt-6-astra` (2026-09-03), `gpt-6.1-sol` (2026-10-08), `gpt-6.1-terra` (2026-10-26), `gpt-6-sol`, `gpt-6-luna` (2026-09-22), `gpt-6-rosalind` (acesso aprovado; a página de modelos cita o id `gpt-rosalind-research`), `gpt-5.6-sol|terra|luna` (alias `gpt-5.6` aponta para Sol; 2026-07-09), `gpt-5.6-cyber` (aprovação separada), `gpt-5.5` e `gpt-5.5-pro`, `gpt-5.4`, `gpt-5.4-pro`, `-mini`, `-nano`, `gpt-5.3-codex`, `gpt-5.3-chat-latest`, `gpt-5.2`, `gpt-5.2-pro`, `gpt-5.1`, `gpt-5`, `gpt-5-mini`, `gpt-5-nano`, `gpt-5-pro`, `gpt-4.1(-mini)`, `gpt-4o(-mini)`, `o3`, `o3-pro`.
+- Não são chat (devem ficar fora): `gpt-live-1`, `gpt-live-1.1` (2026-11-19), `gpt-live-transcribe`, `gpt-image-2.6-sunburst|flare` (2026-11-04), `omni-moderation-csam-latest` (2026-11-16), `gpt-transcribe`, `gpt-realtime-*`, `gpt-image-2.5-*`, `gpt-audio-*`, `whisper-1`.
+- Retiradas: `whisper-1`, `gpt-4o-transcribe`, `gpt-4o-mini-transcribe` e `gpt-4o-transcribe-diarize` com desligamento em 2027-02-26, junto com a Assistants API (anunciado em 2026-08-26); DALL-E 2/3 e Realtime Beta removidos em 2026-05-12; `POST /v1/videos/{id}/remix` será trocado por `/v1/videos/edits`; Evals API e saved prompts deprecados com desligamento previsto (OpenAPI `952409d`, 2026-11-30). A lista completa fica em "Deprecated models" (não lida).
 
 ### Capacidades
 
 | Família | Contexto | Saída máx. | Reasoning efforts | Observações |
 |---|---|---|---|---|
+| gpt-6.2-astra, gpt-6.2-sol | 1.050.000 (entrada máx. 922.000) | 128K | sem `none` (400); `none`/`minimal` → usar `low`; default recomendado `medium` | sem `temperature`, `top_p`, `logprobs`, `top_logprobs` (nem `include: message.output_text.logprobs`); corte 2026-05-18 (Astra) / 2026-06-01 (Sol); sem Flex; ZDR com `store` forçado a `false` |
 | gpt-6-astra | 1.050.000 (entrada máx. 922.000) | 128K | low, medium, high, xhigh, max | sem `none` (400); sem `temperature`/`top_p` custom nem `logprobs`; corte 2026-04-30 |
 | gpt-6.1-sol | 1.050.000 | 128K | low, medium, high, xhigh, max | sem `none` nem `minimal`; default `medium` |
 | gpt-6.1-terra | 1.050.000 | 128K | none, low, medium, high, xhigh, max | |
@@ -84,28 +94,30 @@ Especificação mantida pelo agente `api-openai` conforme [`.claude/external-res
 
 ### Preços
 
-USD por 1M tokens, Standard, entrada / cache de entrada / saída; faixa longa = acima de 272K de entrada, aplicada ao pedido inteiro (pricing, 2026-11-04):
+USD por 1M tokens, Standard, entrada / cache de entrada / saída; faixa longa = acima de 272K de entrada, aplicada ao pedido inteiro (pricing, 2026-12-07):
 
 | Modelo | Curta | Longa |
 |---|---|---|
+| gpt-6.2-astra | 8 / 0,40 / 40 | 16 / 0,80 / 60 |
+| gpt-6.2-sol | 2 / 0,10 / 10 | 4 / 0,20 / 15 |
 | gpt-6-astra | 10 / 1 / 50 | 20 / 2 / 75 |
 | gpt-6.1-sol | 2 / 0,10 / 10 | 4 / 0,20 / 15 |
 | gpt-6.1-terra | 1 / 0,05 / 5 | 2 / 0,10 / 7,5 |
 | gpt-6-sol | 2 / 0,20 / 10 | 4 / 0,40 / 15 |
 | gpt-6-luna | 0,10 / 0,01 / 0,50 | 0,20 / 0,02 / 0,75 |
-| gpt-5.6-sol / terra / luna | 4/0,40/20; 2/0,20/12; 0,20/0,02/1,20 | 8/0,80/30; 4/0,40/18; 0,40/0,04/1,80 |
+| gpt-5.6-sol / terra / luna | 5/0,50/30 (promoção 4/20 encerrada após 2026-11-21); 2/0,20/12; 0,20/0,02/1,20 | 10/1/45; 4/0,40/18; 0,40/0,04/1,80 |
 | gpt-5.5 | 5 / 0,50 / 30 | 10 / 1 / 45 |
 | gpt-5.4 | 2,50 / 0,25 / 15 | 5 / 0,50 / 22,5 |
 | gpt-5.4-mini / nano | 0,75/0,075/4,50; 0,20/0,02/1,25 | n/d |
 | gpt-4.1 / gpt-4o / o3 | 2/0,50/8; 2,50/1,25/10; 2/0,50/8 | n/d |
 
-- Cache write (só gpt-6 e gpt-5.6): 1,25x o preço de entrada com retenção de 30 min e 2,5x com 12 h (ex. Astra: 12,50 e 25,00).
-- Batch e Flex: 0,5x. Fast (antes Priority): cerca de 2x (gpt-5.5: 2,5x); Ultrafast: 6x (só gpt-6-astra e gpt-6.1-sol). Requisições com `priority` vão para Fast automaticamente desde 2026-07-30.
-- Limites Standard do gpt-6-astra: Build 5.000 RPM / 1M TPM, Launch 10.000 / 4M, Grow 15.000 / 40M.
+- Cache write (só gpt-6 e gpt-5.6): 1,25x o preço de entrada com retenção de 30 min e 2,5x com 12 h (ex. 6.2 Astra: 10 e 20; 6 Astra: 12,50 e 25,00).
+- Batch: 0,5x. Flex: 0,5x, só em modelos antigos (sem 6.2). Background `2h`/`8h`: -30%/-40% (6.2 Astra, 6.2 Sol, 6.1 Terra, 6 Luna). Fast (antes Priority): 2x (gpt-5.5: 2,5x). Ultrafast: 6x em gpt-6-astra e gpt-6.1-sol; em 6.2 Astra/Sol 3x até 2027-02-28 e 6x a partir de 2027-03-01 (horário do Pacífico). Requisições com `priority` vão para Fast automaticamente desde 2026-07-30.
+- Healthcare e Cyber têm tabelas próprias (ex. `gpt-6-cyber` 20 / 2 / 100).
 
 ### Limites e erros
 
-Fonte: guia de códigos de erro (2026-11-04).
+Fonte: guias de códigos de erro, rate limits e spend limits (2026-12-07).
 
 | Status | Tipo / código | Ação |
 |---|---|---|
@@ -113,26 +125,87 @@ Fonte: guia de códigos de erro (2026-11-04).
 | 403 | região não suportada | sem retry |
 | 429 | `rate_limit_error` | retry com backoff (`Retry-After` se vier) |
 | 429 | `rate_limit_error` com `slow_down` (desde 2026-09-02) | retry reduzindo a taxa |
-| 429 | `insufficient_quota`; códigos `credit_balance_exhausted`, `organization_spend_limit_exceeded`, `project_spend_limit_exceeded`, `organization_usage_limit_exceeded` | cota/saldo; sem retry útil |
+| 429 | `code`: `credit_balance_exhausted`, `organization_spend_limit_exceeded`, `project_spend_limit_exceeded`, `api_key_spend_limit_exceeded` (novo), `organization_usage_limit_exceeded`; `type` pode continuar `insufficient_quota` | cota/saldo; sem retry útil; distinguir por `code` (detalhes em "Cotas, créditos e saldo") |
 | 500 | erro do servidor | retry |
 | 503 | `service_unavailable_error` / `server_is_overloaded` | retry respeitando `Retry-After` |
 | 400 | `invalid_request_error` (ex. `param: service_tier` não permitido; effort ou parâmetro não suportado) | erro de pedido |
 
-Cabeçalhos de rate limit (guia de rate limits, 2026-11-15): `x-ratelimit-limit-requests`, `x-ratelimit-limit-tokens`, `x-ratelimit-remaining-requests`, `x-ratelimit-remaining-tokens`, `x-ratelimit-reset-requests`, `x-ratelimit-reset-tokens` (durações como `1s`, `6m0s`) e, com limite por projeto, `x-ratelimit-{limit,remaining,reset}-project-tokens`. `Retry-After` (segundos) pode vir em 429 temporário e em 503 de sobrecarga; não indica cota. Erro depois do início do stream vem como evento e não deve ser repetido automaticamente.
+Cabeçalhos de rate limit (guia de rate limits, 2026-12-07): `x-ratelimit-limit-requests`, `x-ratelimit-limit-tokens`, `x-ratelimit-remaining-requests`, `x-ratelimit-remaining-tokens`, `x-ratelimit-reset-requests`, `x-ratelimit-reset-tokens` (durações como `1s`, `6m0s`) e, com limite por projeto, `x-ratelimit-{limit,remaining,reset}-project-tokens`. `Retry-After` (segundos) pode vir em 429 temporário e em 503 de sobrecarga; não indica cota. Erro depois do início do stream vem como evento e não deve ser repetido automaticamente.
 
 ### Parâmetros obrigatórios, proibidos ou ignorados
 
 - Obrigatório em o-series/gpt-5+/provavelmente gpt-6: `max_completion_tokens` em vez de `max_tokens`.
 - Proibidos com reasoning ativo (effort ≠ `none`): `temperature`, `top_p`, `top_logprobs`; em Chat também `logprobs`.
-- `reasoning_effort: none` proibido em gpt-6-astra e gpt-6.1-sol; `minimal` proibido em 6.1 Sol.
+- `reasoning_effort: none` proibido em gpt-6-astra, gpt-6.1-sol, gpt-6.2-astra e gpt-6.2-sol; `minimal` proibido em 6.1 Sol (e desaconselhado na 6.2: usar `low`).
+- `service_tier: "flex"` não é aceito em GPT-6.2; `background_options.completion_window` `2h`/`8h` exige `background: true`, Standard e sem `stream`.
 - Tools em Chat: ver matriz GPT-6.
 - `service_tier` precisa estar liberado para o projeto; Agents API aceita `ultrafast` (2026-10-16).
+
+### Cotas, créditos e saldo
+
+Revisado em 2026-12-07 contra os guias [rate limits](https://developers.openai.com/api/docs/guides/rate-limits), [spend limits](https://developers.openai.com/api/docs/guides/spend-limits), [error codes](https://developers.openai.com/api/docs/guides/error-codes), [admin APIs](https://developers.openai.com/api/docs/guides/admin-apis), [chatgpt-api-credits](https://developers.openai.com/api/docs/guides/chatgpt-api-credits) e a OpenAPI `ec68e2e`. Escopo: chave de API (`sk-…`/`sk-proj-…`). As janelas do Codex/ChatGPT (`x-codex-*`, `usage_limit_reached`) são do dossiê `sub-openai`.
+
+**Modelo de cobrança**
+
+- Pré-pago em créditos (USD) por organização; sem créditos a API devolve 429 `credit_balance_exhausted`. Auto-recharge e alertas de orçamento são configurados só no console. Assinantes ChatGPT Pro/Business podem receber até US$ 500/mês de créditos de API, que expiram no fim do ciclo da assinatura (guia chatgpt-api-credits).
+- Limite de uso mensal atribuído pela OpenAI por tier (pago): Build (US$ 5 em compras) US$ 500/mês; Launch (US$ 100) US$ 5.000/mês; Grow (US$ 500) US$ 200.000/mês. Estourar dá 429 `organization_usage_limit_exceeded`.
+- Limites de gasto configuráveis ("hard spend limits"), sempre mensais e em centavos de USD: organização, projeto e, desde 2026-12-02, por chave de projeto (OpenAPI `6f0b16f`, `ApiKeySpendLimitBody`). Cada um devolve 429 com o seu código; a aplicação não é instantânea (pode passar um pouco). Alertas de gasto só notificam.
+- Limites de taxa por modelo e por organização/projeto: RPM, RPD, TPM, TPD, IPM e, para Batch e background `2h`/`8h`, tokens de entrada enfileirados por modelo. Há limites compartilhados por família e limite separado para contexto longo. Valores Standard da família GPT-6: Build 5.000 RPM / 1M TPM (Luna 2M); Launch 10.000 / 4M (Luna 10.000 / 10M); Grow 15.000 / 40M (Luna 30.000 / 180M). Ultrafast tem limites próprios.
+- A tabela de tiers só tem os três pagos; o guia de erros ainda cita "free plan" de forma genérica (sem valores).
+
+**Endpoints de consulta**
+
+| Endpoint | Credencial | Resposta | Observações |
+|---|---|---|---|
+| `GET /v1/organization/costs?start_time=<unix>[&end_time&bucket_width=1d&group_by[]=project_id\|user_id\|line_item\|api_key_id\|api_source\|completion_window&project_ids[]&api_key_ids[]&line_items[]&limit≤180&page]` | **chave admin** (`AdminApiKeyAuth`); chave de projeto não serve | `{object:"page", data:[{object:"bucket", start_time, end_time, results:[{object:"organization.costs.result", amount{value, currency:"usd"}, line_item?, model?, token_type?, project_id?, api_key_id?, …}]}], has_more, next_page}` | Só baldes diários (`1d`), em USD. `token_type` ∈ `input`, `output`, `input_cached`, `input_cache_write_30m`, `input_cache_write_12h`, `total`. Endpoint "público" refeito em 2026-12-02 (`8269743`, `898a052`) |
+| `GET /v1/organization/usage/completions?start_time=<unix>[&bucket_width=1m\|1h\|1d&group_by[]=project_id\|user_id\|api_key_id\|model\|batch\|service_tier\|api_source\|completion_window&models[]&api_key_ids[]…]` | chave admin | `UsageResponse{object:"page", data:[{start_time, end_time, results:[{object:"organization.usage.completions.result", input_tokens, input_cached_tokens, input_cache_write_tokens, input_cache_write_30m_tokens, input_cache_write_12h_tokens, input_uncached_tokens, output_tokens, input_text_tokens, output_text_tokens, num_model_requests, …}]}], has_more, next_page}` | Tokens, não dinheiro. Há irmãos para embeddings, images, audio, moderations, vector_stores, code_interpreter, file_search_calls, web_search_calls, decisions |
+| `GET /v1/organization/spend_limit` e `GET /v1/organization/projects/{project_id}/spend_limit` | chave admin | `{object:"organization.spend_limit"\|"project.spend_limit", threshold_amount (centavos), currency:"USD", interval:"month", enforcement{status: inactive\|enforcing}, notification_channel}`; 404 sem limite | Dá o teto e se está bloqueando, não o gasto acumulado |
+| `GET /v1/organization/projects/{project_id}/api_keys[/{key_id}]` | chave admin | `ProjectApiKey{…, spend_limit?{threshold_amount, currency, interval, enforcement{status}}, last_used_at, expires_at, status}` | Permite saber se a chave usada pelo Thinker está com o limite `enforcing` |
+| `GET /v1/organization/projects/{project_id}/rate_limits` | chave admin | `{object:"list", data:[{object:"project.rate_limit", id, model, max_requests_per_1_minute, max_tokens_per_1_minute, max_images_per_1_minute?, max_requests_per_1_day?, batch_1_day_max_input_tokens?, …}], has_more}` | Teto configurado, não o restante |
+| Saldo de créditos | nenhum endpoint documentado | — | Só no console (`platform.openai.com/settings/organization/billing`). As rotas `api.openai.com/dashboard/billing/credit_grants`, `/dashboard/billing/subscription` e `/v1/dashboard/billing/usage` aparecem em relatos de comunidade e exigem chave de sessão do navegador, não `sk-`; relatos recentes dizem que nem chave admin funciona (não confirmado; [fórum](https://community.openai.com/t/access-billing-balance-costs-via-admin-api/1383654), [fórum](https://community.openai.com/t/issue-in-fetching-openai-api-usage-billing-cost-and-credit-balance-programmatically-for-backend-monitoring/1379947)) |
+
+- Chave admin: criada em `platform.openai.com/settings/organization/admin-keys` e **não** serve para inferência; a chave de inferência não serve para a Admin API (guia admin-apis). As rotas admin aceitam 429 com `Retry-After` (`components.responses.TooManyRequests`). A doc não publica limite de frequência nem latência dos dados de uso/custo; consultar a cada 5 a 15 min com `bucket_width=1d` (custo) ou `1h` (tokens) é razoável e não consome inferência (não confirmado quanto ao atraso de consolidação).
+- O escopo de chave `api.all.read` (OpenAPI `UpdateProjectApiKeyBody.scopes`) dá leitura às APIs de projeto, mas não às rotas `/v1/organization/*`, que exigem chave admin.
+
+**Cabeçalhos na resposta de inferência**
+
+- `x-ratelimit-limit-requests`, `x-ratelimit-remaining-requests`, `x-ratelimit-reset-requests`, `x-ratelimit-limit-tokens`, `x-ratelimit-remaining-tokens`, `x-ratelimit-reset-tokens`; com limite de tokens por projeto, também `x-ratelimit-{limit,remaining,reset}-project-tokens`. `reset-*` é duração no formato Go (`1s`, `6m0s`, `17ms`), não horário absoluto. Os guias dizem que as respostas "podem incluir" esses cabeçalhos; vêm nos cabeçalhos HTTP iniciais, portanto também num stream (antes do primeiro evento), mas não dentro dele. Medem só a janela de RPM/TPM do modelo; não informam créditos, limite de gasto nem limite mensal.
+- `Retry-After` (segundos inteiros, ≥ 1) em 429 temporário (`rate_limit_error`, `slow_down`) e em 503 `server_is_overloaded`; pode faltar, e não vem nos 429 que exigem ação do usuário (saldo, gasto, uso mensal).
+- `x-request-id` em toda resposta. A sonda de 2026-11-15 (401, sem chave) não trouxe nenhum `x-ratelimit-*`.
+
+**Erros de cota e saldo** (todos HTTP 429, corpo `{"error":{message, type, param, code}}`; `type` pode ser `insufficient_quota` nos de cobrança, por isso decidir por `code`):
+
+| `code` | Significado | Quando volta |
+|---|---|---|
+| `credit_balance_exhausted` | créditos pré-pagos zerados | ao comprar créditos (ou com auto-recharge); sem horário |
+| `organization_usage_limit_exceeded` | teto mensal do tier atribuído pela OpenAI | próximo ciclo mensal ou aumento aprovado |
+| `organization_spend_limit_exceeded` / `project_spend_limit_exceeded` / `api_key_spend_limit_exceeded` | limite de gasto configurado (org/projeto/chave) | próximo ciclo mensal ou quando o limite sobe; a doc não dá o instante exato do reset (início do mês em UTC ou do ciclo de cobrança: não confirmado) |
+| type `rate_limit_error`, mensagem "Rate limit reached for …" (`code` `rate_limit_exceeded` só aparece documentado no `response.error` da Responses; no HTTP não confirmado) | RPM/TPM/RPD | `Retry-After` se vier; senão `x-ratelimit-reset-*` |
+| `slow_down` (type `rate_limit_error`) | rampa de tráfego rápida demais | `Retry-After` se vier; reduzir a taxa |
+
+Nenhum desses erros traz `resets_at`/`resets_in_seconds` no corpo; o horário de reset só existe para RPM/TPM (cabeçalhos). Um 402 não é usado pela API OpenAI.
+
+**Fontes de terceiros** (pistas): LiteLLM devolve os cabeçalhos do provedor prefixados (`llm_provider-x-ratelimit-*`) e os usa em roteamento por uso (não confirmado); fóruns da OpenAI confirmam a ausência de endpoint de saldo e sugerem calcular orçamento restante com a Costs API.
+
+**Recomendação para o Thinker**
+
+1. Passivo, sem credencial extra: ler `x-ratelimit-remaining-{requests,tokens}` e `x-ratelimit-reset-*` de cada resposta da OpenAI e guardar o último valor por credencial+modelo; serve para mostrar "% da janela por minuto" e para evitar a rota antes do 429. Risco nenhum de ToS; valores mudam a cada segundo, então valem só como indicador de pressão.
+2. Por erro: tratar os cinco códigos de cobrança como cota esgotada (G11) e, nos de gasto/uso mensal, aplicar o cooldown à credencial inteira, não só ao modelo.
+3. Opcional, com chave admin informada à parte pelo usuário: polling de `/v1/organization/costs` (gasto do mês por projeto/chave) cruzado com `GET …/spend_limit` e `…/api_keys/{id}.spend_limit` para mostrar "gasto / teto mensal" e o estado `enforcing`. A chave admin dá poder total de administração da organização; guardá-la cifrada, separada da chave de inferência, e deixar o recurso desligado por padrão.
+4. Saldo de créditos: não dá para monitorar por API. A única saída seria a rota não documentada com chave de sessão do navegador, que não recomendamos (frágil, contra o uso pretendido). Sem créditos, o Thinker só descobre pelo 429 `credit_balance_exhausted`.
+
+**O que o Thinker já faz**
+
+- `packages/backend/src/routing/proxy/quota-reset.ts:23-24`: `QUOTA_EXHAUSTED_RE` reconhece `insufficient_quota` e `credit_balance_exhausted` em qualquer lugar do corpo; não reconhece os códigos de limite de gasto e de uso mensal (G11).
+- `packages/backend/src/routing/proxy/proxy-fallback.service.ts:1062-1080` (`recordRateLimitCooldown`) e `:1082-1101` (`recordRateLimitCooldownForKey`): cota esgotada → cooldown até `Retry-After` (até 24 h) ou 1 h; 429 comum → `Retry-After` (até 5 min) ou 15 s (`:200-213`). A chave do cooldown inclui o modelo (`:1138-1153`).
+- Cabeçalhos `x-ratelimit-*`: só são lidos para repassar ao Playground (`packages/backend/src/playground/playground-response-headers.ts:18`); o proxy não os usa para roteamento nem os guarda, e a gravação de tentativas não guarda cabeçalhos de resposta (`attempt-recording.types.ts`).
+- Uso/custo: o Thinker conta tokens e custo localmente a partir do `usage` de cada resposta (`stream-writer.ts`, `common/utils/cost-calculator.ts`) e aplica os próprios limites (página `packages/frontend/src/pages/Limits.tsx`); não consulta a Usage/Costs API da OpenAI.
 
 ### Formato na rede
 
 Seções canônicas dos protocolos **OpenAI Chat Completions** e **OpenAI Responses**. Dossiês de outras entidades que servem `/v1/chat/completions` ou `/v1/responses` (provedores compatíveis, runtimes locais, assinaturas) registram só as diferenças e apontam para cá. Legenda de `Fonte` e `Ao vivo`: [índice](../README.md#formato-na-rede).
 
-Abreviações usadas na coluna Fonte: **openapi** = `openapi openai/openai-openapi@f437d0e` (2026-11-14, `openapi.json`, `components.schemas`); **sdk** = `sdk openai/openai-node@v7.57.0` (2026-11-13). Docs lidos em 2026-11-15 na versão Markdown (`.md`) de cada página.
+Abreviações usadas na coluna Fonte: **openapi** = `openapi openai/openai-openapi@f437d0e` (2026-11-14, `openapi.json`, `components.schemas`); **sdk** = `sdk openai/openai-node@v7.57.0` (2026-11-13). Docs lidos em 2026-11-15 na versão Markdown (`.md`) de cada página. Reconferido em 2026-12-07 contra `openai/openai-openapi@ec68e2e`: os commits entre os dois trocaram `enum` de valor único por `const` (sem efeito na rede) e acrescentaram `background_options`, `safety_identifier` no objeto `Response` e `service_tier` em compaction; o resto das tabelas segue válido.
 
 #### `POST /v1/chat/completions` (OpenAI Chat Completions)
 
@@ -156,8 +229,8 @@ Abreviações usadas na coluna Fonte: **openapi** = `openapi openai/openai-opena
 
 | Item | Formato | Fonte | Ao vivo |
 |---|---|---|---|
-| Pedido | Nenhum campo é obrigatório no schema; na prática `model` e `input` (ou `previous_response_id`/`conversation`/`prompt`). Opcionais principais: `instructions` (prompt de sistema; não é herdado via `previous_response_id`), `stream`, `stream_options{include_obfuscation}`, `max_output_tokens`, `reasoning{effort, summary: auto\|concise\|detailed, mode: standard\|pro, context: auto\|current_turn\|all_turns}`, `tools`, `tool_choice`, `parallel_tool_calls` (padrão `true`), `max_tool_calls` (só ferramentas embutidas), `text{format, verbosity}`, `store` (padrão `true`), `include[]` (`reasoning.encrypted_content`, `message.output_text.logprobs`, `web_search_call.action.sources`, …), `previous_response_id` (exclui `conversation`), `conversation`, `context_management[{type:"compaction", compact_threshold}]`, `truncation` (deprecado), `background`, `prompt_cache_key`, `prompt_cache_retention`, `prompt_cache_options{ttl: 30m\|12h, mode, prewarm, comparison_response_id}`, `service_tier`, `safety_identifier`, `metadata`, `moderation`, `temperature`/`top_p`/`top_logprobs`. `input` é string ou lista de itens: mensagem curta `{type?:"message", role: user\|assistant\|system\|developer, content: string \| partes, phase?: commentary\|final_answer}`, qualquer item de saída reenviado, `item_reference{id}`, `compaction_trigger`, `configuration_update{reasoning?, text?}`, `additional_tools{role, tools}`, `function_call_output`, `custom_tool_call_output` etc. Partes de entrada: `{type:"input_text", text}`, `{type:"input_image", image_url \| file_id, detail}`, `{type:"input_file", file_id \| file_data \| file_url, filename?, detail?}`, todas com `prompt_cache_breakpoint?` | openapi `CreateResponse`, `InputParam`, `InputItem`, `Item`, `EasyInputMessage`, `InputContent`, `Reasoning`, `ResponsePromptCacheOptionsParam`, `IncludeEnum`; doc [responses create](https://developers.openai.com/api/reference/resources/responses/methods/create) (2026-11-15); doc [reasoning](https://developers.openai.com/api/docs/guides/reasoning) (2026-11-15) | não verificado em produção |
-| Resposta | `{id ("resp_…"), object:"response", status: completed\|failed\|in_progress\|cancelled\|queued\|incomplete, created_at, completed_at, model, output[], error, incomplete_details{reason: max_output_tokens\|max_messages\|content_filter\|steered}, usage, reasoning, instructions, tools, tool_choice, parallel_tool_calls, text, previous_response_id, store, temperature, top_p, input_transformations[], tool_usage, prompt_cache_diagnostics, moderation, metadata}`. Não há `finish_reason`: o fim se deduz de `status`, `incomplete_details.reason` e da presença de itens `function_call` em `output`. `output_text` é conveniência dos SDKs Python/JS, não vem na rede. Itens de saída mais comuns: `message{id ("msg_…"), role:"assistant", status, phase?, content[{type:"output_text", text, annotations[], logprobs[]} \| {type:"refusal", refusal}]}`, `reasoning`, `function_call`, `custom_tool_call` | openapi `Response`, `OutputItem`, `OutputMessage`, `OutputTextContent`; doc [responses create](https://developers.openai.com/api/reference/resources/responses/methods/create) (2026-11-15) | não verificado em produção |
+| Pedido | Nenhum campo é obrigatório no schema; na prática `model` e `input` (ou `previous_response_id`/`conversation`/`prompt`). Opcionais principais: `instructions` (prompt de sistema; não é herdado via `previous_response_id`), `stream`, `stream_options{include_obfuscation}`, `max_output_tokens`, `reasoning{effort, summary: auto\|concise\|detailed, mode: standard\|pro, context: auto\|current_turn\|all_turns}`, `tools`, `tool_choice`, `parallel_tool_calls` (padrão `true`), `max_tool_calls` (só ferramentas embutidas), `text{format, verbosity}`, `store` (padrão `true`), `include[]` (`reasoning.encrypted_content`, `message.output_text.logprobs`, `web_search_call.action.sources`, …), `previous_response_id` (exclui `conversation`), `conversation`, `context_management[{type:"compaction", compact_threshold}]`, `truncation` (deprecado), `background`, `background_options{completion_window: soonest\|2h\|8h, continuation_id?}` (openapi `ec68e2e`), `prompt_cache_key`, `prompt_cache_retention`, `prompt_cache_options{ttl: 30m\|12h, mode, prewarm, comparison_response_id}`, `service_tier`, `safety_identifier`, `metadata`, `moderation`, `temperature`/`top_p`/`top_logprobs`. `input` é string ou lista de itens: mensagem curta `{type?:"message", role: user\|assistant\|system\|developer, content: string \| partes, phase?: commentary\|final_answer}`, qualquer item de saída reenviado, `item_reference{id}`, `compaction_trigger`, `configuration_update{reasoning?, text?}`, `additional_tools{role, tools}`, `function_call_output`, `custom_tool_call_output` etc. Partes de entrada: `{type:"input_text", text}`, `{type:"input_image", image_url \| file_id, detail}`, `{type:"input_file", file_id \| file_data \| file_url, filename?, detail?}`, todas com `prompt_cache_breakpoint?` | openapi `CreateResponse`, `InputParam`, `InputItem`, `Item`, `EasyInputMessage`, `InputContent`, `Reasoning`, `ResponsePromptCacheOptionsParam`, `IncludeEnum`; doc [responses create](https://developers.openai.com/api/reference/resources/responses/methods/create) (2026-11-15); doc [reasoning](https://developers.openai.com/api/docs/guides/reasoning) (2026-11-15) | não verificado em produção |
+| Resposta | `{id ("resp_…"), object:"response", status: completed\|failed\|in_progress\|cancelled\|queued\|incomplete, created_at, completed_at, model, output[], error, incomplete_details{reason: max_output_tokens\|max_messages\|content_filter\|steered}, usage, reasoning, instructions, tools, tool_choice, parallel_tool_calls, text, previous_response_id, store, temperature, top_p, input_transformations[], tool_usage, prompt_cache_diagnostics, moderation, safety_identifier, metadata}` (`safety_identifier` no objeto: openapi `ec68e2e`). Não há `finish_reason`: o fim se deduz de `status`, `incomplete_details.reason` e da presença de itens `function_call` em `output`. `output_text` é conveniência dos SDKs Python/JS, não vem na rede. Itens de saída mais comuns: `message{id ("msg_…"), role:"assistant", status, phase?, content[{type:"output_text", text, annotations[], logprobs[]} \| {type:"refusal", refusal}]}`, `reasoning`, `function_call`, `custom_tool_call` | openapi `Response`, `OutputItem`, `OutputMessage`, `OutputTextContent`; doc [responses create](https://developers.openai.com/api/reference/resources/responses/methods/create) (2026-11-15) | não verificado em produção |
 | Uso | `usage{input_tokens, input_tokens_details{cached_tokens, cache_write_tokens, cache_write_tokens_details?{ttl_30m_tokens, ttl_12h_tokens}}, output_tokens, output_tokens_details{reasoning_tokens}, total_tokens}`; `input_tokens` inclui o cache, `output_tokens` inclui o raciocínio. Ferramentas embutidas contam à parte em `tool_usage`. No stream o uso só vem no objeto `response` de `response.completed` (ou `response.incomplete`/`response.failed`), valor final; nos eventos anteriores `usage` é `null` | openapi `ResponseUsage`, `CacheWriteTokensDetails`, `Response.tool_usage`; doc [responses streaming events](https://developers.openai.com/api/reference/resources/responses/streaming-events) (2026-11-15) | não verificado em produção |
 | Stream: transporte | SSE com `event: <tipo>` e `data: <json>`; o `type` do JSON repete o nome do evento. **Sem `[DONE]`**: o stream termina depois do evento terminal (`response.completed`, `response.incomplete` ou `response.failed`). Todo evento tem `sequence_number` crescente a partir de 0. Deltas podem trazer `obfuscation` (desligável com `stream_options.include_obfuscation: false`). A doc não descreve keep-alive. Também há modo WebSocket (fora deste bloco) | doc [responses create](https://developers.openai.com/api/reference/resources/responses/methods/create) (2026-11-15), exemplo de stream; doc [responses streaming events](https://developers.openai.com/api/reference/resources/responses/streaming-events) (2026-11-15); openapi `ResponseStreamEvent` | não verificado em produção |
 | Stream: ordem | `response.created` → `response.in_progress` (ou antes `response.queued` em `background`) → por item de saída: `response.output_item.added{output_index, item}` → eventos do item → `response.output_item.done{output_index, item}` → terminal `response.completed{response}` \| `response.incomplete{response}` \| `response.failed{response}`. Mensagem: `response.content_part.added{item_id, output_index, content_index, part}` → n × `response.output_text.delta{item_id, output_index, content_index, delta, logprobs}` (ou `response.refusal.delta`) → `response.output_text.done{text}` → `response.content_part.done{part}`; anotações em `response.output_text.annotation.added`. `output_index` é a posição do item em `output` e conta **todos** os itens (raciocínio, mensagem, chamadas); `item_id` é o `id` do item | doc [responses create](https://developers.openai.com/api/reference/resources/responses/methods/create) (2026-11-15), exemplo de stream; doc [responses streaming events](https://developers.openai.com/api/reference/resources/responses/streaming-events) (2026-11-15); openapi `ResponseStreamEvent` | não verificado em produção |
@@ -174,19 +247,19 @@ Abreviações usadas na coluna Fonte: **openapi** = `openapi openai/openai-opena
 
 - Contradições registradas: (1) o evento `error` da Responses é plano na doc e na OpenAPI, mas o SDK diz que os provedores próprios o aninham em `error{}`; o Thinker aceita os dois (`chatgpt-adapter.ts:709-731`). (2) O exemplo de stream do guia de function calling mostra `response_id` nos eventos e não mostra `sequence_number`; a OpenAPI e a referência de eventos exigem `sequence_number` e não têm `response_id`. (3) O SDK aceita delta de custom tool em Chat (`delta.tool_calls[].custom{name, input}`, `type: "custom"`) que a OpenAPI do chunk não lista (só `function`). (4) Em Chat, `prompt_cache_options.ttl` só aceita `30m` (`PromptCacheTTLEnum`), enquanto a Responses e o `prompt_cache_breakpoint` aceitam `30m` e `12h`.
 - Onde o Thinker lê e escreve este formato: `chatgpt-adapter.ts` (Chat → Responses no pedido, SSE Responses → chunks Chat, `[DONE]` sintetizado e erros de stream), `responses-adapter.ts` (cliente Responses → Chat Completions e volta), `responses-call-ids.ts` (dedupe de `call_id`), `responses-tools.ts`, `sse-parser.ts`, `stream-writer.ts` (leitura de `usage`, inclusive `cache_write_tokens`).
-- Capturas pedidas ao mantenedor (nenhuma ainda): Chat stream com `include_usage` e duas `tool_calls` paralelas; Chat turno seguinte com dois `role:"tool"`; Responses stream com `reasoning` + duas `function_call` paralelas (gpt-5.4-mini ou gpt-6.1-terra, `store: false`, `reasoning.summary: "auto"`); Responses turno seguinte com `function_call_output` e o `reasoning` reenviado, observando `input_transformations`; Responses stream terminando em `response.incomplete` por `max_output_tokens`; um `error`/`response.failed` depois do HTTP 200; um 429 com `Retry-After` e os `x-ratelimit-*`.
+- Capturas pedidas ao mantenedor (nenhuma ainda): Chat stream com `include_usage` e duas `tool_calls` paralelas; Chat turno seguinte com dois `role:"tool"`; Responses stream com `reasoning` + duas `function_call` paralelas (gpt-5.4-mini ou gpt-6.1-terra, `store: false`, `reasoning.summary: "auto"`); Responses turno seguinte com `function_call_output` e o `reasoning` reenviado, observando `input_transformations`; Responses stream terminando em `response.incomplete` por `max_output_tokens`; um `error`/`response.failed` depois do HTTP 200; um 429 com `Retry-After` e os `x-ratelimit-*`; cabeçalhos de uma resposta 200 com stream (para confirmar `x-ratelimit-*` e `-project-tokens`); corpo de um 429 de limite de gasto por chave (`api_key_spend_limit_exceeded`, criando uma chave com teto de US$ 0,01) para ver `type`, `message` e se vem `Retry-After`; `gpt-6.2-sol` em Chat com uma tool, para confirmar o 400.
 
 ## Como o Thinker implementa hoje
 
 - Base e cabeçalhos: `openai` em `https://api.openai.com`, path `/v1/chat/completions`, `Authorization: Bearer` e `Content-Type` (`packages/backend/src/routing/proxy/provider-endpoints.ts:86-96,212-218`). Pedido Chat força `stream_options.include_usage` (`provider-client.ts:919-925`).
-- Responses: endpoint `openai-responses` (`/v1/responses`, formato `chatgpt`) usado quando o cliente fala Responses ou o modelo casa `OPENAI_RESPONSES_ONLY_RE` (`-codex` exceto `codex-mini-latest`, `gpt-5*-pro`, `o1-pro`, `o\d(-mini)-deep-research`) (`common/constants/openai-models.ts:10-11`, `provider-client.ts:609-618`). Esta lista não cobre os novos GPT-6 com tools (G1).
+- Responses: endpoint `openai-responses` (`/v1/responses`, formato `chatgpt`) usado quando o cliente fala Responses, quando o modelo casa `OPENAI_RESPONSES_ONLY_RE` (`-codex` exceto `codex-mini-latest`, `gpt-5*-pro`, `o1-pro`, `o\d(-mini)-deep-research`) ou quando um pedido Chat com tools vai a um GPT-6 que só chama ferramentas na Responses (`openAiToolsNeedResponses`: `gpt-6-astra`, `gpt-6(.1)-terra`, `gpt-6.1-sol`; `gpt-6-sol`/`gpt-6-luna` se o effort não for `none`) (`common/constants/openai-models.ts:10-30`, `provider-client.ts:764`). Não cobre `gpt-6.2-astra`/`gpt-6.2-sol` (G9).
 - `toResponsesRequest` (`chatgpt-adapter.ts:84-140`): mapeia `max_completion_tokens`/`max_tokens` para `max_output_tokens`, repassa `prompt_cache_key`, converte `reasoning_effort` em `reasoning:{effort, summary:"auto"}` e `response_format` em `text.format` (opt-in por endpoint, `provider-client.ts:838-867`). `thinking: disabled` (Anthropic Messages) vira `reasoning_effort/effort: none` apenas em modelo de raciocínio (`provider-client.ts:296-322,872-890`); isso quebra em Astra e 6.1 Sol (G2). `metadata.user_id` do Messages vira `safety_identifier` (`provider-client.ts:285-291`).
-- `max_tokens` é reescrito para `max_completion_tokens` apenas quando o id casa `/^(o\d|gpt-5)/i` e o endpoint é `openai`, `copilot` ou `custom` (`provider-client-converters.ts:152-169`); `gpt-6*` não casa (G2).
+- `max_tokens` é reescrito para `max_completion_tokens` quando o id casa `/^(o\d|gpt-[5-9])/i` e o endpoint é `openai`, `copilot` ou `custom` (`provider-client-converters.ts:182-192`). Política GPT-6 (`param-policy.ts:140-142,423-449`): troca `none`/`minimal` por `low` só em `gpt-6-astra` e `gpt-6.1-sol` e remove `temperature`/`top_p`/`top_logprobs`/`logprobs` quando o raciocínio está ligado; `gpt-6.2-*` não entra na lista sem `none` (G9).
 - `prompt_cache_key` estável é injetado (`applyHashedPromptCacheKey`, `provider-client.ts:271-274`); `prompt_cache_retention` e `prompt_cache_options` não são enviados.
 - Listagem: `GET https://api.openai.com/v1/models` com Bearer; parser `parseOpenAIDeduped` descarta snapshots com data quando o alias existe (`provider-model-fetcher.service.ts:391-401,861-866`); filtro de não-chat `PROVIDER_NON_CHAT.openai` (`:428`) cobre moderation, davinci, babbage, `^text-`, realtime, `-transcribe`, sora, audio, `gpt-image-`, `search-api` mas não `^gpt-live-` (G4).
-- Preços e contexto: não há entradas OpenAI em `known-model-prices.ts`; vêm de models.dev/OpenRouter (G3). Modalidades de `gpt-5.x` em `known-model-modalities.ts:41-48`; sem entradas `gpt-6*` (não conferido se o catálogo externo cobre).
+- Preços: sementes por provedor em `packages/backend/src/model-prices/provider-price-seeds.ts:49-56` (`gpt-6-astra`, `gpt-6.1-sol`, `gpt-6.1-terra`, `gpt-6-sol`, `gpt-6-luna`, `gpt-5.6-*` com faixa longa); faltam `gpt-6.2-*` e `gpt-5.6-sol` ainda está no preço promocional 4/20 (G10). Demais modelos vêm de models.dev/OpenRouter. Modalidades de `gpt-5.x` em `known-model-modalities.ts:41-48`.
 - Usage de Responses lê `cached_tokens` e `cache_write_tokens`/`cache_creation_input_tokens` (`chatgpt-adapter.ts:351,526`); `cache_write_tokens_details` não é lido.
-- Falhas 429: cooldown curto por padrão; só `insufficient_quota` conta como cota esgotada (`proxy-fallback.service.ts`, ver sub-openai #352); `credit_balance_exhausted` e os limites de gasto não são tratados à parte (G5).
+- Falhas 429: cota esgotada (`insufficient_quota`, `credit_balance_exhausted`) → cooldown até o reset ou 1 h; demais 429 → `Retry-After` ou 15 s (`quota-reset.ts:23-24`, `proxy-fallback.service.ts:200-213,1062-1101`). Os códigos de limite de gasto e de uso mensal não são reconhecidos por si (G11). `x-ratelimit-*` só é repassado ao Playground (`playground/playground-response-headers.ts:18`). Detalhes em "Cotas, créditos e saldo".
 - Snippet de setup: base URL oficial e chave `sk-` (`packages/shared/src/providers.ts:407-418`).
 
 Pontos no código:
@@ -202,6 +275,10 @@ Pontos no código:
 - `packages/backend/src/model-discovery/known-model-prices.ts`
 - `packages/backend/src/model-discovery/known-model-modalities.ts`
 - `packages/backend/src/routing/proxy/proxy-fallback.service.ts`
+- `packages/backend/src/routing/proxy/quota-reset.ts`
+- `packages/backend/src/routing/proxy/param-policy.ts`
+- `packages/backend/src/model-prices/provider-price-seeds.ts`
+- `packages/backend/src/playground/playground-response-headers.ts`
 
 ## Lacunas
 
@@ -215,9 +292,8 @@ Pontos no código:
 | G6 | oportunidade | aceitar/repassar `reasoning_effort: max`, `prompt_cache_options{ttl:12h}`, `prompt_cache_retention`, `service_tier`/Fast, WebSocket mode e `moderation` | `providers` | — | aberta |
 | G7 | degradação | Doc de reasoning e function calling: com tools, os itens `reasoning` (com `encrypted_content`) devem voltar junto com os `function_call_output`. Ao traduzir um cliente Chat Completions para `/v1/responses` (GPT-6 com tools, `-codex`, `-pro`), o Thinker manda `store: false`, não usa `previous_response_id` e não reinsere itens `reasoning` (`chatgpt-adapter.ts:84-106`, `chatgpt-helpers.ts:11-24`): o modelo refaz o raciocínio a cada turno de ferramenta (mais tokens, latência e possível perda de qualidade). Sugestão: guardar os itens `reasoning` do `output_item.done` por `call_id` (ou num campo opaco do turno do assistente) e recolocá-los antes dos `function_call` no pedido seguinte | `providers` | [#516](https://github.com/patrickbrandao/thinker/issues/516) | aberta |
 | G8 | degradação | OpenAPI `FunctionCallOutputItemParam.call_id` aceita de 1 a 64 caracteres; o Thinker repassa o `tool_call_id` do cliente como `call_id` sem limite (`chatgpt-helpers.ts:17`, `chatgpt-adapter.ts:93`), o que pode dar 400 se o histórico vier de outro provedor com ids longos (não confirmado se algum gera ids > 64). Sugestão: encurtar ids longos de forma determinística (hash) nos dois lados, como já se faz no dedupe de `responses-call-ids.ts` | `providers` | [#517](https://github.com/patrickbrandao/thinker/issues/517) | aberta |
-
-## Histórico
-
-- 2026-11-03: esqueleto criado, sem pesquisa.
-- 2026-11-04: primeira revisão completa contra docs de modelos, pricing, changelog, guias de reasoning, latest-model e erros, e OpenAPI `f69b0e1`. Abertas G1-G4 (#440-#443); G5 ligada a #352; G6 registrada. Pendente de chave real: confirmar 400 de `max_tokens` e `reasoning_effort: none` em gpt-6, o campo de cache write no usage do Chat, lista real de `GET /v1/models`, nomes dos cabeçalhos de rate limit.
-- 2026-11-15: preenchido `### Formato na rede` (seções canônicas de Chat Completions e Responses) contra OpenAPI `f437d0e`, openai-node `v7.57.0` e as referências/guias de 2026-11-15; sondas sem credencial nos dois endpoints (401 `invalid_request_error`, mensagens e cabeçalhos diferentes). Resolvidas pendências antigas: campo de cache write do Chat (`prompt_tokens_details.cache_write_tokens`) e cabeçalhos `x-ratelimit-*`. Abertas G7 (raciocínio descartado na tradução Chat → Responses, #516) e G8 (`call_id` > 64, confiança baixa, #517). Nenhuma captura ainda.
+| G9 | quebra | GPT-6.2 Astra/Sol (2026-11-17) exigem Responses para tools e rejeitam effort `none`; o guia manda omitir `temperature`/`top_p`/`logprobs`/`top_logprobs`. `openAiToolsNeedResponses` (`openai-models.ts:14-17`) e `GPT6_NO_NONE_RE` (`param-policy.ts:141`) só cobrem 6/6.1, então tools vão a `/v1/chat/completions` e `none` passa. Sugestão: generalizar para `gpt-6.N` com N ≥ 2 | `providers` | [#608](https://github.com/patrickbrandao/thinker/issues/608) | aberta |
+| G10 | degradação | Sementes de preço sem `gpt-6.2-astra` (8/0,40/40; longa 16/0,80/60) e `gpt-6.2-sol` (2/0,10/10; longa 4/0,20/15); `gpt-5.6-sol` semeado a 4/20, mas voltou a 5/0,50/30 (longa 10/1/45) depois da promoção (`provider-price-seeds.ts:49-56`) | `providers` | [#619](https://github.com/patrickbrandao/thinker/issues/619) | aberta |
+| G11 | degradação | 429 com `organization_spend_limit_exceeded`, `project_spend_limit_exceeded`, `api_key_spend_limit_exceeded` (novo) ou `organization_usage_limit_exceeded` não é reconhecido como cota em `quota-reset.ts:23-24` (só casa se `type` vier `insufficient_quota`); sem `Retry-After`, a rota volta a cada 15 s até o fim do mês, e o cooldown é por modelo embora o limite valha para a chave/projeto/organização inteira | `backend-dev` | [#621](https://github.com/patrickbrandao/thinker/issues/621) | aberta |
+| G12 | oportunidade | Monitorar cota: ler `x-ratelimit-remaining-*`/`reset-*` passivamente por credencial+modelo e, com chave admin opcional, mostrar gasto do mês (`/v1/organization/costs`) contra o teto (`…/spend_limit`, `api_keys/{id}.spend_limit.enforcement`). Saldo de créditos não tem API | `backend-dev`, `frontend-dev` | — | aberta |
+- 2026-12-07: revisão contra docs de 2026-12-07, OpenAPI `ec68e2e` e openai-node `v7.71.0`. Novos: GPT-6.2 Astra/Sol (tools só na Responses, sem `none`, `instructions` após o `input`), background `2h`/`8h`, fim do Flex em modelos novos, `gpt-6-cyber`, healthcare, `gpt-live-1.1`, preço de `gpt-5.6-sol` normalizado, limite de gasto por chave (`api_key_spend_limit_exceeded`) e Costs API reformulada. Nova subseção "Cotas, créditos e saldo". Abertas G9 (#608, quebra), G10 (#619), G11 (#621); G12 registrada sem issue. Formato na rede reconferido (só campos novos). Nenhuma captura ainda.

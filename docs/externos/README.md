@@ -35,8 +35,8 @@ A estrutura de pedido e resposta de cada API fica num lugar fixo: a subseção `
 
 | Protocolo | Seção canônica | Estado |
 |---|---|---|
-| OpenAI Chat Completions (`/v1/chat/completions`) | [api-openai](api/api-openai.md#formato-na-rede) | doc+sonda (2026-11-15) |
-| OpenAI Responses (`/v1/responses`) | [api-openai](api/api-openai.md#formato-na-rede) | doc+sonda (2026-11-15) |
+| OpenAI Chat Completions (`/v1/chat/completions`) | [api-openai](api/api-openai.md#formato-na-rede) | doc+sonda (2026-11-15; doc reconferida 2026-12-07) |
+| OpenAI Responses (`/v1/responses`) | [api-openai](api/api-openai.md#formato-na-rede) | doc+sonda (2026-11-15; doc reconferida 2026-12-07) |
 | Anthropic Messages (`/v1/messages`) | [api-anthropic](api/api-anthropic.md#formato-na-rede) | doc+sonda (2026-11-15) |
 | Gemini `generateContent` / `streamGenerateContent` | [api-gemini](api/api-gemini.md#formato-na-rede) | doc+sonda (2026-11-15) |
 
@@ -75,53 +75,54 @@ Cada pesquisador atualiza a própria linha (data da revisão, lacunas abertas e 
 
 | Agente | Categoria | Entidade | IDs no Thinker | Dossiê | Revisado em | Lacunas abertas | Formato na rede |
 |---|---|---|---|---|---|---|---|
-| `api-anthropic` | API | Anthropic | `anthropic` | [dossiê](api/api-anthropic.md) | 2026-11-04 | 0 | doc+sonda |
-| `api-atlascloud` | API | Atlas Cloud | `atlascloud` | [dossiê](api/api-atlascloud.md) | 2026-11-12 | 4 | pendente |
-| `api-bedrock` | API | AWS Bedrock | `bedrock` | [dossiê](api/api-bedrock.md) | 2026-11-04 | 3 | pendente |
-| `api-vertex` | API | Google Vertex AI | `vertex` | [dossiê](api/api-vertex.md) | 2026-11-04 | 2 | pendente |
-| `api-byteplus` | API | BytePlus ModelArk | `byteplus` | [dossiê](api/api-byteplus.md) | 2026-11-04 | 1 | pendente |
-| `api-cerebras` | API | Cerebras | `cerebras` | [dossiê](api/api-cerebras.md) | 2026-11-04 | 2 | pendente |
-| `api-deepseek` | API | DeepSeek | `deepseek` | [dossiê](api/api-deepseek.md) | 2026-11-04 | 2 | pendente |
-| `api-edenai` | API | Eden AI | `edenai` | [dossiê](api/api-edenai.md) | 2026-11-12 | 4 | pendente |
-| `api-fireworks` | API | Fireworks AI | `fireworks` | [dossiê](api/api-fireworks.md) | 2026-11-04 | 4 | pendente |
-| `api-groq` | API | Groq | `groq` | [dossiê](api/api-groq.md) | 2026-11-04 | 0 | pendente |
-| `api-huggingface` | API | Hugging Face Inference Providers | `huggingface` | [dossiê](api/api-huggingface.md) | 2026-11-04 | 4 | pendente |
-| `api-kilo` | API | Kilo Gateway | `kilo` | [dossiê](api/api-kilo.md) | 2026-11-04 | 3 | pendente |
-| `api-gemini` | API | Google Gemini API | `gemini`, `google` | [dossiê](api/api-gemini.md) | 2026-11-04 (formato na rede 2026-11-15) | 7 | doc+sonda |
-| `api-minimax` | API | MiniMax | `minimax` | [dossiê](api/api-minimax.md) | 2026-11-04 | 4 | pendente |
-| `api-meta` | API | Meta (Muse Spark) | `meta` | [dossiê](api/api-meta.md) | 2026-11-04 | 3 | pendente |
-| `api-xiaomi` | API | Xiaomi MiMo | `xiaomi` | [dossiê](api/api-xiaomi.md) | 2026-11-04 | 5 | pendente |
-| `api-mistral` | API | Mistral | `mistral` | [dossiê](api/api-mistral.md) | 2026-11-04 | 0 | pendente |
-| `api-moonshot` | API | Moonshot (Kimi API) | `moonshot` | [dossiê](api/api-moonshot.md) | 2026-11-04 | 2 | pendente |
-| `api-nous` | API | NousResearch API | `nous` | [dossiê](api/api-nous.md) | 2026-11-04 | 2 | pendente |
-| `api-nvidia` | API | NVIDIA NIM | `nvidia` | [dossiê](api/api-nvidia.md) | 2026-11-30 | 1 | doc+sonda |
-| `api-openai` | API | OpenAI | `openai` | [dossiê](api/api-openai.md) | 2026-11-15 | 3 | doc+sonda |
-| `api-pioneer` | API | Pioneer | `pioneer` | [dossiê](api/api-pioneer.md) | 2026-11-04 | 2 | pendente |
-| `api-opencode` | API | OpenCode (API: paid and free models) | `opencode` | [dossiê](api/api-opencode.md) | 2026-11-30 | 7 | doc+sonda |
-| `api-openrouter` | API | OpenRouter | `openrouter` | [dossiê](api/api-openrouter.md) | 2026-11-18 | 6 | pendente |
-| `api-requesty` | API | Requesty | `requesty` | [dossiê](api/api-requesty.md) | 2026-11-12 | 4 | pendente |
-| `api-xai` | API | xAI | `xai` | [dossiê](api/api-xai.md) | 2026-11-04 | 3 | pendente |
-| `api-zai` | API | Z.ai | `zai` | [dossiê](api/api-zai.md) | 2026-11-04 | 2 | pendente |
-| `api-qwen` | API | Alibaba Cloud (Qwen / Model Studio) | `qwen` | [dossiê](api/api-qwen.md) | 2026-11-04 | 5 | pendente |
-| `sub-anthropic` | Assinatura | Claude Max / Pro | `anthropic` | [dossiê](assinatura/sub-anthropic.md) | 2026-11-03 | 4 | pendente |
-| `sub-byteplus` | Assinatura | BytePlus ModelArk Coding Plan | `byteplus` | [dossiê](assinatura/sub-byteplus.md) | 2026-11-03 | 2 | pendente |
-| `sub-openai` | Assinatura | ChatGPT Plus / Pro / Team (Codex) | `openai` | [dossiê](assinatura/sub-openai.md) | 2026-11-03 | 1 | pendente |
-| `sub-minimax` | Assinatura | MiniMax Coding Plan | `minimax` | [dossiê](assinatura/sub-minimax.md) | 2026-11-03 | 3 | pendente |
-| `sub-mistral` | Assinatura | Mistral Vibe | `mistral` | [dossiê](assinatura/sub-mistral.md) | 2026-11-03 | 2 | pendente |
-| `sub-xiaomi` | Assinatura | Xiaomi MiMo Token Plan | `xiaomi` | [dossiê](assinatura/sub-xiaomi.md) | 2026-11-03 | 2 | pendente |
-| `sub-qwen` | Assinatura | Qwen Token Plan | `qwen` | [dossiê](assinatura/sub-qwen.md) | 2026-11-03 | 3 | pendente |
-| `sub-moonshot` | Assinatura | Kimi Coding Plan | `moonshot` | [dossiê](assinatura/sub-moonshot.md) | 2026-11-03 | 2 | pendente |
-| `sub-nous` | Assinatura | NousResearch subscription | `nous` | [dossiê](assinatura/sub-nous.md) | 2026-11-03 | 4 | pendente |
-| `sub-ollama-cloud` | Assinatura | Ollama Cloud | `ollama-cloud` | [dossiê](assinatura/sub-ollama-cloud.md) | 2026-11-03 | 3 | pendente |
-| `sub-kiro` | Assinatura | Kiro | `kiro` | [dossiê](assinatura/sub-kiro.md) | 2026-11-03 | 3 | pendente |
-| `sub-zai` | Assinatura | GLM Coding Plan | `zai` | [dossiê](assinatura/sub-zai.md) | 2026-11-03 | 2 | pendente |
-| `sub-opencode-go` | Assinatura | OpenCode Go | `opencode-go` | [dossiê](assinatura/sub-opencode-go.md) | 2026-11-03 | 4 | pendente |
-| `sub-opencode` | Assinatura | OpenCode Console | `opencode` | [dossiê](assinatura/sub-opencode.md) | 2026-11-03 | 3 | pendente |
-| `sub-gemini` | Assinatura | Sign in with Google (Gemini Code Assist) | `gemini` | [dossiê](assinatura/sub-gemini.md) | 2026-11-03 | 2 | pendente |
-| `sub-xai` | Assinatura | Grok subscription | `xai` | [dossiê](assinatura/sub-xai.md) | 2026-11-03 | 2 | pendente |
-| `sub-copilot` | Assinatura | GitHub Copilot | `copilot` | [dossiê](assinatura/sub-copilot.md) | 2026-11-03 | 4 | pendente |
-| `sub-commandcode` | Assinatura | Command Code | `commandcode` | [dossiê](assinatura/sub-commandcode.md) | 2026-11-03 | 4 | pendente |
-| `sub-cline-pass` | Assinatura | ClinePass | `cline-pass` | [dossiê](assinatura/sub-cline-pass.md) | 2026-11-03 | 4 | pendente |
+| `api-anthropic` | API | Anthropic | `anthropic` | [dossiê](api/api-anthropic.md) | 2026-12-07 | 4 | doc+sonda |
+| `api-atlascloud` | API | Atlas Cloud | `atlascloud` | [dossiê](api/api-atlascloud.md) | 2026-12-07 | 6 | doc+sonda |
+| `api-bedrock` | API | AWS Bedrock | `bedrock` | [dossiê](api/api-bedrock.md) | 2026-12-07 | 6 | doc+sonda |
+| `api-vertex` | API | Google Vertex AI | `vertex` | [dossiê](api/api-vertex.md) | 2026-12-07 | 7 | doc+sonda |
+| `api-byteplus` | API | BytePlus ModelArk | `byteplus` | [dossiê](api/api-byteplus.md) | 2026-12-07 | 1 | doc+sonda |
+| `api-cerebras` | API | Cerebras | `cerebras` | [dossiê](api/api-cerebras.md) | 2026-12-07 | 4 | doc+sonda |
+| `api-deepseek` | API | DeepSeek | `deepseek` | [dossiê](api/api-deepseek.md) | 2026-12-07 | 4 | doc+sonda |
+| `api-edenai` | API | Eden AI | `edenai` | [dossiê](api/api-edenai.md) | 2026-12-07 | 6 | doc+sonda |
+| `api-fireworks` | API | Fireworks AI | `fireworks` | [dossiê](api/api-fireworks.md) | 2026-12-07 | 8 | doc+sonda |
+| `api-groq` | API | Groq | `groq` | [dossiê](api/api-groq.md) | 2026-12-07 | 4 | doc+sonda |
+| `api-huggingface` | API | Hugging Face Inference Providers | `huggingface` | [dossiê](api/api-huggingface.md) | 2026-12-07 | 10 | doc+sonda |
+| `api-kilo` | API | Kilo Gateway | `kilo` | [dossiê](api/api-kilo.md) | 2026-12-07 | 6 | doc+sonda |
+| `api-gemini` | API | Google Gemini API | `gemini`, `google` | [dossiê](api/api-gemini.md) | 2026-12-07 | 10 | doc+sonda |
+| `api-minimax` | API | MiniMax | `minimax` | [dossiê](api/api-minimax.md) | 2026-12-07 | 7 | doc+sonda |
+| `api-meta` | API | Meta (Muse Spark) | `meta` | [dossiê](api/api-meta.md) | 2026-12-07 | 5 | doc+sonda |
+| `api-xiaomi` | API | Xiaomi MiMo | `xiaomi` | [dossiê](api/api-xiaomi.md) | 2026-12-07 | 7 | doc+sonda |
+| `api-mistral` | API | Mistral | `mistral` | [dossiê](api/api-mistral.md) | 2026-12-07 | 4 | doc+sonda |
+| `api-moonshot` | API | Moonshot (Kimi API) | `moonshot` | [dossiê](api/api-moonshot.md) | 2026-12-07 | 5 | doc+sonda |
+| `api-nous` | API | NousResearch API | `nous` | [dossiê](api/api-nous.md) | 2026-12-07 | 5 | doc+sonda |
+| `api-nvidia` | API | NVIDIA NIM | `nvidia` | [dossiê](api/api-nvidia.md) | 2026-12-07 | 2 | doc+sonda |
+| `api-openai` | API | OpenAI | `openai` | [dossiê](api/api-openai.md) | 2026-12-07 | 7 | doc+sonda |
+| `api-pioneer` | API | Pioneer | `pioneer` | [dossiê](api/api-pioneer.md) | 2026-12-07 | 5 | doc+sonda |
+| `api-opencode` | API | OpenCode (API: paid and free models) | `opencode` | [dossiê](api/api-opencode.md) | 2026-12-07 | 7 | doc+sonda |
+| `api-openrouter` | API | OpenRouter | `openrouter` | [dossiê](api/api-openrouter.md) | 2026-12-07 | 8 | doc+sonda |
+| `api-requesty` | API | Requesty | `requesty` | [dossiê](api/api-requesty.md) | 2026-12-07 | 8 | doc+sonda |
+| `api-xai` | API | xAI | `xai` | [dossiê](api/api-xai.md) | 2026-12-07 | 7 | doc+sonda |
+| `api-typesafe` | API | TypeSafe AI (System One) | `typesafe` | [dossiê](api/api-typesafe.md) | 2026-12-07 | 3 | doc+sonda |
+| `api-zai` | API | Z.ai | `zai` | [dossiê](api/api-zai.md) | 2026-12-07 | 4 | doc+sonda |
+| `api-qwen` | API | Alibaba Cloud (Qwen / Model Studio) | `qwen` | [dossiê](api/api-qwen.md) | 2026-12-07 | 9 | doc+sonda |
+| `sub-anthropic` | Assinatura | Claude Max / Pro | `anthropic` | [dossiê](assinatura/sub-anthropic.md) | 2026-12-07 | 6 | doc+sonda |
+| `sub-byteplus` | Assinatura | BytePlus ModelArk Coding Plan | `byteplus` | [dossiê](assinatura/sub-byteplus.md) | 2026-12-07 | 5 | doc+sonda |
+| `sub-openai` | Assinatura | ChatGPT Plus / Pro / Team (Codex) | `openai` | [dossiê](assinatura/sub-openai.md) | 2026-12-07 | 3 | doc+sonda |
+| `sub-minimax` | Assinatura | MiniMax M Plan | `minimax` | [dossiê](assinatura/sub-minimax.md) | 2026-12-07 | 5 | doc+sonda |
+| `sub-mistral` | Assinatura | Mistral Vibe | `mistral` | [dossiê](assinatura/sub-mistral.md) | 2026-12-07 | 4 | doc+sonda |
+| `sub-xiaomi` | Assinatura | Xiaomi MiMo Token Plan | `xiaomi` | [dossiê](assinatura/sub-xiaomi.md) | 2026-12-07 | 6 | doc+sonda |
+| `sub-qwen` | Assinatura | Qwen Token Plan | `qwen` | [dossiê](assinatura/sub-qwen.md) | 2026-12-07 | 6 | doc+sonda |
+| `sub-moonshot` | Assinatura | Kimi Coding Plan | `moonshot` | [dossiê](assinatura/sub-moonshot.md) | 2026-12-07 | 4 | doc+sonda |
+| `sub-nous` | Assinatura | NousResearch subscription | `nous` | [dossiê](assinatura/sub-nous.md) | 2026-12-07 | 5 | doc+sonda |
+| `sub-ollama-cloud` | Assinatura | Ollama Cloud | `ollama-cloud` | [dossiê](assinatura/sub-ollama-cloud.md) | 2026-12-07 | 7 | doc+sonda |
+| `sub-kiro` | Assinatura | Kiro | `kiro` | [dossiê](assinatura/sub-kiro.md) | 2026-12-07 | 6 | doc+sonda |
+| `sub-zai` | Assinatura | GLM Coding Plan | `zai` | [dossiê](assinatura/sub-zai.md) | 2026-12-07 | 4 | doc+sonda |
+| `sub-opencode-go` | Assinatura | OpenCode Go | `opencode-go` | [dossiê](assinatura/sub-opencode-go.md) | 2026-12-07 | 8 | doc+sonda |
+| `sub-opencode` | Assinatura | OpenCode Console | `opencode` | [dossiê](assinatura/sub-opencode.md) | 2026-12-07 | 5 | doc |
+| `sub-gemini` | Assinatura | Sign in with Google (Gemini Code Assist) | `gemini` | [dossiê](assinatura/sub-gemini.md) | 2026-12-07 | 4 | doc+sonda |
+| `sub-xai` | Assinatura | Grok subscription | `xai` | [dossiê](assinatura/sub-xai.md) | 2026-12-07 | 6 | doc+sonda |
+| `sub-copilot` | Assinatura | GitHub Copilot | `copilot` | [dossiê](assinatura/sub-copilot.md) | 2026-12-07 | 9 | doc+sonda |
+| `sub-commandcode` | Assinatura | Command Code | `commandcode` | [dossiê](assinatura/sub-commandcode.md) | 2026-12-07 | 6 | doc+sonda |
+| `sub-cline-pass` | Assinatura | ClinePass | `cline-pass` | [dossiê](assinatura/sub-cline-pass.md) | 2026-12-07 | 8 | doc+sonda |
 | `local-lmstudio` | Local | LM Studio | `lmstudio` | [dossiê](local/local-lmstudio.md) | 2026-11-03 | 3 | pendente |
 | `local-ollama` | Local | Ollama | `ollama` | [dossiê](local/local-ollama.md) | 2026-11-04 | 1 | pendente |
 | `local-llamacpp` | Local | llama.cpp (llama-server) | `llamacpp` | [dossiê](local/local-llamacpp.md) | 2026-11-04 | 3 | pendente |

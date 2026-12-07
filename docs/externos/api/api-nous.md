@@ -4,8 +4,8 @@ categoria: api
 entidade: NousResearch API
 agente: api-nous
 thinker_ids: [nous]
-revisado_em: 2026-11-04
-versao_observada: gateway inference-api.nousresearch.com /v1/models 2026-11-04 (383 entradas); hermes-agent docs 2026-11-04
+revisado_em: 2026-12-07
+versao_observada: gateway inference-api.nousresearch.com /v1/models 2026-12-07 (405 entradas); OpenAPI do Portal 1.0.0 (2026-12-07); hermes-agent v0.23.6 (commit a6d60ed)
 ---
 
 # NousResearch API (acesso por API)
@@ -14,110 +14,216 @@ Especificação mantida pelo agente `api-nous` conforme [`.claude/external-resea
 
 ## Resumo
 
-- O gateway de inferência da Nous (`https://inference-api.nousresearch.com/v1`) é um agregador compatível com OpenAI Chat Completions, Responses, Completions e Anthropic Messages. O catálogo (383 entradas em 2026-11-04) espelha o formato do OpenRouter e é majoritariamente de terceiros (OpenAI, Qwen, Google, Anthropic, DeepSeek...). Os modelos Hermes 4 da própria Nous não aparecem na listagem pública lida (não confirmado se estão só atrás de chave).
-- Chaves de API são geradas no Portal e **sempre consomem créditos pré-pagos**, não a franquia dos planos (página inicial do Portal, via busca; ver também [sub-nous](../assinatura/sub-nous.md) G1).
-- O Thinker usa só `/v1/chat/completions` com Bearer e descobre modelos com o parser OpenRouter; funciona. Lacunas: custo de cache ignorado (#417) e modelos com `expiration_date` não filtrados (#418).
-- Confiança: média. A listagem de modelos foi lida de verdade (endpoint público sem chave); a documentação oficial da API (`portal.nousresearch.com/api-docs`) respondeu 429 e não foi lida; nada foi testado com chave real.
+- O gateway de inferência da Nous (`https://inference-api.nousresearch.com/v1`) é um agregador compatível com OpenAI Chat Completions (e, por modelo, Completions, Anthropic Messages e Responses). O catálogo público (405 entradas em 2026-12-07) segue o formato do OpenRouter e aceita ids no estilo OpenRouter.
+- **Chave de API cobra créditos pré-pagos por token, nunca a franquia do plano** (agora em fonte primária: página oficial de comparação do Portal, 2026-12-07). A chave só é criada depois de adicionar créditos ou assinar um plano.
+- Limites por chave publicados no OpenAPI do Portal: de 50 RPM / 500 mil TPM (Free) a 1.600 RPM / 16 M TPM (Ultra).
+- **Não há endpoint de saldo para chave de API.** A leitura de conta (`/api/oauth/account`) exige o JWT do OAuth; o próprio Hermes, com chave opaca, nem tenta e marca `portal_oauth_missing`. O que dá para ler com a chave: cabeçalhos `x-ratelimit-*` na resposta (formato Nous) e, se vierem, `x-nous-credits-*` (não confirmado para chave).
+- O Thinker usa só `/v1/chat/completions` com Bearer, descobre modelos com o parser OpenRouter e declara um endpoint de decisões `/v1/decisions` que nenhuma fonte documenta. Lacunas novas: 404 `insufficient_credits_for_paid_model` sem cooldown (G5) e `/v1/decisions` não confirmado (G6).
+- Confiança: média-alta em limites e cobrança (OpenAPI e página oficial), alta nos sinais de erro e cabeçalhos lidos pelo cliente oficial (código v0.23.6); baixa em qualquer coisa que só a chave real mostraria (cabeçalhos de crédito, corpo do 402/401 de saldo).
 
 ## Fontes da verdade
 
 | Fonte | Link | Última versão vista |
 |---|---|---|
-| Catálogo vivo (público, sem chave) | <https://inference-api.nousresearch.com/v1/models> | 2026-11-04 |
-| Nous Portal (chaves, planos, créditos) | <https://portal.nousresearch.com> | 2026-11-04 (só resumo de busca) |
-| Referência de API do Portal | <https://portal.nousresearch.com/api-docs> | não lida (HTTP 429 em 2026-11-04) |
-| Docs do Hermes: integração Nous Portal | <https://hermes-agent.nousresearch.com/docs/integrations/nous-portal> | 2026-11-04 |
-| Código do cliente oficial | <https://github.com/NousResearch/hermes-agent> | v0.22.7 (via sub-nous) |
+| Catálogo vivo (público, sem chave) | <https://inference-api.nousresearch.com/v1/models> | 2026-12-07 (405 entradas) |
+| OpenAPI da API de inferência (público) | <https://portal.nousresearch.com/api/openapi> | 1.0.0, lido em 2026-12-07 |
+| `llms.txt` do Portal (lista de endpoints anônimos) | <https://portal.nousresearch.com/llms.txt> | 2026-12-07 |
+| Comparação oficial Nous Portal vs OpenRouter (cobrança da chave) | <https://portal.nousresearch.com/compare/openrouter.md> | 2026-12-07 (texto datado de 2026-11-11) |
+| Fatos oficiais do Hermes (planos e créditos mensais) | <https://nousresearch.com/hermes.md> | 2026-12-07 (tabela "listada em 26/10/2026") |
+| Referência renderizada do Portal | <https://portal.nousresearch.com/api-docs> | 2026-12-07: só casca; o conteúdo é o OpenAPI acima |
+| Docs do Hermes: integração Nous Portal (mudou de host) | <https://hermesagent.com/docs/integrations/nous-portal> | 2026-12-07 (o host antigo `hermes-agent.nousresearch.com` redireciona 301) |
+| Código do cliente oficial (Hermes Agent) | <https://github.com/NousResearch/hermes-agent>, cópia local `tmp/fontes/hermes-agent` (mapa mantido pelo `sub-nous`) | v0.23.6, commit a6d60ed (2026-12-01) |
 
-A semente `portal.nousresearch.com` foi confirmada como hub de conta, chave e cobrança.
+A semente `portal.nousresearch.com` está confirmada como hub de conta, chave e cobrança. O Portal fica atrás do Vercel Security Checkpoint: algumas páginas (`/help.md`, `/terms.md`) responderam 429 de desafio a clientes não navegador em 2026-12-07.
 
 ## Contrato
 
 ### Endpoints e protocolos
 
-- Base: `https://inference-api.nousresearch.com` (docs do Hermes usam `.../v1`). Região única, sem escolha.
-- Auth: `Authorization: Bearer <chave>`. Chave criada no Portal, seção de API keys (Cline docs e busca, 2026-11-04). Uma requisição sem credencial com modelo inexistente devolve 404 com corpo `{"status":404,"message":"Model '...' not found. The requested model does not exist in our configuration or OpenRouter catalog."}`, ou seja, a validação de modelo ocorre antes da de chave (observado 2026-11-04).
-- Protocolos servidos por modelo, segundo o campo `endpoints` da listagem (274 modelos): `/api/v1/chat/completions`, `/api/v1/completions`, `/api/v1/messages`, `/api/v1/responses`. O prefixo `/api` é herdado do catálogo OpenRouter; no gateway da Nous o caminho é `/v1/...`.
-- `POST /v1/messages` existe (Anthropic Messages): sem corpo válido devolve 400 `invalid_request_error` "model: field required" (observado 2026-11-04). Compatibilidade de cabeçalhos (`anthropic-version`, `x-api-key`) não confirmada.
-- Variantes `:batch` (43) só aceitam `/api/v1/batches`; 35 modelos de embeddings aceitam `/api/v1/embeddings`; 2 modelos de imagem `/api/v1/images`; 31 entradas não têm `endpoints` (aliases `~vendor/...-latest` e semelhantes, não confirmado).
-- Roteamento interno é misto: alguns modelos passam pelo OpenRouter, outros por outros backends, então opções específicas do OpenRouter podem ser ignoradas (docs do Hermes, 2026-11-04).
-- Cabeçalho de resposta `X-Nous-Token-Sharing` é exposto via CORS (observado); significado não confirmado.
-- Gateway separado para camada gratuita anônima: `https://welcome-api.nousresearch.com/v1` (ver [sub-nous](../assinatura/sub-nous.md)).
+- Base: `https://inference-api.nousresearch.com/v1`, região única (OpenAPI, `servers`, 2026-12-07). Auth: `Authorization: Bearer <chave do Portal>` (`securitySchemes.BearerAuth`).
+- Alternativa sem conta: pagamento por requisição via **x402** (beta, USDC na Solana): sem `Authorization`, o gateway responde 402 com os requisitos de pagamento e o cliente repete com `X-PAYMENT`. Cobra pelo `max_tokens` pedido (ou um teto padrão alto), com sobretaxa (descrição do OpenAPI, 2026-12-07). Fora do escopo do Thinker, mas explica um 402 sem credencial.
+- O OpenAPI só descreve `POST /chat/completions` e `POST /completions` (esquema mínimo da era Hermes 4). O catálogo indica, por modelo, `/api/v1/chat/completions`, `/completions`, `/messages` e `/responses` (253 modelos cada), `/batches` (64), `/embeddings` (40) e `/images` (2). O prefixo `/api` é do formato OpenRouter; no gateway o caminho é `/v1/...`.
+- `POST /v1/messages` existe (400 `invalid_request_error` "model: field required" sem corpo válido, sonda 2026-11-04). O Hermes usa Chat Completions também para `anthropic/*` por padrão, porque a rota nativa reescrevia o turno anterior e invalidava cache em 14 a 20% das chamadas (`hermes_cli/providers.py:443`, v0.23.6; NousResearch/api#227).
+- **Não há `/v1/decisions` em nenhuma fonte** (catálogo, OpenAPI, Hermes). Sonda sem credencial em 2026-12-07 devolveu 401, o que não prova que a rota exista (a chave é checada antes). Ver G6.
+- Roteamento interno misto (OpenRouter e outros backends); extensões do OpenRouter (`provider`, `session_id`, `cache_control` de topo) "não fazem parte do contrato" e podem ser ignoradas (docs do Hermes, 2026-12-07). O plugin do Hermes, porém, manda `session_id` de topo como chave sticky e `provider: {data_collection, zdr}`, e diz que outros campos de roteamento dão 400 (`plugins/model-providers/nous/__init__.py:23-38`, v0.23.6).
+- Cabeçalho `X-Nous-Token-Sharing` exposto via CORS em toda resposta (sonda); significado não confirmado.
+- Camada gratuita anônima em host próprio `https://welcome-api.nousresearch.com/v1` (ver [sub-nous](../assinatura/sub-nous.md)).
 
 ### Modelos
 
-- Listagem: `GET /v1/models`, **sem autenticação**, resposta `{ "data": [...] }` de ~550 KB, formato OpenRouter. Campos por modelo: `id`, `canonical_slug`, `name`, `created`, `description`, `context_length`, `architecture` (`modality`, `input_modalities`, `output_modalities`, `tokenizer`), `pricing`, `top_provider` (`context_length`, `max_completion_tokens`), `supported_parameters`, `default_parameters`, `reasoning`, `knowledge_cutoff`, `expiration_date`, `endpoints`, `aliases`, `frontier`, `synthesizedFreeVariant`.
-- Ids com barra (`anthropic/claude-sonnet-5.5`, `openai/...`, `z-ai/...`); a barra faz parte do id e não pode ser removida.
-- Distribuição (2026-11-04): openai 80, qwen 42, google 34, mistralai 22, z-ai 21, anthropic 20, deepseek 17, moonshotai 10, x-ai 9, amazon 8, minimax 7, bytedance-seed 6. Saída: 343 só texto, 36 embeddings, 2 imagem+texto, 2 texto+áudio.
-- Aliases móveis `~vendor/<família>-latest` (19, ex.: `~deepseek/deepseek-pro-latest`, `~openai/gpt-sol-latest`) apontam para o modelo mais novo da família.
-- Variantes gratuitas `:free` (3): `upstage/solar-mini4:free`, `stepfun/step-3.7-flash:free`, `reflection/beam-1.0-501b-a23b:free`.
-- Aposentadorias anunciadas por `expiration_date` (11): `minimax/minimax-m1`, `m2`, `m2.1` em 2026-11-05; `inception/mercury-2`, `2.5`, `3` em 2026-11-08; `bytedance-seed/seed-1.6`, `seed-1.6-flash`, `seed-2.0-code` em 2026-11-11; `minimax/minimax-m3.1-flash` e `z-ai/glm-4.5` em 2026-12-31.
-- Hermes 4 70B/405B (modelos próprios da Nous): citados pelos docs do Hermes como com desconto e não recomendados para agentes; não presentes na listagem lida (não confirmado).
+- Listagem: `GET /v1/models`, **sem autenticação**, `{ "data": [...] }` de ~586 KB, formato OpenRouter. Campos novos desde 2026-11-04: `hugging_face_id`, `is_open_weight`, `per_request_limits` (sempre `null`), `supported_voices`, `links.details` (`/api/v1/models/<id>/endpoints`). Demais: `id`, `canonical_slug`, `name`, `created`, `description`, `context_length`, `architecture`, `pricing`, `top_provider`, `supported_parameters`, `default_parameters`, `reasoning`, `knowledge_cutoff`, `expiration_date`, `endpoints`, `aliases`, `frontier`, `synthesizedFreeVariant`.
+- Distribuição (2026-12-07): openai 85, qwen 43, google 39, z-ai 23, anthropic 22, mistralai 19, deepseek 16, cohere 10, amazon 10, moonshotai 8, x-ai 8, meta 7. Saída: 359 só texto, 42 embeddings, 2 imagem+texto, 2 texto+áudio.
+- Aliases móveis `~vendor/...-latest`: 24 (ex.: `~anthropic/claude-sonnet-latest`, `~openai/gpt-luna-latest`, variantes `:tee`).
+- Gratuitos `:free`: só `upstage/solar-mini-4-5:free` na listagem.
+- Aposentadorias por `expiration_date`: `openai/gpt-5-pro`, `openai/o3`, `openai/o3-pro`, `openai/gpt-5-nano:batch` em 2026-12-11; `z-ai/glm-4.5` e `z-ai/glm-4.5v` em 2026-12-31; `mistralai/mistral-medium-3-5` (e `:batch`) em 2027-01-31.
+- Hermes 4.3 36B, Hermes 4 70B e 405B: o OpenAPI os lista como modelos disponíveis (ids `Hermes-4.3-36B`, `Hermes-4-70B`, `Hermes-4-405B`, contexto 128k), mas não aparecem em `/v1/models` (provavelmente só atrás de chave; não confirmado). O Hermes Agent remove ids "hermes" da sua lista por serem fracos em tool calling.
 
 ### Capacidades
 
-- Descritas por modelo em `supported_parameters` (contagem em 383): `tools` 347, `tool_choice` 342, `response_format` 320, `structured_outputs` 302, `reasoning` 282, `include_reasoning` 251, `reasoning_effort` 187, `max_completion_tokens` 79, `parallel_tool_calls` 19, `web_search_options` 9; amostragem (`temperature`, `top_p`, `top_k`, `min_p`, `seed`, `logprobs`, `repetition_penalty`...) varia.
-- Visão e arquivos: `architecture.input_modalities` (`text`, `image`, `file`).
-- Raciocínio: objeto `reasoning` por modelo (ex.: `mandatory: true` nos Claude 5.5 observados); parâmetros `reasoning`, `reasoning_effort`, `include_reasoning`.
-- Contexto e saída máxima: `context_length` e `top_provider.max_completion_tokens` (ex.: Claude Sonnet 5.5, 1.000.000 de contexto e 128.000 de saída).
-- Cache de prompt: depende do modelo de origem; sinalizado pelos campos de preço `input_cache_read` / `input_cache_write` (ver Preços). Semântica de ativação (automática ou via `cache_control`) não confirmada.
+- Por modelo em `supported_parameters` (405): `tools` 363, `tool_choice` 359, `max_tokens` 354, `response_format` 337, `structured_outputs` 322, `reasoning` 309, `include_reasoning` 261, `reasoning_effort` 219, `verbosity` 91, `max_completion_tokens` 83, `parallel_tool_calls` 18, `web_search_options` 9, `strict_tool_schemas` 6.
+- Raciocínio: objeto `reasoning` por modelo com `mandatory`, `default_enabled`, `default_effort`, `supported_efforts` (ex.: `["max","xhigh","high",...]`). Em modelo com `mandatory: true`, `reasoning: {enabled: false}` dá 400; o Hermes omite o campo nesses casos (`plugins/model-providers/nous/__init__.py:40-68`).
+- Hermes 4: raciocínio por prompt de sistema; vem em `reasoning_content` ou entre `<think>` conforme o prefill (OpenAPI, descrição).
+- Contexto e saída: `context_length`, `top_provider.max_completion_tokens`.
+- Cache de prompt: o Portal mantém o tier de 1 h do Claude (escrita cobrada a 2x) e marcadores de cache funcionam em modelos com preço de escrita no catálogo (comentário em `plugins/model-providers/nous/__init__.py:73-79`, medição do time do Hermes).
 
 ### Streaming e uso
 
-Não confirmado nas fontes lidas (documentação da API não acessível). Por ser camada tipo OpenRouter, espera-se `usage` com `prompt_tokens_details.cached_tokens` e `completion_tokens_details.reasoning_tokens` e `stream_options.include_usage` (não confirmado).
+Não documentado pela Nous. O Hermes trata o gateway como Chat Completions genérico e normaliza `prompt_tokens_details.cached_tokens`, `prompt_tokens_details.cache_write_tokens` e `completion_tokens_details.reasoning_tokens` (`agent/usage_pricing.py:675-692`, v0.23.6); não há leitura específica da Nous (não confirmado quais desses campos o gateway preenche).
 
 ### Preços
 
-- Em `pricing`, valores em USD por token, como string: `prompt` e `completion` em todos; `input_cache_read` (276), `input_cache_write` (91), `input_cache_write_1h` (17), `web_search` (115, por chamada), `image`, `audio`, `internal_reasoning` (27), `overrides` (68, preço por faixa de contexto, não confirmado o formato), `original` (9).
-- Exemplo (Claude Sonnet 5.5 batch): `prompt` 1e-6, `completion` 5e-6, `input_cache_read` 5e-8, `input_cache_write` 1,25e-6, `web_search` 0,01.
-- Chave de API sempre debita créditos pré-pagos (Portal, via busca; não confirmado em fonte primária). Hermes 4: Cline docs citam US$ 0,09 / 0,37 por 1M (405B) e 0,05 / 0,20 (70B); fonte secundária, não confirmado.
+- `pricing` em USD por token, como string: `prompt` e `completion` em todos; `input_cache_read` (305), `input_cache_write` (109), `input_cache_write_1h` (17), `web_search` (105, por chamada), `overrides` (57, lista `{min_prompt_tokens, prompt, completion, input_cache_read, input_cache_write}`: preço por faixa de contexto, ex. a partir de 272.000 tokens), `internal_reasoning` (34), `image`, `audio`, `input_audio_cache`, `original` (37).
+- Exemplo (2026-12-07): `anthropic/claude-sonnet-5.5` prompt 1,6e-6, completion 8e-6, cache read 8e-8, cache write 2e-6; contexto 1.000.000.
+- Cobrança por token consumido (OpenAPI). x402 tem sobretaxa.
+
+### Cotas, créditos e saldo
+
+**1. Modelo de cobrança e limites**
+
+- Chave de API: **pré-pago**, debita créditos por token, "nunca a franquia incluída de um plano" ([compare/openrouter.md](https://portal.nousresearch.com/compare/openrouter.md), 2026-12-07). A chave só é emitida depois de adicionar créditos ou assinar.
+- Origem dos créditos: top-up (US$ 10 a 200 via Stripe, ver sub-nous) e créditos mensais do plano segundo [hermes.md](https://nousresearch.com/hermes.md) (tabela de 26/10/2026): Plus US$ 20 com US$ 22 de crédito e rollover até US$ 10; Super US$ 100 / 110 / 50; Ultra US$ 200 / 220 / 100; Free sem crédito. As páginas mais novas descrevem os planos pagos como "janela de uso" diária/semanal/mensal; se os créditos mensais ainda existem e se a chave pode gastá-los (ou só top-up) **não está confirmado**.
+- Limites de taxa por chave (OpenAPI, 2026-12-07): Free 50 RPM / 500.000 TPM; pago padrão (só créditos) 180 RPM / 720.000 TPM; Plus 400 / 4.000.000; Super 800 / 8.000.000; Ultra 1.600 / 16.000.000. O cliente oficial também lê baldes por hora (`-1h`), cujos valores não são publicados.
+- Times (Hermes Business): saldo compartilhado com teto de gasto por membro (`member_spend_cap_*` no payload de conta); código `member_spend_cap_exceeded` é tratado como cobrança pelo Hermes (`agent/error_classifier.py:166-169`).
+
+**2. Endpoints de consulta**
+
+| Endpoint | Credencial | Resposta | Observação |
+|---|---|---|---|
+| `GET https://portal.nousresearch.com/api/oauth/account` | **JWT do OAuth** (`Authorization: Bearer <access_token>`), não a chave de API | `subscription {plan, tier, monthly_charge, monthly_credits, current_period_end, credits_remaining, rollover_credits}`, `paid_service_access {allowed, subscription_credits_remaining, purchased_credits_remaining, total_usable_credits, member_spend_cap_*...}` em USD (float), `usage_window {gauges[{id, scope, label, used_bp, resets_at_ms}], keep_going_on_credits, paused_reason, auto_top_up_enabled}` | Não documentado; usado pelo Hermes (`hermes_cli/nous_account.py:609-615`, dataclasses em `:33-80`, v0.23.6). Com chave opaca o Hermes **não chama** o endpoint e devolve `error="portal_oauth_missing"` (`nous_account.py:513-530`). Pertence ao [sub-nous](../assinatura/sub-nous.md). |
+| `/api/billing/state`, `/api/billing/subscription` | JWT OAuth (escopo `billing:manage` para as que movem dinheiro) | estado de cobrança | Não documentado; sub-nous. |
+| `GET /v1/models` | nenhuma | catálogo, `per_request_limits: null` | Não traz saldo nem limite. |
+
+Conclusão: com a credencial que o Thinker guarda para `nous` por API key **não existe endpoint de saldo conhecido**. O Portal não publica API de gestão de chaves/saldo (`llms.txt` lista só OpenAPI, catálogo, JWKS e metadados OAuth como anônimos; "toda a API exige chave ou sessão").
+
+**3. Cabeçalhos de resposta da inferência**
+
+| Cabeçalho | Semântica | Quando | Fonte |
+|---|---|---|---|
+| `x-ratelimit-limit-requests`, `-remaining-requests`, `-reset-requests` | balde por minuto (RPM); reset em **segundos** | respostas do gateway (o Hermes lê em toda resposta e no 429) | `agent/rate_limit_tracker.py:1-20`, `:86-103` (v0.23.6), descrito como "formato Nous Portal" |
+| `x-ratelimit-{limit,remaining,reset}-requests-1h` | balde por hora (RPH) | idem | idem; `agent/nous_rate_guard.py:47-55` |
+| `x-ratelimit-{limit,remaining,reset}-tokens` e `-tokens-1h` | TPM e tokens por hora | idem | idem |
+| `retry-after` | espera em segundos | 429 | `agent/nous_rate_guard.py:47-55` |
+| `x-nous-credits-version` (=1) + `-remaining-micros`, `-remaining-usd`, `-subscription-micros`, `-purchased-micros`, `-purchased-usd`, `-rollover-micros`, `-as-of-ms`, `-paid-access`, `-denominator-kind` (`none`, `subscription_cap`, `usage_window`), `-subscription-limit-micros/-usd`, `-disabled-reason`, `-window-gauges`, `-spend-source`, `-keep-going-on-credits`, `-window-paused-reason`; `x-nous-tool-pool-micros`, `x-nous-tool-pool-gated-off` | saldo em micro-USD (inteiro) e USD formatado (`^-?\d+\.\d{2}$`); `paid-access: false` = sem acesso pago | respostas e 402 de contas Portal; o parser do Hermes roda em qualquer resposta Nous sem olhar o tipo de credencial | `agent/credits_tracker.py:544-648` (v0.23.6). **Não confirmado se vêm com chave de API.** |
+
+Se vêm no stream: cabeçalhos HTTP chegam no início da resposta SSE, antes do primeiro chunk, então refletem o saldo antes da chamada (não confirmado ao vivo). As sondas sem credencial (401/404) não trouxeram `x-ratelimit-*` nem `x-nous-credits-*`.
+
+**4. Erros de cota e saldo**
+
+| Situação | Sinal | Reset | Fonte |
+|---|---|---|---|
+| Chave inválida, bloqueada **ou sem fundos** | 401 `{"status":401,"message":"Your API key is invalid, blocked or out of funds. Please go visit the portal ..."}` | nenhum; depende de top-up | sonda 2026-12-07 (sem credencial) |
+| Modelo pago com saldo zerado | **404** `{"error":{"code":"insufficient_credits_for_paid_model","message":"Not Found"}}` | nenhum | `agent/error_classifier.py:175-176`, teste `tests/agent/test_credit_404_fallback.py` (regressão NousResearch #115702), v0.23.6 |
+| Janela do plano esgotada sem créditos | 402 com `error.code` `usage_window_and_credits_exhausted`, `display_message` opcional; reset em `resets_at_ms` do medidor em `x-nous-credits-window-gauges` | sim (cabeçalho) | `agent/error_classifier.py:163`, `:1464-1490`. Só OAuth/plano (sub-nous); não deve ocorrer com chave |
+| Sem pagamento (x402) | 402 sem `Authorization`, com requisitos de pagamento | n/a | OpenAPI |
+| Rate limit da conta | 429; balde esgotado = `x-ratelimit-remaining-*` 0 com `reset` ≥ 60 s | `x-ratelimit-reset-requests-1h`, depois `-requests`, depois `retry-after` | `agent/nous_rate_guard.py:27`, `:47-55`, `:126-140` |
+| 429 de capacidade de um modelo upstream | 429 sem balde esgotado; passa em segundos e **não** é cota da conta | `retry-after` curto | `agent/nous_rate_guard.py:126-140` ("a Nous multiplexa upstreams atrás de uma chave") |
+| Códigos de cobrança genéricos que o Hermes aceita da Nous | `insufficient_credits`, `no_usable_credits`, `balance_depleted`, `member_spend_cap_exceeded`, `model_not_supported_on_free_tier` | n/a | `agent/error_classifier.py:166-177` (quais a Nous emite de fato: não confirmado) |
+
+**5. Fontes de terceiros**
+
+- Nenhum leitor de saldo de terceiros para chave Nous encontrado (CodexBar, ccusage e plugins de cota não citam a Nous nas buscas de 2026-12-07). Agregadores (free-llm.com, apis.io) só repetem que limites não são publicados, o que o OpenAPI já desmente (não confirmado, descartado).
+
+**6. Recomendação para o Thinker**
+
+- **Saldo em moeda: não dá** com a chave de API. Não há endpoint que aceite a chave; usar `/api/oauth/account` exigiria o OAuth do Hermes (`client_id=hermes-cli`), decisão do sub-nous.
+- **Leitura passiva de cabeçalhos (recomendado, custo zero):** guardar o último `x-ratelimit-*` (minuto e hora, requisições e tokens) por conexão e mostrar "RPM/TPM restantes" e o reset. Se uma captura mostrar `x-nous-credits-remaining-usd`/`-paid-access` também com chave, ler o saldo dali (e `paid-access: false` como esgotado). Sem risco de ToS nem custo.
+- **Inferência a partir de erros:** 404 `insufficient_credits_for_paid_model` e 401 "out of funds" significam saldo zerado; esfriar a rota (G5). Um 429 com balde horário zerado esfria até `x-ratelimit-reset-requests-1h`; um 429 sem balde zerado é capacidade de upstream e deve só passar ao próximo modelo, sem esfriar toda a conexão.
+- **Contagem local:** o Thinker já calcula custo por requisição com o preço do catálogo; somar o gasto por conexão dá uma estimativa de consumo, mas sem o saldo inicial não dá saldo restante.
+- Riscos: endpoints de conta não documentados e atrás do checkpoint da Vercel; cabeçalhos `x-nous-credits-*` com versão (`!= 1` deve ser ignorado, como faz o Hermes).
+
+**7. O que o Thinker já faz hoje**
+
+- 402 de qualquer provedor vira cota esgotada com cooldown de 1 h (ou `retry-after`) por rota (`packages/backend/src/routing/proxy/proxy-fallback.service.ts:1062-1101`, constantes em `:206-213`). Não lê `x-nous-credits-window-gauges`/`resets_at_ms`.
+- `parseQuotaSignal` não reconhece `insufficient_credits_for_paid_model` nem "out of funds" (`packages/backend/src/routing/proxy/quota-reset.ts:23-24`); como o status do primeiro é 404, ele dispara fallback (`fallback-status-codes.ts:1-3`) mas **sem** cooldown.
+- 401 marca a credencial como rejeitada por 5 min por modelo (`proxy-fallback.service.ts:714-718`, `credential-rejection-cooldown.ts:2`); cobre o "out of funds" de forma grosseira.
+- 429 gera cooldown curto (máx. 5 min) a partir de `retry-after`; `x-ratelimit-*` não são lidos pelo proxy. O Playground repassa `x-ratelimit-*` ao navegador (`packages/backend/src/playground/playground-response-headers.ts:18`), mas não `x-nous-*`.
+- Nenhum painel de saldo/limite para `nous`.
 
 ### Limites e erros
 
-- Limites, cotas e códigos de erro não documentados nas fontes lidas. O gateway da assinatura usa 402 ao esgotar a janela e cabeçalhos `x-nous-credits-*` (ver [sub-nous](../assinatura/sub-nous.md)); se valem para chaves de API, não foi confirmado.
-- Observado: 404 para modelo desconhecido (sem checar chave); 400 `invalid_request_error` no `/v1/messages` sem `model`.
+- Limites por plano: ver "Cotas, créditos e saldo". Rate limit retryável após o reset; 429 de capacidade de upstream retryável em segundos.
+- Corpo de erro do gateway para 401 e 404 de modelo é `{"status":<n>,"message":"..."}`, não o envelope OpenAI (sondas 2026-11-04 e 2026-12-07). O 404 de crédito usa `{"error":{"code","message"}}` (teste do Hermes).
+- Modelo inexistente: 404 "Model '...' not found. The requested model does not exist in our configuration or OpenRouter catalog." (validação de modelo antes da chave). 400 para campos de roteamento não aceitos e para desligar raciocínio obrigatório.
 
 ### Parâmetros
 
-Sem lista de parâmetros obrigatórios ou proibidos publicada nas fontes lidas. Opções específicas de OpenRouter podem ser ignoradas conforme o backend do modelo (docs do Hermes).
+- OpenAPI antigo limita `max_tokens` a 1..32000 e `role` a `system|user|assistant` com `content` string; vale para os modelos Hermes. Para o resto do catálogo, use `supported_parameters` do modelo (formato OpenRouter).
+- Campos de roteamento do chamador (exceto `provider.data_collection`/`provider.zdr`) dão 400 segundo o plugin do Hermes; a doc do Hermes diz que podem ser ignorados. Não enviar `provider` do OpenRouter.
 
 ### Formato na rede
 
-Pendente: estrutura de pedido e resposta ainda não pesquisada (regras em [`.claude/external-research.md`](../../../.claude/external-research.md#wire-format)). Até a revisão, use a seção canônica do protocolo base listada no [índice](../README.md#formato-na-rede) e trate qualquer diferença desta entidade como não verificada.
+#### POST /v1/chat/completions (diferenças em relação a [OpenAI Chat Completions](api-openai.md#formato-na-rede))
+
+| Item | Formato | Fonte | Ao vivo |
+|---|---|---|---|
+| Pedido | Base OpenAI com extensões OpenRouter aceitas por modelo (`reasoning: {enabled, effort}`, `include_reasoning`, `reasoning_effort`, `verbosity`); `model` com barra (`anthropic/...`). O cliente oficial acrescenta `tags: ["product=…","client=…","conversation=…"]` e `session_id` de topo (sticky). `provider` do OpenRouter: só `data_collection`/`zdr`; o resto dá 400. | openapi portal.nousresearch.com/api/openapi (2026-12-07); sdk NousResearch/hermes-agent@v0.23.6 `plugins/model-providers/nous/__init__.py` | não verificado em produção |
+| Resposta | Sem diferenças conhecidas para modelos de terceiros. Hermes 4: raciocínio em `message.reasoning_content` (sem prefill) ou dentro de `<think>` no `content` (com prefill). | openapi (2026-12-07) | não verificado em produção |
+| Uso | Sem diferenças conhecidas; o cliente oficial lê `prompt_tokens_details.cached_tokens`, `prompt_tokens_details.cache_write_tokens`, `completion_tokens_details.reasoning_tokens` genericamente. | sdk hermes-agent@v0.23.6 `agent/usage_pricing.py` | não verificado em produção |
+| Stream | Sem diferenças conhecidas (não documentado). Cabeçalhos `x-ratelimit-*`/`x-nous-credits-*` chegam com a resposta HTTP, antes dos chunks. | sdk hermes-agent@v0.23.6 `agent/rate_limit_credits.py` | não verificado em produção |
+| Ferramentas | Sem diferenças conhecidas; `parallel_tool_calls` declarado em só 18 modelos (`supported_parameters`). | catálogo `/v1/models` (2026-12-07) | sonda 2026-12-07 (catálogo) |
+| Raciocínio | `reasoning: {enabled:false}` dá 400 em modelos `reasoning.mandatory: true`; esforços válidos em `reasoning.supported_efforts`. Raciocínio de turno anterior viaja como campos OpenAI-style, não blocos assinados. | sdk hermes-agent@v0.23.6 `plugins/model-providers/nous/__init__.py`, `hermes_cli/providers.py` | não verificado em produção |
+| Erro | Corpo do gateway `{"status":<n>,"message":"…"}` (401 chave/fundos, 404 modelo). 404 de crédito `{"error":{"code":"insufficient_credits_for_paid_model","message":"Not Found"}}`. 402 de janela `{"error":{"code":"usage_window_and_credits_exhausted","display_message"?}}` (só OAuth). Cabeçalho exposto `X-Nous-Token-Sharing`; sem `x-ratelimit-*` nos erros sem credencial. | sonda; sdk hermes-agent@v0.23.6 `agent/error_classifier.py`, `tests/agent/test_credit_404_fallback.py` | sonda 2026-12-07: `POST /v1/chat/completions` sem chave, `model` inexistente, `max_tokens:1` → 404 `{"status":404,"message":"Model '…' not found…"}` |
+
+#### POST /v1/messages (diferenças em relação a [Anthropic Messages](api-anthropic.md#formato-na-rede))
+
+| Item | Formato | Fonte | Ao vivo |
+|---|---|---|---|
+| Pedido | Só modelos com `/api/v1/messages` em `endpoints`; compatibilidade de `anthropic-version`/`x-api-key` não confirmada. | catálogo (2026-12-07) | sonda 2026-11-04: corpo vazio → 400 `invalid_request_error` "model: field required" |
+| Cache | A rota nativa reescreveu o turno anterior em 14 a 20% das chamadas consecutivas (cache quebrado), medição de 2026-09-06; o cliente oficial evita a rota por isso. | sdk hermes-agent@v0.23.6 `hermes_cli/providers.py:443` | não verificado em produção |
+| Demais itens | Sem diferenças conhecidas (não pesquisado a fundo; o Thinker não usa a rota). | — | não verificado em produção |
+
+#### POST /v1/decisions (sem protocolo documentado)
+
+| Item | Formato | Fonte | Ao vivo |
+|---|---|---|---|
+| Existência | Nenhuma fonte documenta a rota; o Thinker a usa (G6). | — | sonda 2026-12-07: `{"model":"openai/gpt-6-luna","input":"x"}` sem chave → 401 `{"status":401,"message":"Your API key is invalid, blocked or out of funds…"}` (não distingue rota inexistente) |
 
 ## Como o Thinker implementa hoje
 
-Estado conferido no código em 2026-11-04:
+Conferido no código em 2026-12-07:
 
-- Registro do provedor: id `nous`, nome `NousResearch`, `requiresApiKey: true`, `minKeyLength: 10`, sem prefixo de chave (`packages/shared/src/providers.ts:333-343`).
-- Base URL `https://inference-api.nousresearch.com` (`packages/backend/src/routing/proxy/provider-endpoints.ts:198`); entrada `nous` usa `openaiHeaders` (Bearer), caminho fixo `/v1/chat/completions`, formato `openai`, uso de stream com `openaiStreamUsage` (`provider-endpoints.ts:378-384`, `:96`). Nenhum uso de `/v1/messages`, `/v1/responses` ou embeddings.
-- Descoberta de modelos: `GET https://inference-api.nousresearch.com/v1/models` com Bearer, parser `parseOpenRouter` (`packages/backend/src/model-discovery/provider-model-fetcher.service.ts:70`, `:937-941`, `:627-665`). O parser descarta ids `:batch` e entradas cuja saída não seja só texto (isso remove embeddings e imagem corretamente), lê só `pricing.prompt`/`completion`, `context_length`, modalidades; `capabilityReasoning` é sempre `false`; `qualityScore: 3`.
-- O id do modelo não é cortado na barra (`packages/backend/src/routing/proxy/provider-client.ts:340-360`), correto para ids como `anthropic/claude-sonnet-5.5`.
-- Link para criar chave: `https://portal.nousresearch.com` (`packages/frontend/src/services/provider-api-key-urls.ts:44`). Cartão de configuração do provedor em `packages/frontend/src/services/providers.ts:452-465`, ícone em `ProviderIcon.tsx`.
-- Sem tabela de preços conhecidos para `nous` (`known-model-prices.ts` não cita o provedor); o preço vem só da listagem.
-- Na assinatura, `nous` é tratado como token colado (ver [sub-nous](../assinatura/sub-nous.md), issue #343).
+- Registro: id `nous`, nome `NousResearch`, aliases `nousresearch`, `nous-research`, `nous research`, `requiresApiKey: true`, `minKeyLength: 10`, sem prefixo (`packages/shared/src/providers.ts:366-377`). Slots de URL `bothBasic` (inferência e modelos sobrescrevíveis, API e assinatura) (`packages/shared/src/provider-urls.ts:274`).
+- Inferência: `NOUS_PORTAL_BASE = https://inference-api.nousresearch.com` (`packages/backend/src/routing/proxy/provider-endpoints.ts:241`); entrada `nous` com `openaiHeaders` (Bearer), `openaiPath` (`/v1/chat/completions`), formato `openai`, `stream_options.include_usage` (`provider-endpoints.ts:489-495`, `:126-138`). Sem `/v1/messages`, `/v1/responses` nem embeddings. Sem `tags`/`session_id`.
+- Decisões: `DECISION_PROVIDER_ENDPOINTS.nous` → `POST https://inference-api.nousresearch.com/v1/decisions`, Bearer, `wireFormat: 'typesafe_systemone'`, timeout 5 s (`provider-endpoints.ts:1029-1035`); capacidade `partial`, nativa, para `api_key` e `subscription` (`packages/shared/src/decision-capabilities.ts:282-296`). Adicionado em 0.48.0 (#590) sem fonte para a Nous.
+- Id do modelo com barra é preservado (`packages/backend/src/routing/proxy/model-prefix.ts:39`).
+- Descoberta: `GET https://inference-api.nousresearch.com/v1/models` com Bearer, `parseOpenRouter` (`packages/backend/src/model-discovery/provider-model-fetcher.service.ts:97`, `:1568-1572`, `:753-807`). Filtra `:batch`, `expiration_date` vencida e saídas não-texto; lê `prompt`, `completion`, `input_cache_read`, `input_cache_write` (`:813-829`); ignora `input_cache_write_1h`, `overrides` e `reasoning`; `capabilityReasoning: false`, `qualityScore: 3`.
+- Cota e erro: 402 vira cooldown de 1 h; 404 sem cooldown; 401 credencial rejeitada 5 min por modelo; 429 cooldown por `retry-after` (ver "Cotas, créditos e saldo", item 7). Nenhuma leitura de `x-ratelimit-*` ou `x-nous-*` no proxy.
+- Frontend: link de chave `https://portal.nousresearch.com` (`packages/frontend/src/services/provider-api-key-urls.ts:48`), cartão do provedor (`packages/frontend/src/services/providers.ts:509-515`, `:731`), subtítulo "OpenRouter-backed models via NousResearch Portal" (`packages/frontend/src/i18n/locales/en/providerSetup.ts:366`).
+- Assinatura `nous` = token colado (`packages/shared/src/subscription/configs.ts:215-226`); ver [sub-nous](../assinatura/sub-nous.md).
 
 Pontos no código:
 
 - `packages/shared/src/providers.ts`
+- `packages/shared/src/provider-urls.ts`
+- `packages/shared/src/decision-capabilities.ts`
+- `packages/shared/src/subscription/configs.ts`
 - `packages/backend/src/routing/proxy/provider-endpoints.ts`
+- `packages/backend/src/routing/proxy/model-prefix.ts`
+- `packages/backend/src/routing/proxy/quota-reset.ts`
+- `packages/backend/src/routing/proxy/proxy-fallback.service.ts`
+- `packages/backend/src/routing/proxy/credential-rejection-cooldown.ts`
+- `packages/backend/src/routing/proxy/fallback-status-codes.ts`
+- `packages/backend/src/playground/playground-response-headers.ts`
 - `packages/backend/src/model-discovery/provider-model-fetcher.service.ts`
-- `packages/backend/src/model-discovery/known-model-prices.ts`
-- `packages/backend/src/routing/proxy/provider-client.ts`
-- `packages/frontend/src/components/ProviderIcon.tsx`
+- `packages/backend/src/model-discovery/known-model-prices.ts` (sem entrada `nous`)
 - `packages/frontend/src/services/providers.ts`
 - `packages/frontend/src/services/provider-api-key-urls.ts`
+- `packages/frontend/src/components/ProviderIcon.tsx`
 
 ## Lacunas
 
 | ID | Severidade | Lacuna | Dono | Issue | Status |
 |---|---|---|---|---|---|
-| G1 | degradação | A listagem traz `input_cache_read`, `input_cache_write` e `input_cache_write_1h` (276, 91 e 17 modelos) e `parseOpenRouter` só lê `prompt`/`completion`: custo de cache impreciso. Arquivo: `provider-model-fetcher.service.ts:627-665`. Mesma causa de #408 (Kilo). | providers | [#417](https://github.com/patrickbrandao/thinker/issues/417) | resolvida (cache read/write lidos do catálogo) |
-| G2 | degradação | 11 modelos trazem `expiration_date` (3 em 2026-11-05, 3 em 11-08, 3 em 11-11) e o Thinker os continua oferecendo; após a data falham. Filtrar vencidos na descoberta. | providers | [#418](https://github.com/patrickbrandao/thinker/issues/418) | resolvida (filtro de não-chat/aposentados na descoberta) |
-| G3 | oportunidade | `/v1/messages` (Anthropic) e `/v1/responses` estão disponíveis em 274 modelos; o Thinker só fala Chat Completions. Rotas Anthropic/Responses poderiam passar sem tradução. Não registrada como issue (ganho incerto, compatibilidade não confirmada). | providers | — | aberta |
-| G4 | oportunidade | Overrides de preço por faixa (`pricing.overrides`, 68 modelos) e `reasoning`/`reasoning_effort` por modelo não são usados (`capabilityReasoning` fixo em `false`). Mesma classe de #317 (OpenCode). Sem issue. | providers | — | aberta |
+| G1 | degradação | `parseOpenRouter` só lia `prompt`/`completion`; custo de cache impreciso. | providers | [#417](https://github.com/patrickbrandao/thinker/issues/417) | resolvida (cache read/write lidos do catálogo) |
+| G2 | degradação | Modelos com `expiration_date` vencida continuavam oferecidos. | providers | [#418](https://github.com/patrickbrandao/thinker/issues/418) | resolvida (filtro em `parseOpenRouter`) |
+| G3 | oportunidade | `/v1/messages` e `/v1/responses` disponíveis em 253 modelos; o Thinker só fala Chat Completions. Para `anthropic/*` a rota nativa tem problema de cache conhecido (NousResearch/api#227), então não vale ainda. | providers | — | aberta |
+| G4 | oportunidade | `pricing.overrides` (57 modelos, preço acima de N tokens de prompt), `input_cache_write_1h` e o objeto `reasoning` (`capabilityReasoning` fixo em `false`) não são usados. | providers | — | aberta |
+| G5 | degradação | Saldo zerado num modelo pago volta como **404** `insufficient_credits_for_paid_model` (cliente oficial v0.23.6, `agent/error_classifier.py:175`). O Thinker faz fallback mas não esfria a rota (`quota-reset.ts:23`, `proxy-fallback.service.ts:1068`), então cada requisição paga uma ida à Nous antes de cair no próximo modelo. Sugestão: incluir `insufficient_credits_for_paid_model` (e `usage_window_and_credits_exhausted`) em `QUOTA_EXHAUSTED_RE` e deixar o 404 passar pelo `recordRateLimitCooldown` (já roda para 4xx). | backend-dev | [#657](https://github.com/patrickbrandao/thinker/issues/657) | aberta |
+| G6 | degradação | O Thinker manda decisões da Nous para `POST /v1/decisions` (`provider-endpoints.ts:1029-1035`), rota que nenhuma fonte documenta (catálogo, OpenAPI, Hermes). Se não existir, toda decisão roteada à Nous falha e cai no fallback. Precisa de captura; se falhar, remover `nous` de `DECISION_PROVIDER_ENDPOINTS`/`decision-capabilities.ts`. (não confirmado) | providers | [#658](https://github.com/patrickbrandao/thinker/issues/658) | aberta |
+| G7 | oportunidade | Monitorar limite da chave lendo passivamente `x-ratelimit-{limit,remaining,reset}-{requests,tokens}[-1h]` (e `x-nous-credits-*` se vierem com chave) e distinguir 429 de capacidade upstream (sem balde zerado, não esfriar a conexão) de 429 de conta (balde zerado, esfriar até o reset). Sem issue (plano consolidado de cotas). | backend-dev | — | aberta |
 
 ## Histórico
 
 - 2026-11-03: esqueleto criado, sem pesquisa.
-- 2026-11-04: primeira revisão completa. Catálogo público lido (383 modelos), `/v1/messages` e 404 de modelo desconhecido observados; docs da API do Portal indisponíveis (429), contrato de uso, limites e erros ficou parcial. Issues #417 e #418 abertas.
+- 2026-11-04: primeira revisão completa. Catálogo público lido (383 modelos), `/v1/messages` e 404 de modelo desconhecido observados; docs da API do Portal indisponíveis (429). Issues #417 e #418 abertas.
+- 2026-12-07: revisão completa + rodada de cotas. OpenAPI público do Portal encontrado (limites RPM/TPM por plano, x402, modelos Hermes); cobrança da chave confirmada como créditos pré-pagos, nunca a franquia do plano; catálogo com 405 entradas e campos novos; sinais de saldo/limite do Hermes v0.23.6 (`x-ratelimit-*`, `x-nous-credits-*`, 404 `insufficient_credits_for_paid_model`, 402 `usage_window_and_credits_exhausted`, 401 "out of funds" por sonda). Nova subseção "Cotas, créditos e saldo" e `### Formato na rede` preenchido. G1 e G2 confirmadas resolvidas; G5 (#657) e G6 (#658) novas com issue; G7 oportunidade.

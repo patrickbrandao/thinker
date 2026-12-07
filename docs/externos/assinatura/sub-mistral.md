@@ -4,8 +4,8 @@ categoria: assinatura
 entidade: Mistral Vibe
 agente: sub-mistral
 thinker_ids: [mistral]
-revisado_em: 2026-11-03
-versao_observada: mistral-vibe v3.0.4 (338ad4b), docs 2026-11-03
+revisado_em: 2026-12-07
+versao_observada: mistral-vibe v3.2.1 (0634fdb), docs 2026-12-07
 ---
 
 # Mistral Vibe (assinatura)
@@ -14,90 +14,143 @@ Especificação mantida pelo agente `sub-mistral` conforme [`.claude/external-re
 
 ## Resumo
 
-- Mistral Vibe é o plano de código da Mistral (CLI, IDE, web), incluído nos planos Le Chat (Free limitado, Pro, Team). A credencial é uma **chave de API Mistral** (`MISTRAL_API_KEY`) obtida por login no navegador (console.mistral.ai) ou criada em Code > Vibe CLI; não há OAuth com refresh no cliente, só a troca de um código por uma `api_key`.
-- A inferência vai para `https://api.mistral.ai/v1` (Chat Completions) com o modelo meterado `mistral-vibe-cli-latest` (alias exibido: Mistral Medium 3.5). O uso consome o crédito mensal incluído do plano; sem pay-as-you-go, o Vibe pausa até o próximo ciclo.
-- Pontos em aberto: se tráfego de terceiros pelo gateway é coberto pelo plano ou cobrado como API pay-as-you-go (relatos conflitantes), e se o backend exige identificação de cliente.
+- Mistral Vibe é o plano de código da Mistral (CLI, IDE, web), incluído nos planos Le Chat (Free limitado, Pro, Student, Team). A credencial é uma **chave de plano** (chave de API Mistral criada em Code > Vibe Code CLI ou por login no navegador), usada como `Authorization: Bearer` em `https://api.mistral.ai/v1`. Não há OAuth com refresh.
+- Desde o Vibe 3.1.3 o modelo padrão do cliente é **Mistral Large 4** (`mistral-large-4-0`, 1M de contexto); `mistral-vibe-cli-latest` (Medium 3.5) continua embutido. O Thinker só expõe `mistral-vibe-cli-latest`.
+- Cota: **orçamento mensal em moeda** ("Vibe budget"), separado do orçamento de API. O restante pode ser lido sem inferência por `GET https://api.mistral.ai/v1/billing/budget` com a própria chave (beta, documentado): `usage_percentage`, `initial_budget`, `currency`, `reset_at`, `payg_enabled`. Esgotado sem pay-as-you-go, a inferência é recusada (402 no cliente oficial) até `reset_at`.
 
 ## Fontes da verdade
 
 | Fonte | Link | Última versão vista |
 |---|---|---|
-| Mistral Vibe repository | <https://github.com/mistralai/mistral-vibe> | v3.0.4 (2026-10-30), commit 338ad4b |
-| Mistral docs (Vibe, API keys e perfis) | <https://docs.mistral.ai/vibe/code/cli/api-keys-profiles> | lido em 2026-11-03 |
+| Mistral Vibe repository | <https://github.com/mistralai/mistral-vibe> | v3.2.1 (2026-12-03), commit 0634fdb |
+| Mapa do código-fonte do Vibe | [fontes/mistral-vibe.md](../fontes/mistral-vibe.md) | v3.2.1 |
+| Mistral docs (Vibe, API keys e perfis) | <https://docs.mistral.ai/vibe/code/cli/api-keys-profiles> | lido em 2026-12-07 |
+| Mistral docs (Billing API beta) | <https://docs.mistral.ai/api/endpoint/beta/billing> | lido em 2026-12-07 |
+| Mistral docs (uso e limites) | <https://docs.mistral.ai/admin/billing-usage/usage-limits> | lido em 2026-12-07 |
+| Help Center: rate limits vs Vibe budget | <https://help.mistral.ai/en/articles/698531> | artigo de 2026-08-12, lido em 2026-12-07 |
 | Mistral docs (modelos) | <https://docs.mistral.ai/getting-started/models/models_overview/> | lido em 2026-11-03 |
-| Preços e planos | <https://mistral.ai/pricing> | lido em 2026-11-03 |
+| Preços e planos | <https://mistral.ai/pricing> | lido em 2026-12-07 |
+| CodexBar (terceiro, pista) | <https://github.com/steipete/CodexBar/blob/main/docs/mistral.md> | v0.85.0, lido em 2026-12-07 |
 
 ## Contrato
 
 ### Planos
 
-Fonte: <https://mistral.ai/pricing> (2026-11-03).
+Fonte: <https://mistral.ai/pricing> (2026-12-07) e [docs API keys e perfis](https://docs.mistral.ai/vibe/code/cli/api-keys-profiles) (2026-12-07).
 
 | Plano | Preço | Vibe |
 |---|---|---|
-| Free | US$ 0 | sessões de código limitadas |
-| Pro | US$ 14,99/mês | "o dia todo" no CLI, IDE e web; US$ 15/mês em créditos de API |
-| Education (estudantes) | acesso Pro até 12 meses | a página é inconsistente (US$ 5,99 no FAQ, 14,99 no cartão); créditos de API US$ 25,50 |
+| Free | US$ 0 | "sessões de código limitadas"; só a cota Vibe |
+| Pro | US$ 14,99/mês | uso longo no CLI, IDE e web; cotas Vibe e API |
+| Student | acesso Pro até 12 meses (a página mostra US$ 14,99 no cartão e US$ 5,99 no FAQ) | igual ao Pro |
 | Team | US$ 24,99/usuário/mês | limites maiores que Pro |
-| Enterprise | sob consulta | SSO, auditoria, self-hosted |
+| Enterprise | sob consulta | conforme contrato |
 
-- O uso mensal incluído é compartilhado entre Studio, API e Vibe Code; o Vibe consome primeiro. Pay-as-you-go vem desligado por padrão: esgotado o incluído, o Vibe pausa até o próximo ciclo; ligado, consome créditos pré-pagos até zerar. Alguns Pro comprados via parceiros (Google, Apple, Free Mobile, Orange) não podem ativar pay-as-you-go. Fonte: [docs API keys e perfis](https://docs.mistral.ai/vibe/code/cli/api-keys-profiles).
-- Os números exatos de cota por plano não são publicados.
+- Pro, Student e Team têm **duas cotas mensais separadas**: Vibe (Vibe Code e playground do Studio) e API ("suas aplicações e ferramentas de terceiros"). Free só tem a Vibe. O Vibe Code consome a cota Vibe antes de qualquer pay-as-you-go. Fonte: docs API keys e perfis.
+- Pay-as-you-go vem desligado: esgotada a cota, o Vibe Code para até o próximo período; ligado, consome créditos pré-pagos até zerar. Pro comprado via parceiros (Google, Apple, Free Mobile, Orange) não pode ligar. Fonte: idem.
+- Valores da cota por plano não são publicados; a fixture do cliente oficial usa `initial_budget: 300.0` EUR (`tests/app_server/test_billing.py:48-53`, v3.2.1), valor ilustrativo.
 
 ### Autenticação
 
-- **Login no navegador (padrão no Vibe ≥ 3.0)**: `POST {console}/api/vibe/sign-in` com `code_challenge` (S256) devolve `process_id`, `sign_in_url`, `poll_url`, `expires_at`; o cliente consulta `poll_url` (status `pending`/`completed`/`expired`/`denied`/`error`) e, em `completed`, troca o `exchange_token` por `{ "api_key": ... }`. Base padrão: `https://console.mistral.ai` (`vibe/core/config/_defaults.py`, `vibe/setup/auth/http_browser_sign_in_gateway.py`). Erro `9004` na criação da chave indica workspace não elegível para Vibe.
-- **Chave colada**: `MISTRAL_API_KEY` (ordem: variável de ambiente, `~/.vibe/.env`, keyring). A chave não expira por refresh; vale até ser revogada.
-- **Conta e plano**: `GET {console}/api/vibe/whoami` com `Authorization: Bearer <key>` devolve `plan_type` (`api`, `chat`, `mistral_code`), `plan_name`, `has_paid_vibe_entitlement`, `primitive_access_scope` (`shared_only` ou `personal_and_shared`), `api_base`, `vibe_base`. 401/403 = chave inválida. (`vibe/setup/auth/whoami.py`, v3.0.4.)
-- Existe também sessão OIDC para organizações (`/api/vibe/account-context`); fora do escopo do Thinker.
+- **Login no navegador**: `POST {console}/api/vibe/sign-in` com `code_challenge` (S256) devolve `process_id`, `sign_in_url`, `poll_url`, `expires_at`; o cliente consulta `poll_url` e troca o `exchange_token` em `/vibe/sign-in/{process_id}/exchange` por `{ "api_key": ... }`. Base `https://console.mistral.ai`; desde 3.2.1 respeita `console_base_url` self-hosted (`vibe/setup/auth/http_browser_sign_in_gateway.py:88`, `:195-203`; CHANGELOG 3.2.1).
+- **Chave colada**: `MISTRAL_API_KEY` (env, `~/.vibe/.env`, keyring). Não expira por refresh. 3.2.0 adicionou `credential_command` por provedor (relido quando a chave é recusada).
+- **Tipos de chave** (Help Center, 2026-08-12): *plan key* (Code > Vibe Code CLI) consome o Vibe budget; *pay-as-you-go API key* (console) segue os rate limits da API. Logo depois do e-mail de cota Vibe, um 401 pode aparecer com plan key (o artigo manda contatar o suporte).
+- **Conta e plano**: `GET {console}/api/vibe/whoami` com Bearer devolve `plan_type` (`api`, `chat`, `mistral_code`), `plan_name`, `prompt_switching_to_pro_plan`, `organization_kind`, `customer_id`, `api_base`, `vibe_base`, `has_paid_vibe_entitlement`, `primitive_access_scope`. 401 = chave recusada; 403 = conta/plano/RBAC recusado, não a chave (`vibe/setup/auth/whoami.py:65-99`; `vibe/app_server/_account.py:338-360`). `plan_type=chat` identifica uma chave Vibe.
 
 ### Endpoints
 
-- Inferência: `https://api.mistral.ai/v1` (Chat Completions), `Authorization: Bearer <key>`. Backend `Backend.MISTRAL` do Vibe usa o SDK Mistral. (`vibe_schema.py` DEFAULT_PROVIDERS.)
-- Modelos meterados pelo plano usados pelo Vibe v3.0.4:
-  - `mistral-vibe-cli-latest`: agente principal; alias `mistral-medium-3.5`; contexto 262144; preço de referência no cliente US$ 1,5 entrada / 7,5 saída / 0,15 entrada em cache por 1M; raciocínio `off`/`high`; aceita imagens.
-  - `mistral-vibe-cli-fast`: modelo pequeno para utilitários (títulos, descrição de imagem etc.), US$ 0,1/0,3 por 1M; cai para `mistral-small-latest` se indisponível.
-  - `mistral-vibe-cli-with-tools`: padrão do `web_search` (não é chat comum).
-- A página de modelos da Mistral lista Medium 3.5 (`mistral-medium-3-5`) como depreciado a partir de 2026-10-31 e aposentado em 2027-04-30 (não confirmado como isso afeta o alias `mistral-vibe-cli-latest`, resolvido no servidor).
-- Listagem: `GET https://api.mistral.ai/v1/models`; entradas trazem `capabilities.completion_chat` e `deprecation`. (Se `mistral-vibe-cli-latest` aparece na lista com uma chave Vibe: não confirmado.)
+- Inferência: `https://api.mistral.ai/v1/chat/completions` via SDK `mistralai` (`Backend.MISTRAL`), Bearer (`vibe/core/config/vibe_schema.py:219-227`).
+- Modelos embutidos no Vibe v3.2.1 (`vibe_schema.py:235-264`):
+  - `mistral-large-4-0` (Mistral Large 4): **padrão desde 3.1.3**; contexto 1048576; compactação automática em 400000; raciocínio `low`/`medium`/`high`; imagens; preço de referência no cliente US$ 0,7 entrada / 2,1 saída / 0,07 cache por 1M.
+  - `mistral-vibe-cli-latest` (alias `mistral-medium-3.5`): contexto 262144; raciocínio `off`/`high`; imagens; US$ 1,5 / 7,5 / 0,15.
+  - `mistral-vibe-cli-fast`: utilitários (títulos, narração, nomes de worktree) (`vibe/core/llm/utility_completion.py:30`).
+  - `mistral-vibe-cli-with-tools`: padrão do `web_search` (`vibe/core/tools/builtins/web_search.py:29`).
+  - `enable_builtin_models = false` esconde Large 4 e Medium 3.5 (3.2.0, para self-hosted).
+- Medium 3.5 (`mistral-medium-3-5`) consta como depreciado em 2026-10-31 e aposentado em 2027-04-30; o efeito sobre o alias `mistral-vibe-cli-latest` é resolvido no servidor (não confirmado).
+- Catálogo: o cliente consulta `GET {server}/v1/models/{model}` para janela e visão (`harness/.../completion_profile/catalogue.py:90`, `:126-160`). Se Large 4 é coberto pela cota Vibe quando chamado com plan key: o cliente oficial o usa como padrão com a mesma chave, então sim na prática (não confirmado por doc).
 
 ### Identificação do cliente
 
-- User-Agent `Mistral-Vibe/<versão>` nas requisições de modelo; o 3.0.4 corrigiu a regressão que enviava o UA padrão da biblioteca HTTP (`vibe/utils/http.py:286`, CHANGELOG 3.0.4). `extra_headers` do provedor pode sobrescrever.
-- Cabeçalho `x-affinity` com id de afinidade da sessão (`mistralai_vibe_local_harness/vibe/_runtime_config.py:511-519`); semântica exata (afinidade de cache) não confirmada.
-- Metadados de requisição (`build_request_metadata`): `os`, `arch`, `os_version`, `version`, `session_id`, `parent_session_id`, `call_type`, `message_id`, `user_plan`.
-- Não foi encontrado bloqueio por UA/versão no código do cliente (o gate, se existir, é do servidor): não confirmado.
-- Cliente a espelhar: `mistral-vibe` v3.0.4.
+- User-Agent nas chamadas de modelo e no catálogo: `mistral-client-python/Mistral-Vibe/<versão>` quando o backend é Mistral; `Mistral-Vibe/<versão>` só no backend genérico (`vibe/utils/http.py:481-501`; teste `tests/utils/test_http.py:32-41`). Igual na v3.0.4. `extra_headers` com `User-Agent` próprio prevalece.
+- `x-affinity: <id da sessão raiz>` em toda chamada de modelo, identidade de roteamento de cache (`harness/.../vibe/_runtime_config.py:624-634`; `vibe/app_server/_unified_harness_backend_adapter.py:16317`).
+- Corpo leva `metadata` (`build_request_metadata`: `os`, `arch`, `version`, `session_id`, `parent_session_id`, `call_type`, `message_id`, `user_plan`) (`vibe/core/telemetry/build_metadata.py:65`; `adapters/mistral.py:210-211`).
+- Nenhum bloqueio por UA/versão encontrado no cliente; se o servidor checa: não confirmado.
+- Cliente a espelhar: `mistral-vibe` v3.2.1.
 
 ### Clientes permitidos e termos
 
-- Docs oficiais descrevem como apontar o Vibe para outros provedores, mas não dizem se a chave Vibe pode ser usada em outros clientes.
-- Relatos de comunidade (Reddit, mai/2026; não confirmado): funcionário disse que a chave Vibe funciona em qualquer software, mas o uso externo pode ser cobrado como pay-as-you-go. Um registro de termos comerciais de terceiro cita cláusula contra integrar o Vibe em produtos oferecidos a terceiros sem autorização (não confirmado no documento original).
+- A doc atribui à cota **API** o uso por "suas aplicações e ferramentas de terceiros", e o Help Center recomenda uma pay-as-you-go API key para automação. Ou seja, o caminho previsto para tráfego de terceiros (como um gateway) é a chave de API comum, não a plan key. Proibição explícita de usar a plan key fora do Vibe: não encontrada.
+- Relatos de comunidade (mai/2026; não confirmado): a chave Vibe funciona em qualquer software, com possível cobrança como pay-as-you-go no uso externo.
 - Risco de ação na conta por tráfego via gateway: não confirmado.
-
-### Cotas e uso
-
-- Cota única mensal em créditos (compartilhada Studio/API/Vibe), sem janela de 5 h. Leitura do restante: apenas pelo console da Mistral; o `whoami` não devolve uso. Cabeçalhos de rate limit da API Mistral (`x-ratelimit-*`): não verificados.
 
 ### Erros
 
-- 401/403: chave inválida ou sem acesso Vibe (whoami usa 401/403 para isso).
-- Cota esgotada sem pay-as-you-go: o Vibe "pausa"; o código de erro HTTP e o corpo exatos: não confirmado (suspeita de 429 ou 402).
+- 401: chave recusada (inclusive plan key logo após o e-mail de cota, segundo o Help Center). 403: conta/modelo/escopo recusado, não pedir login de novo (`vibe/acp/exceptions.py:245-259`).
+- **402**: recusa de pagamento. O cliente trata como `model_billing_denied` / `USAGE_LIMIT`, não tenta de novo e mostra a frase do provedor; o `type` do corpo distingue "orçamento gasto" de "limite de gasto" (`harness/.../vibe/_completion.py:1034-1041`, `:1064-1078`; `vibe/app_server/_session_projection.py:182-186`). Free mode com chave de API sem pay-as-you-go: `402`, `code` `2314` ([uso e limites](https://docs.mistral.ai/admin/billing-usage/usage-limits)).
+- **429**: rate limit (RPS, tokens/min, tokens/mês por modelo; Help Center). O cliente tenta de novo respeitando `Retry-After` sem teto (`harness/.../adapters/_retry.py:211-230`) e, após um 429, relê o orçamento porque "um rate limit pode significar que a cota acabou" (`vibe/cli-rust/src/event_handler.rs:932-934`). Logo, cota Vibe esgotada pode chegar como 402 ou 429 (qual dos dois em produção: não confirmado).
+- Corpo de erro Mistral: `code` no topo (numérico, ex. `3051`, `2314`), `message`/`detail`, `type` (`adapters/_provider_failure.py:334-389`). Sem credencial: `401 {"detail":"Missing or unsupported credentials"}` (sonda abaixo).
 - Modelo fora do plano: não confirmado.
+
+### Cotas, créditos e saldo
+
+**1. Modelo de cobrança.** Orçamento mensal em moeda por organização, separado em `vibe_budget` (plan key, Vibe Code, Studio playground) e `api_budget` (chaves de API). Reset no início do próximo período (`reset_at`, tipicamente dia 1 às 00:00Z na fixture). Sem janelas de 5 h ou semanais. Passada a cota: pausa até o reset, ou pay-as-you-go com créditos pré-pagos se `vibe_payg_enabled`. Rate limits da API (RPS e tokens/min por modelo, tokens/mês) existem à parte, por tier pay-as-you-go: Tier 1 ao ligar PAYG, Tier 2 acima de €/US$ 20 faturados, Tier 3 acima de 100, Tier 4 acima de 500 (Help Center). Números de cota por plano: não publicados.
+
+**2. Endpoints de consulta** (não gastam inferência):
+
+| Endpoint | Credencial | Resposta | Fonte |
+|---|---|---|---|
+| `GET https://api.mistral.ai/v1/billing/budget` | `Authorization: Bearer <plan key>`; exige a permissão `see_org_inference_usage` (membro de Team sem ela recebe 403) | `{api_budget, vibe_budget}`, cada um `{currency (ISO 4217 ou null), initial_budget (moeda), usage_percentage (0-100), reset_at (ISO 8601 UTC), payg_enabled}`; `payg_enabled` só vale para Vibe | [doc beta](https://docs.mistral.ai/api/endpoint/beta/billing) (2026-12-07); cliente `vibe/app_server/_billing.py:27-47` |
+| `GET https://api.mistral.ai/v1/billing/subscription` | mesma | `{plan_name: FREE\|INDIVIDUAL\|EDU\|TEAM, payg_enabled, vibe_payg_enabled, enterprise}` | idem; `_billing.py:33-38` |
+| `GET https://console.mistral.ai/api/vibe/whoami` | mesma | plano e tipo de chave, sem uso | `vibe/setup/auth/whoami.py:44` |
+
+- A doc também lista um esquema `DashboardContextAuth`, mas o cliente oficial manda só o Bearer da chave (`vibe/core/platform_auth/_api_key.py:176`; `_billing.py:81-91`).
+- A doc mostra exemplos com números entre aspas, embora o esquema diga `number`; aceitar os dois.
+- O cliente lê os dois em paralelo com o `whoami` só para chaves `plan_type=chat` com modelo Mistral ativo, com timeout de 3 s, e trata qualquer falha (403, 404 de self-hosted, rede) como "sem dado" (`_billing.py:99-116`; `_account.py:308-318`, `:375-381`). Descarta o orçamento se `initial_budget <= 0` (`_account.py:466-476`).
+- Frequência do cliente oficial: na abertura, depois de turnos no máximo 1x/min, e imediatamente depois de um `rate_limit` (`vibe/cli-rust/src/usage_gauge.rs:14-17`, `:59-67`). Exibição: barra no rodapé (amarela e depois vermelha, "PAYG" se pay-as-you-go cobre o excedente) e `/usage` no ACP: "Vibe plan: N% used, resets on D Mon YYYY" (`vibe/acp/commands/controller.py:420-440`).
+- Não documentado, usado por terceiro (não confirmado): CodexBar lê com cookie de sessão do `admin.mistral.ai` `GET /api/billing/v2/usage?month=&year=`, `GET /subscription`, `GET /api/billing/credits` (saldo de créditos) e, como fallback, `console.mistral.ai/api-ui/trpc/billing.vibeUsage` com `X-CSRFTOKEN`. Exige cookie de console, que o Thinker não guarda.
+
+**3. Cabeçalhos da inferência.** Nenhum cabeçalho de cota mensal é lido pelo cliente oficial; ele só usa `Retry-After` nos retries. Nomes de rate limit da API Mistral divergem entre fontes: a página de limitações conhecidas cita `X-RateLimit-Remaining`; um blog de terceiro cita `ratelimitbysize-limit`/`-remaining`/`-reset` (não confirmado). A resposta 401 sem credencial não traz nenhum deles (sonda). Assunto da superfície da API: ver `api-mistral`.
+
+**4. Erros de cota.** Cota Vibe esgotada sem PAYG: 402 (o cliente o trata como "sem crédito", sem retry) e possivelmente 429 (o cliente relê o orçamento após 429). O horário de reset não vem no erro: o cliente busca `reset_at` em `/v1/billing/budget` (até 2 s) para montar "It resets on ..." (`vibe/acp/agent.py:236-254`). Saldo PAYG zerado ou limite de gasto atingido: 402 com `type` que nomeia a causa (valores exatos: não confirmados). Rate limit comum: 429 com `Retry-After` (presença do cabeçalho: não confirmada).
+
+**5. Terceiros.** CodexBar (cookie de console, acima). Nenhum outro leitor de `/v1/billing/budget` encontrado; LiteLLM e OmniRoute não citam esse endpoint (não verificado a fundo).
+
+**6. Recomendação para o Thinker.**
+- Monitorar a cota Vibe por **polling de `GET /v1/billing/budget`** com a própria chave do cadastro: percentual usado, `reset_at`, moeda, valor inicial (dá o valor restante: `initial_budget * (1 - usage_percentage/100)`) e `payg_enabled`. Cadência como o cliente oficial: sob demanda no painel e no máximo 1x/min após tráfego, mais uma releitura após 402/429. Chamada gratuita e documentada (beta).
+- Usar `reset_at` como fim do cooldown quando a rota Mistral receber 402 (ou 429 com orçamento em 100% e `payg_enabled=false`), em vez de 1 h fixa.
+- Validar a chave e o tipo no cadastro com `GET /v1/billing/subscription` (ou `whoami`): `plan_name` e `vibe_payg_enabled`; avisar quando a chave não for de plano.
+- Riscos: endpoint beta pode mudar; 403 para membros de Team sem `see_org_inference_usage` (tratar como "sem dado", como o cliente); orçamento é da organização inteira, não só do tráfego do Thinker; uso da plan key fora do Vibe não é o caminho previsto pela doc.
+
+**7. O que o Thinker já faz.**
+- Cooldown: qualquer 402 vira cota esgotada com cooldown padrão de 1 h (teto 24 h), ou `Retry-After` se vier (`packages/backend/src/routing/proxy/proxy-fallback.service.ts:1062-1101`, constantes `:206-213`). Um 429 sem padrão reconhecido vira rate limit curto (teto 5 min). `parseQuotaSignal` não tem regra Mistral (`packages/backend/src/routing/proxy/quota-reset.ts:23-24`, `:117-134`).
+- Nenhuma leitura de `/v1/billing/*`, `whoami` ou cabeçalho de rate limit para `mistral`; nenhum painel de cota Mistral.
 
 ### Formato na rede
 
-Pendente: estrutura de pedido e resposta ainda não pesquisada (regras em [`.claude/external-research.md`](../../../.claude/external-research.md#wire-format)). Até a revisão, use a seção canônica do protocolo base listada no [índice](../README.md#formato-na-rede) e trate qualquer diferença desta entidade como não verificada.
+Superfície única: Chat Completions em `https://api.mistral.ai/v1`. A seção da API (`api-mistral`) ainda está pendente; as diferenças abaixo vêm do cliente oficial e valem para a plan key.
+
+#### POST /v1/chat/completions (diferenças em relação a OpenAI Chat Completions)
+
+Base: [OpenAI Chat Completions em api-openai](../api/api-openai.md#formato-na-rede).
+
+| Item | Formato | Fonte | Ao vivo |
+|---|---|---|---|
+| Pedido | `{model, messages, temperature, reasoning_effort?, top_p?, max_tokens?, metadata?, tools?, parallel_tool_calls: true}`; sem `stream_options` (o SDK manda a usage no último chunk). Cabeçalhos extras: `x-affinity`, UA `mistral-client-python/Mistral-Vibe/<v>` | sdk mistralai/mistral-vibe@v3.2.1 `harness/.../adapters/mistral.py:198-217` | não verificado em produção |
+| Resposta | `choices[0].message.content` é `string` ou lista de chunks `{type:"text", text}` / `{type:"thinking", thinking:[{type:"text", text}], signature?, closed?}`; `finish_reason` extra `"error"` = geração abortada | sdk idem `:499-585`, `:104` | não verificado em produção |
+| Uso | `prompt_tokens`, `completion_tokens`, `prompt_tokens_details.cached_tokens`, `completion_tokens_details.reasoning_tokens`; no stream vem no último chunk | sdk idem `completion_profile/formats.py:118-123`, `adapters/mistral.py:368-381` | não verificado em produção |
+| Stream | SSE `data:`; `delta.content` alterna entre `string` e lista de chunks no mesmo stream (texto e `thinking` misturados) | sdk idem `adapters/mistral.py:499-547` | não verificado em produção |
+| Ferramentas | forma OpenAI (`type:"function"`); deltas por `index`; ids de 9 caracteres alfanuméricos (o Thinker reescreve, ver `api-mistral`); resultado `{role:"tool", tool_call_id, name, content}` com `content` em chunks (aceita imagem) | sdk idem `:721-800`, `:636-648` | não verificado em produção |
+| Raciocínio | ativado por `reasoning_effort` (Large 4: `low`/`medium`/`high`; Medium 3.5: `off`/`high`); o cliente reenvia os chunks `thinking` no `content` do assistente nos turnos seguintes | sdk idem `:601-626`; `vibe_schema.py:235-264` | não verificado em produção |
+| Erro | HTTP: `{code?, message? \| detail?, type?}` ou `{error:{message, code, type}}`; 402 = cobrança recusada, 429 = rate limit (ver "Erros"). No stream: evento `data: {"error": {code \| type, message, raw_status_code?}}` após HTTP 200. Sem credencial: `401 {"detail":"Missing or unsupported credentials"}`, cabeçalhos `mistral-correlation-id`, `x-kong-request-id`, sem `x-ratelimit-*` | sdk idem `_provider_failure.py:334-389`, `adapters/mistral.py:441-464` | sonda 2026-12-07: POST sem `Authorization`, corpo `{"model":"mistral-vibe-cli-latest","messages":[{"role":"user","content":"x"}],"max_tokens":1}` → 401 com o corpo acima |
 
 ## Como o Thinker implementa hoje
 
-- Autenticação: token de assinatura colado (`subscriptionAuthMode: 'token'`), rótulo "Mistral Vibe subscription", placeholder "Paste your Mistral Vibe API key"; modelo conhecido único `mistral-vibe-cli-latest` (correspondência exata); `maxContextWindow: 200000`, cache de prompt sim, batch não. `packages/shared/src/subscription/configs.ts:127-139`.
-- Inferência: usa o mesmo endpoint da API, `https://api.mistral.ai`, Chat Completions, cabeçalhos `Authorization` e `Content-Type` apenas (`packages/backend/src/routing/proxy/provider-endpoints.ts:86-89,371-377`).
-- Cache: `prompt_cache_key` com hash é aplicado para `mistral` (`packages/backend/src/routing/proxy/provider-client.ts:937-939`); se a API Mistral aceita esse campo: não confirmado.
-- Descoberta de modelos: `GET https://api.mistral.ai/v1/models` com Bearer; para assinatura (`mistral-subscription`) o resultado é filtrado para `knownModels` e descarta `deprecation` e `completion_chat === false` (`packages/backend/src/model-discovery/provider-model-fetcher.service.ts:514-538,917-926,1097-1098`). Para a chave de API normal, `^mistral-vibe-cli` é escondido (`:442-443`); `voxtral-mini-2602` é excluído nos dois (`:481-486`).
-- Mapeamento id para provedor: `/^mistral-|^codestral|^pixtral|^open-mistral/` (`packages/shared/src/provider-inference.ts:14`).
-- Sem entrada em `packages/backend/src/common/constants/subscription-clients.ts` (sem identificação de cliente).
-- Sem verificação de plano (`/api/vibe/whoami`) nem leitura de uso.
+- Autenticação: token colado (`subscriptionAuthMode: 'token'`), rótulo "Mistral Vibe subscription", placeholder "Paste your Mistral Vibe API key"; modelo conhecido único `mistral-vibe-cli-latest` (correspondência exata); `maxContextWindow: 262144`, cache de prompt sim, batch não (`packages/shared/src/subscription/configs.ts:131-144`).
+- Inferência: `https://api.mistral.ai` + `/v1/chat/completions`, formato `openai`, `stream_options.include_usage`; na assinatura soma `User-Agent: Mistral-Vibe/3.0.4` (`packages/backend/src/routing/proxy/provider-endpoints.ts:450-458`; `packages/backend/src/common/constants/subscription-clients.ts:111-112`). Não envia `x-affinity`.
+- Cache: `prompt_cache_key` com hash para `mistral` (`packages/backend/src/routing/proxy/provider-client.ts:1099-1101`); se a API aceita o campo: não confirmado (assunto de `api-mistral`).
+- Descoberta: `GET https://api.mistral.ai/v1/models` com Bearer; para `mistral-subscription` o resultado é filtrado para `knownModels` (`packages/backend/src/model-discovery/provider-model-fetcher.service.ts:635-638`, `:1553-1557`); filtros de não-chat (`:510-512`); `deprecation` só esconde após a data de aposentadoria (`:619-630`).
+- Mapeamento id para provedor: `/^mistral-|^codestral|^pixtral|^open-mistral|^ministral-|^magistral-|^devstral-|^voxtral-/` (`packages/shared/src/provider-inference.ts:15`).
+- Cota: 402 vira cooldown de cota de 1 h; 429 vira rate limit curto; nada lê `/v1/billing/*` nem `whoami` (`packages/backend/src/routing/proxy/proxy-fallback.service.ts:1062-1101`; `packages/backend/src/routing/proxy/quota-reset.ts`).
 
 Pontos no código:
 
@@ -105,6 +158,8 @@ Pontos no código:
 - `packages/backend/src/common/constants/subscription-clients.ts`
 - `packages/backend/src/routing/proxy/provider-endpoints.ts`
 - `packages/backend/src/routing/proxy/provider-client.ts`
+- `packages/backend/src/routing/proxy/proxy-fallback.service.ts`
+- `packages/backend/src/routing/proxy/quota-reset.ts`
 - `packages/backend/src/model-discovery/provider-model-fetcher.service.ts`
 - `packages/backend/src/model-discovery/model-fallback.ts`
 
@@ -123,12 +178,14 @@ Outros arquivos que citam `mistral`:
 
 | ID | Severidade | Lacuna | Dono | Issue | Status |
 |---|---|---|---|---|---|
-| G1 | degradação | `maxContextWindow` de 200000 na assinatura `mistral`; o modelo padrão do Vibe declara 262144 (`configs.ts:133`, `model-fallback.ts:188`). Subir para 262144. | providers | [#336](https://github.com/patrickbrandao/thinker/issues/336) | resolvida (janela de contexto por modelo) |
-| G2 | degradação | Thinker não envia `User-Agent: Mistral-Vibe/<versão>` nem `x-affinity` (só `Authorization`/`Content-Type`, `provider-endpoints.ts:86-89`); perda de afinidade de cache e identificação (impacto não confirmado). | providers | [#337](https://github.com/patrickbrandao/thinker/issues/337) | resolvida (User-Agent Mistral-Vibe e x-affinity) |
-| G3 | oportunidade | Só `mistral-vibe-cli-latest` é conhecido; `mistral-vibe-cli-fast` (modelo pequeno meterado pelo plano) fica de fora, assim como qualquer outro modelo liberado à chave. Validar com conta real antes (a chave vale também na API padrão). | providers | — | aberta |
-| G4 | oportunidade | Sem leitura de plano/uso: `GET {console}/api/vibe/whoami` valida a chave e devolve plano e `has_paid_vibe_entitlement`; permitiria validar no cadastro e avisar que cota esgotada sem pay-as-you-go pausa o uso. Também falta aviso sobre cobrança possivelmente como API pay-as-you-go no tráfego de terceiros. | backend-dev | — | aberta |
+| G1 | degradação | `maxContextWindow` de 200000 na assinatura `mistral`; o modelo padrão do Vibe declara 262144. | providers | [#336](https://github.com/patrickbrandao/thinker/issues/336) | resolvida (janela de contexto por modelo) |
+| G2 | degradação | Identificação diverge do cliente oficial: o Thinker envia `User-Agent: Mistral-Vibe/3.0.4`, o Vibe 3.2.1 envia `mistral-client-python/Mistral-Vibe/3.2.1` no backend Mistral (`vibe/utils/http.py:481-490`); `x-affinity` (id da sessão raiz, roteamento de cache) não é enviado (`provider-endpoints.ts:450-458`). Impacto real: não confirmado. | providers | [#337](https://github.com/patrickbrandao/thinker/issues/337) | aberta (reaberta em 2026-12-07; a correção anterior cobriu só um UA parcial) |
+| G3 | oportunidade | Só `mistral-vibe-cli-latest` é conhecido. O modelo padrão do cliente desde 3.1.3 é `mistral-large-4-0` (1M de contexto, mais barato), além de `mistral-vibe-cli-fast`. Incluir Large 4 em `knownModels` com janela própria; validar com conta real que a plan key o cobre pela cota Vibe. Medium 3.5 se aposenta em 2027-04-30. | providers | — | aberta |
+| G4 | oportunidade | Sem validação de plano no cadastro: `GET /v1/billing/subscription` (ou `whoami`) diz `plan_name`, `vibe_payg_enabled` e se a chave é de plano; permitiria avisar que cota esgotada sem PAYG pausa o uso e que a doc prevê a chave de API comum para ferramentas de terceiros. | backend-dev | — | aberta |
+| G5 | oportunidade | Sem monitoramento da cota Vibe: `GET /v1/billing/budget` (beta, documentado, mesma chave, gratuito) dá `usage_percentage`, `initial_budget`, `currency`, `reset_at`, `payg_enabled`. Usar para painel de uso e para o fim do cooldown após 402 (hoje 1 h fixa, `proxy-fallback.service.ts:1069-1099`), relendo após 402/429 como o cliente. | backend-dev, frontend-dev | — | aberta |
 
 ## Histórico
 
 - 2026-11-03: esqueleto criado, sem pesquisa.
 - 2026-11-03: primeira revisão completa (mistral-vibe v3.0.4, docs e preços de 2026-11-03). Contrato escrito; G1 e G2 abertas com issues; G3 e G4 registradas como oportunidade.
+- 2026-12-07: revisão (mistral-vibe v3.2.1, docs de 2026-12-07). Large 4 virou o modelo padrão do cliente; cotas Vibe e API separadas e tipos de chave documentados; endpoints `/v1/billing/budget` e `/v1/billing/subscription` (beta) e o tratamento de 402/429 do cliente registrados em "Cotas, créditos e saldo"; "Formato na rede" escrito a partir do SDK com sonda de 401. G2 reaberta (#337: UA sem o prefixo `mistral-client-python/`, versão defasada e sem `x-affinity`); G3 e G4 atualizadas; G5 nova (monitoramento de cota). Mapa de fontes criado em `docs/externos/fontes/mistral-vibe.md`.
