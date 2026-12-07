@@ -62,4 +62,19 @@ describe('parseQuotaSignal', () => {
     });
     expect(parseQuotaSignal('rate limited', NOW)).toBeNull();
   });
+
+  it('reads the Ollama Cloud plan limit and the OpenCode empty balance', () => {
+    expect(
+      parseQuotaSignal(
+        '{"error":{"message":"you (x) have reached your monthly usage limit, upgrade for higher limits"}}',
+        NOW,
+      ),
+    ).toEqual({ exhausted: true });
+    expect(
+      parseQuotaSignal(
+        '{"error":{"type":"invalid_request_error","message":"Your balance is empty. Switch to an OpenCode Go model"}}',
+        NOW,
+      ),
+    ).toEqual({ exhausted: true });
+  });
 });

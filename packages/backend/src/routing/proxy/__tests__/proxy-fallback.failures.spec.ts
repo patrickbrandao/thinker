@@ -423,11 +423,12 @@ describe('ProxyFallbackService.tryFallbacks — failure chain by status code', (
     const recordCooldownTtl = async (
       retryAfter: string | null,
       errorBody = 'rate limit',
+      status = 429,
     ): Promise<number> => {
       const headers: Record<string, string> = {};
       if (retryAfter !== null) headers['retry-after'] = retryAfter;
       providerClient.forward.mockResolvedValueOnce({
-        response: new Response(errorBody, { status: 429, headers }),
+        response: new Response(errorBody, { status, headers }),
         isGoogle: false,
         isAnthropic: true,
         isChatGpt: false,
@@ -469,6 +470,27 @@ describe('ProxyFallbackService.tryFallbacks — failure chain by status code', (
       );
       expect(ttl).toBeGreaterThanOrEqual(51_379_000);
       expect(ttl).toBeLessThan(51_380_000);
+    });
+
+    it('cools a 402 Payment Required down like an exhausted quota', async () => {
+      // An empty balance does not clear in seconds: without this the route was
+      // retried on every request of the session.
+      const ttl = await recordCooldownTtl(
+        null,
+        '{"error":{"type":"invalid_request_error","message":"Payment required"}}',
+        402,
+      );
+      expect(ttl).toBeGreaterThanOrEqual(60 * 60_000);
+      expect(ttl).toBeLessThan(60 * 60_000 + 1_000);
+    });
+
+    it('cools an Ollama Cloud monthly usage limit 429 down for the quota default', async () => {
+      const ttl = await recordCooldownTtl(
+        null,
+        '{"error":{"message":"you (someone) have reached your monthly usage limit, upgrade for higher limits","type":"api_error"}}',
+      );
+      expect(ttl).toBeGreaterThanOrEqual(60 * 60_000);
+      expect(ttl).toBeLessThan(60 * 60_000 + 1_000);
     });
 
     it('uses the short 15s default when the 429 carries no Retry-After', async () => {
