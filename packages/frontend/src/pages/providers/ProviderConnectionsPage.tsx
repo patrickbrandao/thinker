@@ -112,8 +112,11 @@ const providerListForKind = (
   return PROVIDERS.filter((provider) => !provider.subscriptionOnly && !provider.localOnly);
 };
 
-const standardProviderName = (providerId: string): string | null =>
-  PROVIDERS.find((provider) => provider.id === providerId)?.name ?? null;
+const standardProviderName = (providerId: string, subscription = false): string | null => {
+  const def = PROVIDERS.find((provider) => provider.id === providerId);
+  if (!def) return null;
+  return (subscription ? def.subscriptionName : undefined) ?? def.name;
+};
 
 const customProviderName = (
   providerId: string,
@@ -127,8 +130,11 @@ const customProviderName = (
 const providerDisplayName = (
   providerId: string,
   customProviders: readonly CustomProviderData[],
+  subscription = false,
 ): string =>
-  customProviderName(providerId, customProviders) ?? standardProviderName(providerId) ?? providerId;
+  customProviderName(providerId, customProviders) ??
+  standardProviderName(providerId, subscription) ??
+  providerId;
 
 const StatusBadge = ({ active }: { active: boolean }) =>
   active ? (
@@ -394,7 +400,11 @@ export default function ProviderConnectionsPage({
       connectedRows.push({
         summary,
         connection,
-        name: providerDisplayName(summary.provider, customProviders.data ?? []),
+        name: providerDisplayName(
+          summary.provider,
+          customProviders.data ?? [],
+          kind === 'subscriptions',
+        ),
       });
     }
   }
