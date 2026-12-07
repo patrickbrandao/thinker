@@ -19,7 +19,7 @@
   },
   "dependencies": {
     "@xyflow/react": "^12.12.1",
-    "better-auth": "1.7.27",
+    "better-auth": "1.7.29",
     "dompurify": "^3.4.17",
     "highlight.js": "^11.12.0",
     "lucide-react": "^1.72.0",
