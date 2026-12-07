@@ -15,9 +15,13 @@ export interface QuotaSignal {
   resetInMs?: number;
 }
 
-/** Errors that already name an exhausted quota (OpenCode, OpenAI). */
+/**
+ * Errors that already name an exhausted quota (OpenCode, OpenAI), Ollama
+ * Cloud's plan limit ("you (...) have reached your monthly usage limit") and
+ * OpenCode's empty pay-as-you-go balance ("Your balance is empty").
+ */
 const QUOTA_EXHAUSTED_RE =
-  /freeusagelimiterror|gousagelimiterror|budgetlimiterror|creditlimitexceeded|insufficient_quota|credit_balance_exhausted/i;
+  /freeusagelimiterror|gousagelimiterror|budgetlimiterror|creditlimitexceeded|insufficient_quota|credit_balance_exhausted|reached your (?:monthly|weekly|session) usage limit|balance is empty/i;
 
 const CODEX_EXHAUSTED_TYPES = new Set(['usage_limit_reached', 'usage_not_included']);
 const GOOGLE_EXHAUSTED_REASONS = new Set([

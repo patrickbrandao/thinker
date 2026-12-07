@@ -1066,12 +1066,15 @@ export class ProxyFallbackService {
     // Quota errors arrive as 429, but some plans (MiniMax M Plan) do not
     // document the status, so any client error body is checked.
     if (response.status < 400 || response.status >= 500) return;
-    const quota = parseQuotaSignal(
-      await response
-        .clone()
-        .text()
-        .catch(() => ''),
-    );
+    // 402 Payment Required is a billing stop (empty balance, no credits): it
+    // will not clear in seconds, so it cools down like an exhausted quota.
+    const quota =
+      parseQuotaSignal(
+        await response
+          .clone()
+          .text()
+          .catch(() => ''),
+      ) ?? (response.status === 402 ? { exhausted: true } : null);
     if (response.status !== 429 && !quota?.exhausted) return;
     this.recordRateLimitCooldownForKey(this.rateLimitCooldownKey(opts), response, quota);
   }
