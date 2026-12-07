@@ -30,6 +30,11 @@ export interface ProviderDef {
   supportsSubscription?: boolean;
   /** Label shown in the subscription tab for this provider. */
   subscriptionLabel?: string;
+  /**
+   * Name of a subscription connection when it differs from the provider name
+   * (OpenCode's Console login bills the pay-as-you-go balance, not a plan).
+   */
+  subscriptionName?: string;
   /** Placeholder for the subscription token input (providers that need a pasted token). */
   subscriptionKeyPlaceholder?: string;
   /** Optional note shown near the subscription credential field. */
@@ -101,6 +106,7 @@ interface ProviderUIOverlay {
   noKeyRequired?: boolean;
   supportsSubscription?: boolean;
   subscriptionLabel?: string;
+  subscriptionName?: string;
   subscriptionKeyPlaceholder?: string;
   subscriptionRequirementNote?: string;
   subscriptionTermsWarning?: string;
@@ -609,6 +615,7 @@ const PROVIDER_UI: Record<string, ProviderUIOverlay> = {
     // starts with the free key `public`.
     supportsSubscription: true,
     subscriptionLabel: 'OpenCode Console',
+    subscriptionName: 'OpenCode Console',
     subscriptionAuthMode: 'device_code',
     freeKey: 'public',
     models: [],

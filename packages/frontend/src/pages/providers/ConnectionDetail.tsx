@@ -253,7 +253,7 @@ const ConnectionDetail = () => {
   const customProviderData = isCustomProvider ? (customProvider.data ?? null) : null;
 
   const providerDisplayName = provDef
-    ? provDef.name
+    ? ((conn?.auth_type === 'subscription' ? provDef.subscriptionName : undefined) ?? provDef.name)
     : customProviderData
       ? (customProviderData.name as string)
       : (provider ?? '');
