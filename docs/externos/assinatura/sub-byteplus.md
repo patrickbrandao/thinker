@@ -184,6 +184,8 @@ Pontos no código:
 - `packages/frontend/src/components/ProviderIcon.tsx`
 - `packages/frontend/src/services/providers.ts`
 - `packages/frontend/src/services/provider-api-key-urls.ts`
+- Cota e cooldown (2026-12-07, `packages/backend/src/routing/proxy/quota-reset.ts`): 429 `QuotaExceeded` com "reset at ... +0800" esfria a conexão até esse horário; "The request has exceeded the quota." continua limite curto (G4 resolvida).
+
 
 ## Lacunas
 

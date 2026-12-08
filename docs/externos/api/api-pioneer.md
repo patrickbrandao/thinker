@@ -196,6 +196,8 @@ Pontos no código:
 - `packages/frontend/src/components/ProviderIcon.tsx`
 - `packages/frontend/src/services/providers.ts`
 - `packages/frontend/src/services/provider-api-key-urls.ts`
+- Cota e cooldown (2026-12-07, `packages/backend/src/routing/proxy/quota-reset.ts`): 403 `credit_ceiling_reached`/`card_required` e os códigos 402 de crédito esfriam a conexão por 1 h (G7 resolvida).
+
 
 ## Lacunas
 

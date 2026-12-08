@@ -165,6 +165,8 @@ Pontos no código:
 - `packages/backend/src/database/models-dev-sync.service.ts`
 - `packages/backend/src/common/utils/cost-calculator.ts`
 - `packages/frontend/src/services/providers.ts`, `packages/frontend/src/services/provider-api-key-urls.ts`, `packages/frontend/src/components/ProviderIcon.tsx`
+- Cota e cooldown (2026-12-07, `packages/backend/src/routing/proxy/quota-reset.ts`): "clinepass limit" esfria a conexão por 1 h; `SPEND_LIMIT_EXCEEDED` até `resets_at`; `insufficient_credits` por 1 h (G7 resolvida).
+
 
 ## Lacunas
 

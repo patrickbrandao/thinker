@@ -215,6 +215,8 @@ Pontos no código:
 - `packages/backend/src/live-session/live-stream-normalizer.ts`, `live-conversation.ts` (protocolo `google_code_assist`)
 - `packages/backend/src/playground/playground-stream.ts`
 - `packages/backend/src/model-discovery/provider-model-fetcher.service.ts`
+- Cota e cooldown (2026-12-07, `packages/backend/src/routing/proxy/quota-reset.ts`): `MODEL_CAPACITY_EXHAUSTED` saiu da lista de cota (volta a ser limite curto); `QUOTA_EXHAUSTED` usa `metadata.quotaResetTimeStamp`/`quotaResetDelay` antes de `RetryInfo` (G7 resolvida).
+
 
 ## Lacunas
 

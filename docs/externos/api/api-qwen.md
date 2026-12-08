@@ -237,6 +237,8 @@ Pontos no código:
 - `packages/backend/src/routing/virtual-models/virtual-model-chain.ts`
 - `packages/frontend/src/services/providers.ts`
 - `packages/frontend/src/services/provider-api-key-urls.ts`
+- Cota e cooldown (2026-12-07, `packages/backend/src/routing/proxy/quota-reset.ts`): Na API, `insufficient_quota` e `Throttling.*` em 429 são limite de ~1 min (cooldown de 60 s); `Arrearage`, faturas vencidas e `FreeTierOnly` são cota esgotada (G7 e G8 resolvidas).
+
 
 ## Lacunas
 

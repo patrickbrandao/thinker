@@ -279,6 +279,8 @@ Pontos no código:
 - `packages/backend/src/routing/proxy/param-policy.ts`
 - `packages/backend/src/model-prices/provider-price-seeds.ts`
 - `packages/backend/src/playground/playground-response-headers.ts`
+- Cota e cooldown (2026-12-07, `packages/backend/src/routing/proxy/quota-reset.ts`): `organization_usage_limit_exceeded` e `*_spend_limit_exceeded` esfriam a conexão até o mês seguinte; `credit_balance_exhausted`/`insufficient_quota` esfriam a conexão por 1 h (G11 resolvida).
+
 
 ## Lacunas
 

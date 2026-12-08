@@ -294,6 +294,8 @@ Pontos no código:
 - `packages/frontend/src/components/ProviderIcon.tsx`
 
 Outros arquivos que citam `bedrock`: `routing/proxy/anthropic-adapter.ts`, `routing/proxy/anthropic-beta.ts`, `routing/provider.controller.ts`, `routing/routing-core/provider.service.ts`, `model-discovery/model-capabilities.ts`, `routing/vertex-deployment.ts`.
+- Cota e cooldown (2026-12-07, `packages/backend/src/routing/proxy/quota-reset.ts`): 429 "Too many tokens per day" esfria a conexão por 1 h e 400 `ServiceQuotaExceededException` o modelo (G6 resolvida).
+
 
 ## Lacunas
 

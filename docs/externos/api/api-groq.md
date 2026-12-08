@@ -165,6 +165,8 @@ Pontos no código:
 - `packages/backend/src/database/models-dev-sync.service.ts`
 - `packages/frontend/src/components/ProviderIcon.tsx`
 - `packages/frontend/src/services/provider-api-key-urls.ts`
+- Cota e cooldown (2026-12-07, `packages/backend/src/routing/proxy/quota-reset.ts`): 429 com "per day"/RPD/TPD esfria o modelo até "try again in" ou `x-ratelimit-reset-requests`; 400 `blocked_api_access` esfria a conexão até o dia 1 (G5 e G6 resolvidas).
+
 
 ## Lacunas
 

@@ -180,6 +180,8 @@ Pontos no código:
 - `packages/backend/src/model-discovery/provider-model-fetcher.service.ts`
 - `packages/backend/src/routing/proxy/oauth-credentials.ts`
 - `packages/frontend/src/components/DeviceCodeDetailView.tsx`
+- Cota e cooldown (2026-12-07, `packages/backend/src/routing/proxy/quota-reset.ts`): `MONTHLY_REQUEST_COUNT` e `OVERAGE_REQUEST_LIMIT_EXCEEDED` (429 ou 400) esfriam a conexão até o dia 1 00:00 UTC (G5 resolvida).
+
 
 ## Lacunas
 

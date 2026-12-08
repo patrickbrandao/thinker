@@ -250,6 +250,8 @@ Pontos no código:
 - `packages/frontend/src/services/provider-api-key-urls.ts`
 - `packages/frontend/src/i18n/locales/*/providerSetup.ts`
 - `packages/frontend/src/components/ProviderIcon.tsx`
+- Cota e cooldown (2026-12-07, `packages/backend/src/routing/proxy/quota-reset.ts`): 429 `limitation`/"quota exhausted" é cota esgotada e esfria a conexão por 1 h (G7 resolvida); `period.end_at` entra com o polling.
+
 
 ## Lacunas
 

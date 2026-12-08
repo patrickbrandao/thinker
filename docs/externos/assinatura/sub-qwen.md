@@ -216,6 +216,8 @@ Pontos no código:
 - `packages/backend/src/routing/proxy/quota-reset.ts`
 - `packages/backend/src/model-discovery/provider-model-fetcher.service.ts`
 - `packages/backend/src/routing/qwen-region.ts` (só pay-as-you-go)
+- Cota e cooldown (2026-12-07, `packages/backend/src/routing/proxy/quota-reset.ts`): `insufficient_quota` no Token Plan continua cota esgotada (1 h), agora com escopo de conexão.
+
 
 ## Lacunas
 

@@ -190,7 +190,7 @@ import {
   type RouteCredentialDeps,
 } from './route-credentials';
 import { recordingResponseFromText } from './attempt-recording-capture';
-import { parseQuotaSignal, type QuotaSignal } from './quota-reset';
+import { parseQuotaSignal, quotaFamilyOf, type QuotaSignal } from './quota-reset';
 import { isSharedFreeKey } from '../../common/constants/subscription-clients';
 import {
   CredentialRejectionCooldown,
@@ -204,13 +204,18 @@ import {
 // honored (capped at MAX) regardless of this default.
 const RATE_LIMIT_COOLDOWN_DEFAULT_MS = 15_000;
 const RATE_LIMIT_COOLDOWN_MAX_MS = 5 * 60_000;
-// A 429 that reports an exhausted quota (OpenCode's free daily limit, Go
-// allowance or budget, a subscription window) stays exhausted until the stated
-// reset, often hours away, so its reset (from Retry-After or the error body,
-// see quota-reset.ts) is honored up to a day instead of five minutes. Without
-// any reset the route rests for an hour rather than the short default.
-const QUOTA_COOLDOWN_MAX_MS = 24 * 60 * 60_000;
+// An error that reports an exhausted quota (a subscription window, a spend
+// cap, an empty balance; see quota-reset.ts) stays exhausted until the stated
+// reset, often hours or days away. Without any reset the route rests for an
+// hour rather than the short default.
 const QUOTA_COOLDOWN_DEFAULT_MS = 60 * 60_000;
+// A reset the provider itself stated (a header, the error body) is honored as
+// is: weekly and monthly windows last far longer than a day. The cap only
+// guards against a nonsensical value.
+const PROVIDER_RESET_MAX_MS = 35 * 24 * 60 * 60_000;
+// Cooldown-key suffixes for limits wider than one model (never a model id).
+const CONNECTION_SCOPE_KEY = '\u0001connection';
+const FAMILY_SCOPE_PREFIX = '\u0001family:';
 const MAX_RATE_LIMIT_COOLDOWNS = 2_000;
 // Statuses that move a custom provider's request on to the next key of its pool.
 const KEY_POOL_ROTATE_STATUSES = new Set([401, 403, 429]);
@@ -965,16 +970,47 @@ export class ProxyFallbackService {
     };
   }
 
+  /**
+   * The latest expiry among the cooldowns that cover this route: its own
+   * model, the model's family, or the whole connection.
+   */
   private getActiveRateLimitCooldown(opts: ForwardProviderOptions): number | null {
-    const key = this.rateLimitCooldownKey(opts);
-    if (!key) return null;
-    const expiresAt = this.rateLimitCooldowns.get(key);
-    if (!expiresAt) return null;
-    if (expiresAt <= Date.now()) {
-      this.rateLimitCooldowns.delete(key);
-      return null;
+    const now = Date.now();
+    let latest: number | null = null;
+    for (const key of this.rateLimitCooldownKeys(opts)) {
+      const expiresAt = this.rateLimitCooldowns.get(key);
+      if (!expiresAt) continue;
+      if (expiresAt <= now) {
+        this.rateLimitCooldowns.delete(key);
+        continue;
+      }
+      if (latest === null || expiresAt > latest) latest = expiresAt;
     }
-    return expiresAt;
+    return latest;
+  }
+
+  /**
+   * Drop every cooldown of a connection (model, family and connection
+   * scopes), for example after a quota poll shows it is usable again.
+   */
+  clearConnectionCooldowns(ref: {
+    agentId?: string;
+    provider: string;
+    authType?: string;
+    providerKeyLabel?: string;
+  }): number {
+    let cleared = 0;
+    const provider = ref.provider.toLowerCase();
+    for (const key of [...this.rateLimitCooldowns.keys()]) {
+      const [agentId, keyProvider, authType, label] = key.split('\u0000');
+      if (keyProvider !== provider) continue;
+      if (ref.agentId && agentId !== ref.agentId) continue;
+      if (ref.authType && authType !== ref.authType) continue;
+      if (ref.providerKeyLabel !== undefined && label !== ref.providerKeyLabel) continue;
+      this.rateLimitCooldowns.delete(key);
+      cleared++;
+    }
+    return cleared;
   }
 
   private buildRateLimitCooldownForward(
@@ -1063,20 +1099,27 @@ export class ProxyFallbackService {
     opts: ForwardProviderOptions,
     response: Response,
   ): Promise<void> {
-    // Quota errors arrive as 429, but some plans (MiniMax M Plan) do not
-    // document the status, so any client error body is checked.
-    if (response.status < 400 || response.status >= 500) return;
+    // Quota errors arrive as 429, but several providers use other client
+    // statuses (400, 402, 403, 404, 412), so any client error is classified.
     // 402 Payment Required is a billing stop (empty balance, no credits): it
     // will not clear in seconds, so it cools down like an exhausted quota.
-    const quota =
-      parseQuotaSignal(
-        await response
-          .clone()
-          .text()
-          .catch(() => ''),
-      ) ?? (response.status === 402 ? { exhausted: true } : null);
+    if (response.status < 400 || response.status >= 500) return;
+    const quota = parseQuotaSignal(
+      { provider: opts.provider, authType: opts.authType },
+      response.status,
+      response.headers,
+      await response
+        .clone()
+        .text()
+        .catch(() => ''),
+    );
     if (response.status !== 429 && !quota?.exhausted) return;
-    this.recordRateLimitCooldownForKey(this.rateLimitCooldownKey(opts), response, quota);
+    this.recordRateLimitCooldownForKey(this.rateLimitCooldownKey(opts, quota), response, quota);
+    if (quota?.exhausted) {
+      this.logger.warn(
+        `Quota exhausted: provider=${opts.provider} model=${opts.model} scope=${quota.scope ?? 'model'} reason=${quota.reason ?? 'unknown'} resetInMs=${quota.resetInMs ?? 'unknown'}`,
+      );
+    }
   }
 
   private recordRateLimitCooldownForKey(
@@ -1092,13 +1135,25 @@ export class ProxyFallbackService {
         this.evictOldestRateLimitCooldown();
       }
     }
+    this.rateLimitCooldowns.set(key, Date.now() + this.cooldownTtlMs(response, quota));
+  }
+
+  /**
+   * How long a failed route rests. A reset the provider stated (body or
+   * headers, then Retry-After) is honored in full; an exhausted quota with
+   * no reset rests an hour; a plain 429 keeps the short rate-limit rules.
+   */
+  private cooldownTtlMs(response: Response, quota: QuotaSignal | null): number {
     const retryAfter = response.headers.get('retry-after');
-    const ttlMs = quota?.exhausted
-      ? retryAfter
-        ? this.parseRetryAfterMs(retryAfter, QUOTA_COOLDOWN_MAX_MS)
-        : Math.min(quota.resetInMs ?? QUOTA_COOLDOWN_DEFAULT_MS, QUOTA_COOLDOWN_MAX_MS)
-      : this.parseRetryAfterMs(retryAfter, RATE_LIMIT_COOLDOWN_MAX_MS);
-    this.rateLimitCooldowns.set(key, Date.now() + ttlMs);
+    if (quota?.resetInMs !== undefined) {
+      return Math.min(quota.resetInMs, PROVIDER_RESET_MAX_MS);
+    }
+    if (quota?.exhausted) {
+      return retryAfter
+        ? this.parseRetryAfterMs(retryAfter, PROVIDER_RESET_MAX_MS)
+        : QUOTA_COOLDOWN_DEFAULT_MS;
+    }
+    return this.parseRetryAfterMs(retryAfter, RATE_LIMIT_COOLDOWN_MAX_MS);
   }
 
   private evictExpiredRateLimitCooldowns(now = Date.now()): void {
@@ -1135,12 +1190,11 @@ export class ProxyFallbackService {
     return Math.min(deltaMs, maxMs);
   }
 
-  private rateLimitCooldownKey(opts: {
+  private rateLimitCooldownPrefix(opts: {
     agentId?: string;
     authType?: string;
     provider: string;
     providerKeyLabel?: string;
-    model: string;
   }): string | null {
     if (!opts.agentId || !opts.authType) return null;
     return [
@@ -1148,8 +1202,44 @@ export class ProxyFallbackService {
       opts.provider.toLowerCase(),
       opts.authType,
       opts.providerKeyLabel ?? '',
-      opts.model.toLowerCase(),
     ].join('\u0000');
+  }
+
+  /**
+   * The key a cooldown is stored under. A limit of one model keys on the
+   * model; a balance or plan window keys on the connection (or on the family
+   * of models it covers), so its other models skip without their own 429.
+   */
+  private rateLimitCooldownKey(
+    opts: {
+      agentId?: string;
+      authType?: string;
+      provider: string;
+      providerKeyLabel?: string;
+      model: string;
+    },
+    quota: QuotaSignal | null = null,
+  ): string | null {
+    const prefix = this.rateLimitCooldownPrefix(opts);
+    if (!prefix) return null;
+    const suffix =
+      quota?.scope === 'connection'
+        ? CONNECTION_SCOPE_KEY
+        : quota?.scope === 'family'
+          ? `${FAMILY_SCOPE_PREFIX}${quota.family ?? quotaFamilyOf(opts.model)}`
+          : opts.model.toLowerCase();
+    return `${prefix}\u0000${suffix}`;
+  }
+
+  /** Every key whose cooldown would stop this route. */
+  private rateLimitCooldownKeys(opts: ForwardProviderOptions): string[] {
+    const prefix = this.rateLimitCooldownPrefix(opts);
+    if (!prefix) return [];
+    return [
+      `${prefix}\u0000${opts.model.toLowerCase()}`,
+      `${prefix}\u0000${FAMILY_SCOPE_PREFIX}${quotaFamilyOf(opts.model)}`,
+      `${prefix}\u0000${CONNECTION_SCOPE_KEY}`,
+    ];
   }
 
   /**

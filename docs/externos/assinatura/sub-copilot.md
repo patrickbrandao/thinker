@@ -249,6 +249,8 @@ Pontos no código:
 - `packages/backend/src/routing/provider-urls/provider-url-constants.ts`
 - `packages/backend/src/routing/oauth/copilot/`
 - `packages/frontend/src/components/CopilotDeviceLogin.tsx`, `CopilotCliSetup.tsx`
+- Cota e cooldown (2026-12-07, `packages/backend/src/routing/proxy/quota-reset.ts`): 429 `user_weekly_rate_limited`/`user_global_rate_limited` e os 402 de cobrança esfriam a conexão; o `Retry-After` é respeitado sem o teto de 5 min (G8 resolvida).
+
 
 ## Lacunas
 

@@ -188,6 +188,8 @@ Pontos no código:
 - `packages/backend/src/routing/proxy/param-policy.ts`, `reasoning-format.ts`, `reasoning-content-cache.ts`
 - `packages/backend/src/model-discovery/provider-model-fetcher.service.ts`, `model-discovery.service.ts`
 - `packages/frontend/src/i18n/locales/*/providerSetup.ts`
+- Cota e cooldown (2026-12-07, `packages/backend/src/routing/proxy/quota-reset.ts`): Os códigos de janela (1308, 1310, 1316-1321) esfriam a conexão inteira até o `next_flush_time`.
+
 
 ## Lacunas
 

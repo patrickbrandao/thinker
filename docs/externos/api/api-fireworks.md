@@ -219,6 +219,8 @@ Pontos no código:
 - `packages/frontend/src/components/ProviderIcon.tsx`
 - `packages/frontend/src/services/providers.ts`
 - `packages/frontend/src/services/provider-api-key-urls.ts`
+- Cota e cooldown (2026-12-07, `packages/backend/src/routing/proxy/quota-reset.ts`): 412 (conta suspensa) esfria a conexão como um 402 (G6 resolvida).
+
 
 ## Lacunas
 

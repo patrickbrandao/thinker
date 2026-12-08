@@ -181,6 +181,8 @@ Pontos no código:
 - `packages/backend/src/routing/oauth/core/oauth-refresh-coordinator.ts`
 - `packages/backend/src/model-discovery/opencode-catalog.service.ts`
 - `packages/frontend/src/components/OpencodeGoUsageMeter.tsx`
+- Cota e cooldown (2026-12-07, `packages/backend/src/routing/proxy/quota-reset.ts`): `BudgetLimitError` esfria até `metadata.resetsAt` (família `paid` com `coverage: all`); 402 esfria os modelos pagos da conexão (G7 resolvida).
+
 
 ## Lacunas
 

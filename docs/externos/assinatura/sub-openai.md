@@ -230,6 +230,8 @@ Pontos no código:
 - `packages/backend/src/model-discovery/provider-model-fetcher.service.ts`
 - `packages/backend/src/model-discovery/model-fallback.ts`
 - `packages/frontend/src/components/OpencodeGoUsageMeter.tsx` (precedente de medidor de uso)
+- Cota e cooldown (2026-12-07, `packages/backend/src/routing/proxy/quota-reset.ts`): `usage_limit_reached` esfria a conexão inteira até `resets_at`; quando `x-codex-active-limit` aponta uma família que não é `codex`, só o modelo pedido (G8 resolvida).
+
 
 ## Lacunas
 

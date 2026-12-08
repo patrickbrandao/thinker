@@ -306,6 +306,119 @@ describe('ProxyFallbackService.tryFallbacks — failure chain by status code', (
     expect(providerClient.forward).toHaveBeenCalledTimes(1);
   });
 
+  describe('cooldown scope and provider-stated reset', () => {
+    const hop = (provider: string, model: string, authType = 'subscription') => ({
+      provider,
+      apiKey: 'sk-test',
+      model,
+      body,
+      stream: false,
+      sessionKey: 'sess-1',
+      agentId: 'agent-1',
+      providerKeyLabel: 'Key A',
+      authType,
+    });
+    const upstream = (status: number, text: string, headers: Record<string, string> = {}) =>
+      providerClient.forward.mockResolvedValueOnce({
+        response: new Response(text, { status, headers }),
+        isGoogle: false,
+        isAnthropic: false,
+        isChatGpt: false,
+      });
+    const cooldownTtls = (since: number) =>
+      [
+        ...(
+          service as unknown as { rateLimitCooldowns: Map<string, number> }
+        ).rateLimitCooldowns.values(),
+      ].map((expiresAt) => expiresAt - since);
+
+    it('rests the whole connection until the Claude unified reset, past five minutes', async () => {
+      const resetAt = Math.floor(Date.now() / 1000) + 3 * 3600;
+      upstream(429, '{"type":"error","error":{"type":"rate_limit_error","message":"limit"}}', {
+        'anthropic-ratelimit-unified-status': 'rejected',
+        'anthropic-ratelimit-unified-representative-claim': 'five_hour',
+        'anthropic-ratelimit-unified-reset': String(resetAt),
+      });
+      const before = Date.now();
+      await service.tryForwardToProvider(hop('anthropic', 'claude-sonnet-4-6'));
+      const [ttl] = cooldownTtls(before);
+      expect(ttl).toBeGreaterThan(3 * 3600_000 - 2_000);
+      expect(ttl).toBeLessThanOrEqual(3 * 3600_000);
+
+      // Another model of the same connection skips without a provider call.
+      const other = await service.tryForwardToProvider(hop('anthropic', 'claude-opus-4-8'));
+      expect(other.providerCallStarted).toBe(false);
+      expect(other.response.status).toBe(429);
+      expect(providerClient.forward).toHaveBeenCalledTimes(1);
+
+      // Another key of the same provider is untouched.
+      upstream(200, '{}');
+      const otherKey = await service.tryForwardToProvider({
+        ...hop('anthropic', 'claude-opus-4-8'),
+        providerKeyLabel: 'Key B',
+      });
+      expect(otherKey.providerCallStarted).toBe(true);
+    });
+
+    it('rests only the paid family when a gateway balance is empty', async () => {
+      upstream(402, '{"error":{"message":"Your balance is empty."}}');
+      await service.tryForwardToProvider(hop('opencode', 'claude-fable-5-2', 'api_key'));
+      const paid = await service.tryForwardToProvider(hop('opencode', 'gpt-6.2-sol', 'api_key'));
+      expect(paid.providerCallStarted).toBe(false);
+      upstream(200, '{}');
+      const free = await service.tryForwardToProvider(
+        hop('opencode', 'big-pickle-free', 'api_key'),
+      );
+      expect(free.providerCallStarted).toBe(true);
+    });
+
+    it('cools a non-429 quota error down (Requesty 412 until next month)', async () => {
+      upstream(412, '{"error":"Reached monthly spend limit for API key"}');
+      const before = Date.now();
+      await service.tryForwardToProvider(hop('requesty', 'openai/gpt-6.2-sol', 'api_key'));
+      const [ttl] = cooldownTtls(before);
+      expect(ttl).toBeGreaterThan(60_000);
+      const next = await service.tryForwardToProvider(hop('requesty', 'other/model', 'api_key'));
+      expect(next.providerCallStarted).toBe(false);
+    });
+
+    it('treats the Qwen API insufficient_quota as a one-minute limit', async () => {
+      upstream(429, '{"error":{"code":"insufficient_quota","message":"Allocated quota exceeded"}}');
+      const before = Date.now();
+      await service.tryForwardToProvider(hop('qwen', 'qwen4-max', 'api_key'));
+      const [ttl] = cooldownTtls(before);
+      expect(ttl).toBeGreaterThan(58_000);
+      expect(ttl).toBeLessThan(61_000);
+    });
+
+    it('honors the Copilot weekly Retry-After beyond five minutes', async () => {
+      upstream(429, '{"error":{"code":"user_weekly_rate_limited","message":"weekly"}}', {
+        'retry-after': '90000',
+      });
+      const before = Date.now();
+      await service.tryForwardToProvider(hop('copilot', 'gpt-6.2-sol'));
+      const [ttl] = cooldownTtls(before);
+      expect(ttl).toBeGreaterThanOrEqual(90_000_000);
+    });
+
+    it('clears every cooldown of a connection on demand', async () => {
+      upstream(402, '{"error":{"message":"Insufficient Balance"}}');
+      await service.tryForwardToProvider(hop('deepseek', 'deepseek-chat', 'api_key'));
+      expect(
+        service.clearConnectionCooldowns({
+          provider: 'deepseek',
+          authType: 'api_key',
+          providerKeyLabel: 'Key A',
+        }),
+      ).toBe(1);
+      upstream(200, '{}');
+      const again = await service.tryForwardToProvider(
+        hop('deepseek', 'deepseek-reasoner', 'api_key'),
+      );
+      expect(again.providerCallStarted).toBe(true);
+    });
+  });
+
   it('reserves attempt order for a cooldown before trying the real fallback', async () => {
     providerClient.forward
       .mockResolvedValueOnce({

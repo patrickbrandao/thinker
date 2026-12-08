@@ -322,6 +322,8 @@ Pontos no código:
 - `packages/backend/src/model-prices/model-pricing-cache.service.ts`
 - `packages/backend/src/common/utils/cost-calculator.ts`
 - `packages/frontend/src/services/provider-api-key-urls.ts`
+- Cota e cooldown (2026-12-07, `packages/backend/src/routing/proxy/quota-reset.ts`): 429 dos `:free` com `X-RateLimit-Reset` a mais de 2 min esfria a família `free` até o reset; 403 `openrouter_key_limit`/`_guardrail_budget`/`_workspace_budget` esfria a conexão até `metadata.resets_at`; 402 `weight_exceeds_budget` e `openrouter_in_flight_budget` não esfriam (G8 e G9 resolvidas).
+
 
 ## Lacunas
 
