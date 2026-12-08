@@ -214,6 +214,7 @@ Pontos no código:
 - `packages/backend/src/model-discovery/model-fallback.ts`
 - `packages/backend/src/playground/playground-response-headers.ts`
 - Cota e cooldown (2026-12-07, `packages/backend/src/routing/proxy/quota-reset.ts`): 429 com `anthropic-ratelimit-unified-status: rejected` é cota esgotada: cooldown até `unified-reset` (ou o reset da janela do `representative-claim`), na conexão inteira para `five_hour`/`seven_day` e só no modelo para janelas por modelo; 400 `credits_required` esfria o modelo (G7 resolvida).
+- Leitura passiva de cota (2026-12-07, `packages/backend/src/quota/quota-header-reader.ts`): lê `anthropic-ratelimit-unified-*` de toda resposta (utilização, reset e status por janela, mais `representative-claim` e overage). O retrato fica por conexão (`provider_quota_snapshots`, gravação a cada 30 s no máximo) e aparece no painel **Quota** do detalhe da conexão. Nenhuma chamada extra ao provedor.
 
 
 ## Lacunas

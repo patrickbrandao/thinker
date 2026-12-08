@@ -279,6 +279,7 @@ Pontos no código:
 - `packages/backend/src/routing/proxy/proxy-fallback.service.ts`
 - `packages/backend/src/playground/playground-response-headers.ts`
 - Cota e cooldown (2026-12-07, `packages/backend/src/routing/proxy/quota-reset.ts`): `error.details.error_code` `enforced_spend_limit_reached`/`contract_spend_limit_reached` esfria a conexão até o dia 1 00:00 UTC; limite próprio ("reached your specified ... usage limits") até a data da mensagem; "credit balance is too low" por 1 h (G6 resolvida).
+- Leitura passiva de cota (2026-12-07, `packages/backend/src/quota/quota-header-reader.ts`): lê os baldes `anthropic-ratelimit-{requests,tokens,input-tokens,output-tokens}-*` de toda resposta. O retrato fica por conexão (`provider_quota_snapshots`, gravação a cada 30 s no máximo) e aparece no painel **Quota** do detalhe da conexão. Nenhuma chamada extra ao provedor.
 
 
 ## Lacunas

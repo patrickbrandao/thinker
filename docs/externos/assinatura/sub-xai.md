@@ -184,6 +184,7 @@ Pontos no código:
 - `packages/backend/src/model-discovery/model-discovery.service.ts`
 - `packages/frontend/src/components/OAuthDetailView.tsx`
 - Cota e cooldown (2026-12-07, `packages/backend/src/routing/proxy/quota-reset.ts`): 403 "run out of credits" e 429 `free-usage-exhausted` esfriam a conexão por 1 h (G6 resolvida); `currentPeriod.end` entra com o polling.
+- Leitura passiva de cota (2026-12-07, `packages/backend/src/quota/quota-header-reader.ts`): sem cabeçalho de cota. `usage.cost_in_usd_ticks` é lido pelo parser de uso, mas na assinatura o custo gravado segue a regra de assinatura. O retrato fica por conexão (`provider_quota_snapshots`, gravação a cada 30 s no máximo) e aparece no painel **Quota** do detalhe da conexão. Nenhuma chamada extra ao provedor.
 
 
 ## Lacunas

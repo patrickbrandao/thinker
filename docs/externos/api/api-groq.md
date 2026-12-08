@@ -166,6 +166,7 @@ Pontos no código:
 - `packages/frontend/src/components/ProviderIcon.tsx`
 - `packages/frontend/src/services/provider-api-key-urls.ts`
 - Cota e cooldown (2026-12-07, `packages/backend/src/routing/proxy/quota-reset.ts`): 429 com "per day"/RPD/TPD esfria o modelo até "try again in" ou `x-ratelimit-reset-requests`; 400 `blocked_api_access` esfria a conexão até o dia 1 (G5 e G6 resolvidas).
+- Leitura passiva de cota (2026-12-07, `packages/backend/src/quota/quota-header-reader.ts`): lê os baldes `x-ratelimit-*` de toda resposta (requisições por dia, tokens por minuto). O retrato fica por conexão (`provider_quota_snapshots`, gravação a cada 30 s no máximo) e aparece no painel **Quota** do detalhe da conexão. Nenhuma chamada extra ao provedor.
 
 
 ## Lacunas

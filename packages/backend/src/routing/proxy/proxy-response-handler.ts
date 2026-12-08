@@ -11,6 +11,7 @@ import { ProviderClient } from './provider-client';
 import {
   initSseHeaders,
   parseUsageObject,
+  parseUsageWithEnvelope,
   pipePassthrough,
   pipeStream,
   StreamUsage,
@@ -870,7 +871,7 @@ export async function handleNonStreamResponse(
   }
 
   const body = responseBody as Record<string, unknown> | undefined;
-  const parsedUsage = parseUsageObject(body?.usage);
+  const parsedUsage = parseUsageWithEnvelope(body);
   const streamUsage =
     parsedUsage && typeof body?.model === 'string' && body.model
       ? { ...parsedUsage, response_model: body.model }

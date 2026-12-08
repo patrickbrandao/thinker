@@ -31,6 +31,8 @@ export interface StreamUsage {
   /** Subset of `cache_creation_tokens` cached with Anthropic's one-hour TTL. */
   cache_creation_1h_tokens?: number;
   reported_cost_usd?: number;
+  /** Copilot's exact charge for the call, in nano-AIU (1e9 = one credit). */
+  copilot_nano_aiu?: number;
   /**
    * The `model` the response says actually served it, when it differs from
    * the requested one (auto routers such as `kilo-auto/*`). Used only to
@@ -158,7 +160,16 @@ export function parseUsageObject(usage: unknown): StreamUsage | null {
   if (!usage || typeof usage !== 'object') return null;
   const u = usage as Record<string, unknown>;
   const reportedCostUsd = readReportedCostUsd(u);
+  const parsed = parseUsageTokens(u, reportedCostUsd);
+  if (!parsed) return null;
+  const nanoAiu = readCopilotNanoAiu(u.copilot_usage);
+  return nanoAiu !== undefined ? { ...parsed, copilot_nano_aiu: nanoAiu } : parsed;
+}
 
+function parseUsageTokens(
+  u: Record<string, unknown>,
+  reportedCostUsd: number | undefined,
+): StreamUsage | null {
   if (typeof u.prompt_tokens === 'number') {
     const promptDetails =
       typeof u.prompt_tokens_details === 'object' && u.prompt_tokens_details !== null
@@ -250,11 +261,44 @@ function readReportedCostUsd(usage: Record<string, unknown>): number | undefined
   const direct = readNonNegativeFiniteNumber(usage.cost);
   if (direct !== undefined) return direct;
 
+  // xAI: integer ticks, 1e10 per USD (api-xai, cost tracking).
+  const ticks = readNonNegativeFiniteNumber(usage.cost_in_usd_ticks);
+  if (ticks !== undefined) return ticks / XAI_TICKS_PER_USD;
+
   const details =
     typeof usage.cost_details === 'object' && usage.cost_details !== null
       ? (usage.cost_details as Record<string, unknown>)
       : undefined;
   return readNonNegativeFiniteNumber(details?.upstream_inference_cost);
+}
+
+const XAI_TICKS_PER_USD = 1e10;
+
+function readCopilotNanoAiu(copilotUsage: unknown): number | undefined {
+  if (!copilotUsage || typeof copilotUsage !== 'object') return undefined;
+  return readNonNegativeFiniteNumber((copilotUsage as Record<string, unknown>).total_nano_aiu);
+}
+
+/**
+ * Usage of a response object, plus the exact cost some providers put next to
+ * `usage` instead of inside it: Eden AI's top-level `cost` (USD) and Copilot's
+ * top-level `copilot_usage.total_nano_aiu`.
+ */
+export function parseUsageWithEnvelope(obj: unknown): StreamUsage | null {
+  if (!obj || typeof obj !== 'object') return null;
+  const record = obj as Record<string, unknown>;
+  const usage = parseUsageObject(record.usage);
+  if (!usage) return null;
+  const out = { ...usage };
+  if (out.reported_cost_usd === undefined) {
+    const cost = readNonNegativeFiniteNumber(record.cost);
+    if (cost !== undefined) out.reported_cost_usd = cost;
+  }
+  if (out.copilot_nano_aiu === undefined) {
+    const nanoAiu = readCopilotNanoAiu(record.copilot_usage);
+    if (nanoAiu !== undefined) out.copilot_nano_aiu = nanoAiu;
+  }
+  return out;
 }
 
 function readNonNegativeFiniteNumber(value: unknown): number | undefined {
@@ -264,7 +308,7 @@ function readNonNegativeFiniteNumber(value: unknown): number | undefined {
 function extractUsageFromObject(obj: unknown): StreamUsage | null {
   if (!obj || typeof obj !== 'object') return null;
   const record = obj as Record<string, unknown>;
-  const fromUsage = parseUsageObject(record.usage);
+  const fromUsage = parseUsageWithEnvelope(record);
   if (fromUsage) {
     return typeof record.model === 'string' && record.model
       ? { ...fromUsage, response_model: record.model }
