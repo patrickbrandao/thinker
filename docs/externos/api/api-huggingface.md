@@ -202,6 +202,7 @@ Pontos no código:
 - `packages/frontend/src/services/provider-api-key-urls.ts`
 - `packages/frontend/src/i18n/locales/en/providerSetup.ts`
 - `packages/cli/src/provider-catalog.gen.ts`
+- Consulta de cota (2026-12-07, `packages/backend/src/quota/poll/documented-adapters.ts`, [ADR 0017](../../adr/0017-consulta-de-cota-no-provedor.md)): `GET https://huggingface.co/api/settings/billing/credits`: créditos totais e por tipo; 401/403 (token sem permissão de billing) marca a consulta como indisponível. No mínimo 5 min entre consultas. Sob demanda, a cada 10 min para conexões em uso e após erro de cota; `THINKER_QUOTA_POLLING=false` desliga.
 
 ## Lacunas
 

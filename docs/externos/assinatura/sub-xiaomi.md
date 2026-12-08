@@ -251,6 +251,7 @@ Pontos no código:
 - `packages/frontend/src/i18n/locales/*/providerSetup.ts`
 - `packages/frontend/src/components/ProviderIcon.tsx`
 - Cota e cooldown (2026-12-07, `packages/backend/src/routing/proxy/quota-reset.ts`): 429 `limitation`/"quota exhausted" é cota esgotada e esfria a conexão por 1 h (G7 resolvida); `period.end_at` entra com o polling.
+- Consulta de cota (2026-12-07, `packages/backend/src/quota/poll/documented-adapters.ts`, [ADR 0017](../../adr/0017-consulta-de-cota-no-provedor.md)): `GET /v1/platform/token_plan` no host regional de inferência da chave: créditos do plano, uso e fim do período. Sob demanda, a cada 10 min para conexões em uso e após erro de cota; `THINKER_QUOTA_POLLING=false` desliga.
 
 
 ## Lacunas

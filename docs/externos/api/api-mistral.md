@@ -223,6 +223,7 @@ Pontos no código:
 - `packages/frontend/src/services/providers.ts`
 - Cota e cooldown (2026-12-07, `packages/backend/src/routing/proxy/quota-reset.ts`): Códigos `23xx` (402/403) esfriam a conexão por 1 h; 429 `1300` só vira cota quando um cabeçalho `x-ratelimit-remaining-*month*` está zerado (G5 resolvida).
 - Leitura passiva de cota (2026-12-07, `packages/backend/src/quota/quota-header-reader.ts`): lê os baldes `x-ratelimit-*` de toda resposta. O retrato fica por conexão (`provider_quota_snapshots`, gravação a cada 30 s no máximo) e aparece no painel **Quota** do detalhe da conexão. Nenhuma chamada extra ao provedor.
+- Consulta de cota (2026-12-07, `packages/backend/src/quota/poll/documented-adapters.ts`, [ADR 0017](../../adr/0017-consulta-de-cota-no-provedor.md)): `GET /v1/billing/budget` (beta) e `GET /v1/billing/subscription` para o nome do plano; 403 (sem `see_org_inference_usage`) marca a consulta como indisponível. Sob demanda, a cada 10 min para conexões em uso e após erro de cota; `THINKER_QUOTA_POLLING=false` desliga.
 
 
 ## Lacunas

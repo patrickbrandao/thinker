@@ -112,14 +112,6 @@ const ptBR: Catalog<typeof en> = {
     getProduct: 'Obter {{ name }} ↗',
     beta: 'beta',
   },
-  goUsage: {
-    title: 'Uso do OpenCode Go',
-    rolling: '5 horas',
-    weekly: 'Semana',
-    monthly: 'Mês',
-    limited: 'Limite atingido',
-    resetsAt: 'Renova em {{ time }}',
-  },
   keyForm: {
     nameTaken: 'Já existe uma conexão chamada {{ label }}. Escolha outro nome.',
     freeKeyHint:

@@ -1012,6 +1012,8 @@ export class ProxyFallbackService {
     provider: string;
     authType?: string;
     providerKeyLabel?: string;
+    /** Keep per-model cooldowns: drop only the family and connection ones. */
+    quotaScopesOnly?: boolean;
   }): number {
     let cleared = 0;
     const provider = ref.provider.toLowerCase();
@@ -1021,6 +1023,7 @@ export class ProxyFallbackService {
       if (ref.agentId && agentId !== ref.agentId) continue;
       if (ref.authType && authType !== ref.authType) continue;
       if (ref.providerKeyLabel !== undefined && label !== ref.providerKeyLabel) continue;
+      if (ref.quotaScopesOnly && !key.includes('\u0001')) continue;
       this.rateLimitCooldowns.delete(key);
       cleared++;
     }
@@ -1133,6 +1136,14 @@ export class ProxyFallbackService {
       this.logger.warn(
         `Quota exhausted: provider=${opts.provider} model=${opts.model} scope=${quota.scope ?? 'model'} reason=${quota.reason ?? 'unknown'} resetInMs=${quota.resetInMs ?? 'unknown'}`,
       );
+      // The poller asks the provider when the account is usable again.
+      this.quotaSnapshots?.noteQuotaError({
+        connectionId: opts.tenantProviderId ?? undefined,
+        tenantId: opts.tenantId,
+        provider: opts.provider,
+        authType: opts.authType,
+        model: opts.model,
+      });
     }
   }
 

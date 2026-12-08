@@ -42,6 +42,9 @@ export class QuotaSnapshotService implements OnModuleDestroy {
   private readonly logger = new Logger(QuotaSnapshotService.name);
   private readonly entries = new Map<string, Entry>();
   private flushTimer: NodeJS.Timeout | null = null;
+  /** When the proxy last got a response through each connection. */
+  private readonly traffic = new Map<string, { tenantId: string; at: number }>();
+  private quotaErrorListener: ((ref: QuotaConnectionRef) => void) | null = null;
 
   constructor(
     @InjectRepository(ProviderQuotaSnapshot)
@@ -56,6 +59,7 @@ export class QuotaSnapshotService implements OnModuleDestroy {
   /** Fold the quota headers of an inference response into the snapshot. */
   observeHeaders(ref: QuotaConnectionRef, headers: Headers | null | undefined): void {
     if (!ref.connectionId || !ref.tenantId || !headers) return;
+    this.noteTraffic(ref.connectionId, ref.tenantId);
     try {
       const reading = readQuotaHeaders(
         { provider: ref.provider, authType: ref.authType, model: ref.model },
@@ -66,6 +70,39 @@ export class QuotaSnapshotService implements OnModuleDestroy {
     } catch (err) {
       // A header the parser did not expect must never break a request.
       this.logger.debug(`Quota headers ignored for ${ref.provider}: ${String(err)}`);
+    }
+  }
+
+  private noteTraffic(connectionId: string, tenantId: string): void {
+    if (!this.traffic.has(connectionId) && this.traffic.size >= MAX_TRACKED_CONNECTIONS) {
+      this.traffic.delete(this.traffic.keys().next().value as string);
+    }
+    this.traffic.set(connectionId, { tenantId, at: Date.now() });
+  }
+
+  /** Connections the proxy used since `since` (epoch ms). */
+  recentTraffic(since: number): Array<{ connectionId: string; tenantId: string }> {
+    const out: Array<{ connectionId: string; tenantId: string }> = [];
+    for (const [connectionId, entry] of this.traffic) {
+      if (entry.at >= since) out.push({ connectionId, tenantId: entry.tenantId });
+      else this.traffic.delete(connectionId);
+    }
+    return out;
+  }
+
+  /** The poller registers here to ask the provider again after a quota error. */
+  onQuotaError(listener: (ref: QuotaConnectionRef) => void): void {
+    this.quotaErrorListener = listener;
+  }
+
+  /** The proxy saw this connection run out of quota. Never throws. */
+  noteQuotaError(ref: QuotaConnectionRef): void {
+    if (!ref.connectionId || !ref.tenantId) return;
+    this.noteTraffic(ref.connectionId, ref.tenantId);
+    try {
+      this.quotaErrorListener?.(ref);
+    } catch (err) {
+      this.logger.debug(`Quota error listener failed: ${String(err)}`);
     }
   }
 

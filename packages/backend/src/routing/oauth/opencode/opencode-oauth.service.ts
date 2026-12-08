@@ -13,10 +13,7 @@ import {
   type ProviderUrlConnection,
   type ResolvedProviderUrl,
 } from '../../provider-urls/provider-url-scope';
-import {
-  OPENCODE_CONSOLE_SERVER,
-  OPENCODE_GO_USAGE_URL,
-} from '../../provider-urls/provider-url-constants';
+import { OPENCODE_CONSOLE_SERVER } from '../../provider-urls/provider-url-constants';
 import { applyFlowUrls } from '../core/flow-urls';
 import { OPENCODE_USER_AGENT } from '../../../common/constants/subscription-clients';
 import {
@@ -37,8 +34,7 @@ import {
  * authenticates OpenCode and OpenCode Go inference as a Bearer token; refresh
  * tokens rotate on every refresh.
  */
-export { OPENCODE_CONSOLE_SERVER, OPENCODE_GO_USAGE_URL };
-const USAGE_TIMEOUT_MS = 15_000;
+export { OPENCODE_CONSOLE_SERVER };
 const CLIENT_ID = 'opencode-cli';
 /** Providers a Console login connects; each keeps its own subscription row. */
 export type OpencodeConsoleProvider = 'opencode' | 'opencode-go';
@@ -104,26 +100,6 @@ export interface OpencodeOAuthStartResult {
   verificationUri: string;
   expiresAt: number;
   pollIntervalMs: number;
-}
-
-export interface OpencodeGoUsageWindow {
-  /** Share of the window's allowance already spent, 0–100. */
-  percent: number;
-  /** True while requests are blocked until `resetsAt`. */
-  limited: boolean;
-  resetsAt: string | null;
-}
-
-export interface OpencodeGoUsage {
-  rolling: OpencodeGoUsageWindow | null;
-  weekly: OpencodeGoUsageWindow | null;
-  monthly: OpencodeGoUsageWindow | null;
-}
-
-interface RawUsageWindow {
-  status?: string;
-  percent?: number;
-  resetsAt?: string;
 }
 
 export interface OpencodeOAuthPollResult {
@@ -524,48 +500,6 @@ export class OpencodeOauthService {
         serializeOAuthTokenBlob,
       ),
     });
-  }
-
-  /**
-   * The Go allowance meter for a stored Console login, or null when the
-   * credential cannot read it: a pasted API key (no organization to name) or
-   * a workspace without Go (403).
-   */
-  async readGoUsage(
-    rawValue: string,
-    agentId: string,
-    tenantId: string,
-    keyLabel?: string,
-  ): Promise<OpencodeGoUsage | null> {
-    const orgId = parseOAuthTokenBlob(rawValue)?.u;
-    if (!orgId) return null;
-    const token = await this.unwrapToken(rawValue, agentId, tenantId, keyLabel, 'opencode-go');
-    if (!token) return null;
-    const usage = scopedProviderUrl('opencode-go', 'subscription', 'usage', OPENCODE_GO_USAGE_URL);
-    const response = await fetchProviderUrl(usage, {
-      headers: {
-        ...CONSOLE_HEADERS,
-        authorization: `Bearer ${token}`,
-        'x-opencode-org-id': orgId,
-      },
-      signal: AbortSignal.timeout(USAGE_TIMEOUT_MS),
-    });
-    if (response.status === 403) return null;
-    if (!response.ok) throw new Error(`OpenCode Go usage returned ${response.status}`);
-    const body = parseJson<{ usage?: Record<string, RawUsageWindow> }>(await response.text());
-    const window = (raw: RawUsageWindow | undefined): OpencodeGoUsageWindow | null =>
-      raw && typeof raw.percent === 'number'
-        ? {
-            percent: raw.percent,
-            limited: raw.status === 'rate-limited',
-            resetsAt: typeof raw.resetsAt === 'string' ? raw.resetsAt : null,
-          }
-        : null;
-    return {
-      rolling: window(body?.usage?.rolling),
-      weekly: window(body?.usage?.weekly),
-      monthly: window(body?.usage?.monthly),
-    };
   }
 
   /**

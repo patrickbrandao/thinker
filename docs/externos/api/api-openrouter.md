@@ -324,6 +324,7 @@ Pontos no código:
 - `packages/frontend/src/services/provider-api-key-urls.ts`
 - Cota e cooldown (2026-12-07, `packages/backend/src/routing/proxy/quota-reset.ts`): 429 dos `:free` com `X-RateLimit-Reset` a mais de 2 min esfria a família `free` até o reset; 403 `openrouter_key_limit`/`_guardrail_budget`/`_workspace_budget` esfria a conexão até `metadata.resets_at`; 402 `weight_exceeds_budget` e `openrouter_in_flight_budget` não esfriam (G8 e G9 resolvidas).
 - Leitura passiva de cota (2026-12-07, `packages/backend/src/quota/quota-header-reader.ts`): lê `x-ratelimit-*` quando presentes (reset em epoch ms). O retrato fica por conexão (`provider_quota_snapshots`, gravação a cada 30 s no máximo) e aparece no painel **Quota** do detalhe da conexão. Nenhuma chamada extra ao provedor.
+- Consulta de cota (2026-12-07, `packages/backend/src/quota/poll/documented-adapters.ts`, [ADR 0017](../../adr/0017-consulta-de-cota-no-provedor.md)): `GET /api/v1/key`: limite da chave, orçamento efetivo, franquia diária dos modelos gratuitos e gasto do mês. Não solta cooldown (retrato da chave, não da conta). Sob demanda, a cada 10 min para conexões em uso e após erro de cota; `THINKER_QUOTA_POLLING=false` desliga.
 
 
 ## Lacunas

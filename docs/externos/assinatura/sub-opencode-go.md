@@ -219,6 +219,7 @@ Pontos no código:
 - `packages/backend/src/routing/oauth/opencode/` (`opencode-oauth.service.ts`, `opencode-oauth.controller.ts`)
 - `packages/frontend/src/components/OpencodeGoUsageMeter.tsx`, `ProviderDetailView.tsx`
 - Cota e cooldown (2026-12-07, `packages/backend/src/routing/proxy/quota-reset.ts`): `GoUsageLimitError` esfria a conexão inteira até `metadata.resetsAt` (G10 resolvida).
+- Consulta de cota (2026-12-07, `packages/backend/src/quota/poll/documented-adapters.ts`, [ADR 0017](../../adr/0017-consulta-de-cota-no-provedor.md)): `GET /inference/go/v1/usage` (rota documentada, no lugar de `/zen/go/v1/usage`), com login do Console (`x-opencode-org-id`) ou chave colada (só Bearer); as três janelas viram barras no painel **Quota**. O endpoint `GET /api/v1/oauth/opencode/usage` e o `OpencodeGoUsageMeter` foram removidos (fecha G8). Leitura com cota disponível solta o cooldown da conexão. Sob demanda, a cada 10 min para conexões em uso e após erro de cota; `THINKER_QUOTA_POLLING=false` desliga.
 
 
 ## Lacunas

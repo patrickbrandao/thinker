@@ -173,6 +173,7 @@ Outros arquivos que citam `mistral`:
 - `packages/frontend/src/services/providers.ts`
 - `packages/shared/src/provider-inference.ts`
 - `packages/shared/src/providers.ts`
+- Consulta de cota (2026-12-07, `packages/backend/src/quota/poll/documented-adapters.ts`, [ADR 0017](../../adr/0017-consulta-de-cota-no-provedor.md)): `GET /v1/billing/budget` (beta): `vibe_budget` vira a janela Vibe; 403 marca a consulta como indisponível. Sob demanda, a cada 10 min para conexões em uso e após erro de cota; `THINKER_QUOTA_POLLING=false` desliga.
 
 ## Lacunas
 

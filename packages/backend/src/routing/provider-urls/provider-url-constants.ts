@@ -38,4 +38,4 @@ export const CODE_ASSIST_BASE = 'https://cloudcode-pa.googleapis.com';
 
 export const OPENCODE_CONSOLE_SERVER = 'https://opencode.ai/console';
 /** OpenCode Go allowance meter: rolling 5-hour, weekly and monthly windows. */
-export const OPENCODE_GO_USAGE_URL = 'https://opencode.ai/zen/go/v1/usage';
+export const OPENCODE_GO_USAGE_URL = 'https://opencode.ai/inference/go/v1/usage';

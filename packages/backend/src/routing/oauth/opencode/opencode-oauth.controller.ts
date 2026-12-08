@@ -18,11 +18,7 @@ import { ProviderKeyService } from '../../routing-core/provider-key.service';
 import { optionalTrimmedStringQuery } from '../core/query-params';
 import { MinRole } from '../../../common/decorators/roles.decorator';
 import { PROVIDER_CONNECTION_SCOPE } from '../../routing-core/resolve-agent.service';
-import {
-  flowUrlConnection,
-  keyUrlConnection,
-  runWithProviderUrls,
-} from '../../provider-urls/provider-urls';
+import { flowUrlConnection } from '../../provider-urls/provider-urls';
 
 @MinRole('admin', { includeReads: true })
 @UseInterceptors(OutboundProviderScope('opencode-go'))
@@ -34,41 +30,6 @@ export class OpencodeOauthController {
     private readonly providerService: ProviderService,
     private readonly providerKeys: ProviderKeyService,
   ) {}
-
-  /** The OpenCode Go allowance meter of the agent's Console login, or null. */
-  @Get('usage')
-  async usage(
-    @Query('agentName') agentName: string,
-    @Query('label') label: string | string[] | undefined,
-    @TenantCtx() ctx: TenantContext,
-  ) {
-    if (!agentName) {
-      throw new HttpException('agentName query parameter is required', HttpStatus.BAD_REQUEST);
-    }
-    const keyLabel = optionalTrimmedStringQuery(label, 'label');
-    const agent = await this.resolveAgent.resolve(ctx.tenantId, agentName);
-    const key = await this.providerKeys.selectProviderKey(
-      agent.tenant_id,
-      'opencode-go',
-      'subscription',
-      keyLabel,
-      agent.id,
-    );
-    const rawValue = key?.apiKey;
-    if (!key || !rawValue) return { usage: null };
-    try {
-      // The login's own usage and Console URLs (ADR 0012).
-      const urls = keyUrlConnection('opencode-go', 'subscription', key);
-      return {
-        usage: await runWithProviderUrls(urls, () =>
-          this.oauthService.readGoUsage(rawValue, agent.id, agent.tenant_id, keyLabel),
-        ),
-      };
-    } catch (err) {
-      const message = err instanceof Error ? err.message : 'Failed to read OpenCode Go usage';
-      throw new HttpException(message, HttpStatus.SERVICE_UNAVAILABLE);
-    }
-  }
 
   @Post('start')
   async start(
