@@ -316,6 +316,8 @@ Arquivos que citam `gemini`, `google` (além dos acima; ver também `sub-gemini`
 - `packages/backend/src/database/models-dev-sync.service.ts`
 - `packages/frontend/src/components/ProviderIcon.tsx`
 - `packages/frontend/src/pages/Welcome.tsx`
+- Cota e cooldown (2026-12-07, `packages/backend/src/routing/proxy/quota-reset.ts`): `QuotaFailure` com `quotaId` `PerDay` esfria o modelo até a meia-noite do Pacífico; "monthly spending cap" esfria a conexão até o mês seguinte; limite por minuto usa `RetryInfo.retryDelay` (G16 resolvida).
+
 
 ## Lacunas
 

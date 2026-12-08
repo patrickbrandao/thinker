@@ -199,6 +199,8 @@ Pontos no código:
 - `packages/frontend/src/services/providers.ts`
 - `packages/frontend/src/services/provider-api-key-urls.ts`
 - `packages/cli/src/provider-catalog.gen.ts`
+- Cota e cooldown (2026-12-07, `packages/backend/src/routing/proxy/quota-reset.ts`): 429 com balde diário zerado (`x-ratelimit-remaining-*-day: 0` ou texto) esfria o modelo até `x-ratelimit-reset-*-day` (G5 resolvida).
+
 
 ## Lacunas
 

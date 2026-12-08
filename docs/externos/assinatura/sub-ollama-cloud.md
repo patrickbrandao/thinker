@@ -219,6 +219,8 @@ Pontos no código:
 - `packages/backend/src/model-prices/provider-price-seeds.ts`
 
 Outros arquivos que citam `ollama-cloud`: `packages/backend/src/model-discovery/model-capabilities.ts`, `packages/backend/src/routing/proxy/provider-client-converters.ts`, `packages/backend/src/routing/proxy/model-prefix.ts`, `packages/backend/src/routing/decisions/local-decision-profiles.ts`, `packages/shared/src/decision-capabilities.ts`, `packages/shared/src/provider-urls.ts`, `packages/shared/src/providers.ts`, `packages/frontend/src/components/ProviderIcon.tsx`, `packages/frontend/src/services/playground-store.ts`, `packages/cli/src/provider-catalog.gen.ts`.
+- Cota e cooldown (2026-12-07, `packages/backend/src/routing/proxy/quota-reset.ts`): Os erros de limite e de saldo esfriam a conexão inteira (G8 resolvida).
+
 
 ## Lacunas
 

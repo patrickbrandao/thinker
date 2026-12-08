@@ -232,6 +232,8 @@ Pontos no código:
 - `packages/backend/src/database/models-dev-sync.service.ts`
 - `packages/backend/src/routing/provider-base-url.ts`
 - `packages/backend/src/routing/subscription-region.ts`
+- Cota e cooldown (2026-12-07, `packages/backend/src/routing/proxy/quota-reset.ts`): 1008 e 2053 (em `base_resp` ou no sufixo `(NNNN)`) esfriam a conexão; um 200 só com `base_resp.status_code` ≠ 0 vira 402/429 (G6 resolvida).
+
 
 ## Lacunas
 

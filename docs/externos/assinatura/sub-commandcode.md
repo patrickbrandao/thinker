@@ -225,6 +225,8 @@ Pontos no código:
 - `packages/frontend/src/services/provider-utils.ts`
 - `packages/frontend/src/services/provider-api-key-urls.ts`
 - `packages/frontend/src/i18n/locales/{en,pt-BR}/providerSetup.ts`
+- Cota e cooldown (2026-12-07, `packages/backend/src/routing/proxy/quota-reset.ts`): 429 `RATE_LIMITED` com `error.rateLimit` esfria a conexão (ou o modelo, se `rateLimit.model`) até `rateLimit.reset`; "Insufficient credits", `upgrade_required`, `USAGE_EXCEEDED` esfriam os modelos pagos (G6 resolvida).
+
 
 ## Lacunas
 

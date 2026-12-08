@@ -278,6 +278,8 @@ Pontos no código:
 - `packages/backend/src/routing/proxy/quota-reset.ts`
 - `packages/backend/src/routing/proxy/proxy-fallback.service.ts`
 - `packages/backend/src/playground/playground-response-headers.ts`
+- Cota e cooldown (2026-12-07, `packages/backend/src/routing/proxy/quota-reset.ts`): `error.details.error_code` `enforced_spend_limit_reached`/`contract_spend_limit_reached` esfria a conexão até o dia 1 00:00 UTC; limite próprio ("reached your specified ... usage limits") até a data da mensagem; "credit balance is too low" por 1 h (G6 resolvida).
+
 
 ## Lacunas
 

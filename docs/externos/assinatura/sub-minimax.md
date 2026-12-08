@@ -217,6 +217,8 @@ Pontos no código:
 - `packages/backend/src/model-discovery/model-fallback.ts`
 - `packages/backend/src/model-discovery/known-model-modalities.ts`
 - `packages/frontend/src/services/providers.ts`
+- Cota e cooldown (2026-12-07, `packages/backend/src/routing/proxy/quota-reset.ts`): O código é lido de `base_resp` e do sufixo `(NNNN)` de `error.message`; 2056 esfria o modelo até o ISO de "resets at", 2067 a conexão; um 200 só com `base_resp` ≠ 0 vira erro HTTP (G3 resolvida).
+
 
 ## Lacunas
 

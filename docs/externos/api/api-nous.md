@@ -209,6 +209,8 @@ Pontos no código:
 - `packages/frontend/src/services/providers.ts`
 - `packages/frontend/src/services/provider-api-key-urls.ts`
 - `packages/frontend/src/components/ProviderIcon.tsx`
+- Cota e cooldown (2026-12-07, `packages/backend/src/routing/proxy/quota-reset.ts`): 404 `insufficient_credits_for_paid_model` e 401 "out of funds" esfriam os modelos pagos da conexão por 1 h (G5 resolvida).
+
 
 ## Lacunas
 

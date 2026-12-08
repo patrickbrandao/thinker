@@ -216,6 +216,8 @@ Pontos no código:
 - `packages/frontend/src/pages/Welcome.tsx`
 - `packages/frontend/src/services/providers.ts`
 - `packages/frontend/src/services/provider-api-key-urls.ts`
+- Cota e cooldown (2026-12-07, `packages/backend/src/routing/proxy/quota-reset.ts`): O 402 esfria a conexão inteira (antes só o modelo) (G5 resolvida).
+
 
 ## Lacunas
 

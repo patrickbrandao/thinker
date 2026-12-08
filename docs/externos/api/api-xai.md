@@ -205,6 +205,8 @@ Pontos no código:
 - `packages/frontend/src/services/provider-api-key-urls.ts`
 
 Código da assinatura (OAuth), tratado em `sub-xai`: `packages/backend/src/routing/oauth/xai/`, `packages/backend/src/routing/proxy/oauth-credentials.ts`, `packages/shared/src/subscription/configs.ts`.
+- Cota e cooldown (2026-12-07, `packages/backend/src/routing/proxy/quota-reset.ts`): 403/429 "used all available credits" esfria a conexão por 1 h (G5 resolvida).
+
 
 ## Lacunas
 

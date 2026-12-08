@@ -194,6 +194,8 @@ Pontos no código:
 - `packages/backend/src/playground/playground-response-headers.ts`
 - `packages/backend/src/model-discovery/provider-model-fetcher.service.ts`
 - `packages/frontend/src/services/providers.ts`
+- Cota e cooldown (2026-12-07, `packages/backend/src/routing/proxy/quota-reset.ts`): 412 "monthly spend limit" esfria a conexão até o próximo mês UTC (G5 resolvida).
+
 
 ## Lacunas
 

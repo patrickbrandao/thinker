@@ -218,6 +218,8 @@ Pontos no código:
 - `packages/backend/src/model-discovery/provider-model-fetcher.service.ts`
 - `packages/backend/src/routing/oauth/opencode/` (`opencode-oauth.service.ts`, `opencode-oauth.controller.ts`)
 - `packages/frontend/src/components/OpencodeGoUsageMeter.tsx`, `ProviderDetailView.tsx`
+- Cota e cooldown (2026-12-07, `packages/backend/src/routing/proxy/quota-reset.ts`): `GoUsageLimitError` esfria a conexão inteira até `metadata.resetsAt` (G10 resolvida).
+
 
 ## Lacunas
 

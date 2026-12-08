@@ -290,6 +290,8 @@ Arquivos que citam `opencode`:
 - `packages/frontend/src/services/api/oauth.ts`
 - `packages/frontend/src/services/providers.ts`
 - `packages/shared/src/agent-type.ts`
+- Cota e cooldown (2026-12-07, `packages/backend/src/routing/proxy/quota-reset.ts`): `BudgetLimitError` usa `metadata.resetsAt`; com `coverage: all`, e no 402 de saldo vazio, o cooldown vale para todos os modelos pagos da chave (família `paid`), não para os gratuitos (G10 resolvida).
+
 
 ## Lacunas
 

@@ -190,6 +190,8 @@ Pontos no código:
 - `packages/backend/src/routing/proxy/proxy-fallback.service.ts`
 - `packages/backend/src/model-discovery/provider-model-fetcher.service.ts`
 - `packages/shared/src/provider-inference.ts`
+- Cota e cooldown (2026-12-07, `packages/backend/src/routing/proxy/quota-reset.ts`): 429 `exceeded_current_quota_error` esfria a conexão por 1 h (G5 resolvida); o `reset_time` de `/usages` entra com o polling.
+
 
 ## Lacunas
 

@@ -183,6 +183,8 @@ Pontos no código:
 - `packages/backend/src/model-discovery/provider-model-fetcher.service.ts`
 - `packages/backend/src/model-discovery/model-discovery.service.ts`
 - `packages/frontend/src/components/OAuthDetailView.tsx`
+- Cota e cooldown (2026-12-07, `packages/backend/src/routing/proxy/quota-reset.ts`): 403 "run out of credits" e 429 `free-usage-exhausted` esfriam a conexão por 1 h (G6 resolvida); `currentPeriod.end` entra com o polling.
+
 
 ## Lacunas
 
