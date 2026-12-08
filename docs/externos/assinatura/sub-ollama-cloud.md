@@ -220,6 +220,7 @@ Pontos no código:
 
 Outros arquivos que citam `ollama-cloud`: `packages/backend/src/model-discovery/model-capabilities.ts`, `packages/backend/src/routing/proxy/provider-client-converters.ts`, `packages/backend/src/routing/proxy/model-prefix.ts`, `packages/backend/src/routing/decisions/local-decision-profiles.ts`, `packages/shared/src/decision-capabilities.ts`, `packages/shared/src/provider-urls.ts`, `packages/shared/src/providers.ts`, `packages/frontend/src/components/ProviderIcon.tsx`, `packages/frontend/src/services/playground-store.ts`, `packages/cli/src/provider-catalog.gen.ts`.
 - Cota e cooldown (2026-12-07, `packages/backend/src/routing/proxy/quota-reset.ts`): Os erros de limite e de saldo esfriam a conexão inteira (G8 resolvida).
+- Consulta de cota (2026-12-07, `packages/backend/src/quota/poll/documented-adapters.ts`, [ADR 0017](../../adr/0017-consulta-de-cota-no-provedor.md)): `GET https://ollama.com/api/balance` com a chave da conexão: franquia inclusa, janelas de sessão/semana dos planos antigos e saldo comprado. No mínimo 1 min entre consultas (limite de 10 req/min). Sob demanda, a cada 10 min para conexões em uso e após erro de cota; `THINKER_QUOTA_POLLING=false` desliga.
 
 
 ## Lacunas

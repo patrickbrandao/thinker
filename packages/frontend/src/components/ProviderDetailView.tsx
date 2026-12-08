@@ -17,7 +17,7 @@ import ProviderKeyForm, { MAX_KEYS_PER_PROVIDER } from './ProviderKeyForm.js';
 import OAuthDetailView from './OAuthDetailView.js';
 import AnthropicOAuthDetailView from './AnthropicOAuthDetailView.js';
 import DeviceCodeDetailView from './DeviceCodeDetailView.js';
-import OpencodeGoUsageMeter from './OpencodeGoUsageMeter.js';
+import ConnectionQuotaPanel from './ConnectionQuotaPanel.js';
 import { collectUrlOverrides, useUrlsScope } from './ConnectionUrlsScope.js';
 import { getRoutingProviderApiKeyUrl } from '../services/provider-api-key-urls.js';
 import { maskedKeyLabel } from '../services/key-mask.js';
@@ -395,8 +395,8 @@ export default function ProviderDetailView(props: ProviderDetailViewProps) {
 
       {/* Device-code subscription */}
       {showConnectFlow && isDeviceCodeFlow ? <DeviceCodeDetailView {...flowProps} /> : null}
-      {showConnected && isSubMode && props.provId === 'opencode-go' ? (
-        <OpencodeGoUsageMeter agentName={props.agentName} />
+      {showConnected && isSubMode && props.provId === 'opencode-go' && subRow ? (
+        <ConnectionQuotaPanel connectionId={subRow.id} />
       ) : null}
 
       {/* Ollama (no key) */}

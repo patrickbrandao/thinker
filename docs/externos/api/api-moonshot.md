@@ -237,6 +237,7 @@ Pontos no código:
 - `packages/frontend/src/services/providers.ts`
 - `packages/frontend/src/services/provider-api-key-urls.ts`
 - Cota e cooldown (2026-12-07, `packages/backend/src/routing/proxy/quota-reset.ts`): 429 `exceeded_current_quota_error` (saldo zerado) esfria a conexão por 1 h (G5 resolvida).
+- Consulta de cota (2026-12-07, `packages/backend/src/quota/poll/documented-adapters.ts`, [ADR 0017](../../adr/0017-consulta-de-cota-no-provedor.md)): `GET /v1/users/me/balance`: saldo disponível, dinheiro e vouchers (CNY no host `.cn`, USD no internacional). Sob demanda, a cada 10 min para conexões em uso e após erro de cota; `THINKER_QUOTA_POLLING=false` desliga.
 
 
 ## Lacunas

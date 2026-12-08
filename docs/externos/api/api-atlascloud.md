@@ -206,6 +206,7 @@ Pontos no código:
 - `packages/backend/src/model-discovery/provider-model-fetcher.service.ts`
 - `packages/backend/src/model-discovery/model-capabilities.ts`
 - `packages/frontend/src/services/providers.ts`
+- Consulta de cota (2026-12-07, `packages/backend/src/quota/poll/documented-adapters.ts`, [ADR 0017](../../adr/0017-consulta-de-cota-no-provedor.md)): `GET /public/v1/balance`: disponível, dinheiro, bônus e limite de crédito; 403 marca a consulta como indisponível. Sob demanda, a cada 10 min para conexões em uso e após erro de cota; `THINKER_QUOTA_POLLING=false` desliga.
 
 ## Lacunas
 

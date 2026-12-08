@@ -134,23 +134,6 @@ export function revokeOpencodeOAuth(
   );
 }
 
-export interface OpencodeGoUsageWindow {
-  percent: number;
-  limited: boolean;
-  resetsAt: string | null;
-}
-
-export interface OpencodeGoUsage {
-  rolling: OpencodeGoUsageWindow | null;
-  weekly: OpencodeGoUsageWindow | null;
-  monthly: OpencodeGoUsageWindow | null;
-}
-
-/** OpenCode Go allowance meter of the agent's Console login; null without one. */
-export function getOpencodeGoUsage(agentName: string) {
-  return fetchJson<{ usage: OpencodeGoUsage | null }>(`/oauth/opencode/usage`, { agentName });
-}
-
 export function startKiroOAuth(
   agentName: string,
   options: KiroOAuthStartOptions = {},

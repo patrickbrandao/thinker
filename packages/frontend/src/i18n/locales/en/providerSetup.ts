@@ -108,14 +108,6 @@ export default {
     getProduct: 'Get {{ name }} ↗',
     beta: 'beta',
   },
-  goUsage: {
-    title: 'OpenCode Go usage',
-    rolling: '5 hours',
-    weekly: 'Week',
-    monthly: 'Month',
-    limited: 'Limit reached',
-    resetsAt: 'Resets {{ time }}',
-  },
   keyForm: {
     nameTaken: 'A connection named {{ label }} already exists. Pick another name.',
     freeKeyHint:

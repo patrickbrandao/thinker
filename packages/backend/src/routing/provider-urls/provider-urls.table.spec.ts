@@ -18,6 +18,9 @@ import { CopilotDeviceAuthService } from '../oauth/copilot/copilot-device-auth.s
 import { CopilotTokenService } from '../proxy/copilot-token.service';
 import { CodeAssistClientService } from '../oauth/gemini/codeassist-client.service';
 import { detectQwenRegion } from '../qwen-region';
+import { encrypt, getDecryptionSecrets } from '../../common/utils/crypto.util';
+import { QuotaPollerService } from '../../quota/poll/quota-poller.service';
+import { QuotaSnapshotService } from '../../quota/quota-snapshot.service';
 import type { ModelUrlOverrides } from '../../model-discovery/provider-model-fetcher.service';
 import {
   defaultProviderUrl,
@@ -144,12 +147,31 @@ const DRIVERS: Record<string, Driver> = {
     return hits();
   },
   usage: async (_p, _a, conn) => {
-    const blob = JSON.stringify({ t: 'a', r: 'r', e: Date.now() + 3_600_000, u: 'org-1' });
-    await swallow(() =>
-      runWithProviderUrls(conn, () =>
-        new OpencodeOauthService(providerService, discovery).readGoUsage(blob, 'ag', 't'),
-      ),
-    );
+    // The quota poller reads the Go meter (a pasted key is enough).
+    process.env.THINKER_ENCRYPTION_KEY ??= 'k'.repeat(48);
+    const row = {
+      id: 'c1',
+      tenant_id: 't',
+      provider: conn.provider,
+      auth_type: conn.authType,
+      label: 'Default',
+      region: conn.region ?? null,
+      base_url: null,
+      url_overrides: conn.urlOverrides ?? null,
+      allow_private_destination: conn.allowPrivate ?? null,
+      api_key_encrypted: encrypt('sk-key', getDecryptionSecrets()[0]!),
+      is_active: true,
+    };
+    const snapshots = new QuotaSnapshotService({
+      upsert: jest.fn(),
+      findOne: jest.fn().mockResolvedValue(null),
+      find: jest.fn(),
+    } as never);
+    const poller = new QuotaPollerService({ findOne: async () => row } as never, snapshots, {
+      get: () => null,
+    } as never);
+    await swallow(() => poller.refresh('t', 'c1'));
+    snapshots.onModuleDestroy();
     return hits();
   },
   console: async (provider, _a, conn) => {
