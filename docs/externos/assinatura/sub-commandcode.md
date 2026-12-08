@@ -226,6 +226,7 @@ Pontos no código:
 - `packages/frontend/src/services/provider-api-key-urls.ts`
 - `packages/frontend/src/i18n/locales/{en,pt-BR}/providerSetup.ts`
 - Cota e cooldown (2026-12-07, `packages/backend/src/routing/proxy/quota-reset.ts`): 429 `RATE_LIMITED` com `error.rateLimit` esfria a conexão (ou o modelo, se `rateLimit.model`) até `rateLimit.reset`; "Insufficient credits", `upgrade_required`, `USAGE_EXCEEDED` esfriam os modelos pagos (G6 resolvida).
+- Consulta de cota (2026-12-07, `packages/backend/src/quota/poll/client-adapters.ts`, [ADR 0017](../../adr/0017-consulta-de-cota-no-provedor.md)): `GET /v1/whoami?limits=1`, `/v1/billing/credits` e `/v1/billing/subscriptions`: créditos, limites e plano. Rota não documentada, lida do cliente oficial: parser tolerante, formato de resposta ainda não capturado ao vivo. Sob demanda, periódica para conexões em uso e após erro de cota; `THINKER_QUOTA_POLLING=false` desliga. Nunca usa sonda de inferência.
 
 
 ## Lacunas

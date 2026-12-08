@@ -233,6 +233,7 @@ Pontos no código:
 - `packages/backend/src/routing/provider-base-url.ts`
 - `packages/backend/src/routing/subscription-region.ts`
 - Cota e cooldown (2026-12-07, `packages/backend/src/routing/proxy/quota-reset.ts`): 1008 e 2053 (em `base_resp` ou no sufixo `(NNNN)`) esfriam a conexão; um 200 só com `base_resp.status_code` ≠ 0 vira 402/429 (G6 resolvida).
+- Consulta de cota (2026-12-07, `packages/backend/src/quota/poll/client-adapters.ts`, [ADR 0017](../../adr/0017-consulta-de-cota-no-provedor.md)): `GET /account/query_balance`, só para chaves `sk-api-`. Rota não documentada, lida do cliente oficial: parser tolerante, formato de resposta ainda não capturado ao vivo. Sob demanda, periódica para conexões em uso e após erro de cota; `THINKER_QUOTA_POLLING=false` desliga. Nunca usa sonda de inferência.
 
 
 ## Lacunas

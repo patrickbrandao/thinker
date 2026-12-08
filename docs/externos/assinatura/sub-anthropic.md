@@ -215,6 +215,7 @@ Pontos no código:
 - `packages/backend/src/playground/playground-response-headers.ts`
 - Cota e cooldown (2026-12-07, `packages/backend/src/routing/proxy/quota-reset.ts`): 429 com `anthropic-ratelimit-unified-status: rejected` é cota esgotada: cooldown até `unified-reset` (ou o reset da janela do `representative-claim`), na conexão inteira para `five_hour`/`seven_day` e só no modelo para janelas por modelo; 400 `credits_required` esfria o modelo (G7 resolvida).
 - Leitura passiva de cota (2026-12-07, `packages/backend/src/quota/quota-header-reader.ts`): lê `anthropic-ratelimit-unified-*` de toda resposta (utilização, reset e status por janela, mais `representative-claim` e overage). O retrato fica por conexão (`provider_quota_snapshots`, gravação a cada 30 s no máximo) e aparece no painel **Quota** do detalhe da conexão. Nenhuma chamada extra ao provedor.
+- Consulta de cota (2026-12-07, `packages/backend/src/quota/poll/client-adapters.ts`, [ADR 0017](../../adr/0017-consulta-de-cota-no-provedor.md)): `GET /api/oauth/usage` com o token OAuth, o user-agent do Claude Code e o beta `oauth-*`; janelas `5h`, `7d`, por modelo e uso extra, com os mesmos ids da leitura de cabeçalhos. Não consulta com setup-token colado (sem `user:profile`). Mínimo de 5 min. Rota não documentada, lida do cliente oficial: parser tolerante, formato de resposta ainda não capturado ao vivo. Sob demanda, periódica para conexões em uso e após erro de cota; `THINKER_QUOTA_POLLING=false` desliga. Nunca usa sonda de inferência.
 
 
 ## Lacunas

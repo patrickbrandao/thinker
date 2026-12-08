@@ -51,7 +51,11 @@ export class QuotaSnapshotService implements OnModuleDestroy {
     private readonly repo: Repository<ProviderQuotaSnapshot>,
   ) {}
 
-  onModuleDestroy(): void {
+  /** On shutdown the pending snapshots are written, so a restart keeps them. */
+  async onModuleDestroy(): Promise<void> {
+    if (this.flushTimer) clearTimeout(this.flushTimer);
+    this.flushTimer = null;
+    await this.flush(true).catch(() => undefined);
     if (this.flushTimer) clearTimeout(this.flushTimer);
     this.flushTimer = null;
   }

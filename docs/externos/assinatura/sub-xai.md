@@ -185,6 +185,7 @@ Pontos no código:
 - `packages/frontend/src/components/OAuthDetailView.tsx`
 - Cota e cooldown (2026-12-07, `packages/backend/src/routing/proxy/quota-reset.ts`): 403 "run out of credits" e 429 `free-usage-exhausted` esfriam a conexão por 1 h (G6 resolvida); `currentPeriod.end` entra com o polling.
 - Leitura passiva de cota (2026-12-07, `packages/backend/src/quota/quota-header-reader.ts`): sem cabeçalho de cota. `usage.cost_in_usd_ticks` é lido pelo parser de uso, mas na assinatura o custo gravado segue a regra de assinatura. O retrato fica por conexão (`provider_quota_snapshots`, gravação a cada 30 s no máximo) e aparece no painel **Quota** do detalhe da conexão. Nenhuma chamada extra ao provedor.
+- Consulta de cota (2026-12-07, `packages/backend/src/quota/poll/client-adapters.ts`, [ADR 0017](../../adr/0017-consulta-de-cota-no-provedor.md)): `GET https://cli-chat-proxy.grok.com/v1/billing?format=credits` com os cabeçalhos do Grok CLI (sem `x-userid`, que o login não guarda). Rota não documentada, lida do cliente oficial: parser tolerante, formato de resposta ainda não capturado ao vivo. Sob demanda, periódica para conexões em uso e após erro de cota; `THINKER_QUOTA_POLLING=false` desliga. Nunca usa sonda de inferência.
 
 
 ## Lacunas

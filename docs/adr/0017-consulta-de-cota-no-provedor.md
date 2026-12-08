@@ -33,4 +33,5 @@ Consultar essas rotas é uma chamada que o usuário não pediu de forma direta, 
 - Uma instalação padrão passa a fazer, por conexão em uso, uma consulta de cota a cada 10 minutos no host do provedor. Quem não quer isso define `THINKER_QUOTA_POLLING=false`.
 - O `reviewer` e o teste de egresso tratam esses destinos como tráfego de provedor: aparecem só com uma conexão daquele provedor cadastrada e em uso, ou quando o usuário abre o painel.
 - Um adaptador novo precisa caber nos limites do item 2; se não couber (outro host, outra credencial), exige ADR próprio.
+- As rotas não documentadas (lidas dos clientes oficiais de assinatura) entram pela mesma regra: mesmo host, mesma credencial, mesma identidade de cliente da inferência. Como podem mudar sem aviso, os parsers são tolerantes e uma resposta inesperada só deixa o painel sem aquele número.
 - A fase que usaria credenciais extras de administração ou de nuvem (chaves admin, AK/SK, IAM) não está coberta por esta decisão e não foi implementada.

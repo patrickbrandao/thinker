@@ -232,6 +232,7 @@ Pontos no código:
 - `packages/frontend/src/components/OpencodeGoUsageMeter.tsx` (precedente de medidor de uso)
 - Cota e cooldown (2026-12-07, `packages/backend/src/routing/proxy/quota-reset.ts`): `usage_limit_reached` esfria a conexão inteira até `resets_at`; quando `x-codex-active-limit` aponta uma família que não é `codex`, só o modelo pedido (G8 resolvida).
 - Leitura passiva de cota (2026-12-07, `packages/backend/src/quota/quota-header-reader.ts`): lê `x-codex-*` de toda resposta (janelas primária e secundária por família, créditos e plano). O retrato fica por conexão (`provider_quota_snapshots`, gravação a cada 30 s no máximo) e aparece no painel **Quota** do detalhe da conexão. Nenhuma chamada extra ao provedor.
+- Consulta de cota (2026-12-07, `packages/backend/src/quota/poll/client-adapters.ts`, [ADR 0017](../../adr/0017-consulta-de-cota-no-provedor.md)): `GET /backend-api/wham/usage` com os cabeçalhos do Codex (`originator`, `ChatGPT-Account-ID`); janelas primária/secundária, limites adicionais, créditos e plano. Mínimo de 60 s. Rota não documentada, lida do cliente oficial: parser tolerante, formato de resposta ainda não capturado ao vivo. Sob demanda, periódica para conexões em uso e após erro de cota; `THINKER_QUOTA_POLLING=false` desliga. Nunca usa sonda de inferência.
 
 
 ## Lacunas
