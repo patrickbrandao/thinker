@@ -206,6 +206,7 @@ Pontos no código:
 
 Código da assinatura (OAuth), tratado em `sub-xai`: `packages/backend/src/routing/oauth/xai/`, `packages/backend/src/routing/proxy/oauth-credentials.ts`, `packages/shared/src/subscription/configs.ts`.
 - Cota e cooldown (2026-12-07, `packages/backend/src/routing/proxy/quota-reset.ts`): 403/429 "used all available credits" esfria a conexão por 1 h (G5 resolvida).
+- Leitura passiva de cota (2026-12-07, `packages/backend/src/quota/quota-header-reader.ts`): sem cabeçalho de cota. `usage.cost_in_usd_ticks` (1e10 por USD) passa a ser lido como custo exato da requisição (`stream-writer.ts`). O retrato fica por conexão (`provider_quota_snapshots`, gravação a cada 30 s no máximo) e aparece no painel **Quota** do detalhe da conexão. Nenhuma chamada extra ao provedor.
 
 
 ## Lacunas

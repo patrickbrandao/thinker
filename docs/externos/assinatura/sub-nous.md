@@ -212,6 +212,7 @@ Pontos no código:
 - `packages/frontend/src/components/ProviderIcon.tsx`
 - referência de device code no Thinker: `packages/backend/src/routing/oauth/copilot/copilot-device-auth.service.ts`, `packages/backend/src/routing/oauth/opencode/opencode-oauth.service.ts`
 - Cota e cooldown (2026-12-07, `packages/backend/src/routing/proxy/quota-reset.ts`): 404 `insufficient_credits_for_paid_model` esfria os modelos pagos; 402 `usage_window_and_credits_exhausted` esfria os pagos até o `resets_at_ms` do medidor cheio em `x-nous-credits-window-gauges` (G6 resolvida).
+- Leitura passiva de cota (2026-12-07, `packages/backend/src/quota/quota-header-reader.ts`): lê `x-nous-credits-*` (versão 1) de toda resposta: medidores e saldos. Não consulta `/api/oauth/account`. O retrato fica por conexão (`provider_quota_snapshots`, gravação a cada 30 s no máximo) e aparece no painel **Quota** do detalhe da conexão. Nenhuma chamada extra ao provedor.
 
 
 ## Lacunas

@@ -280,6 +280,7 @@ Pontos no código:
 - `packages/backend/src/model-prices/provider-price-seeds.ts`
 - `packages/backend/src/playground/playground-response-headers.ts`
 - Cota e cooldown (2026-12-07, `packages/backend/src/routing/proxy/quota-reset.ts`): `organization_usage_limit_exceeded` e `*_spend_limit_exceeded` esfriam a conexão até o mês seguinte; `credit_balance_exhausted`/`insufficient_quota` esfriam a conexão por 1 h (G11 resolvida).
+- Leitura passiva de cota (2026-12-07, `packages/backend/src/quota/quota-header-reader.ts`): lê os baldes `x-ratelimit-*-{requests,tokens}` de toda resposta, por modelo. O retrato fica por conexão (`provider_quota_snapshots`, gravação a cada 30 s no máximo) e aparece no painel **Quota** do detalhe da conexão. Nenhuma chamada extra ao provedor.
 
 
 ## Lacunas

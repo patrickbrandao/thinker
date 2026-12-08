@@ -231,6 +231,7 @@ Pontos no código:
 - `packages/backend/src/model-discovery/model-fallback.ts`
 - `packages/frontend/src/components/OpencodeGoUsageMeter.tsx` (precedente de medidor de uso)
 - Cota e cooldown (2026-12-07, `packages/backend/src/routing/proxy/quota-reset.ts`): `usage_limit_reached` esfria a conexão inteira até `resets_at`; quando `x-codex-active-limit` aponta uma família que não é `codex`, só o modelo pedido (G8 resolvida).
+- Leitura passiva de cota (2026-12-07, `packages/backend/src/quota/quota-header-reader.ts`): lê `x-codex-*` de toda resposta (janelas primária e secundária por família, créditos e plano). O retrato fica por conexão (`provider_quota_snapshots`, gravação a cada 30 s no máximo) e aparece no painel **Quota** do detalhe da conexão. Nenhuma chamada extra ao provedor.
 
 
 ## Lacunas

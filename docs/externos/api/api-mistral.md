@@ -222,6 +222,7 @@ Pontos no código:
 - `packages/frontend/src/services/provider-api-key-urls.ts`
 - `packages/frontend/src/services/providers.ts`
 - Cota e cooldown (2026-12-07, `packages/backend/src/routing/proxy/quota-reset.ts`): Códigos `23xx` (402/403) esfriam a conexão por 1 h; 429 `1300` só vira cota quando um cabeçalho `x-ratelimit-remaining-*month*` está zerado (G5 resolvida).
+- Leitura passiva de cota (2026-12-07, `packages/backend/src/quota/quota-header-reader.ts`): lê os baldes `x-ratelimit-*` de toda resposta. O retrato fica por conexão (`provider_quota_snapshots`, gravação a cada 30 s no máximo) e aparece no painel **Quota** do detalhe da conexão. Nenhuma chamada extra ao provedor.
 
 
 ## Lacunas

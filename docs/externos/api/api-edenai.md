@@ -182,6 +182,7 @@ Pontos no código:
 - `packages/backend/src/routing/decisions/local-decision-profiles.ts`
 - `packages/backend/src/model-discovery/provider-model-fetcher.service.ts`
 - `packages/frontend/src/services/providers.ts`
+- Leitura passiva de cota (2026-12-07, `packages/backend/src/quota/quota-header-reader.ts`): sem cabeçalho de cota em chat. O `cost` de nível superior (fora de `usage`) passa a ser lido como custo exato da requisição, em resposta única e no chunk final do stream quando vier ao lado de `usage` (`stream-writer.ts` `parseUsageWithEnvelope`; fecha G1/#620). O retrato fica por conexão (`provider_quota_snapshots`, gravação a cada 30 s no máximo) e aparece no painel **Quota** do detalhe da conexão. Nenhuma chamada extra ao provedor.
 
 ## Lacunas
 

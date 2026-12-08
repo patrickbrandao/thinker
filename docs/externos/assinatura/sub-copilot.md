@@ -250,6 +250,7 @@ Pontos no código:
 - `packages/backend/src/routing/oauth/copilot/`
 - `packages/frontend/src/components/CopilotDeviceLogin.tsx`, `CopilotCliSetup.tsx`
 - Cota e cooldown (2026-12-07, `packages/backend/src/routing/proxy/quota-reset.ts`): 429 `user_weekly_rate_limited`/`user_global_rate_limited` e os 402 de cobrança esfriam a conexão; o `Retry-After` é respeitado sem o teto de 5 min (G8 resolvida).
+- Leitura passiva de cota (2026-12-07, `packages/backend/src/quota/quota-header-reader.ts`): lê `x-quota-snapshot-*` e `x-usage-ratelimit-session`/`-weekly` de toda resposta. O custo exato `copilot_usage.total_nano_aiu` (ao lado de `usage` ou dentro dele) vira o custo gravado da requisição (`/1e9 × US$ 0,01`), no lugar da estimativa por tokens (`stream-writer.ts`, `proxy-message-recorder.ts`). O retrato fica por conexão (`provider_quota_snapshots`, gravação a cada 30 s no máximo) e aparece no painel **Quota** do detalhe da conexão. Nenhuma chamada extra ao provedor.
 
 
 ## Lacunas

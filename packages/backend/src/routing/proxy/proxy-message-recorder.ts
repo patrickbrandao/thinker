@@ -41,6 +41,9 @@ import {
 } from '../../common/errors/thinker-error';
 import { normalizeProviderErrorForStorage } from './proxy-error-sanitizer';
 
+/** One Copilot AI credit (1e9 nano-AIU) is billed at US$ 0.01 (sub-copilot). */
+const COPILOT_CREDIT_USD = 0.01;
+
 export const FAILED_WITHOUT_MESSAGE = 'Request failed without an error message.';
 
 /**
@@ -539,8 +542,14 @@ export class ProxyMessageRecorder implements OnModuleDestroy {
       // Copilot's usage.cost is a premium-request multiplier, not USD, and
       // ClinePass reports the upstream market price on a flat-fee plan
       // (sub-cline-pass G2).
-      reportedCostUsd:
-        isCopilot || opencode?.ignoreReportedCost || isFlatFeeReportedCost(provider)
+      // Copilot's exact charge comes apart, as `copilot_usage.total_nano_aiu`
+      // (1e9 nano-AIU = one credit = US$ 0.01); when present it beats the
+      // token estimate.
+      reportedCostUsd: isCopilot
+        ? usage?.copilot_nano_aiu !== undefined
+          ? (usage.copilot_nano_aiu / 1e9) * COPILOT_CREDIT_USD
+          : undefined
+        : opencode?.ignoreReportedCost || isFlatFeeReportedCost(provider)
           ? undefined
           : usage?.reported_cost_usd,
       at,

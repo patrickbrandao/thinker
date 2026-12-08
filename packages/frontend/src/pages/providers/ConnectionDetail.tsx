@@ -65,6 +65,7 @@ import {
   streamWarmupError,
   streamIdleError,
 } from '../../services/stream-warmup.js';
+import ConnectionQuotaPanel from '../../components/ConnectionQuotaPanel.js';
 import { roleCan } from '../../services/session-store.js';
 import { getModelDisplayName } from '../../services/model-display.js';
 import CustomProviderForm from '../../components/CustomProviderForm.jsx';
@@ -1075,6 +1076,7 @@ const ConnectionDetail = () => {
         />
       ) : (
         <>
+          <ConnectionQuotaPanel connectionId={c.id} />
           <div className="overview-filter-bar mb-4 flex min-h-9 flex-wrap items-center justify-start gap-2 rounded-control border border-line bg-elev px-3 py-1.5">
             <span className="text-xs text-muted">{t('overview.periodFilter')}</span>
             <div className="w-44">

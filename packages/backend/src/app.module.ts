@@ -18,6 +18,7 @@ import { ApiKey } from './entities/api-key.entity';
 import { SessionGuard } from './auth/session.guard';
 import { DatabaseModule } from './database/database.module';
 import { BackfillModule } from './database/backfills/backfill.module';
+import { QuotaModule } from './quota/quota.module';
 import { AuthModule } from './auth/auth.module';
 import { HealthModule } from './health/health.module';
 import { AnalyticsModule } from './analytics/analytics.module';
@@ -101,6 +102,7 @@ const mcpImports = mcpAvailability().enabled ? [McpModule] : [];
     ConsoleModule,
     AlertsModule,
     BackfillModule,
+    QuotaModule,
     ...mcpImports,
   ],
   providers: [

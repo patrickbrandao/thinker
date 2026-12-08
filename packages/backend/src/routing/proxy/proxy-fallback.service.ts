@@ -1,6 +1,7 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import { runWithOutboundScope } from '../../common/outbound/outbound-proxy';
 import { ProxyEgressService } from '../../proxy-servers/proxy-egress.service';
+import { QuotaSnapshotService } from '../../quota/quota-snapshot.service';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import type { AuthType, ModelRoute, RequestParamDefaults } from 'thinker-shared';
@@ -278,6 +279,7 @@ export class ProxyFallbackService {
     private readonly reasoningCache: ReasoningContentCache,
     @Optional() private readonly egress?: ProxyEgressService,
     @Optional() private readonly opencodeOauth?: OpencodeOauthService,
+    @Optional() private readonly quotaSnapshots?: QuotaSnapshotService,
   ) {}
 
   /**
@@ -716,6 +718,18 @@ export class ProxyFallbackService {
         forward,
       );
       await this.recordRateLimitCooldown(opts, result.response);
+      // Quota headers (windows, credits, balance) ride on every response;
+      // reading them is synchronous and does no I/O.
+      this.quotaSnapshots?.observeHeaders(
+        {
+          connectionId: opts.tenantProviderId ?? undefined,
+          tenantId: opts.tenantId,
+          provider: opts.provider,
+          authType: opts.authType,
+          model: opts.model,
+        },
+        result.response.headers,
+      );
       // Still 401 after any OAuth refresh: the credential is stale (refresh
       // rejected, or the account itself is refused). Skip it until it changes.
       if (result.response.status === 401) {
