@@ -189,6 +189,7 @@ Pontos no código:
 - `packages/backend/src/model-discovery/provider-model-fetcher.service.ts`, `model-discovery.service.ts`
 - `packages/frontend/src/i18n/locales/*/providerSetup.ts`
 - Cota e cooldown (2026-12-07, `packages/backend/src/routing/proxy/quota-reset.ts`): Os códigos de janela (1308, 1310, 1316-1321) esfriam a conexão inteira até o `next_flush_time`.
+- Consulta de cota (2026-12-07, `packages/backend/src/quota/poll/client-adapters.ts`, [ADR 0017](../../adr/0017-consulta-de-cota-no-provedor.md)): `GET /api/monitor/usage/quota/limit` no host da conexão (`api.z.ai` ou `open.bigmodel.cn`), com a chave crua e, se recusada, uma nova tentativa com `Bearer`. Rota não documentada, lida do cliente oficial: parser tolerante, formato de resposta ainda não capturado ao vivo. Sob demanda, periódica para conexões em uso e após erro de cota; `THINKER_QUOTA_POLLING=false` desliga. Nunca usa sonda de inferência.
 
 
 ## Lacunas

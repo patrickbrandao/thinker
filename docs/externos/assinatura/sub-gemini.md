@@ -216,6 +216,7 @@ Pontos no código:
 - `packages/backend/src/playground/playground-stream.ts`
 - `packages/backend/src/model-discovery/provider-model-fetcher.service.ts`
 - Cota e cooldown (2026-12-07, `packages/backend/src/routing/proxy/quota-reset.ts`): `MODEL_CAPACITY_EXHAUSTED` saiu da lista de cota (volta a ser limite curto); `QUOTA_EXHAUSTED` usa `metadata.quotaResetTimeStamp`/`quotaResetDelay` antes de `RetryInfo` (G7 resolvida).
+- Consulta de cota (2026-12-07, `packages/backend/src/quota/poll/client-adapters.ts`, [ADR 0017](../../adr/0017-consulta-de-cota-no-provedor.md)): `POST /v1internal:retrieveUserQuota` com o projeto do login; uma janela diária por `modelId` devolvido pelo backend. Rota não documentada, lida do cliente oficial: parser tolerante, formato de resposta ainda não capturado ao vivo. Sob demanda, periódica para conexões em uso e após erro de cota; `THINKER_QUOTA_POLLING=false` desliga. Nunca usa sonda de inferência.
 
 
 ## Lacunas

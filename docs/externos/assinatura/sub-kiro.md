@@ -181,6 +181,7 @@ Pontos no código:
 - `packages/backend/src/routing/proxy/oauth-credentials.ts`
 - `packages/frontend/src/components/DeviceCodeDetailView.tsx`
 - Cota e cooldown (2026-12-07, `packages/backend/src/routing/proxy/quota-reset.ts`): `MONTHLY_REQUEST_COUNT` e `OVERAGE_REQUEST_LIMIT_EXCEEDED` (429 ou 400) esfriam a conexão até o dia 1 00:00 UTC (G5 resolvida).
+- Consulta de cota (2026-12-07, `packages/backend/src/quota/poll/client-adapters.ts`, [ADR 0017](../../adr/0017-consulta-de-cota-no-provedor.md)): `GetUsageLimits` (`x-amz-target: AmazonCodeWhispererService.GetUsageLimits`, `origin=KIRO_CLI`), sem `profileArn`; uso do mês, trial e bônus. 403 ou 400 de acesso/validação marcam a consulta como indisponível. Rota não documentada, lida do cliente oficial: parser tolerante, formato de resposta ainda não capturado ao vivo. Sob demanda, periódica para conexões em uso e após erro de cota; `THINKER_QUOTA_POLLING=false` desliga. Nunca usa sonda de inferência.
 
 
 ## Lacunas

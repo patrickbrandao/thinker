@@ -218,6 +218,7 @@ Pontos no código:
 - `packages/backend/src/model-discovery/known-model-modalities.ts`
 - `packages/frontend/src/services/providers.ts`
 - Cota e cooldown (2026-12-07, `packages/backend/src/routing/proxy/quota-reset.ts`): O código é lido de `base_resp` e do sufixo `(NNNN)` de `error.message`; 2056 esfria o modelo até o ISO de "resets at", 2067 a conexão; um 200 só com `base_resp` ≠ 0 vira erro HTTP (G3 resolvida).
+- Consulta de cota (2026-12-07, `packages/backend/src/quota/poll/client-adapters.ts`, [ADR 0017](../../adr/0017-consulta-de-cota-no-provedor.md)): `GET /v1/token_plan/remains` no host da conta (global, China ou o `resource_url` do OAuth). Rota não documentada, lida do cliente oficial: parser tolerante, formato de resposta ainda não capturado ao vivo. Sob demanda, periódica para conexões em uso e após erro de cota; `THINKER_QUOTA_POLLING=false` desliga. Nunca usa sonda de inferência.
 
 
 ## Lacunas
