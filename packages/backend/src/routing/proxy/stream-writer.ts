@@ -7,6 +7,7 @@ import {
   formatSseComment,
 } from './sse-parser';
 import type { ProviderWireFormat } from './proxy-types';
+import type { StreamLoopGuard } from './stream-loop-guard';
 import {
   StreamFailure,
   StreamIdleTimeoutError,
@@ -114,6 +115,69 @@ export interface StreamRelayOptions {
    * repeats cumulative usage on every event.
    */
   partialUsage?: () => StreamUsage | null;
+  /**
+   * Degenerate stream guard (#766). A passthrough relay feeds it the caller's
+   * own events and writes only whole events; a translating relay feeds it from
+   * its transform. Once it trips, the relay writes `termination()` (a clean
+   * length stop in the caller's protocol), cancels the provider stream and
+   * returns.
+   */
+  loopGuard?: { guard: StreamLoopGuard; termination: () => string };
+}
+
+/** End of the last complete SSE event in `text` (0 when none is complete). */
+export function lastSseEventBoundary(text: string): number {
+  const lf = text.lastIndexOf('\n\n');
+  const crlf = text.lastIndexOf('\r\n\r\n');
+  const cr = text.lastIndexOf('\r\r');
+  return Math.max(lf === -1 ? 0 : lf + 2, crlf === -1 ? 0 : crlf + 4, cr === -1 ? 0 : cr + 2);
+}
+
+/**
+ * Holds back a partial trailing event so a loop-guarded relay can stop
+ * between two events. Cost per chunk: the chunk plus one partial event.
+ */
+class EventAlignedOutput {
+  private pending = '';
+  constructor(private readonly write: (text: string) => void) {}
+
+  push(text: string): void {
+    this.pending += text;
+    const end = lastSseEventBoundary(this.pending);
+    if (end === 0) return;
+    this.write(this.pending.slice(0, end));
+    this.pending = this.pending.slice(end);
+  }
+
+  /** Writes what is left once the provider stream ended normally. */
+  flush(): void {
+    if (this.pending) this.write(this.pending);
+    this.pending = '';
+  }
+}
+
+/** Usage of a stream the loop guard cut: what the provider sent, plus the generated text. */
+function usageAtLoopCut(
+  captured: StreamUsage | null,
+  options: StreamRelayOptions,
+): StreamUsage | null {
+  const cut = options.loopGuard?.guard.tripped;
+  if (!cut) return captured;
+  const base = usageSoFar(captured, options) ?? { prompt_tokens: 0, completion_tokens: 0 };
+  return {
+    ...base,
+    completion_tokens: Math.max(base.completion_tokens, cut.estimatedOutputTokens),
+  };
+}
+
+async function endAtLoopCut(
+  reader: ReadableStreamDefaultReader<Uint8Array>,
+  dest: ExpressResponse,
+  write: (text: string) => void,
+  options: StreamRelayOptions,
+): Promise<void> {
+  if (!dest.writableEnded) write(options.loopGuard!.termination());
+  await reader.cancel().catch(() => undefined);
 }
 
 /** What a broken-off stream had already used: the last usage chunk, else the probe. */
@@ -417,6 +481,12 @@ export async function pipePassthrough(
     ...protocol.parserOptions,
   });
   const idleTimeoutMs = options.idleTimeoutMs ?? parseStreamIdleTimeoutMs();
+  const guard = options.loopGuard?.guard;
+  const writeText = (text: string): void => {
+    dest.write(text);
+    if (onClientChunk) onClientChunk(text);
+  };
+  const aligned = guard ? new EventAlignedOutput(writeText) : null;
 
   try {
     let done = false;
@@ -430,8 +500,13 @@ export async function pipePassthrough(
         const events = parser.feed(text);
         // Observe provider errors before forwarding their bytes. The controller
         // then emits one normalized error event in the caller's API format.
-        dest.write(Buffer.from(result.value));
-        if (onClientChunk) onClientChunk(text);
+        if (aligned && guard) {
+          for (const event of events) guard.observeClientEvent(event);
+          aligned.push(text);
+        } else {
+          dest.write(Buffer.from(result.value));
+          if (onClientChunk) onClientChunk(text);
+        }
         for (const event of events) {
           const tapped = tap(event);
           if (tapped) {
@@ -439,8 +514,13 @@ export async function pipePassthrough(
             if (usage) capturedUsage = usage;
           }
         }
+        if (guard?.tripped) {
+          await endAtLoopCut(reader, dest, writeText, options);
+          return usageAtLoopCut(capturedUsage, options);
+        }
       }
     }
+    aligned?.flush();
     const finalText = decoder.decode();
     if (finalText) {
       options.onUpstreamChunk?.(finalText);
@@ -509,6 +589,9 @@ export async function pipeStream(
         ...protocol.parserOptions,
       });
 
+  const guard = options.loopGuard?.guard;
+  const aligned = guard && !transform ? new EventAlignedOutput(writeOut) : null;
+
   const applyTransformedEvents = (events: string[]): void => {
     if (!transform) return;
     for (const event of events) {
@@ -518,11 +601,14 @@ export async function pipeStream(
         const usage = extractUsageFromSse(transformed);
         if (usage) capturedUsage = usage;
       }
+      // The transform fed the guard; stop between two events.
+      if (guard?.tripped) return;
     }
   };
 
   const capturePassthroughUsage = (events: string[]): void => {
     for (const ev of events) {
+      guard?.observeClientEvent(ev);
       const usage = extractUsageFromSse(ev);
       if (usage) capturedUsage = usage;
     }
@@ -535,7 +621,8 @@ export async function pipeStream(
       return;
     }
     if (passthroughParser) capturePassthroughUsage(passthroughParser.feed(text));
-    writeOut(text);
+    if (aligned) aligned.push(text);
+    else writeOut(text);
   };
 
   try {
@@ -550,12 +637,17 @@ export async function pipeStream(
         const text = decoder.decode(result.value, { stream: !done });
         options.onUpstreamChunk?.(text);
         consumeText(text);
+        if (guard?.tripped) {
+          await endAtLoopCut(reader, dest, writeOut, options);
+          return usageAtLoopCut(capturedUsage, options);
+        }
       }
     }
 
     const finalText = decoder.decode();
     if (finalText) options.onUpstreamChunk?.(finalText);
     consumeText(finalText);
+    aligned?.flush();
     if (transform && transformParser) {
       applyTransformedEvents(transformParser.flush());
     } else if (passthroughParser) {

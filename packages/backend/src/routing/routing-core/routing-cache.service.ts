@@ -30,6 +30,12 @@ export interface CachedProviderKey {
   streamWarmupMs?: number | null;
   /** `tenant_providers.stream_idle_timeout_ms`; absent for the synthetic Ollama key. */
   streamIdleTimeoutMs?: number | null;
+  /** The subscription was signed out by its provider and needs a new login (#757). */
+  reconnectRequired?: boolean;
+  /** `tenant_providers.upstream_retry_mode` (#764); absent for the synthetic Ollama key. */
+  upstreamRetryMode?: string | null;
+  /** `tenant_providers.stream_loop_guard` (#766); absent for the synthetic Ollama key. */
+  streamLoopGuard?: boolean;
 }
 
 function getOrExpire<T>(map: Map<string, CachedEntry<T>>, key: string): T | undefined {

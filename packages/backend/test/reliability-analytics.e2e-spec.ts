@@ -141,6 +141,7 @@ describe('GET /api/v1/overview/reliability/*', () => {
     const providers = await get(
       '/api/v1/overview/reliability/per-provider?range=24h&agent_name=test-agent',
     ).expect(200);
+    // Latency columns (#756) are null here: the seeded rows carry no TTFT.
     expect(providers.body).toEqual([
       {
         provider: 'openai',
@@ -149,6 +150,10 @@ describe('GET /api/v1/overview/reliability/*', () => {
         attempts: 4,
         failed: 2,
         succeeded: 2,
+        avg_ttft_ms: null,
+        p50_ttft_ms: null,
+        avg_tokens_per_second: null,
+        p50_tokens_per_second: null,
       },
     ]);
 
@@ -157,8 +162,8 @@ describe('GET /api/v1/overview/reliability/*', () => {
     ).expect(200);
     expect(models.body).toEqual(
       expect.arrayContaining([
-        { model: 'rel-model-a', attempts: 3, failed: 2, succeeded: 1 },
-        { model: 'rel-model-b', attempts: 1, failed: 0, succeeded: 1 },
+        expect.objectContaining({ model: 'rel-model-a', attempts: 3, failed: 2, succeeded: 1 }),
+        expect.objectContaining({ model: 'rel-model-b', attempts: 1, failed: 0, succeeded: 1 }),
       ]),
     );
   });
@@ -174,7 +179,9 @@ describe('GET /api/v1/overview/reliability/*', () => {
     ).toEqual([expect.objectContaining({ requests: 3 })]);
     const models = await get('/api/v1/overview/reliability/per-model?range=24h').expect(200);
     expect(models.body).toEqual(
-      expect.arrayContaining([{ model: 'rel-model-a', attempts: 3, failed: 2, succeeded: 1 }]),
+      expect.arrayContaining([
+        expect.objectContaining({ model: 'rel-model-a', attempts: 3, failed: 2, succeeded: 1 }),
+      ]),
     );
   });
 

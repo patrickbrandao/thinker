@@ -313,6 +313,23 @@ export class SetStreamIdleDto {
   stream_idle_timeout_ms!: number | null;
 }
 
+/**
+ * Body for setting a connection's same-route retry mode override (#764):
+ * `off` (straight to the fallback), `last-route`, `always`, or null to
+ * follow the instance setting.
+ */
+export class SetUpstreamRetryDto {
+  @ValidateIf((_obj, value) => value !== null)
+  @IsIn(['off', 'last-route', 'always'])
+  upstream_retry_mode!: 'off' | 'last-route' | 'always' | null;
+}
+
+/** Body for turning a connection's degenerate stream guard on or off (#766). */
+export class SetStreamLoopGuardDto {
+  @IsBoolean()
+  stream_loop_guard!: boolean;
+}
+
 /** Body for setting (string) or clearing (null) an API-key connection's base URL. */
 export class SetBaseUrlDto {
   @ValidateIf((_obj, value) => value !== null)

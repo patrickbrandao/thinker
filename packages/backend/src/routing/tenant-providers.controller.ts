@@ -33,6 +33,8 @@ import {
   RenameProviderKeyDto,
   SetStreamWarmupDto,
   SetStreamIdleDto,
+  SetUpstreamRetryDto,
+  SetStreamLoopGuardDto,
   SetBaseUrlDto,
   SetUrlOverridesDto,
 } from './dto/routing.dto';
@@ -301,6 +303,50 @@ export class TenantProvidersController {
     return { id: updated.id, stream_idle_timeout_ms: updated.stream_idle_timeout_ms };
   }
 
+  /** Turn a connection's degenerate stream guard on or off (#766). */
+  @Audit({
+    entity: 'connection',
+    action: 'updated',
+    lookup: { table: 'tenant_providers', nameColumn: 'label' },
+  })
+  @Patch('connections/:id/stream-loop-guard')
+  async setStreamLoopGuard(
+    @TenantCtx() ctx: TenantContext,
+    @Param('id') id: string,
+    @Body() body: SetStreamLoopGuardDto,
+  ) {
+    const tenantId = this.requireTenant(ctx);
+    const updated = await this.providerService.setStreamLoopGuard(
+      tenantId,
+      id,
+      body.stream_loop_guard,
+    );
+    await this.invalidateTenantRouting(tenantId);
+    return { id: updated.id, stream_loop_guard: updated.stream_loop_guard };
+  }
+
+  /** Set or clear a connection's same-route retry mode override (#764). */
+  @Audit({
+    entity: 'connection',
+    action: 'updated',
+    lookup: { table: 'tenant_providers', nameColumn: 'label' },
+  })
+  @Patch('connections/:id/upstream-retry')
+  async setUpstreamRetry(
+    @TenantCtx() ctx: TenantContext,
+    @Param('id') id: string,
+    @Body() body: SetUpstreamRetryDto,
+  ) {
+    const tenantId = this.requireTenant(ctx);
+    const updated = await this.providerService.setUpstreamRetryMode(
+      tenantId,
+      id,
+      body.upstream_retry_mode ?? null,
+    );
+    await this.invalidateTenantRouting(tenantId);
+    return { id: updated.id, upstream_retry_mode: updated.upstream_retry_mode };
+  }
+
   /** Set or clear a connection's stream warm-up override (#244). */
   @Audit({
     entity: 'connection',
@@ -407,11 +453,14 @@ export class TenantProvidersController {
           key_masked: string | null;
           priority: number;
           connected_at: string;
+          reconnect_required_at: string | null;
+          reconnect_reason: string | null;
           models_fetched_at: string | null;
           cached_model_count: number;
           is_active: boolean;
           stream_warmup_ms: number | null;
           stream_idle_timeout_ms: number | null;
+          stream_loop_guard: boolean;
           region: string | null;
           base_url: string | null;
           default_base_url: string | null;
@@ -446,11 +495,14 @@ export class TenantProvidersController {
           ...display,
           priority: p.priority,
           connected_at: p.connected_at,
+          reconnect_required_at: p.reconnect_required_at ?? null,
+          reconnect_reason: p.reconnect_reason ?? null,
           models_fetched_at: p.models_fetched_at,
           cached_model_count: modelCount,
           is_active: p.is_active,
           stream_warmup_ms: p.stream_warmup_ms ?? null,
           stream_idle_timeout_ms: p.stream_idle_timeout_ms ?? null,
+          stream_loop_guard: p.stream_loop_guard === true,
           ...baseUrlFields(p),
         });
         existing.total_models = Math.max(existing.total_models, modelCount);
@@ -465,11 +517,14 @@ export class TenantProvidersController {
               ...display,
               priority: p.priority,
               connected_at: p.connected_at,
+              reconnect_required_at: p.reconnect_required_at ?? null,
+              reconnect_reason: p.reconnect_reason ?? null,
               models_fetched_at: p.models_fetched_at,
               cached_model_count: modelCount,
               is_active: p.is_active,
               stream_warmup_ms: p.stream_warmup_ms ?? null,
               stream_idle_timeout_ms: p.stream_idle_timeout_ms ?? null,
+              stream_loop_guard: p.stream_loop_guard === true,
               ...baseUrlFields(p),
             },
           ],

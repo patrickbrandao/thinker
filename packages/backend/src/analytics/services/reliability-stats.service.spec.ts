@@ -101,6 +101,10 @@ describe('ReliabilityStatsService', () => {
         attempts: '12',
         failed: '3',
         succeeded: '9',
+        avg_ttft_ms: 420,
+        p50_ttft_ms: '380',
+        avg_tokens_per_second: 55.5,
+        p50_tokens_per_second: null,
       },
     ]);
     requestVolume.getVolumeByDimension.mockResolvedValue([
@@ -118,6 +122,10 @@ describe('ReliabilityStatsService', () => {
         attempts: 12,
         failed: 3,
         succeeded: 9,
+        avg_ttft_ms: 420,
+        p50_ttft_ms: 380,
+        avg_tokens_per_second: 55.5,
+        p50_tokens_per_second: null,
       },
     ]);
     // Connection grain: grouped by provider + folded auth_type + folded label.
@@ -128,6 +136,8 @@ describe('ReliabilityStatsService', () => {
     // Canonical success and legacy NULL/ok remain compatible.
     expect(providerSql).toContain("at.status IN ('ok', 'success')");
     expect(providerSql).toContain("at.status NOT IN ('pending', 'cancelled', 'ok', 'success')");
+    // Latency aggregates read only successful attempts (#756).
+    expect(providerSql).toContain('PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY at.ttft_ms)');
 
     // The harness table stays in the REQUEST world.
     await expect(service.getPerAgentStats({ tenantId: 'tenant' })).resolves.toEqual([
@@ -144,7 +154,18 @@ describe('ReliabilityStatsService', () => {
     messageRepo.createQueryBuilder.mockReturnValueOnce(modelQb);
     await expect(
       service.getPerModelStats({ tenantId: 'tenant', agentName: 'demo' }),
-    ).resolves.toEqual([{ model: 'gpt-4o', attempts: 6, failed: 1, succeeded: 5 }]);
+    ).resolves.toEqual([
+      {
+        model: 'gpt-4o',
+        attempts: 6,
+        failed: 1,
+        succeeded: 5,
+        avg_ttft_ms: null,
+        p50_ttft_ms: null,
+        avg_tokens_per_second: null,
+        p50_tokens_per_second: null,
+      },
+    ]);
   });
 
   it('builds hourly failed-only timeseries and preserves disposition order', async () => {

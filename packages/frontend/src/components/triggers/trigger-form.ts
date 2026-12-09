@@ -56,6 +56,7 @@ const EVENT_LABELS: Record<string, TranslationKey> = {
   'route.restored': 'triggers.events.routeRestored',
   'route.retiring': 'triggers.events.routeRetiring',
   'oauth.refresh_failed': 'triggers.events.oauthRefreshFailed',
+  'oauth.reconnect_required': 'triggers.events.oauthReconnectRequired',
   'trigger.failed': 'triggers.events.triggerFailed',
   'audit.created': 'triggers.events.auditCreated',
   'audit.updated': 'triggers.events.auditUpdated',

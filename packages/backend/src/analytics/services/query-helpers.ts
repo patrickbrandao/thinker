@@ -64,6 +64,72 @@ export function sqlIsFailedStatus(column: string): string {
   return `(${column} IS NOT NULL AND ${column} NOT IN ('pending', 'cancelled', ${SUCCESS_STATUS_SQL_LIST}))`;
 }
 
+/**
+ * Shortest generation time (duration after the first token) a tokens/s rate
+ * is computed for: below it the answer arrived in one burst and the rate
+ * would be noise (#756).
+ */
+export const MIN_GENERATION_MS = 50;
+
+/**
+ * Output tokens per second of one attempt (#756), derived from the stored
+ * `output_tokens`, `duration_ms` and `ttft_ms`: tokens over the time after the
+ * first token. Null without a TTFT (JSON answer), with at most one output
+ * token, or when generation took under MIN_GENERATION_MS.
+ */
+export function tokensPerSecond(
+  outputTokens: number | null | undefined,
+  durationMs: number | null | undefined,
+  ttftMs: number | null | undefined,
+): number | null {
+  if (ttftMs == null || durationMs == null || !outputTokens || outputTokens <= 1) return null;
+  const generationMs = durationMs - ttftMs;
+  if (generationMs < MIN_GENERATION_MS) return null;
+  return Math.round((outputTokens * 10_000) / generationMs) / 10;
+}
+
+/** SQL twin of `tokensPerSecond` over an `agent_messages` alias (float8, 1 decimal). */
+export function sqlTokensPerSecond(alias = 'at'): string {
+  return (
+    `(CASE WHEN ${alias}.ttft_ms IS NOT NULL AND ${alias}.output_tokens > 1 ` +
+    `AND ${alias}.duration_ms - ${alias}.ttft_ms >= ${MIN_GENERATION_MS} ` +
+    `THEN ROUND(${alias}.output_tokens * 1000.0 / (${alias}.duration_ms - ${alias}.ttft_ms), 1)::float8 END)`
+  );
+}
+
+/**
+ * Latency aggregates of successful attempts (#756): mean and median TTFT (ms)
+ * and output tokens per second. Splice into a SELECT over alias `at`.
+ */
+export function addLatencySelects<T extends ObjectLiteral>(
+  qb: SelectQueryBuilder<T>,
+  alias = 'at',
+): SelectQueryBuilder<T> {
+  const ok = sqlIsSuccessStatus(`${alias}.status`);
+  const tps = sqlTokensPerSecond(alias);
+  return qb
+    .addSelect(`ROUND(AVG(${alias}.ttft_ms) FILTER (WHERE ${ok}))::int`, 'avg_ttft_ms')
+    .addSelect(
+      `ROUND((PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY ${alias}.ttft_ms) FILTER (WHERE ${ok}))::numeric)::int`,
+      'p50_ttft_ms',
+    )
+    .addSelect(
+      `ROUND((AVG(${tps}) FILTER (WHERE ${ok}))::numeric, 1)::float8`,
+      'avg_tokens_per_second',
+    )
+    .addSelect(
+      `ROUND((PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY ${tps}) FILTER (WHERE ${ok}))::numeric, 1)::float8`,
+      'p50_tokens_per_second',
+    );
+}
+
+/** A nullable numeric SQL value as a number (or null). */
+export function numberOrNull(value: unknown): number | null {
+  if (value === null || value === undefined) return null;
+  const n = Number(value);
+  return Number.isFinite(n) ? n : null;
+}
+
 /** SQL predicate for rows included in outcome metrics. Legacy NULL statuses mean success. */
 export function sqlIsCompletedStatus(column: string): string {
   return `(${column} IS NULL OR ${column} NOT IN ('pending', 'cancelled'))`;

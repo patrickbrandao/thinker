@@ -205,6 +205,32 @@ export function setConnectionStreamIdle(connectionId: string, streamIdleTimeoutM
   );
 }
 
+export type UpstreamRetryMode = 'off' | 'last-route' | 'always';
+
+/** Set or clear (null) a connection's same-route retry mode override (#764). */
+export function setConnectionUpstreamRetry(connectionId: string, mode: UpstreamRetryMode | null) {
+  return fetchMutate<{ id: string; upstream_retry_mode: UpstreamRetryMode | null }>(
+    `/providers/connections/${encodeURIComponent(connectionId)}/upstream-retry`,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ upstream_retry_mode: mode }),
+    },
+  );
+}
+
+/** Turns a connection's degenerate stream (loop) guard on or off (#766). */
+export function setConnectionStreamLoopGuard(connectionId: string, enabled: boolean) {
+  return fetchMutate<{ id: string; stream_loop_guard: boolean }>(
+    `/providers/connections/${encodeURIComponent(connectionId)}/stream-loop-guard`,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ stream_loop_guard: enabled }),
+    },
+  );
+}
+
 export function refreshConnectionModels() {
   return fetchMutate<{ ok: boolean }>('/providers/refresh-models', { method: 'POST' });
 }

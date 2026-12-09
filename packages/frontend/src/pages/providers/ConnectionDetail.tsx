@@ -39,6 +39,9 @@ import {
   disconnectConnection,
   setConnectionStreamWarmup,
   setConnectionStreamIdle,
+  setConnectionUpstreamRetry,
+  type UpstreamRetryMode,
+  setConnectionStreamLoopGuard,
   connectProvider,
   getProviders as getAgentProviders,
   startConnectionReauth,
@@ -48,6 +51,7 @@ import { validateApiKey, validateSubscriptionKey } from '../../services/provider
 import ProviderSelectModal from '../../components/ProviderSelectModal.jsx';
 import UnifiedChartCard, { type ChartTab } from '../../components/UnifiedChartCard.jsx';
 import InfoTooltip from '../../components/InfoTooltip.jsx';
+import { upstreamRetryModeLabel } from '../../components/InstanceSettingsPanels.js';
 import { AGENT_COLORS } from '../../components/MultiAgentTokenChart.jsx';
 import Select from '../../components/Select.jsx';
 import { setConnectionBreadcrumb } from '../../services/connection-breadcrumb-store.js';
@@ -73,7 +77,7 @@ import LocalServerForm from '../../components/LocalServerForm.jsx';
 import ConnectionKeyField from '../../components/ConnectionKeyField.jsx';
 import { useResource } from '../../lib/use-resource.js';
 import { formatRate as formatPercent } from '../../services/overview-format.js';
-import { Button, ButtonLink, EmptyState, Panel, Skel, Tabs } from '../../components/ui.js';
+import { Button, ButtonLink, EmptyState, Panel, Skel, Switch, Tabs } from '../../components/ui.js';
 import { ThemedIcon } from '../../components/setup-ui.js';
 import OutboundProxyPanel from '../../components/proxy/OutboundProxyPanel.js';
 import ConnectionModels from './ConnectionModels.js';
@@ -123,9 +127,15 @@ interface ConnectionInfo {
   key_prefix: string | null;
   key_masked?: string | null;
   connected_at: string;
+  /** Set when the provider signed this subscription out (#757). */
+  reconnect_required_at?: string | null;
+  reconnect_reason?: string | null;
   is_active: boolean;
   stream_warmup_ms?: number | null;
   stream_idle_timeout_ms?: number | null;
+  upstream_retry_mode?: UpstreamRetryMode | null;
+  /** Degenerate stream (loop) guard (#766). */
+  stream_loop_guard?: boolean;
   base_url?: string | null;
   default_base_url?: string | null;
   supports_base_url?: boolean;
@@ -456,6 +466,9 @@ const ConnectionDetail = () => {
   const [warmupError, setWarmupError] = useState('');
   const [idleValue, setIdleValue] = useState('');
   const [idleError, setIdleError] = useState('');
+  const [retryMode, setRetryMode] = useState<UpstreamRetryMode | ''>('');
+  const [loopGuard, setLoopGuard] = useState(false);
+  const [loopGuardError, setLoopGuardError] = useState('');
   const [urlDraft, setUrlDraft] = useState<UrlDraft>({});
   const [urlsError, setUrlsError] = useState('');
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
@@ -471,6 +484,9 @@ const ConnectionDetail = () => {
     setWarmupError('');
     setIdleValue(idleMsToSecondsInput(conn?.stream_idle_timeout_ms));
     setIdleError('');
+    setRetryMode(conn?.upstream_retry_mode ?? '');
+    setLoopGuard(conn?.stream_loop_guard === true);
+    setLoopGuardError('');
     setShowDeleteConfirm(false);
     setDeleteConfirmName('');
     setManageTab('general');
@@ -491,7 +507,15 @@ const ConnectionDetail = () => {
   const urlsChanged = Object.keys(urlChanges).length > 0;
   const warmupUnchanged = parseWarmupSeconds(warmupValue) === (conn?.stream_warmup_ms ?? null);
   const idleUnchanged = parseIdleSeconds(idleValue) === (conn?.stream_idle_timeout_ms ?? null);
-  const manageDirty = labelChanged || urlsChanged || !warmupUnchanged || !idleUnchanged;
+  const retryUnchanged = (retryMode || null) === (conn?.upstream_retry_mode ?? null);
+  const loopGuardUnchanged = loopGuard === (conn?.stream_loop_guard === true);
+  const manageDirty =
+    labelChanged ||
+    urlsChanged ||
+    !warmupUnchanged ||
+    !idleUnchanged ||
+    !retryUnchanged ||
+    !loopGuardUnchanged;
 
   /**
    * Applies every changed setting of the window. Settings keyed by the
@@ -542,6 +566,16 @@ const ConnectionDetail = () => {
       if (!idleUnchanged) {
         await setConnectionStreamIdle(conn.id, idleMs).catch(
           fail('streaming', setIdleError, t('providers.detail.saveFailed')),
+        );
+      }
+      if (!retryUnchanged) {
+        await setConnectionUpstreamRetry(conn.id, retryMode || null).catch(
+          fail('streaming', setIdleError, t('providers.detail.saveFailed')),
+        );
+      }
+      if (!loopGuardUnchanged) {
+        await setConnectionStreamLoopGuard(conn.id, loopGuard).catch(
+          fail('streaming', setLoopGuardError, t('providers.detail.saveFailed')),
         );
       }
       if (labelChanged) {
@@ -872,6 +906,43 @@ const ConnectionDetail = () => {
             <p className="hint">{t('providers.detail.idleHint')}</p>
             {idleError ? <p className="form-error mt-1">{idleError}</p> : null}
           </div>
+          {/* Same-route retry mode override (#764) */}
+          <div>
+            <label className="label" htmlFor="connection-upstream-retry">
+              {t('providers.detail.upstreamRetry')}
+            </label>
+            <select
+              id="connection-upstream-retry"
+              className="field"
+              value={retryMode}
+              onChange={(e) => setRetryMode(e.currentTarget.value as UpstreamRetryMode | '')}
+            >
+              <option value="">{t('providers.detail.inherit')}</option>
+              {(['off', 'last-route', 'always'] as const).map((m) => (
+                <option key={m} value={m}>
+                  {upstreamRetryModeLabel(m)}
+                </option>
+              ))}
+            </select>
+            <p className="hint">{t('providers.detail.upstreamRetryHint')}</p>
+          </div>
+          {/* Degenerate stream (loop) guard (#766) */}
+          <div>
+            <div className="flex items-center justify-between gap-3">
+              <span className="label mb-0">{t('providers.detail.loopGuard')}</span>
+              <Switch
+                checked={loopGuard}
+                onChange={(next) => {
+                  setLoopGuard(next);
+                  setLoopGuardError('');
+                }}
+                label={t('providers.detail.loopGuard')}
+                disabled={savingAll}
+              />
+            </div>
+            <p className="hint">{t('providers.detail.loopGuardHint')}</p>
+            {loopGuardError ? <p className="form-error mt-1">{loopGuardError}</p> : null}
+          </div>
         </div>
       ),
     },
@@ -1066,6 +1137,27 @@ const ConnectionDetail = () => {
           },
         ]}
       />
+
+      {c.is_active && c.reconnect_required_at ? (
+        <div
+          role="alert"
+          className="mb-4 flex flex-wrap items-center gap-3 rounded-control bg-danger-tint p-3"
+        >
+          <div className="min-w-0 flex-1">
+            <h3 className="text-sm text-danger">{t('providers.reconnectRequired')}</h3>
+            <p className="mt-1 text-sm text-dim">
+              {t('providers.detail.reconnectRequiredBody', {
+                reason: c.reconnect_reason ?? 'signed out',
+              })}
+            </p>
+          </div>
+          {credentialMode === 'reauth' && firstAgentName && roleCan.manageProviders() ? (
+            <Button size="sm" onClick={() => void handleReauth()}>
+              {t('providers.detail.reconnect')}
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
 
       {tab === 'models' ? (
         <ConnectionModels

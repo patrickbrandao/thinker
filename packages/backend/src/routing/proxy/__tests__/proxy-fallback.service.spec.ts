@@ -950,6 +950,47 @@ describe('ProxyFallbackService', () => {
           expect(providerClient.forward).toHaveBeenCalledTimes(1);
         }),
       );
+
+      it(
+        'retries a 429 after its Retry-After and leaves no cooldown behind',
+        withRetry('always', async () => {
+          process.env.THINKER_UPSTREAM_RETRY_STATUSES = '429,503';
+          providerClient.forward
+            .mockResolvedValueOnce(reply(429, 'slow down', { 'retry-after': '0' }))
+            .mockImplementation(async () => reply(200, '{"choices":[]}'));
+          const opts = forwardOpts({ agentId: 'agent-1', authType: 'api_key' });
+          const result = await service.tryForwardToProvider(opts);
+          expect(result.response.status).toBe(200);
+          expect(providerClient.forward).toHaveBeenCalledTimes(2);
+          // The route is not left in a 429 cooldown: the next request reaches
+          // the provider instead of a local skip.
+          const next = await service.tryForwardToProvider(opts);
+          expect(next.response.status).toBe(200);
+          expect(providerClient.forward).toHaveBeenCalledTimes(3);
+        }),
+      );
+
+      it(
+        'goes to the fallback when the 429 asks for longer than the cap',
+        withRetry('always', async () => {
+          process.env.THINKER_UPSTREAM_RETRY_STATUSES = '429';
+          providerClient.forward.mockResolvedValue(
+            reply(429, 'slow down', { 'retry-after': '30' }),
+          );
+          const result = await service.tryForwardToProvider(forwardOpts());
+          expect(result.response.status).toBe(429);
+          expect(providerClient.forward).toHaveBeenCalledTimes(1);
+        }),
+      );
+
+      it(
+        "follows the connection's own mode over the environment",
+        withRetry('always', async () => {
+          providerClient.forward.mockResolvedValue(reply(503));
+          await service.tryForwardToProvider(forwardOpts({ upstreamRetryMode: 'off' }));
+          expect(providerClient.forward).toHaveBeenCalledTimes(1);
+        }),
+      );
     });
 
     describe('non-streaming body read', () => {

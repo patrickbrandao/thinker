@@ -38,6 +38,7 @@ export default {
     routeRestored: 'Route back in service',
     routeRetiring: 'Route model retiring',
     oauthRefreshFailed: 'OAuth refresh failed',
+    oauthReconnectRequired: 'Subscription needs reconnecting',
     triggerFailed: 'Trigger delivery failed',
     auditCreated: 'Audit: created',
     auditUpdated: 'Audit: updated',

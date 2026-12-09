@@ -1,4 +1,4 @@
-import { Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
+import { Injectable, Logger, OnApplicationBootstrap, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { DataSource, QueryRunner } from 'typeorm';
@@ -7,7 +7,11 @@ import {
   DEFAULT_RECORDING_RETENTION_DAYS,
   legacyRecordingEnvWarning,
 } from '../config/recording-retention';
+import { InstanceSettingsService } from '../instance-settings/instance-settings.service';
+import { parseInvalidKeyPolicy } from '../instance-settings/invalid-key-settings';
 const RETENTION_LOCK_KEY = 4011986;
+/** Separate lock, so the hourly invalid-key purge never waits on the daily run. */
+const INVALID_KEY_LOCK_KEY = 4011987;
 
 const TRY_LOCK_SQL = `
   SELECT pg_try_advisory_lock(${RETENTION_LOCK_KEY}::bigint) AS acquired
@@ -103,6 +107,21 @@ const DELETE_PROXY_LOGS_SQL = `
   RETURNING id
 `;
 
+/**
+ * Requests refused before the key resolved to a harness (#769) keep their own,
+ * shorter retention in hours ($1): THINKER_INVALID_KEY_RETENTION_HOURS or the
+ * instance setting. Rows are aggregates, so they are deleted outright.
+ */
+const DELETE_INVALID_KEY_REQUESTS_SQL = `
+  DELETE FROM invalid_key_requests
+  WHERE id IN (
+    SELECT id FROM invalid_key_requests
+    WHERE last_seen_at < CURRENT_TIMESTAMP - ($1 * INTERVAL '1 hour')
+    LIMIT ${LOG_PURGE_BATCH}
+  )
+  RETURNING id
+`;
+
 const DELETE_METADATA_SQL = `
   UPDATE agent_messages
   SET recording_key = NULL
@@ -131,6 +150,7 @@ export class RequestRecordingRetentionService implements OnApplicationBootstrap 
     private readonly dataSource: DataSource,
     config: ConfigService,
     private readonly storage: RequestRecordingStorageService,
+    @Optional() private readonly instanceSettings?: InstanceSettingsService,
   ) {
     this.retentionDays =
       config.get<number>('app.requestRecordingRetentionDays') ?? DEFAULT_RECORDING_RETENTION_DAYS;
@@ -198,6 +218,52 @@ export class RequestRecordingRetentionService implements OnApplicationBootstrap 
       return 0;
     } finally {
       if (acquired) await queryRunner.query(UNLOCK_SQL).catch(() => undefined);
+      await queryRunner.release().catch(() => undefined);
+    }
+  }
+
+  /** Hourly purge of the invalid-key request log (#769). */
+  @Cron(CronExpression.EVERY_HOUR, {
+    name: 'invalid-key-request-retention',
+    waitForCompletion: true,
+  })
+  async deleteExpiredInvalidKeyRequests(): Promise<number> {
+    const hours = (this.instanceSettings?.invalidKeyPolicy() ?? parseInvalidKeyPolicy())
+      .retentionHours;
+    const queryRunner = this.dataSource.createQueryRunner();
+    let acquired = false;
+    try {
+      await queryRunner.connect();
+      const lockRows = (await queryRunner.query(
+        `SELECT pg_try_advisory_lock(${INVALID_KEY_LOCK_KEY}::bigint) AS acquired`,
+      )) as Array<{ acquired?: boolean }>;
+      acquired = lockRows[0]?.acquired === true;
+      if (!acquired) return 0;
+      let total = 0;
+      for (;;) {
+        const count = affectedRows(
+          await queryRunner.query(DELETE_INVALID_KEY_REQUESTS_SQL, [hours]),
+        );
+        total += count;
+        if (count < LOG_PURGE_BATCH) break;
+      }
+      if (total > 0) {
+        this.logger.log(`Deleted ${total} expired invalid-key request row(s)`);
+      }
+      return total;
+    } catch (error) {
+      this.logger.error(
+        `Invalid-key request retention failed: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+      return 0;
+    } finally {
+      if (acquired) {
+        await queryRunner
+          .query(`SELECT pg_advisory_unlock(${INVALID_KEY_LOCK_KEY}::bigint)`)
+          .catch(() => undefined);
+      }
       await queryRunner.release().catch(() => undefined);
     }
   }

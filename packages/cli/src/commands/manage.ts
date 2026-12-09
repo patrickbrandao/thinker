@@ -826,17 +826,26 @@ function msOrDefault(args: ParsedArgs, name: string): number | null | undefined 
 export const connection: Record<string, Handler> = {
   set: async (io, argv) => {
     const args = parseArgs(argv, {
-      strings: ['url', 'base-url', 'stream-idle-ms', 'stream-warmup-ms'],
+      strings: ['url', 'base-url', 'stream-idle-ms', 'stream-warmup-ms', 'loop-guard'],
       maxPositionals: 1,
     });
     const id = requirePositional(args, 0, '<connection-id>');
     const baseUrl = args.strings['base-url'];
     const idle = msOrDefault(args, 'stream-idle-ms');
     const warmup = msOrDefault(args, 'stream-warmup-ms');
-    if (baseUrl === undefined && idle === undefined && warmup === undefined) {
+    const loopGuardRaw = args.strings['loop-guard'];
+    if (loopGuardRaw !== undefined && loopGuardRaw !== 'on' && loopGuardRaw !== 'off') {
+      throw new CliError('invalid_flag', '--loop-guard must be "on" or "off"');
+    }
+    if (
+      baseUrl === undefined &&
+      idle === undefined &&
+      warmup === undefined &&
+      loopGuardRaw === undefined
+    ) {
       throw new CliError(
         'missing_flag',
-        'Pass --base-url, --stream-idle-ms or --stream-warmup-ms',
+        'Pass --base-url, --stream-idle-ms, --stream-warmup-ms or --loop-guard',
         'Use "default" as the value to clear an override; ids come from thinker provider list',
       );
     }
@@ -863,6 +872,13 @@ export const connection: Record<string, Handler> = {
         'PATCH',
         `/providers/connections/${enc(id)}/stream-warmup`,
         { body: { stream_warmup_ms: warmup } },
+      );
+    }
+    if (loopGuardRaw !== undefined) {
+      out['stream_loop_guard'] = await client.request(
+        'PATCH',
+        `/providers/connections/${enc(id)}/stream-loop-guard`,
+        { body: { stream_loop_guard: loopGuardRaw === 'on' } },
       );
     }
     printJson(io, out);

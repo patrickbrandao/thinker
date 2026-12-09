@@ -289,6 +289,8 @@ describe('ProviderController', () => {
           key_masked: 'sk-p********',
           region: null,
           connected_at: '2025-01-01',
+          reconnect_required_at: null,
+          reconnect_reason: null,
           models_fetched_at: '2026-04-01T10:00:00.000Z',
           cached_model_count: 2,
         },

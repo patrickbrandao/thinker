@@ -15,10 +15,13 @@ import type { Repository } from 'typeorm';
 import type { RoutingCacheService } from '../routing-cache.service';
 import type { ModelPricingCacheService } from '../../../model-prices/model-pricing-cache.service';
 import { decrypt, encrypt, getEncryptionSecret } from '../../../common/utils/crypto.util';
+import { OAuthReconnectRequiredError } from '../../oauth/core/oauth-reconnect';
+import { setAlertSink } from '../../../common/services/alert-sink';
 
 interface LockRow {
   id: string;
   api_key_encrypted: string | null;
+  reconnect_required_at?: string | null;
   key_prefix?: string;
   updated_at?: string;
 }
@@ -178,5 +181,77 @@ describe('ProviderService.withSubscriptionCredentialLock', () => {
       }),
     ).rejects.toThrow(/No subscription credential row/);
     expect(routingCache.invalidateTenant).not.toHaveBeenCalled();
+  });
+});
+
+describe('ProviderService reconnect required (#757)', () => {
+  const alerts: Array<{ type: string; entityId?: string | null }> = [];
+  beforeEach(() => {
+    alerts.length = 0;
+    setAlertSink((input) => alerts.push(input));
+  });
+  afterEach(() => setAlertSink(null));
+
+  /** `UPDATE … RETURNING` answers as node-postgres does: [rows, count]. */
+  const withQuery = (svc: ProviderService, rows: Array<{ provider: string; label: string }>) => {
+    const query = jest.fn().mockResolvedValue([rows, rows.length]);
+    (svc as unknown as { providerRepo: { query: jest.Mock } }).providerRepo.query = query;
+    return query;
+  };
+
+  it('marks the locked row when the refresh is refused for good, then rethrows', async () => {
+    const { svc, routingCache } = makeHarness({ id: 'tp-1', api_key_encrypted: null });
+    const query = withQuery(svc, [{ provider: 'openai', label: 'Work' }]);
+    const err = new OAuthReconnectRequiredError('invalid_grant');
+
+    await expect(
+      svc.withSubscriptionCredentialLock('tenant-1', 'openai', 'Work', async () => {
+        throw err;
+      }),
+    ).rejects.toBe(err);
+
+    expect(query).toHaveBeenCalledWith(expect.stringContaining('"reconnect_required_at" IS NULL'), [
+      'tp-1',
+      'tenant-1',
+      'invalid_grant',
+    ]);
+    expect(routingCache.invalidateTenant).toHaveBeenCalledWith('tenant-1');
+    expect(alerts).toEqual([
+      expect.objectContaining({ type: 'oauth.reconnect_required', entityId: 'tp-1' }),
+    ]);
+  });
+
+  it('emits the event once: an already-marked row changes nothing', async () => {
+    const { svc, routingCache } = makeHarness({ id: 'tp-1', api_key_encrypted: null });
+    withQuery(svc, []);
+    expect(await svc.markReconnectRequired('tenant-1', 'tp-1', 'invalid_grant')).toBe(false);
+    expect(alerts).toEqual([]);
+    expect(routingCache.invalidateTenant).not.toHaveBeenCalled();
+  });
+
+  it('a transient refresh failure marks nothing', async () => {
+    const { svc } = makeHarness({ id: 'tp-1', api_key_encrypted: null });
+    const query = withQuery(svc, [{ provider: 'openai', label: 'Work' }]);
+    await expect(
+      svc.withSubscriptionCredentialLock('tenant-1', 'openai', 'Work', async () => {
+        throw new Error('Token refresh failed');
+      }),
+    ).rejects.toThrow('Token refresh failed');
+    expect(query).not.toHaveBeenCalled();
+  });
+
+  it('exposes the mark to the refresh section', async () => {
+    const { svc } = makeHarness({
+      id: 'tp-1',
+      api_key_encrypted: null,
+      reconnect_required_at: '2026-12-09T00:00:00Z',
+    });
+    const seen = await svc.withSubscriptionCredentialLock(
+      'tenant-1',
+      'openai',
+      'Work',
+      async (ops) => ops.reconnectRequired(),
+    );
+    expect(seen).toBe(true);
   });
 });

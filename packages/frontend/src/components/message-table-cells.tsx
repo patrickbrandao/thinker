@@ -7,6 +7,7 @@ import {
   formatNumber,
   formatDateTime,
   formatDuration,
+  formatTokensPerSecond,
   customProviderColor,
   usd,
 } from '../services/formatters.js';
@@ -298,6 +299,22 @@ export function DurationCell(item: MessageRow) {
   );
 }
 
+export function TtftCell(item: MessageRow) {
+  return (
+    <td className={cx('whitespace-nowrap', MONO_XS)}>
+      {item.ttft_ms != null ? formatDuration(item.ttft_ms) : DASH}
+    </td>
+  );
+}
+
+export function TokensPerSecondCell(item: MessageRow) {
+  return (
+    <td className={cx('whitespace-nowrap', MONO_XS)}>
+      {item.tokens_per_second != null ? formatTokensPerSecond(item.tokens_per_second) : DASH}
+    </td>
+  );
+}
+
 export function AgentCell(
   item: MessageRow,
   platformLookup?: (
@@ -466,6 +483,10 @@ export function renderCell(key: MessageColumnKey, item: MessageRow, ctx: CellRen
       return CacheCell(item);
     case 'duration':
       return DurationCell(item);
+    case 'ttft':
+      return TtftCell(item);
+    case 'tps':
+      return TokensPerSecondCell(item);
     case 'status':
       return StatusCell(item, ctx.agentName);
     case 'attempts':

@@ -14,6 +14,8 @@ import {
   sqlIsCompletedStatus,
   sqlIsFailedStatus,
   sqlIsSuccessStatus,
+  addLatencySelects,
+  numberOrNull,
 } from './query-helpers';
 import {
   RequestVolumeService,
@@ -43,6 +45,21 @@ export interface ReliabilityTimeseriesResponse {
   by: string;
   keys: string[];
   buckets: Array<{ bucket: string; counts: number[] }>;
+}
+
+/** Latency aggregates of a stats row (#756). */
+function latencyOf(r: {
+  avg_ttft_ms?: unknown;
+  p50_ttft_ms?: unknown;
+  avg_tokens_per_second?: unknown;
+  p50_tokens_per_second?: unknown;
+}) {
+  return {
+    avg_ttft_ms: numberOrNull(r.avg_ttft_ms),
+    p50_ttft_ms: numberOrNull(r.p50_ttft_ms),
+    avg_tokens_per_second: numberOrNull(r.avg_tokens_per_second),
+    p50_tokens_per_second: numberOrNull(r.p50_tokens_per_second),
+  };
 }
 
 const connectionScope = (id?: string): ConnectionScope | undefined =>
@@ -119,6 +136,11 @@ export class ReliabilityStatsService {
       attempts: number;
       failed: number;
       succeeded: number;
+      /** Successful attempts' latency (#756): null when none measured. */
+      avg_ttft_ms: number | null;
+      p50_ttft_ms: number | null;
+      avg_tokens_per_second: number | null;
+      p50_tokens_per_second: number | null;
     }>
   > {
     const range = params.range ?? '7d';
@@ -139,6 +161,7 @@ export class ReliabilityStatsService {
       .groupBy(providerExpr)
       .addGroupBy(authExpr)
       .addGroupBy(labelExpr);
+    addLatencySelects(qb);
     addTenantFilter(qb, params.tenantId, params.agentName);
     excludePlaygroundAgents(qb);
 
@@ -149,6 +172,10 @@ export class ReliabilityStatsService {
       attempts: string;
       failed: string;
       succeeded: string;
+      avg_ttft_ms: string | number | null;
+      p50_ttft_ms: string | number | null;
+      avg_tokens_per_second: string | number | null;
+      p50_tokens_per_second: string | number | null;
     }>();
     return rows.map((r) => ({
       provider: r.provider,
@@ -157,6 +184,7 @@ export class ReliabilityStatsService {
       attempts: Number(r.attempts),
       failed: Number(r.failed),
       succeeded: Number(r.succeeded),
+      ...latencyOf(r),
     }));
   }
 
@@ -193,6 +221,11 @@ export class ReliabilityStatsService {
       attempts: number;
       failed: number;
       succeeded: number;
+      /** Successful attempts' latency (#756): null when none measured. */
+      avg_ttft_ms: number | null;
+      p50_ttft_ms: number | null;
+      avg_tokens_per_second: number | null;
+      p50_tokens_per_second: number | null;
     }>
   > {
     const range = params.range ?? '7d';
@@ -207,6 +240,7 @@ export class ReliabilityStatsService {
       .andWhere(sqlIsCompletedStatus('at.status'))
       .andWhere('at.model IS NOT NULL')
       .groupBy('at.model');
+    addLatencySelects(qb);
     addTenantFilter(qb, params.tenantId, params.agentName);
     excludePlaygroundAgents(qb);
 
@@ -215,12 +249,17 @@ export class ReliabilityStatsService {
       attempts: string;
       failed: string;
       succeeded: string;
+      avg_ttft_ms: string | number | null;
+      p50_ttft_ms: string | number | null;
+      avg_tokens_per_second: string | number | null;
+      p50_tokens_per_second: string | number | null;
     }>();
     return rows.map((r) => ({
       model: r.model,
       attempts: Number(r.attempts),
       failed: Number(r.failed),
       succeeded: Number(r.succeeded),
+      ...latencyOf(r),
     }));
   }
 

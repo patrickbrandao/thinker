@@ -28,6 +28,7 @@
  */
 import { emitAlert } from '../../../common/services/alert-sink';
 import { Logger } from '@nestjs/common';
+import { OAuthReconnectRequiredError, isReconnectRequiredError } from './oauth-reconnect';
 
 /** Minimum shape every provider's stored OAuth blob shares. */
 export interface RefreshableBlob {
@@ -55,6 +56,11 @@ export interface CredentialLockOps<T extends RefreshableBlob> {
   readFreshRaw: () => Promise<string | null>;
   /** Persist a refreshed blob under the same lock. */
   persist: (refreshed: T) => Promise<void>;
+  /**
+   * True when the locked row is marked "reconnect required" (#757): its
+   * refresh token was refused for good, so it is never sent again.
+   */
+  reconnectRequired?: () => boolean;
 }
 
 export interface CoordinatedRefreshParams<T extends RefreshableBlob> {
@@ -105,6 +111,7 @@ export function subscriptionCredentialLock<T extends RefreshableBlob>(
     fn: (ops: {
       readFreshRaw: () => Promise<string | null>;
       writeRaw: (raw: string) => Promise<void>;
+      reconnectRequired?: () => boolean;
     }) => Promise<R>,
   ) => Promise<R>,
   tenantId: string,
@@ -117,6 +124,7 @@ export function subscriptionCredentialLock<T extends RefreshableBlob>(
       fn({
         readFreshRaw: ops.readFreshRaw,
         persist: async (refreshed) => ops.writeRaw(serialize(refreshed)),
+        reconnectRequired: ops.reconnectRequired,
       }),
     );
 }
@@ -145,7 +153,8 @@ export async function coordinateOAuthRefresh<T extends RefreshableBlob>(
   try {
     return await run;
   } catch (err) {
-    alertRefreshFailure(params.key, err);
+    // A dead login raises its own `oauth.reconnect_required` event, once.
+    if (!isReconnectRequiredError(err)) alertRefreshFailure(params.key, err);
     throw err;
   } finally {
     inFlight.delete(params.key);
@@ -174,6 +183,8 @@ async function refreshOnce<T extends RefreshableBlob>(
       params.callerBlob.e === REJECTED_TOKEN_EXPIRY && current.t === params.callerBlob.t;
     const skew = params.expirySkewMs ?? REFRESH_EXPIRY_SKEW_MS;
     if (!rejectedToken && Date.now() < current.e - skew) return current;
+    // The provider already refused this login for good: never resend it.
+    if (ops.reconnectRequired?.()) throw new OAuthReconnectRequiredError('reconnect_required');
 
     const refreshed = await params.refresh(current);
     await persistWithRetry(params, ops.persist, refreshed);

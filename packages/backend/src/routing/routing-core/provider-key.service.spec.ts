@@ -55,6 +55,29 @@ describe('ProviderKeyService — selection projections', () => {
       expect(sel?.id).toBe('up-work');
     });
 
+    // #757: a subscription signed out by its provider leaves rotation.
+    it('skips a reconnect-required key when no label pins it', async () => {
+      jest
+        .spyOn(svc, 'getProviderKeys')
+        .mockResolvedValue([
+          key({ id: 'up-dead', label: 'Default', reconnectRequired: true }),
+          key({ id: 'up-live', label: 'Work' }),
+        ]);
+      expect((await svc.selectProviderKey('u', 'openai', 'subscription'))?.id).toBe('up-live');
+      expect(await svc.getDefaultKeyLabel('u', 'openai', 'subscription')).toBe('Work');
+      // A pin still names its own connection; the hop then fails fast (M102).
+      expect((await svc.selectProviderKey('u', 'openai', 'subscription', 'default'))?.id).toBe(
+        'up-dead',
+      );
+    });
+
+    it('keeps the only key even when it needs reconnecting', async () => {
+      jest
+        .spyOn(svc, 'getProviderKeys')
+        .mockResolvedValue([key({ id: 'up-dead', reconnectRequired: true })]);
+      expect((await svc.selectProviderKey('u', 'openai', 'subscription'))?.id).toBe('up-dead');
+    });
+
     it('falls back to the first key when the label does not match', async () => {
       jest
         .spyOn(svc, 'getProviderKeys')

@@ -35,6 +35,10 @@ export interface MessageRow {
   cache_read_tokens?: number | null;
   cache_creation_tokens?: number | null;
   duration_ms?: number | null;
+  /** Time to first token of the attempt that answered (#756). */
+  ttft_ms?: number | null;
+  /** Its output tokens per second after the first token. */
+  tokens_per_second?: number | null;
   feedback_rating?: string | null;
   attempt_count?: number;
   /** Attempts served by a fallback route. */
@@ -56,6 +60,8 @@ export type MessageColumnKey =
   | 'model'
   | 'cache'
   | 'duration'
+  | 'ttft'
+  | 'tps'
   | 'status'
   | 'attempts'
   | 'agent'
@@ -87,4 +93,6 @@ export const DETAILED_COLUMNS: MessageColumnKey[] = [
   'output',
   'cache',
   'duration',
+  'ttft',
+  'tps',
 ];

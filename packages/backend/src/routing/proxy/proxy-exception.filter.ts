@@ -1,8 +1,19 @@
-import { ExceptionFilter, Catch, ArgumentsHost, HttpException, Injectable } from '@nestjs/common';
+import {
+  ExceptionFilter,
+  Catch,
+  ArgumentsHost,
+  HttpException,
+  Injectable,
+  Optional,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Request, Response as ExpressResponse } from 'express';
 import { formatThinkerError, ThinkerErrorCode } from '../../common/errors/error-codes';
-import { THINKER_CODE_TO_REASON } from '../../common/errors/thinker-error';
+import {
+  THINKER_CODE_TO_REASON,
+  UNRECORDABLE_THINKER_CODES,
+} from '../../common/errors/thinker-error';
+import { InvalidKeyLogService } from '../../instance-settings/invalid-key-log.service';
 import type { RequestWithThinkerErrorContext } from '../../otlp/interfaces/ingestion-context.interface';
 import {
   CONFLICTING_API_KEY_HEADERS,
@@ -27,6 +38,12 @@ const AUTH_ERROR_CODES: Record<string, ThinkerErrorCode> = {
 
 /** Auth rejections that still resolved the harness, so they become message rows. */
 const RECORDED_AUTH_CODES = new Set<ThinkerErrorCode>(['M004', 'M007', 'M008']);
+
+/**
+ * Auth rejections with no harness behind them: they never become message rows
+ * and go to the instance's invalid-key log instead (#769).
+ */
+const INVALID_KEY_LOG_CODES = new Set<ThinkerErrorCode>(UNRECORDABLE_THINKER_CODES);
 
 /** Status codes that should pass through as normal HTTP errors. */
 const PASSTHROUGH_STATUSES = new Set([429]);
@@ -60,6 +77,7 @@ export class ProxyExceptionFilter implements ExceptionFilter {
   constructor(
     private readonly config: ConfigService,
     private readonly recorder: ProxyMessageRecorder,
+    @Optional() private readonly invalidKeyLog?: InvalidKeyLogService,
   ) {}
 
   /**
@@ -130,6 +148,8 @@ export class ProxyExceptionFilter implements ExceptionFilter {
       const realStatus = status === 400 ? 400 : status === 403 ? 403 : 401;
       if (RECORDED_AUTH_CODES.has(errorCode)) {
         this.recordAuthRejection(req, content, errorCode as 'M004' | 'M007' | 'M008', realStatus);
+      } else if (INVALID_KEY_LOG_CODES.has(errorCode)) {
+        this.invalidKeyLog?.noteRequest(req, errorCode);
       }
       if (isChatClient) {
         sendFriendlyResponse(res, content, isStream);

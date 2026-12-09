@@ -38,6 +38,8 @@ describe('CostByModelTable', () => {
       'Cost',
       'Total attempts',
       'Success rate',
+      'TTFT p50',
+      'Tok/s p50',
     ]);
     const cells = Array.from(container.querySelectorAll('tbody td')).map((c) =>
       c.textContent?.trim(),

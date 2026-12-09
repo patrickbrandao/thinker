@@ -15,6 +15,7 @@ import { PROVIDERS } from '../services/providers.js';
 import { attemptSuccessRate, type ModelReliabilityRow } from '../services/api/analytics.js';
 import { formatRate } from '../services/overview-format.js';
 import { intlLocale, t } from '../i18n/index.js';
+import { LatencyStatCells } from './LatencyStatCells.js';
 
 interface CostByModelRow {
   model: string;
@@ -117,6 +118,18 @@ export default function CostByModelTable({ rows, reliability }: CostByModelTable
                       <InfoTooltip text={t('overview.tips.modelSuccessRate')} />
                     </span>
                   </th>
+                  <th className="num">
+                    <span className="inline-flex items-center gap-1">
+                      {t('overview.latency.ttft')}
+                      <InfoTooltip text={t('overview.latency.ttftTip')} />
+                    </span>
+                  </th>
+                  <th className="num">
+                    <span className="inline-flex items-center gap-1">
+                      {t('overview.latency.tps')}
+                      <InfoTooltip text={t('overview.latency.tpsTip')} />
+                    </span>
+                  </th>
                 </>
               ) : null}
             </tr>
@@ -166,6 +179,7 @@ export default function CostByModelTable({ rows, reliability }: CostByModelTable
                     <>
                       <td>{rel ? formatNumber(rel.attempts) : '—'}</td>
                       <td>{rate == null ? '—' : formatRate(rate)}</td>
+                      <LatencyStatCells stats={rel} />
                     </>
                   ) : null}
                 </tr>

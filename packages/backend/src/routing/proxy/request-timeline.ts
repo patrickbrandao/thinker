@@ -15,6 +15,7 @@ export type RequestTimelineEventType =
   | 'provider_error'
   | 'first_chunk'
   | 'last_chunk'
+  | 'loop_cut'
   | 'response_started'
   | 'response_completed';
 
@@ -29,6 +30,9 @@ export interface RequestTimelineEvent {
   bytes?: number;
   /** `limit_restricted`: models a cost limit dropped from the chain (#761). */
   models?: string[];
+  /** `loop_cut`: length of the repeated passage and how many times it repeated (#766). */
+  period?: number;
+  repeats?: number;
 }
 
 export interface RequestTimeline {
@@ -42,9 +46,40 @@ export interface AttemptTiming {
   responseAtMs?: number;
   status?: number;
   firstChunkAtMs?: number;
+  /**
+   * First SSE data event of a streamed answer (#756): keep-alive comments
+   * (`: OPENROUTER PROCESSING`) do not count. Unset for a JSON answer.
+   */
+  firstContentAtMs?: number;
   lastChunkAtMs?: number;
   chunks: number;
   bytes: number;
+  /** The loop guard ended the stream here (#766). */
+  loopCut?: { atMs: number; period: number; repeats: number };
+}
+
+/** A line that opens an SSE event with data (`data:` or `event:`). */
+const SSE_EVENT_LINE = /(?:^|[\r\n])(?:data|event):/;
+/** Past this many bytes without an SSE event line the body is not a stream. */
+const FIRST_CONTENT_SCAN_BYTES = 65_536;
+
+/**
+ * Time to first token of one attempt (#756): from the provider request
+ * leaving Thinker to its first SSE data event. Null for a JSON answer.
+ */
+export function attemptTtftMs(attempt: ProviderAttemptRef): number | null {
+  const timing = attempt.timing;
+  if (timing?.firstContentAtMs == null) return null;
+  return Math.max(0, timing.firstContentAtMs - (timing.sentAtMs ?? attempt.startedAtMs));
+}
+
+/**
+ * Wall-clock duration of one attempt: until its body ended when it was read
+ * (a stream lasts until its last chunk), else until the attempt completed.
+ */
+export function attemptDurationMs(attempt: ProviderAttemptRef): number {
+  const end = Math.max(attempt.completedAtMs ?? 0, attempt.timing?.lastChunkAtMs ?? 0);
+  return Math.max(0, (end || Date.now()) - attempt.startedAtMs);
 }
 
 /** Marks the moment the provider request leaves (right before fetch). */
@@ -68,11 +103,24 @@ export function timeProviderResponse(
   timing.responseAtMs = Date.now();
   timing.status = response.status;
   if (!response.body) return response;
+  // Only the head of the body is decoded, until its first SSE event line.
+  let scanned = 0;
+  let scanning = true;
+  const decoder = new TextDecoder();
   const body = response.body.pipeThrough(
     new TransformStream<Uint8Array, Uint8Array>({
       transform(chunk, controller) {
         const now = Date.now();
         timing.firstChunkAtMs ??= now;
+        if (scanning) {
+          scanned += chunk.byteLength;
+          if (SSE_EVENT_LINE.test(decoder.decode(chunk, { stream: true }))) {
+            timing.firstContentAtMs = now;
+            scanning = false;
+          } else if (scanned >= FIRST_CONTENT_SCAN_BYTES) {
+            scanning = false;
+          }
+        }
         timing.lastChunkAtMs = now;
         timing.chunks += 1;
         timing.bytes += chunk.byteLength;
@@ -135,6 +183,15 @@ export function buildRequestTimeline(input: TimelineInput): RequestTimeline {
     }
     if (timing?.firstChunkAtMs != null) {
       events.push({ type: 'first_chunk', at: timing.firstChunkAtMs, ...who });
+    }
+    if (timing?.loopCut) {
+      events.push({
+        type: 'loop_cut',
+        at: timing.loopCut.atMs,
+        ...who,
+        period: timing.loopCut.period,
+        repeats: timing.loopCut.repeats,
+      });
     }
     if (timing?.lastChunkAtMs != null) {
       events.push({

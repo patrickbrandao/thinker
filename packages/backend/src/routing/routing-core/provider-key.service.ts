@@ -45,6 +45,14 @@ function forLog(label: string): string {
     : cleaned;
 }
 
+/**
+ * The unpinned key: the first by priority that is not waiting for a new login
+ * (#757), else the first one, whose hop then fails fast to the fallback.
+ */
+function defaultKey(keys: CachedProviderKey[]): CachedProviderKey {
+  return keys.find((k) => !k.reconnectRequired) ?? keys[0];
+}
+
 @Injectable()
 export class ProviderKeyService {
   private readonly logger = new Logger(ProviderKeyService.name);
@@ -105,7 +113,7 @@ export class ProviderKeyService {
     agentId?: string,
   ): Promise<string | undefined> {
     const keys = await this.getProviderKeys(tenantId, provider, authType, agentId);
-    return keys[0]?.label;
+    return keys.length > 0 ? defaultKey(keys).label : undefined;
   }
 
   /**
@@ -147,11 +155,11 @@ export class ProviderKeyService {
         }
         this.logger.warn(
           `Key label "${forLog(label)}" matches no ${provider} connection for tenant=${tenantId} ` +
-            `authType=${authType ?? 'any'} — falling back to "${forLog(keys[0].label)}"`,
+            `authType=${authType ?? 'any'} — falling back to "${forLog(defaultKey(keys).label)}"`,
         );
       }
     }
-    return keys[0];
+    return defaultKey(keys);
   }
 
   /**
@@ -224,7 +232,10 @@ export class ProviderKeyService {
     const localMatch = matches.find((r) => r.auth_type === 'local');
     if (localMatch) return 'local';
     // Prefer subscription if both exist and the subscription record has a usable key
-    const subMatch = matches.find((r) => r.auth_type === 'subscription' && r.api_key_encrypted);
+    // ...unless it is waiting for a new login (#757).
+    const subMatch = matches.find(
+      (r) => r.auth_type === 'subscription' && r.api_key_encrypted && !r.reconnect_required_at,
+    );
     if (subMatch) return 'subscription';
     // Fallback: prefer records that have a decryptable key (avoids returning
     // 'subscription' for a keyless record when an api_key record has a real key)
@@ -331,6 +342,8 @@ export class ProviderKeyService {
             region: record.region,
             streamWarmupMs: record.stream_warmup_ms,
             streamIdleTimeoutMs: record.stream_idle_timeout_ms,
+            upstreamRetryMode: record.upstream_retry_mode ?? null,
+            streamLoopGuard: record.stream_loop_guard === true,
           },
         ];
       }
@@ -348,6 +361,8 @@ export class ProviderKeyService {
             urlOverrides: record.url_overrides ?? null,
             streamWarmupMs: record.stream_warmup_ms,
             streamIdleTimeoutMs: record.stream_idle_timeout_ms,
+            upstreamRetryMode: record.upstream_retry_mode ?? null,
+            streamLoopGuard: record.stream_loop_guard === true,
           },
         ];
       }
@@ -366,6 +381,9 @@ export class ProviderKeyService {
           urlOverrides: record.url_overrides ?? null,
           streamWarmupMs: record.stream_warmup_ms,
           streamIdleTimeoutMs: record.stream_idle_timeout_ms,
+          ...(record.reconnect_required_at ? { reconnectRequired: true } : {}),
+          upstreamRetryMode: record.upstream_retry_mode ?? null,
+          streamLoopGuard: record.stream_loop_guard === true,
         },
       ];
     } catch {

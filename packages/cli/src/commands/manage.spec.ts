@@ -231,4 +231,14 @@ describe('connection set', () => {
     expect(JSON.parse(calls[0].body!)).toEqual({ base_url: null });
     expect(JSON.parse(calls[1].body!)).toEqual({ stream_idle_timeout_ms: 90000 });
   });
+
+  it('turns the loop guard on or off (#766)', async () => {
+    const { io, calls } = setup([{ status: 200, body: { id: 'c1', stream_loop_guard: true } }]);
+    await connection.set(io, ['c1', '--loop-guard', 'on']);
+    expect(calls.map((c) => `${c.method} ${c.url}`)).toEqual([
+      `PATCH ${HOST}/api/v1/providers/connections/c1/stream-loop-guard`,
+    ]);
+    expect(JSON.parse(calls[0].body!)).toEqual({ stream_loop_guard: true });
+    await expect(connection.set(io, ['c1', '--loop-guard', 'yes'])).rejects.toThrow('on');
+  });
 });

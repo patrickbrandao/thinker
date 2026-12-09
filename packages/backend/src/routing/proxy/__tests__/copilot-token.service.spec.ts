@@ -1,4 +1,5 @@
 import { CopilotTokenService } from '../copilot-token.service';
+import { OAuthReconnectRequiredError } from '../../oauth/core/oauth-reconnect';
 
 describe('CopilotTokenService', () => {
   let service: CopilotTokenService;
@@ -79,13 +80,33 @@ describe('CopilotTokenService', () => {
   it('throws on non-ok response', async () => {
     mockFetch.mockResolvedValueOnce({
       ok: false,
-      status: 401,
-      text: async () => 'Unauthorized',
+      status: 503,
+      text: async () => 'Unavailable',
     });
 
     await expect(service.getCopilotToken('ghu_bad')).rejects.toThrow(
-      'Copilot token exchange failed: 401',
+      'Copilot token exchange failed: 503',
     );
+  });
+
+  // #757: a 401 on the exchange is a revoked GitHub login.
+  it('a 401 needs a reconnect', async () => {
+    mockFetch.mockResolvedValueOnce({
+      ok: false,
+      status: 401,
+      text: async () => '{"message":"Bad credentials"}',
+    });
+
+    await expect(service.getCopilotToken('ghu_bad')).rejects.toBeInstanceOf(
+      OAuthReconnectRequiredError,
+    );
+  });
+
+  it.each([[403], [429], [500]])('a %i is not a dead login', async (status) => {
+    mockFetch.mockResolvedValueOnce({ ok: false, status, text: async () => 'nope' });
+    const err = await service.getCopilotToken('ghu_x').catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(Error);
+    expect(err).not.toBeInstanceOf(OAuthReconnectRequiredError);
   });
 
   it('handles res.text() failure gracefully on non-ok response', async () => {
