@@ -66,6 +66,46 @@ function toChatContent(content: unknown, role: string): unknown {
   return converted;
 }
 
+/**
+ * A tool output given as content parts (#762). Chat Completions tool messages
+ * carry text only, so images leave a placeholder here and travel in a user
+ * message after the tool results (`toolOutputImages`); stringifying them would
+ * hand the model raw base64 as text.
+ */
+function toolOutputText(output: unknown[]): string {
+  return output
+    .filter(isRecord)
+    .map((part) => {
+      if (typeof part.text === 'string') return part.text;
+      if (part.type === 'input_image') return '[image attached below]';
+      if (part.type === 'input_file') {
+        return `[file attached below${typeof part.filename === 'string' ? `: ${part.filename}` : ''}]`;
+      }
+      return JSON.stringify(part);
+    })
+    .join('\n');
+}
+
+function toolOutputImages(item: JsonRecord): JsonRecord[] {
+  if (item.type !== 'function_call_output' && item.type !== 'custom_tool_call_output') return [];
+  if (!Array.isArray(item.output)) return [];
+  const parts: JsonRecord[] = [];
+  for (const part of item.output.filter(isRecord)) {
+    if (part.type === 'input_image' && typeof part.image_url === 'string') {
+      parts.push({ type: 'image_url', image_url: { url: part.image_url } });
+    } else if (part.type === 'input_file' && typeof part.file_data === 'string') {
+      parts.push({
+        type: 'file',
+        file: {
+          file_data: part.file_data,
+          ...(typeof part.filename === 'string' ? { filename: part.filename } : {}),
+        },
+      });
+    }
+  }
+  return parts;
+}
+
 function responseInputItemToMessage(item: JsonRecord, names: ResponsesToolNames): OpenAIMessage[] {
   if (item.type === 'function_call') {
     return [
@@ -115,7 +155,9 @@ function responseInputItemToMessage(item: JsonRecord, names: ResponsesToolNames)
             ? ''
             : typeof item.output === 'string'
               ? item.output
-              : JSON.stringify(item.output),
+              : Array.isArray(item.output)
+                ? toolOutputText(item.output)
+                : JSON.stringify(item.output),
       },
     ];
   }
@@ -149,13 +191,22 @@ export function toChatCompletionsRequest(body: JsonRecord): JsonRecord {
   if (typeof input === 'string') {
     messages.push({ role: 'user', content: input });
   } else if (Array.isArray(input)) {
+    // Media from tool outputs waits until the run of tool results ends.
+    let pendingMedia: JsonRecord[] = [];
+    const flushMedia = () => {
+      if (pendingMedia.length === 0) return;
+      messages.push({ role: 'user', content: pendingMedia });
+      pendingMedia = [];
+    };
     for (const item of input) {
       if (typeof item === 'string') {
+        flushMedia();
         messages.push({ role: 'user', content: item });
       } else if (isRecord(item)) {
         const converted = responseInputItemToMessage(item, names);
         const previous = messages[messages.length - 1];
         const next = converted[0];
+        if (next && next.role !== 'tool') flushMedia();
         // Parallel Responses calls are separate items, but Chat Completions
         // requires one assistant turn followed by all matching tool results.
         if (previous?.tool_calls && next?.tool_calls) {
@@ -163,8 +214,10 @@ export function toChatCompletionsRequest(body: JsonRecord): JsonRecord {
         } else {
           messages.push(...converted);
         }
+        pendingMedia.push(...toolOutputImages(item));
       }
     }
+    flushMedia();
   }
 
   const chatBody: JsonRecord = { messages };

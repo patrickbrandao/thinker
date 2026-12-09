@@ -134,5 +134,7 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=45s --retries=3 \
   CMD ["node", "-e", "const p=process.env.PORT||'2099';fetch(`http://127.0.0.1:${p}/api/v1/health`).then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
 
 # The distroless image's ENTRYPOINT is already ["/nodejs/bin/node"],
-# so CMD only needs the script path.
-CMD ["packages/backend/dist/main.js"]
+# so CMD only needs the flags and the script path. Providers behind CDNs can
+# answer with response headers (cookies, CSP) past Node's 16 KB default, which
+# undici and fetch reject with UND_ERR_HEADERS_OVERFLOW (#770).
+CMD ["--max-http-header-size=65536", "packages/backend/dist/main.js"]
