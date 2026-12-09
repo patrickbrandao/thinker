@@ -242,7 +242,7 @@ const ProviderKeyForm = (props: ProviderKeyFormProps) => {
     return (
       <div className="mb-4">
         <label className="label provider-detail__label" htmlFor={id}>
-          {t('providerSetup.shared.region')}
+          {endpointRegions[0]?.groupLabel ?? t('providerSetup.shared.region')}
         </label>
         <select
           id={id}
@@ -260,7 +260,7 @@ const ProviderKeyForm = (props: ProviderKeyFormProps) => {
         {baseUrlPlaceholder ? (
           <>
             <label className="label provider-detail__label mt-2" htmlFor={`${id}-base-url`}>
-              {t('providerSetup.shared.baseUrl')}
+              {selectedEndpointRegionOption?.fieldLabel ?? t('providerSetup.shared.baseUrl')}
             </label>
             <input
               id={`${id}-base-url`}
@@ -268,7 +268,7 @@ const ProviderKeyForm = (props: ProviderKeyFormProps) => {
               aria-invalid={
                 props.validationError === t('providerSetup.shared.baseUrlRequired') || undefined
               }
-              type="url"
+              type={selectedEndpointRegionOption?.fieldLabel ? 'text' : 'url'}
               autoComplete="off"
               placeholder={baseUrlPlaceholder}
               value={customEndpointUrl}
@@ -800,7 +800,7 @@ export function AddAnotherKeyAction(props: AddAnotherKeyActionProps) {
       {props.endpointRegions?.length && !props.lockEndpointRegion ? (
         <>
           <label className="label mt-2" htmlFor="add-key-endpoint">
-            {t('providerSetup.shared.region')}
+            {props.endpointRegions[0]?.groupLabel ?? t('providerSetup.shared.region')}
           </label>
           <select
             id="add-key-endpoint"
@@ -818,12 +818,12 @@ export function AddAnotherKeyAction(props: AddAnotherKeyActionProps) {
           {baseUrlPlaceholder ? (
             <>
               <label className="label mt-2" htmlFor="add-key-base-url">
-                {t('providerSetup.shared.baseUrl')}
+                {selectedEndpointRegionOption?.fieldLabel ?? t('providerSetup.shared.baseUrl')}
               </label>
               <input
                 id="add-key-base-url"
                 className="field"
-                type="url"
+                type={selectedEndpointRegionOption?.fieldLabel ? 'text' : 'url'}
                 autoComplete="off"
                 placeholder={baseUrlPlaceholder}
                 value={customEndpointUrl}

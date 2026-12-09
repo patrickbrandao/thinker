@@ -11,6 +11,10 @@ export interface SubscriptionEndpointRegion {
   value: string;
   label: string;
   baseUrlPlaceholder?: string;
+  /** Label of the selector, read from the first option (default: "Region"). */
+  groupLabel?: string;
+  /** Label of the free-form input of this option (default: "Base URL"). */
+  fieldLabel?: string;
 }
 
 export interface ProviderDef {
@@ -143,6 +147,7 @@ function region(
   value: string,
   label: () => string,
   baseUrlPlaceholder?: string,
+  labels?: { group?: () => string; field?: () => string },
 ): SubscriptionEndpointRegion {
   return {
     value,
@@ -150,6 +155,16 @@ function region(
       return label();
     },
     ...(baseUrlPlaceholder && { baseUrlPlaceholder }),
+    ...(labels?.group && {
+      get groupLabel() {
+        return labels.group!();
+      },
+    }),
+    ...(labels?.field && {
+      get fieldLabel() {
+        return labels.field!();
+      },
+    }),
   };
 }
 
@@ -201,6 +216,16 @@ const PROVIDER_UI: Record<string, ProviderUIOverlay> = {
   anthropic: {
     initial: 'A',
     subtitle: 'Claude Opus 5, Sonnet 5, Fable 5, Haiku 4.5',
+    // An organization-scoped key names its workspace on every call; the id is
+    // stored in the region (api-anthropic G7).
+    apiKeyEndpointRegions: [
+      region('default', regionLabel('anthropicWorkspaceKey'), undefined, {
+        group: regionLabel('anthropicKeyScope'),
+      }),
+      region('workspace', regionLabel('anthropicOrganizationKey'), 'wrkspc_...', {
+        field: regionLabel('anthropicWorkspaceId'),
+      }),
+    ],
     supportsSubscription: true,
     get subscriptionLabel() {
       return t('providerSetup.catalog.claudeSubscription');

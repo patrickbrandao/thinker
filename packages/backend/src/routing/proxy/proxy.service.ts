@@ -1036,7 +1036,12 @@ export class ProxyService {
     agentId: string,
     tenantId: string,
     provider: string,
-  ): Promise<{ apiKey: string; authType: AuthType; egressScope?: OutboundScope } | null> {
+  ): Promise<{
+    apiKey: string;
+    authType: AuthType;
+    providerRegion?: string | null;
+    egressScope?: OutboundScope;
+  } | null> {
     for (const authType of ['api_key', 'subscription'] as AuthType[]) {
       const credentials = await this.resolveCredentials(agentId, tenantId, {
         provider,
@@ -1048,6 +1053,7 @@ export class ProxyService {
         return {
           apiKey: credentials.apiKey,
           authType,
+          providerRegion: credentials.providerRegion ?? null,
           ...(credentials.egressScope ? { egressScope: credentials.egressScope } : {}),
         };
       }

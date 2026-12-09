@@ -110,6 +110,7 @@ import {
 import { listedCatalogModels } from '../virtual-models/model-list';
 import { LiveSessionHubService } from '../../live-session/live-session-hub.service';
 import { DecisionProxyService } from '../decisions/decision-proxy.service';
+import { anthropicWorkspaceHeaders } from '../anthropic-workspace';
 
 const MAX_SEEN_TENANTS = 10_000;
 const SEEN_TENANT_TTL_MS = 24 * 60 * 60 * 1000;
@@ -542,7 +543,14 @@ export class ProxyController {
       const upstream = await runWithOutboundScope(credentials.egressScope, () =>
         outboundFetch(url, {
           method: 'POST',
-          headers: target.endpoint.buildHeaders(credentials.apiKey, credentials.authType),
+          headers: {
+            ...target.endpoint.buildHeaders(credentials.apiKey, credentials.authType),
+            ...anthropicWorkspaceHeaders(
+              target.provider,
+              credentials.authType,
+              credentials.providerRegion,
+            ),
+          },
           body: JSON.stringify(upstreamBody),
           signal: abort.signal,
         }),
@@ -614,6 +622,11 @@ export class ProxyController {
     const body = buildBody(target);
     const headers: Record<string, string> = {
       ...target.endpoint.buildHeaders(credentials.apiKey, credentials.authType),
+      ...anthropicWorkspaceHeaders(
+        target.provider,
+        credentials.authType,
+        credentials.providerRegion,
+      ),
     };
     // fetch sets the multipart boundary itself.
     if (typeof body !== 'string') {

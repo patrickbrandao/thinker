@@ -28,6 +28,7 @@ import {
   isQwenResolvedEndpoint,
   normalizeQwenCompatibleBaseUrl,
 } from '../routing/qwen-region';
+import { anthropicWorkspaceHeaders } from '../routing/anthropic-workspace';
 import {
   getBedrockControlPlaneBaseUrl,
   getBedrockMantleBaseUrl,
@@ -1932,7 +1933,12 @@ export class ProviderModelFetcherService {
       modelsUrl?.url ??
       regionalModelsUrl(configKey, apiKey, endpointOverride, (m) => this.logger.warn(m))!;
 
-    const headers = config.buildHeaders(apiKey, authType);
+    const headers = {
+      ...config.buildHeaders(apiKey, authType),
+      ...(configKey === 'anthropic'
+        ? anthropicWorkspaceHeaders('anthropic', authType, options?.region)
+        : undefined),
+    };
 
     if (configKey === 'bedrock') {
       // Mantle lists no CRIS profiles, so they come from the control plane of

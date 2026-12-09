@@ -39,6 +39,7 @@ import { IngestEventBusService } from '../common/services/ingest-event-bus.servi
 import { TenantContext } from '../common/decorators/tenant-context.decorator';
 import { initSseHeaders } from '../routing/proxy/stream-writer';
 import { buildProviderExtraHeaders } from '../routing/proxy/provider-hooks';
+import { anthropicWorkspaceHeaders } from '../routing/anthropic-workspace';
 import { whitelistResponseHeaders } from './playground-response-headers';
 import { sanitizeRequestHeaders } from './request-header-sanitizer';
 import { PlaygroundHistoryService } from './playground-history.service';
@@ -209,7 +210,14 @@ export class PlaygroundService {
     const extraHeaders = mergePlaygroundHeaders(
       // Headers the provider requires (e.g. x-opencode-session for OpenCode
       // Go/Zen), keyed per agent like the proxy does when no session key exists.
-      buildProviderExtraHeaders(dto.provider, undefined, `${agent.tenant_id}\u0000${agent.id}`),
+      {
+        ...buildProviderExtraHeaders(
+          dto.provider,
+          undefined,
+          `${agent.tenant_id}\u0000${agent.id}`,
+        ),
+        ...anthropicWorkspaceHeaders(dto.provider, authType, providerRegion),
+      },
       sanitizeRequestHeaders(dto.requestHeaders),
     );
     const abort = new AbortController();
