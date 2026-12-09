@@ -26,3 +26,4 @@ Observações:
 |---|---|---|---|
 | [`recursos.md`](recursos.md) | Ranking dos recursos do gateway Portkey que o Thinker não tem, por valor/esforço, com encaixe nos ADRs e onde ficariam no Thinker. | `669825cb` | 2026-11-28 |
 | [`parametros-e-modelos.md`](parametros-e-modelos.md) | Listagem `/v1/models` e seus metadados, `override_params` (e a ausência de `default_params`/`drop_params`), precedência, tradução de `reasoning_effort`/`thinking` entre provedores, descarte de parâmetros não suportados, comparado ao encaixe por rota da v0.47.0 do Thinker. | `669825cb` | 2026-11-28 |
+| [`comunidade.md`](comunidade.md) | Discussions, PRs e issues do repositório (corte de 90 dias), com propostas P1 a P9 em `pendente`, catálogo da rodada e pistas para outros agentes. O repositório está praticamente parado: nenhuma PR mergeada desde 2026-05. | `669825cb` | 2026-12-09 |

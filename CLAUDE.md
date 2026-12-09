@@ -46,6 +46,14 @@ Thinker follows rules it doesn't own: API providers, subscription backends, loca
 - If the dossier is a skeleton (`revisado_em: null`), older than 30 days, or doesn't answer what the change needs, run that entity's researcher first (several in parallel when the change spans entities), then implement.
 - Researchers never commit. Review their dossier diffs and ship them, alone (`docs(externos): ...`) or with the change that used them. Their gap issues carry the label `externo`.
 
+## Gateway community reports
+
+The gateway experts (`litellm-expert`, `omniroute-expert`, `portkey-expert`, `bifrost-expert`) also catalog their project's Discussions, pull requests and issues into `docs/referencia/<name>/comunidade.md`, as `P<n>` proposals (procedure in [`.claude/community-research.md`](.claude/community-research.md)). These findings are **reports, never features**: nothing in them is built, and no issue is opened, until the maintainer decides.
+
+- Whenever a run adds or reopens proposals, **interview the maintainer** about every proposal with status `pendente` or `reaberta para análise`, across all four reports. This is the one exception to "interview once": the interview is the point of these reports.
+- For each proposal give your **recommendation** and an **impact analysis** (value, effort, areas touched, risks such as migrations, the proxy hot path, auth or an ADR conflict), checked against the current code rather than copied from the report. Batch the questions (up to four per round, as many rounds as needed), most valuable first.
+- Record each answer in the proposal's `Status` (`aceita (<date>, issue #n)`, `recusada (<date>, reason)`, `adiada (<date>, reason)`) and ship the reports. Only an accepted proposal becomes an issue or a change, as ordinary work.
+
 ## Ground rules
 
 - **Language:** code, identifiers, comments and commits in English. Documentation under `docs/` and release notes in Portuguese (PT-BR). The dashboard UI stays in English.

@@ -25,3 +25,4 @@ Observações:
 |---|---|
 | [`armazenamento-requisicoes.md`](armazenamento-requisicoes.md) | Onde, por quanto tempo e o que o OmniRoute grava de cada requisição (SQLite, artefatos JSON, retenção, mascaramento, caminho de escrita) e a comparação com o armazenamento de logs do Thinker. |
 | [`recursos.md`](recursos.md) | Ranking (valor/esforço) dos recursos novos do OmniRoute que o Thinker não tem, revisão de 2026-12-09. |
+| [`comunidade.md`](comunidade.md) | Pesquisa da comunidade (Discussions, PRs e issues) com propostas P1 a P16 em status `pendente`, catálogo da rodada e pistas para outros agentes. Primeira rodada em 2026-12-09, corte de 90 dias. |
