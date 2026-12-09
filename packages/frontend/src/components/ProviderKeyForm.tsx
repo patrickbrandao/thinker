@@ -12,6 +12,7 @@ import {
   renameProviderKey,
   reorderProviderKeys,
   revokeOpenaiOAuth,
+  setConnectionAdminKey,
   type AuthType,
   type RoutingProvider,
 } from '../services/api.js';
@@ -23,6 +24,58 @@ import { suggestNextProviderKeyLabel } from '../services/provider-key-labels.js'
 import { toast } from '../services/toast-store.js';
 import { t } from '../i18n/index.js';
 import { Button, WindowFooter, cx } from './ui.js';
+
+/** Connections that take an optional admin key (OpenAI by API key, #767). */
+function supportsAdminKey(provId: string, authType: AuthType): boolean {
+  return provId === 'openai' && authType === 'api_key';
+}
+
+/** An OpenAI admin key starts with `sk-admin-`; empty means none. */
+function adminKeyInvalid(adminKey: string): boolean {
+  return !!adminKey && !adminKey.startsWith('sk-admin-');
+}
+
+/**
+ * Store the admin key on the connection just created. The connection stays
+ * even when this fails: the key can be added later under Manage → Credential.
+ */
+async function saveAdminKeyAfterConnect(connectionId: string, adminKey: string): Promise<void> {
+  if (!adminKey) return;
+  try {
+    await setConnectionAdminKey(connectionId, adminKey);
+  } catch {
+    // error toast from fetchMutate
+  }
+}
+
+/** Optional admin key field shown when creating a connection that takes one. */
+function AdminKeyField(props: {
+  id: string;
+  value: string;
+  onChange: (value: string) => void;
+  disabled?: boolean;
+}) {
+  return (
+    <>
+      <label className="label mt-3" htmlFor={props.id}>
+        {t('providers.detail.adminKey')}
+      </label>
+      <input
+        id={props.id}
+        className="field provider-detail__input--masked font-mono"
+        type="text"
+        autoComplete="off"
+        placeholder={t('providers.detail.newAdminKeyPlaceholder')}
+        aria-label={t('providers.detail.adminKey')}
+        aria-invalid={adminKeyInvalid(props.value.trim()) || undefined}
+        value={props.value}
+        disabled={props.disabled}
+        onChange={(e) => props.onChange(e.currentTarget.value)}
+      />
+      <p className="hint">{t('providers.detail.adminKeyHint')}</p>
+    </>
+  );
+}
 
 export const MAX_KEYS_PER_PROVIDER = SHARED_MAX_KEYS_PER_PROVIDER;
 const MAX_LABEL_LENGTH = 50;
@@ -107,6 +160,8 @@ function TrashIcon() {
 
 const ProviderKeyForm = (props: ProviderKeyFormProps) => {
   const { provDef, provId, isSubMode, connected, selectedAuthType } = props;
+  const adminKeySupported = supportsAdminKey(provId, selectedAuthType);
+  const [adminKeyInput, setAdminKeyInput] = useState('');
   const wizard = useProviderWizard();
   const urlsScope = useUrlsScope();
   const isPopupOAuth = provDef.subscriptionAuthMode === 'popup_oauth';
@@ -300,12 +355,17 @@ const ProviderKeyForm = (props: ProviderKeyFormProps) => {
       props.setValidationError(result.error!);
       return;
     }
+    const adminKey = adminKeySupported ? adminKeyInput.replace(/\s/g, '') : '';
+    if (adminKeyInvalid(adminKey)) {
+      props.setValidationError(t('providers.detail.adminKeyHint'));
+      return;
+    }
     const urlOverrides = collectUrlOverrides(urlsScope);
     if (urlOverrides === null) return;
 
     props.setBusy(true);
     try {
-      await connectProvider(props.agentName, {
+      const created = await connectProvider(props.agentName, {
         provider: provId,
         apiKey: props.keyInput.replace(/\s/g, ''),
         authType: selectedAuthType,
@@ -313,6 +373,8 @@ const ProviderKeyForm = (props: ProviderKeyFormProps) => {
         ...(label && { label }),
         ...(urlOverrides && { urlOverrides }),
       });
+      if (created?.id) await saveAdminKeyAfterConnect(created.id, adminKey);
+      setAdminKeyInput('');
       toast.success(t('providerSetup.shared.connected', { name: provDef.name }));
       props.onBack();
       props.onUpdate();
@@ -388,17 +450,27 @@ const ProviderKeyForm = (props: ProviderKeyFormProps) => {
   // validate paste tokens with a different prefix/format than their api_key
   // counterparts. Branch the validator so the chain-add flow doesn't reject
   // a valid setup token using the api-key rules.
-  const handleAddKey = async (label: string, apiKey: string, region?: string) => {
+  const handleAddKey = async (
+    label: string,
+    apiKey: string,
+    region?: string,
+    adminKeyRaw?: string,
+  ) => {
     const result = validateKey(apiKey);
     if (!result.valid) {
       toast.error(result.error!);
+      return false;
+    }
+    const adminKey = adminKeySupported ? (adminKeyRaw ?? '').replace(/\s/g, '') : '';
+    if (adminKeyInvalid(adminKey)) {
+      toast.error(t('providers.detail.adminKeyHint'));
       return false;
     }
     const urlOverrides = collectUrlOverrides(urlsScope);
     if (urlOverrides === null) return false;
     props.setBusy(true);
     try {
-      await connectProvider(props.agentName, {
+      const created = await connectProvider(props.agentName, {
         provider: provId,
         apiKey: apiKey.replace(/\s/g, ''),
         authType: selectedAuthType,
@@ -406,6 +478,7 @@ const ProviderKeyForm = (props: ProviderKeyFormProps) => {
         ...(region && { region }),
         ...(urlOverrides && { urlOverrides }),
       });
+      if (created?.id) await saveAdminKeyAfterConnect(created.id, adminKey);
       toast.success(t('providerSetup.keyForm.keyAdded', { name: provDef.name, label }));
       props.onUpdate();
       return true;
@@ -471,6 +544,7 @@ const ProviderKeyForm = (props: ProviderKeyFormProps) => {
         lockEndpointRegion={!!preset.endpointRegion}
         onCancel={wizard?.onBack}
         cancelLabel={wizard?.onBack ? t('providerSetup.wizard.back') : undefined}
+        adminKey={adminKeySupported}
         bare
       />
     );
@@ -503,6 +577,17 @@ const ProviderKeyForm = (props: ProviderKeyFormProps) => {
           {keyError}
           {freeKeyHint}
           {helpLink}
+          {adminKeySupported ? (
+            <AdminKeyField
+              id={`${provId}-admin-key`}
+              value={adminKeyInput}
+              onChange={(value) => {
+                setAdminKeyInput(value);
+                props.setValidationError(null);
+              }}
+              disabled={props.busy}
+            />
+          ) : null}
         </div>
         <Button
           block
@@ -642,7 +727,9 @@ const ProviderKeyForm = (props: ProviderKeyFormProps) => {
 
 /** @internal Exported for testing only. */
 export interface AddAnotherKeyActionProps {
-  onAdd: (label: string, apiKey: string, region?: string) => Promise<boolean>;
+  onAdd: (label: string, apiKey: string, region?: string, adminKey?: string) => Promise<boolean>;
+  /** Show the optional admin key field (connections that take one). */
+  adminKey?: boolean;
   busy: boolean;
   setBusy: SetValue<boolean>;
   provDef: ProviderDef;
@@ -685,6 +772,7 @@ export function AddAnotherKeyAction(props: AddAnotherKeyActionProps) {
     props.initialEndpointRegion ?? props.endpointRegions?.[0]?.value,
   );
   const [customEndpointUrl, setCustomEndpointUrl] = useState('');
+  const [adminKeyValue, setAdminKeyValue] = useState('');
   const apiKeyInputRef = useRef<HTMLInputElement>(null);
   const prevOpen = useRef<boolean | undefined>(undefined);
 
@@ -736,8 +824,14 @@ export function AddAnotherKeyAction(props: AddAnotherKeyActionProps) {
       toast.error(t('providerSetup.keyForm.nameTaken', { label: labelToUse }));
       return;
     }
-    const ok = await props.onAdd(labelToUse, apiKey.trim(), customEndpointPayload);
+    const ok = await props.onAdd(
+      labelToUse,
+      apiKey.trim(),
+      customEndpointPayload,
+      props.adminKey ? adminKeyValue.trim() : undefined,
+    );
     if (ok) {
+      setAdminKeyValue('');
       setIsOpen(false);
       setLabel('');
       setApiKey(props.initialApiKey ?? '');
@@ -880,6 +974,14 @@ export function AddAnotherKeyAction(props: AddAnotherKeyActionProps) {
         owner={props.credentialOwnerName}
         noun={props.credentialNoun}
       />
+      {props.adminKey ? (
+        <AdminKeyField
+          id="add-key-admin-key"
+          value={adminKeyValue}
+          onChange={setAdminKeyValue}
+          disabled={props.busy}
+        />
+      ) : null}
       {props.bare ? <WindowFooter>{actions}</WindowFooter> : actions}
     </div>
   );
