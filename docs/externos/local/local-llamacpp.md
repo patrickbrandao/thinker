@@ -68,7 +68,7 @@ Base: `http://<host>:9931` (nativo) ou `:8080` (Docker). Prefixo opcional `--api
 | Saúde | `GET /health` (também `/v1/health`) | Público. 503 `Loading model` enquanto carrega; 200 `{"status":"ok"}` pronto. |
 | OpenAI-compat | `GET /v1/models`, `POST /v1/chat/completions`, `/v1/completions`, `/v1/embeddings`, `/v1/responses`, `/v1/responses/input_tokens`, `/v1/chat/completions/input_tokens`, `/v1/audio/speech`, `/v1/audio/transcriptions`, `WS /v1/realtime` | README `b13099`; sem garantia de compatibilidade total com a OpenAI. |
 | Anthropic-compat | `POST /v1/messages`, `POST /v1/messages/count_tokens` | Convertido internamente para Chat Completions (`server-chat.cpp`). |
-| Nativa | `/completion`, `/tokenize`, `/detokenize`, `/apply-template`, `/embedding`, `/reranking`, `/infill`, `/tts`, `/props`, `/slots`, `/metrics`, `/lora-adapters` | `/props` só leitura sem `--props`. |
+| Nativa | `/completion`, `/tokenize`, `/detokenize`, `/apply-template`, `/embedding`, `/reranking` (= `/rerank`, `/v1/rerank`, `/v1/reranking`; formato em `### Formato na rede`), `/infill`, `/tts`, `/props`, `/slots`, `/metrics`, `/lora-adapters` | `/props` só leitura sem `--props`. |
 | Decisões | `POST /v1/systemone` | Modelos de decisão (clef, cloudflare-clef-omni, lfm3-d1 etc.); refatoração interna (#33305, b12921) sem mudança de contrato no README. |
 | Router | `GET /models`, `POST /models/load`, `POST /models/unload`, `GET /models/sse`, `DELETE /models` | `GET /models` = `GET /v1/models`. `/models/sse` também em modo único desde b12637. |
 | `/tools` | API interna do Llama Chat (novo nome da Web UI); não usar. | Só com `--tools`/`--agent`. |
@@ -131,6 +131,22 @@ Não usado pelo Thinker hoje (G3); registrado para quando for. Resposta com `id`
 #### POST /v1/responses (diferenças em relação a OpenAI Responses)
 
 Não usado pelo Thinker hoje (G3). Ids `resp_`, `rs_`, `msg_` + 32 alfanuméricos; chamadas `fc_<id>` com `call_id: "call_<id>"`; `usage.input_tokens_details.cached_tokens`. Fonte: sdk llama.cpp@b13099 `server-task.cpp`. Ao vivo: não verificado em produção.
+
+#### POST /v1/rerank (rerank nativo, estilo Jina/TEI)
+
+Não segue nenhum protocolo base (o README avisa que não é compatível com a OpenAI e "pode mudar"); estrutura completa aqui. Relevante para a rota `/v1/rerank` do Thinker (#768). Lido em ggml-org/llama.cpp@b13099 (commit `6668410`, 2026-12-08). Sem streaming.
+
+| Item | Formato | Fonte | Ao vivo |
+|---|---|---|---|
+| Caminhos | `POST /rerank`, `/reranking`, `/v1/rerank`, `/v1/reranking`, todos no mesmo handler (mais `--api-prefix`, se houver). Em modo router, o pedido é repassado à instância do modelo indicado em `model` (como chat/embeddings). | sdk llama.cpp@b13099 `tools/server/server.cpp` (rotas, `post_rerank = models_routes->proxy_post`) | não verificado em produção |
+| Flags do servidor | `--rerank`/`--reranking` (env `LLAMA_ARG_RERANKING`), que equivale a `--embedding --pooling rank`; exige um modelo reranker (cabeça de classificação, ex. bge-reranker-v2-m3, Qwen3-VL-Reranker). Padrão: desligado. Um servidor de chat comum não responde rerank. Encoder bidirecional precisa caber em `--ubatch-size`. | sdk llama.cpp@b13099 `common/arg.cpp`; doc `tools/server/README.md`@b13099 | não verificado em produção |
+| Pedido | `{query, documents, top_n?, model?}` (formato Jina) ou `{query, texts, return_text?}` (formato TEI; escolhido quando o corpo tem `texts`). `query` e cada documento: string ou objeto `{text?: str\|[str], image?: url\|data-uri\|base64\|[urls]}` (imagem só com `--mmproj` e modelo com template de rerank; `video`/`fps`/`max_frames` dão 400). Objeto `{text}` estilo Cohere é aceito. `top_n` padrão = todos; `< 0` dá 400; `0` devolve `results: []`. `return_documents` (Cohere) e `return_text` no formato Jina são **ignorados**. `model` não muda nada no modo de modelo único. | sdk llama.cpp@b13099 `server-context.cpp` (`handle_rerank_impl`) | não verificado em produção |
+| Resposta | Jina: `{model, object:"list", usage, results:[{index, relevance_score}]}`. Sem `id`, sem `document`/`text`, sem `meta`. `model` ecoa o `model` do pedido ou, se ausente, o nome do servidor. `results` ordenado por score decrescente e cortado em `top_n`; `index` é a posição em `documents`. `relevance_score` é o valor bruto da cabeça de rank (logit, float sem normalização: pode ser negativo ou > 1). TEI: **array puro** `[{index, score, text?}]` (`text` só com `return_text:true`), sem `usage` nem `model`. | sdk llama.cpp@b13099 `server-common.cpp` (`format_response_rerank`), `server-task.cpp` (`server_task_result_rerank`), `server-context.cpp` (`send_rerank`) | não verificado em produção |
+| Uso | Só no formato Jina: `usage:{prompt_tokens, total_tokens}`, ambos = soma dos tokens avaliados de todos os pares query+documento. Sem `completion_tokens`. | sdk llama.cpp@b13099 `server-common.cpp` (`format_response_rerank`) | não verificado em produção |
+| Stream | n/a | sdk llama.cpp@b13099 `server-context.cpp` | não verificado em produção |
+| Ferramentas | n/a | n/a | n/a |
+| Raciocínio | n/a | n/a | n/a |
+| Erro | Envelope comum `{"error":{code, message, type}}`. Servidor sem `--reranking`: **501** `not_supported_error`, mensagem `This server does not support reranking. Start it with \`--reranking\``. Sem `query`: 400 `"query" must be provided`; `documents`/`texts` ausente ou vazio: 400 `"documents" must be a non-empty array of strings or objects`; JSON inválido: 400. Entrada maior que `--ubatch-size` (reranker não causal): 500 `server_error` `input (N tokens) is too large to process...`. | sdk llama.cpp@b13099 `server-context.cpp`, `server-common.cpp` (`format_error_response`), `server.cpp` (`ex_wrapper`) | não verificado em produção |
 
 ## Como o Thinker implementa hoje
 
@@ -196,3 +212,4 @@ Arquivos que citam `llamacpp`:
 - 2026-11-03: esqueleto criado, sem pesquisa.
 - 2026-11-04: primeira revisão completa (tag `b12098`). Abertas G1 (#451) e G2 (#452); G3 a G5 oportunidades; G6 descartada.
 - 2026-12-09: revisão periódica (tag `b13099`, diff do README e de `tools/server` desde `b12098`). Contrato atualizado (tabela de mudanças por build, CORS/Host, `reasoning_effort_rejected`, `tool_choice` nomeado). `### Formato na rede` preenchido a partir do código (`doc`, sem sonda nem captura). G1 confirmada resolvida; G2 reaberta (#452: comando da dica ainda em 8080); novas G7 (#747) e G8 (#746). G5 ampliada com `/models/sse`.
+- 2026-12-09: complemento pontual para #768: `#### POST /v1/rerank` em `### Formato na rede` (caminhos, flag `--reranking`, formatos Jina/TEI, uso, erros), lido em `b13099` (`6668410`). Só fonte escrita (`sdk`), sem sonda nem captura.

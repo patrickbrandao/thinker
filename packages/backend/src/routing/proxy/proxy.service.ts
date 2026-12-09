@@ -1084,6 +1084,35 @@ export class ProxyService {
     return null;
   }
 
+  /**
+   * The route an explicit `model` names, resolved exactly like the chat
+   * routes (catalog id, unique bare name, or an uncatalogued id on a
+   * connected provider), for non-chat surfaces such as `/v1/rerank`. Null for
+   * `auto` and for names no connection serves.
+   */
+  async resolveExplicitModelRoute(
+    agentId: string,
+    tenantId: string,
+    requestedModel: string,
+  ): Promise<ModelRoute | null> {
+    if (requestedModel.toLowerCase() === OPENAI_MODEL_ID_AUTO) return null;
+    const explicit = await this.resolveExplicitModel(agentId, tenantId, requestedModel);
+    return explicit?.route ?? null;
+  }
+
+  /** The credential of one route hop (key pin honoured), for non-chat surfaces. */
+  resolveRouteCredentialsFor(
+    agentId: string,
+    tenantId: string,
+    route: ModelRoute,
+  ): Promise<ResolvedRouteCredentials> {
+    return this.resolveCredentials(agentId, tenantId, {
+      provider: route.provider,
+      auth_type: route.authType,
+      provider_key_label: route.keyLabel ?? undefined,
+    });
+  }
+
   private resolveCredentials(
     agentId: string,
     tenantId: string,

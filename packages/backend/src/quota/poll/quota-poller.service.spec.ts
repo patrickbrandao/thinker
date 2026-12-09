@@ -113,6 +113,59 @@ describe('QuotaPollerService', () => {
     expect(readingShowsQuota({ windows: [{ id: '5h', label: '5h', usedPercent: 40 }] })).toBe(true);
   });
 
+  it('polls OpenAI API usage only with an admin key, sent only to api.openai.com', async () => {
+    providerRepo.findOne.mockResolvedValue(row({ provider: 'openai' }));
+    expect(poller.isPollable({ provider: 'openai', auth_type: 'api_key' })).toBe(false);
+    expect(await poller.refresh('tenant-1', 'conn-1')).toBeNull();
+    expect(fetchProviderUrl).not.toHaveBeenCalled();
+
+    providerRepo.findOne.mockResolvedValue(
+      row({ provider: 'openai', admin_key_encrypted: 'enc:sk-admin-x' }),
+    );
+    expect(
+      poller.isPollable({ provider: 'openai', auth_type: 'api_key', admin_key_encrypted: 'enc:x' }),
+    ).toBe(true);
+    fetchProviderUrl.mockImplementation(async (resolved: { url: string }) =>
+      resolved.url.includes('/costs')
+        ? jsonResponse(200, {
+            data: [{ results: [{ amount: { value: 7.5, currency: 'usd' } }] }],
+            has_more: false,
+          })
+        : resolved.url.includes('/spend_limit')
+          ? jsonResponse(404, {})
+          : jsonResponse(200, { data: [], has_more: false }),
+    );
+    const snapshot = await poller.refresh('tenant-1', 'conn-1');
+    expect(snapshot?.spend).toMatchObject({ amount: 7.5, currency: 'USD', source: 'poll' });
+    for (const [resolved, init] of fetchProviderUrl.mock.calls) {
+      expect(resolved.url).toMatch(/^https:\/\/api\.openai\.com\/v1\/organization\//);
+      expect(init.headers.authorization).toBe('Bearer sk-admin-x');
+    }
+
+    // Removing the key forgets what only it could read.
+    poller.adminKeyChanged('tenant-1', 'conn-1', false);
+    const after = await snapshots.get('tenant-1', 'conn-1');
+    expect(after?.spend).toBeUndefined();
+    expect(after?.poll).toBeUndefined();
+  });
+
+  it('never sends the admin key to an overridden inference URL', async () => {
+    providerRepo.findOne.mockResolvedValue(
+      row({
+        provider: 'openai',
+        admin_key_encrypted: 'enc:sk-admin-x',
+        base_url: 'https://proxy.example.com/v1',
+      }),
+    );
+    const snapshot = await poller.refresh('tenant-1', 'conn-1');
+    expect(fetchProviderUrl).not.toHaveBeenCalled();
+    expect(snapshot?.poll).toMatchObject({
+      ok: false,
+      status: 'unavailable',
+      message: 'custom URL',
+    });
+  });
+
   it('polls the real DeepSeek adapter at the provider host with the stored key', async () => {
     fetchProviderUrl.mockResolvedValue(
       jsonResponse(200, {

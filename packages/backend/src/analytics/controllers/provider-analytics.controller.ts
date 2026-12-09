@@ -23,6 +23,7 @@ import { computeCutoff } from '../../common/utils/postgres-sql';
 import { sqlCastFloat, sqlSanitizeCost } from '../../common/utils/postgres-sql';
 import { rangeToInterval } from '../../common/utils/range.util';
 import { providerKeyDisplay } from '../../common/utils/provider-key-mask';
+import { adminKeyDisplay } from '../../routing/admin-key';
 
 @Controller('api/v1/provider-analytics')
 export class ProviderAnalyticsController {
@@ -419,6 +420,7 @@ export class ProviderAnalyticsController {
         label: conn.label,
         cached_model_count: cachedModelCount,
         ...providerKeyDisplay(conn),
+        ...adminKeyDisplay(conn),
         connected_at: conn.connected_at,
         reconnect_required_at: conn.reconnect_required_at ?? null,
         reconnect_reason: conn.reconnect_reason ?? null,

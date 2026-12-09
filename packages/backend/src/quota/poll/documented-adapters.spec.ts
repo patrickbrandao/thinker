@@ -56,7 +56,7 @@ async function run(
 
 describe('documented quota adapters', () => {
   it('every adapter is marked documented and never polls faster than once a minute', () => {
-    expect(DOCUMENTED_ADAPTERS).toHaveLength(12);
+    expect(DOCUMENTED_ADAPTERS).toHaveLength(13);
     for (const adapter of DOCUMENTED_ADAPTERS) {
       expect(adapter.documented).toBe(true);
       expect(adapter.minIntervalMs).toBeGreaterThanOrEqual(60_000);

@@ -3,6 +3,8 @@ import {
   getConnectionQuota,
   type QuotaBalance,
   type QuotaSnapshot,
+  type QuotaSpend,
+  type QuotaUsage,
   type QuotaWindow,
 } from '../services/api/quota.js';
 import { formatDateTime, formatNumber, formatTimeAgo } from '../services/formatters.js';
@@ -22,7 +24,7 @@ function percentOf(window: QuotaWindow): number | null {
   return null;
 }
 
-function barClass(window: QuotaWindow): string {
+function barClass(window: Pick<QuotaWindow, 'status'>): string {
   if (window.status === 'exhausted') return 'h-full bg-danger';
   if (window.status === 'warning') return 'h-full bg-warn';
   return 'h-full bg-accent';
@@ -124,12 +126,94 @@ function BalanceRow({ balance }: { balance: QuotaBalance }) {
   );
 }
 
+/** Spend against its limit: amount / limit, a bar, and the enforcement notice. */
+function SpendBlock({ spend, limitKnown }: { spend: QuotaSpend; limitKnown: boolean }) {
+  const limit = spend.limit !== undefined && spend.limit > 0 ? spend.limit : null;
+  const percent = limit !== null ? Math.max(0, Math.min(100, (spend.amount / limit) * 100)) : null;
+  const status =
+    spend.enforcing || (percent ?? 0) >= 100
+      ? 'exhausted'
+      : (percent ?? 0) >= 80
+        ? 'warning'
+        : 'ok';
+  const label = spend.label ?? t('providers.quota.spend');
+  return (
+    <div className="text-sm">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-dim">{label}</span>
+        <span>
+          {formatAmount(spend)}
+          {spend.limit !== undefined
+            ? ` / ${formatAmount({ amount: spend.limit, currency: spend.currency })}`
+            : ''}
+        </span>
+      </div>
+      {percent !== null ? (
+        <div
+          role="progressbar"
+          aria-label={label}
+          aria-valuenow={Math.round(percent)}
+          aria-valuemin={0}
+          aria-valuemax={100}
+          className="mt-1 h-1.5 overflow-hidden rounded-full bg-s3"
+        >
+          <div className={barClass({ status })} style={{ width: `${percent}%` }} />
+        </div>
+      ) : null}
+      {spend.enforcing ? (
+        <p className="mt-1 text-sm text-danger" role="alert">
+          {t('providers.quota.spendEnforcing')}
+        </p>
+      ) : null}
+      <p className="hint">
+        {[
+          percent !== null
+            ? t('providers.quota.spendOfLimit', { percent: String(Math.round(percent)) })
+            : limitKnown
+              ? t('providers.quota.noSpendLimit')
+              : null,
+          spend.resetsAt
+            ? t('providers.quota.resetsAt', { time: formatDateTime(spend.resetsAt) })
+            : null,
+          t('providers.quota.origin', {
+            source: sourceLabel(spend.source),
+            age: formatTimeAgo(spend.observedAt) ?? '',
+          }),
+        ]
+          .filter(Boolean)
+          .join(' · ')}
+      </p>
+    </div>
+  );
+}
+
+function UsageBlock({ usage }: { usage: QuotaUsage }) {
+  const total = (usage.inputTokens ?? 0) + (usage.outputTokens ?? 0);
+  return (
+    <div className="text-sm">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-dim">{t('providers.quota.usageTokens')}</span>
+        <span>{formatNumber(total)}</span>
+      </div>
+      <p className="hint">
+        {t('providers.quota.usageDetail', {
+          input: formatNumber(usage.inputTokens ?? 0),
+          cached: formatNumber(usage.cachedInputTokens ?? 0),
+          output: formatNumber(usage.outputTokens ?? 0),
+          requests: formatNumber(usage.requests ?? 0),
+        })}
+      </p>
+    </div>
+  );
+}
+
 function hasContent(quota: QuotaSnapshot | null | undefined): quota is QuotaSnapshot {
   return (
     !!quota &&
     (quota.windows.length > 0 ||
       (quota.balance?.length ?? 0) > 0 ||
       !!quota.spend ||
+      !!quota.usage ||
       !!quota.plan ||
       quota.available === false)
   );
@@ -148,7 +232,8 @@ export default function ConnectionQuotaPanel({ connectionId }: { connectionId: s
   const data = quota.data;
   const snapshot = data?.quota ?? null;
   const canRefresh = !!data?.pollable && data.pollingEnabled;
-  if (!hasContent(snapshot) && !canRefresh) return null;
+  const adminKeyMissing = !!data?.adminKey?.supported && !data.adminKey.configured;
+  if (!hasContent(snapshot) && !canRefresh && !adminKeyMissing) return null;
 
   const refresh = async () => {
     setRefreshing(true);
@@ -178,8 +263,11 @@ export default function ConnectionQuotaPanel({ connectionId }: { connectionId: s
         ) : undefined
       }
     >
+      {adminKeyMissing ? <p className="hint mb-2">{t('providers.quota.adminKeyHint')}</p> : null}
       {!hasContent(snapshot) ? (
-        <p className="hint">{t('providers.quota.empty')}</p>
+        adminKeyMissing ? null : (
+          <p className="hint">{t('providers.quota.empty')}</p>
+        )
       ) : (
         <div className="flex flex-col gap-3">
           {snapshot.available === false ? (
@@ -216,25 +304,9 @@ export default function ConnectionQuotaPanel({ connectionId }: { connectionId: s
             </div>
           ) : null}
           {snapshot.spend ? (
-            <div className="text-sm">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-dim">
-                  {snapshot.spend.label ?? t('providers.quota.spend')}
-                </span>
-                <span>
-                  {formatAmount(snapshot.spend)}
-                  {snapshot.spend.limit !== undefined
-                    ? ` / ${formatAmount({ amount: snapshot.spend.limit, currency: snapshot.spend.currency })}`
-                    : ''}
-                </span>
-              </div>
-              {snapshot.spend.resetsAt ? (
-                <p className="hint">
-                  {t('providers.quota.resetsAt', { time: formatDateTime(snapshot.spend.resetsAt) })}
-                </p>
-              ) : null}
-            </div>
+            <SpendBlock spend={snapshot.spend} limitKnown={!!data?.adminKey?.configured} />
           ) : null}
+          {snapshot.usage ? <UsageBlock usage={snapshot.usage} /> : null}
           {rateWindows.length > 0 ? (
             <div>
               <button

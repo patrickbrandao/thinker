@@ -42,6 +42,19 @@ export interface QuotaSpendReading {
   limit?: number;
   resetsAt?: string;
   label?: string;
+  /** The provider is refusing requests because the spend limit was reached. */
+  enforcing?: boolean;
+}
+
+/** Tokens and requests the account used in a period (billing month by default). */
+export interface QuotaUsageReading {
+  /** 'month' for the calendar month in UTC. */
+  period: string;
+  inputTokens?: number;
+  cachedInputTokens?: number;
+  outputTokens?: number;
+  requests?: number;
+  label?: string;
 }
 
 /** What one observation (a response's headers, one poll) contributes. */
@@ -49,6 +62,7 @@ export interface QuotaReading {
   windows?: QuotaWindowReading[];
   balance?: QuotaBalanceReading[];
   spend?: QuotaSpendReading;
+  usage?: QuotaUsageReading;
   plan?: string;
   /** is_available / not suspended / not blocked. */
   available?: boolean;
@@ -69,6 +83,11 @@ export interface QuotaSpend extends QuotaSpendReading {
   observedAt: string;
 }
 
+export interface QuotaUsage extends QuotaUsageReading {
+  source: QuotaSource;
+  observedAt: string;
+}
+
 export interface QuotaSnapshot {
   connectionId: string;
   provider: string;
@@ -79,6 +98,7 @@ export interface QuotaSnapshot {
   windows: QuotaWindow[];
   balance?: QuotaBalance[];
   spend?: QuotaSpend;
+  usage?: QuotaUsage;
   plan?: string;
   available?: boolean;
   /** Latest poll, when the provider has a usage endpoint. */
@@ -161,6 +181,7 @@ export function mergeReading(
       ? { balance: reading.balance.map((b) => ({ ...b, source, observedAt })) }
       : {}),
     ...(reading.spend ? { spend: { ...reading.spend, source, observedAt } } : {}),
+    ...(reading.usage ? { usage: { ...reading.usage, source, observedAt } } : {}),
     ...(reading.plan ? { plan: reading.plan } : {}),
     ...(reading.available !== undefined ? { available: reading.available } : {}),
   };
@@ -172,6 +193,7 @@ export function isEmptyReading(reading: QuotaReading | null | undefined): boolea
     (!reading.windows?.length &&
       !reading.balance?.length &&
       !reading.spend &&
+      !reading.usage &&
       !reading.plan &&
       reading.available === undefined)
   );

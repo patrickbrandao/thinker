@@ -13,6 +13,7 @@ import {
   Param,
   Patch,
   Post,
+  Optional,
   Query,
 } from '@nestjs/common';
 import { CACHE_MANAGER } from '@nestjs/cache-manager';
@@ -37,7 +38,10 @@ import {
   SetStreamLoopGuardDto,
   SetBaseUrlDto,
   SetUrlOverridesDto,
+  SetAdminKeyDto,
 } from './dto/routing.dto';
+import { adminKeyDisplay } from './admin-key';
+import { QuotaPollerService } from '../quota/poll/quota-poller.service';
 import {
   checkUrlOverrides,
   connectionUrls,
@@ -87,6 +91,7 @@ export class TenantProvidersController {
     private readonly routingCache: RoutingCacheService,
     @Inject(CACHE_MANAGER) private readonly cacheManager: Cache,
     private readonly organizations: OrganizationsService,
+    @Optional() private readonly quotaPoller?: QuotaPollerService,
   ) {}
 
   private requireTenant(ctx: TenantContext): string {
@@ -388,6 +393,49 @@ export class TenantProvidersController {
       `Provider key revealed: user=${ctx.userId} tenant=${tenantId} connection=${row.id} provider=${row.provider}`,
     );
     return { id: row.id, api_key: apiKey };
+  }
+
+  /**
+   * Set, replace or remove (null) a connection's optional admin key (OpenAI
+   * API only). It is stored encrypted, read only by the quota poller to show
+   * the month's spend, tokens and spend limit, and never returned in clear.
+   */
+  @Audit({
+    entity: 'connection',
+    action: 'updated',
+    lookup: { table: 'tenant_providers', nameColumn: 'label' },
+  })
+  @Patch('connections/:id/admin-key')
+  async setAdminKey(
+    @TenantCtx() ctx: TenantContext,
+    @Param('id') id: string,
+    @Body() body: SetAdminKeyDto,
+  ) {
+    const tenantId = this.requireTenant(ctx);
+    const key = typeof body.admin_key === 'string' ? body.admin_key.trim() : null;
+    const updated = await this.providerService.setAdminKey(tenantId, id, key || null);
+    this.quotaPoller?.adminKeyChanged(tenantId, updated.id, !!updated.admin_key_encrypted);
+    return { id: updated.id, ...adminKeyDisplay(updated) };
+  }
+
+  /** Reveal a connection's admin key: same rules and log line as reveal-key. */
+  @MinRole('owner')
+  @Post('connections/:id/reveal-admin-key')
+  @Header('Cache-Control', 'no-store')
+  async revealAdminKey(@TenantCtx() ctx: TenantContext, @Param('id') id: string) {
+    const tenantId = this.requireTenant(ctx);
+    if (!ctx.userId) {
+      throw new ForbiddenException({
+        message: 'Only an organization owner can reveal a provider key.',
+        code: 'insufficient_role',
+      });
+    }
+    await this.organizations.require(ctx.userId, tenantId, 'owner');
+    const { row, adminKey } = await this.providerService.revealAdminKey(tenantId, id);
+    this.logger.log(
+      `Provider admin key revealed: user=${ctx.userId} tenant=${tenantId} connection=${row.id} provider=${row.provider}`,
+    );
+    return { id: row.id, admin_key: adminKey };
   }
 
   /**

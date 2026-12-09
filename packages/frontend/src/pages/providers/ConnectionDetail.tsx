@@ -46,6 +46,8 @@ import {
   getProviders as getAgentProviders,
   startConnectionReauth,
   cancelConnectionReauth,
+  setConnectionAdminKey,
+  revealConnectionAdminKey,
 } from '../../services/api/routing.js';
 import { validateApiKey, validateSubscriptionKey } from '../../services/provider-utils.js';
 import ProviderSelectModal from '../../components/ProviderSelectModal.jsx';
@@ -126,6 +128,9 @@ interface ConnectionInfo {
   cached_model_count: number;
   key_prefix: string | null;
   key_masked?: string | null;
+  /** OpenAI API: an optional admin key reads the month's spend and limit. */
+  supports_admin_key?: boolean;
+  admin_key_masked?: string | null;
   connected_at: string;
   /** Set when the provider signed this subscription out (#757). */
   reconnect_required_at?: string | null;
@@ -653,6 +658,32 @@ const ConnectionDetail = () => {
     }
   };
 
+  const [newAdminKey, setNewAdminKey] = useState('');
+  const [savingAdminKey, setSavingAdminKey] = useState(false);
+  const [adminKeyError, setAdminKeyError] = useState('');
+  const handleAdminKey = async (value: string | null) => {
+    if (!conn) return;
+    const key = value === null ? null : value.replace(/\s/g, '');
+    if (key !== null && !key.startsWith('sk-admin-')) {
+      setAdminKeyError(t('providers.detail.adminKeyHint'));
+      return;
+    }
+    setSavingAdminKey(true);
+    setAdminKeyError('');
+    try {
+      await setConnectionAdminKey(conn.id, key);
+      toast.success(
+        key === null ? t('providers.detail.adminKeyRemoved') : t('providers.detail.adminKeySaved'),
+      );
+      setNewAdminKey('');
+      void detail.reload();
+    } catch (e: any) {
+      setAdminKeyError(e?.message ?? t('providers.detail.saveFailed'));
+    } finally {
+      setSavingAdminKey(false);
+    }
+  };
+
   const handleReauth = async () => {
     if (!conn) return;
     try {
@@ -1000,6 +1031,59 @@ const ConnectionDetail = () => {
               : t('providers.detail.credentialReauthHint')}
           </p>
           {newKeyError ? <p className="form-error mt-1">{newKeyError}</p> : null}
+          {credentialMode === 'key' && c.supports_admin_key ? (
+            <div className="mt-4 flex flex-col gap-2">
+              <label className="label m-0" htmlFor="connection-admin-key">
+                {t('providers.detail.adminKey')}
+              </label>
+              <ConnectionKeyField
+                connectionId={c.id}
+                authType={c.auth_type}
+                keyMasked={c.admin_key_masked}
+                label={t('providers.detail.currentAdminKey')}
+                reveal={async (id) => (await revealConnectionAdminKey(id)).admin_key}
+              />
+              <div className="flex items-center gap-2">
+                <input
+                  id="connection-admin-key"
+                  type="password"
+                  autoComplete="off"
+                  className="field flex-1 font-mono"
+                  placeholder={t('providers.detail.newAdminKeyPlaceholder')}
+                  aria-invalid={adminKeyError ? true : undefined}
+                  value={newAdminKey}
+                  onChange={(e) => {
+                    setNewAdminKey(e.currentTarget.value);
+                    setAdminKeyError('');
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && newAdminKey.trim()) void handleAdminKey(newAdminKey);
+                  }}
+                />
+                <Button
+                  size="sm"
+                  disabled={savingAdminKey || !newAdminKey.trim()}
+                  onClick={() => void handleAdminKey(newAdminKey)}
+                >
+                  {c.admin_key_masked
+                    ? t('providers.detail.replaceKey')
+                    : t('providers.detail.saveAdminKey')}
+                </Button>
+                {c.admin_key_masked ? (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    disabled={savingAdminKey}
+                    onClick={() => void handleAdminKey(null)}
+                  >
+                    {t('providers.detail.removeAdminKey')}
+                  </Button>
+                ) : null}
+              </div>
+              <p className="hint">{t('providers.detail.adminKeyHint')}</p>
+              {adminKeyError ? <p className="form-error mt-1">{adminKeyError}</p> : null}
+            </div>
+          ) : null}
         </div>
       ),
     });

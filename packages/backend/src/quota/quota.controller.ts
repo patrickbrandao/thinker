@@ -4,6 +4,7 @@ import { Repository } from 'typeorm';
 import { TenantCtx, TenantContext } from '../common/decorators/tenant-context.decorator';
 import { MinRole } from '../common/decorators/roles.decorator';
 import { TenantProvider } from '../entities/tenant-provider.entity';
+import { supportsAdminKey } from '../routing/admin-key';
 import { QuotaPollerService } from './poll/quota-poller.service';
 import { QuotaSnapshotService } from './quota-snapshot.service';
 
@@ -33,7 +34,7 @@ export class QuotaController {
     if (!ctx.tenantId) throw new NotFoundException('Provider connection not found');
     const row = await this.providerRepo.findOne({
       where: { id, tenant_id: ctx.tenantId },
-      select: { id: true, provider: true, auth_type: true },
+      select: { id: true, provider: true, auth_type: true, admin_key_encrypted: true },
     });
     if (!row) throw new NotFoundException('Provider connection not found');
     const pollable = this.poller.isPollable(row);
@@ -46,6 +47,10 @@ export class QuotaController {
         void this.poller.refresh(ctx.tenantId, id).catch(() => undefined);
       }
     }
-    return { quota, pollable, pollingEnabled };
+    // Connections whose usage and spend need an extra admin key (OpenAI API).
+    const adminKey = supportsAdminKey(row.provider, row.auth_type)
+      ? { supported: true, configured: !!row.admin_key_encrypted }
+      : undefined;
+    return { quota, pollable, pollingEnabled, ...(adminKey ? { adminKey } : {}) };
   }
 }

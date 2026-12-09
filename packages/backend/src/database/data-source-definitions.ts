@@ -115,6 +115,7 @@ import { AgentMessageTtft1806900000000 } from './migrations/1806900000000-AgentM
 import { InstanceSettingsAndInvalidKeyLog1806900000001 } from './migrations/1806900000001-InstanceSettingsAndInvalidKeyLog';
 import { ConnectionReconnectRequired1806900000002 } from './migrations/1806900000002-ConnectionReconnectRequired';
 import { StreamLoopGuard1806900000003 } from './migrations/1806900000003-StreamLoopGuard';
+import { ProviderAdminKey1807000000000 } from './migrations/1807000000000-ProviderAdminKey';
 import { InitialSchema1771464895790 } from './migrations/1771464895790-InitialSchema';
 import { HashApiKeys1771500000000 } from './migrations/1771500000000-HashApiKeys';
 import { ModelPricingImprovements1771600000000 } from './migrations/1771600000000-ModelPricingImprovements';
@@ -478,4 +479,5 @@ export const migrations = [
   InstanceSettingsAndInvalidKeyLog1806900000001,
   ConnectionReconnectRequired1806900000002,
   StreamLoopGuard1806900000003,
+  ProviderAdminKey1807000000000,
 ];

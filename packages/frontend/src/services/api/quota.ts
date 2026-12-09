@@ -33,6 +33,19 @@ export interface QuotaSpend {
   limit?: number;
   resetsAt?: string;
   label?: string;
+  /** The provider is refusing requests because the spend limit was reached. */
+  enforcing?: boolean;
+  source: QuotaSource;
+  observedAt: string;
+}
+
+export interface QuotaUsage {
+  period: string;
+  inputTokens?: number;
+  cachedInputTokens?: number;
+  outputTokens?: number;
+  requests?: number;
+  label?: string;
   source: QuotaSource;
   observedAt: string;
 }
@@ -46,6 +59,7 @@ export interface QuotaSnapshot {
   windows: QuotaWindow[];
   balance?: QuotaBalance[];
   spend?: QuotaSpend;
+  usage?: QuotaUsage;
   plan?: string;
   available?: boolean;
   poll?: { at: string; ok: boolean; status?: 'ok' | 'unavailable' | 'error'; message?: string };
@@ -57,6 +71,8 @@ export interface ConnectionQuotaResponse {
   pollable: boolean;
   /** False when polling is switched off (THINKER_QUOTA_POLLING=false). */
   pollingEnabled: boolean;
+  /** Present when usage and spend need an extra admin key (OpenAI API). */
+  adminKey?: { supported: boolean; configured: boolean };
 }
 
 /** The quota snapshot of a connection. `refresh` asks the provider again now. */

@@ -338,6 +338,14 @@ export class SetBaseUrlDto {
   base_url!: string | null;
 }
 
+/** Body for setting (string) or clearing (null) a connection's optional admin key. */
+export class SetAdminKeyDto {
+  @ValidateIf((_obj, value) => value !== null)
+  @IsString()
+  @MaxLength(512)
+  admin_key!: string | null;
+}
+
 /** `PATCH /api/v1/providers/connections/:id/urls`: slot id → URL, null = back to the default. */
 export class SetUrlOverridesDto {
   @IsObject()

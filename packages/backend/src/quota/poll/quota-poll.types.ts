@@ -17,6 +17,11 @@ export interface QuotaPollConnection {
    * `orgId` is the same value for logins where it names an organization.
    */
   account?: { resource?: string; orgId?: string };
+  /**
+   * The connection's optional admin key (OpenAI Admin API), decrypted. Only
+   * adapters with `usesAdminKey` read it.
+   */
+  adminKey?: string;
   /** Headers the inference client of this provider sends (client identity). */
   identityHeaders?: Record<string, string>;
 }
@@ -59,7 +64,14 @@ export interface QuotaPollAdapter {
    * available, connection-wide cooldowns can be released early.
    */
   authoritative?: boolean;
-  supports(conn: Pick<QuotaPollConnection, 'provider' | 'authType' | 'secret'>): boolean;
+  /**
+   * Reads with the connection's admin key: it goes only to the provider's
+   * built-in host, never to an overridden inference URL.
+   */
+  usesAdminKey?: boolean;
+  supports(
+    conn: Pick<QuotaPollConnection, 'provider' | 'authType' | 'secret' | 'adminKey'>,
+  ): boolean;
   poll(conn: QuotaPollConnection, http: QuotaPollHttp, now: number): Promise<QuotaPollResult>;
 }
 

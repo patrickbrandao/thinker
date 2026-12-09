@@ -176,6 +176,26 @@ export function revealConnectionKey(connectionId: string) {
   );
 }
 
+export function revealConnectionAdminKey(connectionId: string) {
+  return fetchMutate<{ id: string; admin_key: string }>(
+    `/providers/connections/${encodeURIComponent(connectionId)}/reveal-admin-key`,
+    { method: 'POST', cache: 'no-store' },
+    { silent: true },
+  );
+}
+
+/** Set, replace or remove (null) a connection's optional admin key. */
+export function setConnectionAdminKey(connectionId: string, adminKey: string | null) {
+  return fetchMutate<{ id: string; supports_admin_key: boolean; admin_key_masked: string | null }>(
+    `/providers/connections/${encodeURIComponent(connectionId)}/admin-key`,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ admin_key: adminKey }),
+    },
+  );
+}
+
 export function cancelConnectionReauth(connectionId: string) {
   return fetchMutate<{ ok: boolean }>(
     `/providers/connections/${encodeURIComponent(connectionId)}/reauth`,

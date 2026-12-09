@@ -175,6 +175,15 @@ export default {
     hideKey: 'Hide key',
     revealingKey: 'Loading key...',
     revealKeyFailed: 'Could not show the key',
+    adminKey: 'Admin API key (optional)',
+    adminKeyHint:
+      'Only used to read the organization’s cost, token usage and spend limit for the Quota panel (OpenAI Admin API). It is never sent on inference. Create one under Organization → Admin keys; it starts with sk-admin-.',
+    currentAdminKey: 'Current admin key',
+    newAdminKeyPlaceholder: 'sk-admin-...',
+    saveAdminKey: 'Save',
+    removeAdminKey: 'Remove',
+    adminKeySaved: 'Admin key saved',
+    adminKeyRemoved: 'Admin key removed',
     reauthenticate: 'Sign in again',
     reconnect: 'Reconnect',
     reconnectRequiredBody:
@@ -341,6 +350,14 @@ export default {
     hideRates: 'Hide rate limits',
     pollUnavailable: 'This provider account does not expose its quota.',
     pollFailed: 'The last quota check failed; showing the previous reading.',
+    spendOfLimit: '{{percent}}% of the monthly spend limit',
+    noSpendLimit: 'No monthly spend limit set for the organization.',
+    spendEnforcing:
+      'The organization spend limit is being enforced: OpenAI refuses requests until the limit is raised or the month resets.',
+    usageTokens: 'Tokens this month',
+    usageDetail: '{{input}} input ({{cached}} cached) · {{output}} output · {{requests}} requests',
+    adminKeyHint:
+      'Add an OpenAI admin key to this connection (Manage → Credential) to see the month’s spend, tokens and spend limit.',
   },
   models: {
     subtitle:
