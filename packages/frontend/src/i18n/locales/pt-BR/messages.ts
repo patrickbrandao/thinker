@@ -180,11 +180,12 @@ const ptBR: Catalog<typeof en> = {
       initial: 'inicial',
       fallback: 'fallback',
     },
+    viaConnection: 'via conexão',
+    openHarness: 'Abrir o harness {{name}}',
     kv: {
       status: 'Status',
       type: 'Tipo',
       provider: 'Provedor',
-      connection: 'Conexão',
       auth: 'Autenticação',
       model: 'Modelo',
       modelId: 'ID do modelo',

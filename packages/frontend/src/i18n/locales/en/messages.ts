@@ -174,11 +174,12 @@ export default {
       initial: 'initial',
       fallback: 'fallback',
     },
+    viaConnection: 'via connection',
+    openHarness: 'Open harness {{name}}',
     kv: {
       status: 'Status',
       type: 'Type',
       provider: 'Provider',
-      connection: 'Connection',
       auth: 'Auth',
       model: 'Model',
       modelId: 'Model ID',
