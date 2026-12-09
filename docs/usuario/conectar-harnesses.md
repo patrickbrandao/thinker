@@ -84,6 +84,27 @@ Em `~/.config/opencode/opencode.json`, no formato do OpenCode 2 (`providers`, `p
 }
 ```
 
+Na aba **Conexão** do harness, a configuração sugerida tem duas guias. A **Simples** é a de cima. A **Detalhada** declara, para `auto` e para cada modelo virtual, o que o Thinker publica em `GET /v1/models` (que o OpenCode não lê de um provedor customizado): janela, saída, ferramentas, entrada de imagem e níveis de esforço de raciocínio.
+
+```json
+"rapido": {
+  "name": "Thinker rapido",
+  "limit": { "context": 200000, "output": 64000 },
+  "capabilities": {
+    "tools": true,
+    "input": ["text", "image"],
+    "output": ["text"],
+    "reasoning": { "supported": true, "effort": ["low", "medium", "high", "max"] }
+  }
+}
+```
+
+O OpenCode cria uma variante por nível de `effort`: escolha com `thinker/rapido#high` (em `/models`, `--model`, num agente ou comando) e ele manda `reasoning_effort: "high"`. Sem variante escolhida ele não manda `reasoning_effort`, e o modelo usa o padrão dele. Na configuração simples, sem a lista, o OpenCode oferece `low`, `medium` e `high` para todo modelo, existam ou não.
+
+- Os níveis de um modelo virtual são a união dos níveis das rotas que ele alcança. O Thinker ajusta o nível pedido à rota que atender a requisição.
+- O que o Thinker não conhece fica de fora, e o OpenCode usa o padrão dele (200.000 de contexto, 32.000 de saída, ferramentas, texto e imagem, variantes `low`, `medium` e `high`).
+- A configuração é uma foto do momento: copie de novo depois de mudar as rotas de um modelo virtual.
+
 ### OpenCode com o provedor Claude Agent (opcional)
 
 Desde a v2.2.3 o OpenCode tem o provedor embutido **Claude Agent** (`claude-agent`). Ele não chama a API direto: roda o `claude` (Claude Code) instalado na máquina, pelo Claude Agent SDK. Requisitos: `claude` no `PATH` (ou em `OPENCODE_CLAUDE_PATH`), versão 2.1.248 ou mais nova.
@@ -125,6 +146,14 @@ openclaw gateway restart
 ```
 
 O OpenClaw só anexa imagens quando o modelo declara `"image"` em `input`, e, para um endpoint `openai-completions` que não conhece, supõe que o stream não traz `usage` e passa a estimar o contexto; `compat.supportsUsageInStreaming: true` faz ele pedir `stream_options.include_usage`, que o Thinker devolve. `contextWindow` fica em 128000, um valor seguro: troque pela menor janela por trás do modelo (aba **Modelos** do harness). O trecho do dashboard já traz uma entrada igual para cada modelo virtual ativo.
+
+Na aba **Conexão** do harness, a guia **Detalhada** troca os valores seguros pelo que o Thinker publica para cada modelo: janela e saída reais, `"image"` só quando alguma rota tem visão, `reasoning` e os níveis de esforço aceitos em `compat.supportedReasoningEfforts`:
+
+```json
+{"id":"raciocinio","name":"Thinker raciocinio","reasoning":true,"input":["text","image"],"contextWindow":400000,"maxTokens":128000,"compat":{"supportsUsageInStreaming":true,"supportedReasoningEfforts":["none","low","medium","high","max"]}}
+```
+
+O OpenClaw ajusta o nível escolhido (`/think <nível>`) para dentro dessa lista, acrescenta `xhigh` e `max` ao menu quando estão nela, e só manda `none` para `/think off` quando o modelo aceita; sem `none`, o campo é omitido. Ela é uma foto do momento: copie de novo depois de mudar as rotas de um modelo virtual.
 
 **Hermes**, em `config.yaml` (abra com `hermes config edit`):
 
@@ -205,6 +234,14 @@ O Pi lê os provedores de `~/.pi/agent/models.json` e não consulta `GET /v1/mod
 
 Depois escolha o modelo com `/model` ou rode `pi --model thinker/auto`. `compat.sendSessionAffinityHeaders: true` faz o Pi mandar o id da sessão em `x-session-affinity`, que o Thinker lê como sessão. Ajuste `contextWindow` para a menor janela por trás do modelo (aba **Modelos**), ligue `reasoning` só se todas as rotas fizerem raciocínio (o Pi passa a mandar `reasoning_effort`) e tire `"image"` de `input` se alguma rota não tiver visão.
 
+Na aba **Conexão** do harness, a configuração sugerida tem a guia **Detalhada**, que troca os valores seguros pelo que o Thinker publica para cada modelo: janela e saída reais, `"image"` só quando alguma rota tem visão, e os níveis de esforço aceitos. Os níveis vão em `thinkingLevelMap`: `null` esconde um nível do Pi, e uma string é o que ele manda em `reasoning_effort`.
+
+```json
+{ "id": "raciocinio", "name": "Thinker raciocinio", "contextWindow": 400000, "maxTokens": 128000, "input": ["text", "image"], "reasoning": true, "thinkingLevelMap": { "off": null, "minimal": null, "max": "max" } }
+```
+
+Nesse exemplo o Pi oferece só `low`, `medium`, `high` e `max`. O `off` aparece (mandando `none`) apenas quando o modelo aceita desligar o raciocínio. A guia detalhada também põe `supportsDeveloperRole: false` no `compat`, para o Pi 1.5.x continuar mandando o prompt de sistema como `system`. Ela é uma foto do momento: copie de novo depois de mudar as rotas de um modelo virtual.
+
 ## Copilot CLI
 
 O Copilot CLI usa BYOK por `~/.copilot/providers.json` (ou o caminho em `COPILOT_PROVIDERS_CONFIG`). A chave fica em texto puro no arquivo: ele não expande `$VAR`.
@@ -261,6 +298,21 @@ A URL base vai **sem** `/v1`: o dsh acrescenta `/v1/messages`.
 ```
 
 Aqui a URL base **leva** `/v1`. Essa rota não manda cabeçalho de sessão.
+
+Na aba **Conexão** do harness, a guia **Detalhada** declara cada modelo com a janela e a saída que o Thinker publica, as modalidades (`inputModalities` na rota nativa, `input` na Custom model API; sem `image` o dsh nunca envia imagens) e, na rota Custom model API, os níveis de esforço em `reasoningEfforts`:
+
+```yaml
+          - id: "raciocinio"
+            contextWindow: 400000
+            maxTokens: 128000
+            input: [text, image]
+            reasoningEfforts:
+              low: low
+              high: high
+              max: max
+```
+
+Cada chave é um nível que o seletor do dsh oferece e o valor é o que vai na requisição; `off: none` aparece quando o modelo aceita desligar o raciocínio, e `reasoningEfforts: false` marca um modelo sem esforço. A rota nativa tem um único ajuste de esforço para todos os modelos (`reasoningEffort`), então não lista níveis: o Thinker ajusta o nível à rota que atende cada requisição.
 
 ## Claude Desktop
 

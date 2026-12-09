@@ -161,4 +161,112 @@ describe('setup snippets', () => {
       'zapier',
     ]);
   });
+  describe('detailed snippets', () => {
+    const details = [
+      {
+        id: 'auto',
+        contextWindow: 200000,
+        maxOutputTokens: 64000,
+        efforts: ['none', 'low', 'high', 'max'],
+        imageInput: true,
+      },
+      { id: 'plain', contextWindow: 32000, efforts: [], imageInput: false },
+    ];
+
+    it('deepseek-harness pi-ai route maps each effort level and marks models without effort', () => {
+      const s = getDeepSeekHarnessPiAiSnippet(URL, ['plain', 'cold'], details);
+      expect(s).toContain(`          - id: "auto"
+            contextWindow: 200000
+            maxTokens: 64000
+            input: [text, image]
+            reasoningEfforts:
+              off: none
+              low: low
+              high: high
+              max: max`);
+      expect(s).toContain(`          - id: "plain"
+            contextWindow: 32000
+            maxTokens: 16384
+            input: [text]
+            reasoningEfforts: false`);
+      // Unknown model: safe defaults, image input, no effort claim.
+      expect(s).toContain(`          - id: "cold"
+            contextWindow: ${SNIPPET_CONTEXT_WINDOW}
+            maxTokens: 16384
+            input: [text, image]`);
+      expect(s.endsWith('input: [text, image]')).toBe(true);
+    });
+
+    it('pi declares the real limits and only the effort levels Thinker accepts', () => {
+      const config = JSON.parse(
+        getPiModelsSnippet(
+          URL,
+          KEY,
+          ['plain', 'deep', 'cold'],
+          [...details, { id: 'deep', efforts: ['low', 'medium', 'high', 'xhigh'] }],
+        ),
+      );
+      const provider = config.providers.thinker;
+      expect(provider.compat).toEqual({
+        sendSessionAffinityHeaders: true,
+        supportsDeveloperRole: false,
+      });
+      const [auto, plain, deep, cold] = provider.models;
+      expect(auto).toEqual({
+        id: 'auto',
+        name: 'Thinker Auto',
+        contextWindow: 200000,
+        maxTokens: 64000,
+        input: ['text', 'image'],
+        reasoning: true,
+        // `none` rides on Pi's off; minimal and medium are hidden; max is added.
+        thinkingLevelMap: { off: 'none', minimal: null, medium: null, max: 'max' },
+      });
+      expect(plain).toEqual({
+        id: 'plain',
+        name: 'Thinker plain',
+        contextWindow: 32000,
+        maxTokens: 16384,
+        input: ['text'],
+        reasoning: false,
+      });
+      expect(deep.thinkingLevelMap).toEqual({ off: null, minimal: null, xhigh: 'xhigh' });
+      expect(cold).toMatchObject({ id: 'cold', reasoning: false, input: ['text', 'image'] });
+      expect(cold.thinkingLevelMap).toBeUndefined();
+    });
+
+    it('openclaw declares reasoning and the effort levels Thinker accepts', () => {
+      const s = getOpenClawSnippet(URL, KEY, ['plain', 'cold'], details);
+      const json = /models\.providers\.thinker '(.*)'/.exec(s)![1]!;
+      const [auto, plain, cold] = JSON.parse(json).models;
+      expect(auto).toEqual({
+        id: 'auto',
+        name: 'Thinker Auto',
+        reasoning: true,
+        input: ['text', 'image'],
+        contextWindow: 200000,
+        maxTokens: 64000,
+        compat: {
+          supportsUsageInStreaming: true,
+          supportedReasoningEfforts: ['none', 'low', 'high', 'max'],
+        },
+      });
+      expect(plain).toMatchObject({
+        reasoning: false,
+        input: ['text'],
+        contextWindow: 32000,
+        compat: { supportsUsageInStreaming: true },
+      });
+      // Unknown model: the simple entry, with no claim about reasoning.
+      expect(cold).not.toHaveProperty('reasoning');
+      expect(cold.contextWindow).toBe(SNIPPET_CONTEXT_WINDOW);
+    });
+
+    it('deepseek-harness native route declares modalities and no effort levels', () => {
+      const s = getDeepSeekHarnessNativeSnippet(URL, ['plain'], details);
+      expect(s).toContain('inputModalities: [text, image]');
+      expect(s).toContain('inputModalities: [text]');
+      expect(s).not.toContain('reasoningEfforts');
+    });
+  });
 });

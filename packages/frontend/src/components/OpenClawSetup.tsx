@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { SNIPPET_CONTEXT_WINDOW } from 'thinker-shared';
+import { SNIPPET_CONTEXT_WINDOW, type SnippetModelDetail } from 'thinker-shared';
 import CodeBlock from './CodeBlock.jsx';
 import { getOpenClawSnippet, getOpenClawWizardSnippet } from '../services/framework-snippets.js';
 import RichText from './RichText.jsx';
@@ -13,6 +13,7 @@ import {
   SetupHint,
   SetupSegment,
   SnippetBlock,
+  useDetailLevel,
 } from './setup-ui.jsx';
 import { t } from '../i18n/index.js';
 
@@ -24,9 +25,18 @@ interface Props {
   baseUrl: string;
   /** Active virtual models of the harness, declared after `auto`. */
   virtualModels?: readonly string[];
+  /** What Thinker publishes about each model; enables the detailed config. */
+  modelDetails?: readonly SnippetModelDetail[];
 }
 
-export default function OpenClawSetup({ apiKey, keyPrefix, baseUrl, virtualModels = [] }: Props) {
+export default function OpenClawSetup({
+  apiKey,
+  keyPrefix,
+  baseUrl,
+  virtualModels = [],
+  modelDetails,
+}: Props) {
+  const level = useDetailLevel(modelDetails);
   const [subTab, setSubTab] = useState<SubTab>('cli');
   const [cliKeyRevealed, setCliKeyRevealed] = useState(false);
   const [wizKeyRevealed, setWizKeyRevealed] = useState(false);
@@ -60,9 +70,10 @@ export default function OpenClawSetup({ apiKey, keyPrefix, baseUrl, virtualModel
       {subTab === 'cli' ? (
         <>
           <SetupHint>{t('harnesses.guides.openClawCli')}</SetupHint>
+          {level.segment}
           <SnippetBlock
-            code={getOpenClawSnippet(baseUrl, cliKey, virtualModels)}
-            copyText={getOpenClawSnippet(baseUrl, copyKey, virtualModels)}
+            code={getOpenClawSnippet(baseUrl, cliKey, virtualModels, level.details)}
+            copyText={getOpenClawSnippet(baseUrl, copyKey, virtualModels, level.details)}
             language="bash"
             reveal={
               apiKey ? (
@@ -73,16 +84,20 @@ export default function OpenClawSetup({ apiKey, keyPrefix, baseUrl, virtualModel
               ) : null
             }
           />
-          <SetupHint>
-            <RichText
-              text={t('harnesses.guides.contextHint')}
-              parts={{
-                name: 'OpenClaw',
-                field: <code className={CHIP}>contextWindow</code>,
-                value: <code className={CHIP}>{SNIPPET_CONTEXT_WINDOW}</code>,
-              }}
-            />
-          </SetupHint>
+          {level.details ? (
+            level.note
+          ) : (
+            <SetupHint>
+              <RichText
+                text={t('harnesses.guides.contextHint')}
+                parts={{
+                  name: 'OpenClaw',
+                  field: <code className={CHIP}>contextWindow</code>,
+                  value: <code className={CHIP}>{SNIPPET_CONTEXT_WINDOW}</code>,
+                }}
+              />
+            </SetupHint>
+          )}
         </>
       ) : (
         <>

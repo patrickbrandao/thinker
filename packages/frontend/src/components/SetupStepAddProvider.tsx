@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react';
+import type { SnippetModelDetail } from 'thinker-shared';
 import FrameworkSnippets from './FrameworkSnippets.jsx';
 import OpenClawSetup from './OpenClawSetup.jsx';
 import HermesSetup from './HermesSetup.jsx';
@@ -38,6 +39,8 @@ interface Props {
    * values of `model` next to `auto`.
    */
   virtualModels?: readonly string[];
+  /** What Thinker publishes about `auto` and each virtual model (Connection tab). */
+  modelDetails?: readonly SnippetModelDetail[];
 }
 
 export const PLATFORM_TO_TOOLKIT: Record<string, ToolkitId> = {
@@ -98,16 +101,20 @@ interface SnippetProps {
 }
 
 /** Guides that write the virtual models into the config themselves. */
-type GuideProps = SnippetProps & { virtualModels: readonly string[] };
+type GuideProps = SnippetProps & {
+  virtualModels: readonly string[];
+  /** Enables the detailed configuration in the guides that have one. */
+  modelDetails?: readonly SnippetModelDetail[];
+};
 
 /** The guide for one harness, or null when it has none. */
 function harnessGuide(
   id: string | null | undefined,
-  { virtualModels, ...props }: GuideProps,
+  { virtualModels, modelDetails, ...props }: GuideProps,
 ): ReactNode {
   switch (id) {
     case 'openclaw':
-      return <OpenClawSetup {...props} virtualModels={virtualModels} />;
+      return <OpenClawSetup {...props} virtualModels={virtualModels} modelDetails={modelDetails} />;
     case 'hermes':
       return <HermesSetup {...props} />;
     case 'nanobot':
@@ -119,7 +126,7 @@ function harnessGuide(
     case 'claude-code':
       return <ClaudeCodeSetup {...props} />;
     case 'opencode':
-      return <OpenCodeSetup {...props} virtualModels={virtualModels} />;
+      return <OpenCodeSetup {...props} virtualModels={virtualModels} modelDetails={modelDetails} />;
     case 'codex':
       return <CodexSetup {...props} />;
     case 'claude-app':
@@ -127,9 +134,15 @@ function harnessGuide(
     case 'copilot-cli':
       return <CopilotCliSetup {...props} virtualModels={virtualModels} />;
     case 'pi':
-      return <PiSetup {...props} virtualModels={virtualModels} />;
+      return <PiSetup {...props} virtualModels={virtualModels} modelDetails={modelDetails} />;
     case 'deepseek-harness':
-      return <DeepSeekHarnessSetup {...props} virtualModels={virtualModels} />;
+      return (
+        <DeepSeekHarnessSetup
+          {...props}
+          virtualModels={virtualModels}
+          modelDetails={modelDetails}
+        />
+      );
     case 'open-webui':
       return <OpenWebUISetup {...props} />;
     case 'nod':
@@ -152,6 +165,7 @@ export default function SetupStepAddProvider({
   hideFullKey,
   platform,
   virtualModels = [],
+  modelDetails,
 }: Props) {
   const [activeTab, setActiveTab] = useState<SetupTab>('agents');
   const [activeAgent, setActiveAgent] = useState<AgentId>('openclaw');
@@ -161,7 +175,7 @@ export default function SetupStepAddProvider({
 
   if (platform) {
     // Platform-filtered mode: show only the relevant guide.
-    const guide = harnessGuide(platform, { ...snippetProps, virtualModels });
+    const guide = harnessGuide(platform, { ...snippetProps, virtualModels, modelDetails });
     const defaultToolkit = toolkitId ?? (platform === 'other' ? 'curl' : undefined);
     // Toolkit snippets carry their own model picker.
     const hintPlatform = toolkitId || platform === 'other' ? 'toolkits' : platform;
@@ -245,7 +259,7 @@ export default function SetupStepAddProvider({
             </div>
           </div>
 
-          {harnessGuide(activeAgent, { ...snippetProps, virtualModels })}
+          {harnessGuide(activeAgent, { ...snippetProps, virtualModels, modelDetails })}
           <VirtualModelsHint names={virtualModels} platform={activeAgent} />
         </>
       )}

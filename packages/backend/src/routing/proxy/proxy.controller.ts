@@ -41,18 +41,12 @@ import { ReasoningContentCache } from './reasoning-content-cache';
 import { ModelDiscoveryService } from '../../model-discovery/model-discovery.service';
 import { ModelsDevSyncService } from '../../database/models-dev-sync.service';
 import { ProviderParamSpecService } from '../routing-core/provider-param-spec.service';
-import {
-  resolveModelCapabilityMetadata,
-  type ResolvedCapabilityMetadata,
-} from '../../model-discovery/model-capabilities';
-import type { DiscoveredModel } from '../../model-discovery/model-fetcher';
 import type { ModelRoute } from 'thinker-shared';
 import {
   anthropicCapabilities,
-  modelFacts,
   openRouterFields,
+  resolveCatalogFacts,
   routedFacts,
-  UNKNOWN_FACTS,
   type ModelFacts,
   type OpenRouterModelFields,
 } from './model-list-facts';
@@ -370,19 +364,11 @@ export class ProxyController {
 
     // Same resolution as the dashboard's model picker, so agents and the
     // routing UI report identical capability facts.
-    const resolved = new Map<DiscoveredModel, ResolvedCapabilityMetadata>();
-    const facts = new Map<DiscoveredModel, ModelFacts>();
-    await Promise.all(
-      models.map(async (model) => {
-        const [meta, specs] = await Promise.all([
-          resolveModelCapabilityMetadata(model, this.providerParamSpecs, this.modelsDevSync),
-          this.providerParamSpecs.getSpecs(model.provider, model.authType ?? 'api_key', model.id),
-        ]);
-        resolved.set(model, meta);
-        facts.set(model, modelFacts(model, specs, meta));
-      }),
+    const { resolved, factsOf } = await resolveCatalogFacts(
+      models,
+      this.providerParamSpecs,
+      this.modelsDevSync,
     );
-    const factsOf = (model: DiscoveredModel) => facts.get(model) ?? UNKNOWN_FACTS;
 
     // The synthetic `auto` route and the agent's virtual models never carry
     // capabilities, cost or route metadata: they resolve to a different

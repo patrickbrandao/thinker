@@ -32,7 +32,9 @@ export {
   SNIPPET_CONTEXT_WINDOW,
   SNIPPET_MAX_TOKENS,
   PLATFORM_SETUP_SNIPPETS,
+  snippetModelDetails,
 } from './setup-snippets';
+export type { SnippetModelDetail } from './setup-snippets';
 export {
   TIERS,
   TIER_SLOTS,
