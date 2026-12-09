@@ -160,6 +160,8 @@ const INPUT_WIRE_FORMATS: Record<ProxyApiMode, ProviderWireFormat> = {
   systemone: 'typesafe_systemone',
   decisions: 'openai_decisions',
   evaluate: 'typesafe_systemone',
+  // Never forwarded through ProviderClient: RerankProxyService owns the call.
+  rerank: 'openai_chat_completions',
 };
 
 interface BuiltProviderRequest {

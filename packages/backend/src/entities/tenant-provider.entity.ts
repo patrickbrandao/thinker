@@ -27,6 +27,14 @@ export class TenantProvider {
   @Column('varchar', { nullable: true, default: null })
   key_prefix!: string | null;
 
+  /**
+   * Optional admin key (encrypted), read only by the quota poller: OpenAI's
+   * organization usage, costs and spend-limit routes reject project keys.
+   * Never sent on inference and never returned in clear except by reveal.
+   */
+  @Column('varchar', { nullable: true, default: null })
+  admin_key_encrypted!: string | null;
+
   @Column('varchar', { default: 'api_key' })
   auth_type!: AuthType;
 

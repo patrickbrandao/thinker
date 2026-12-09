@@ -28,6 +28,7 @@ import {
   type QuotaPollResult,
   type Rec,
 } from './quota-poll.types';
+import { openaiAdminAdapter } from './openai-admin-adapter';
 
 const MINUTE = 60_000;
 
@@ -601,6 +602,7 @@ export const huggingfaceAdapter: QuotaPollAdapter = {
 };
 
 export const DOCUMENTED_ADAPTERS: QuotaPollAdapter[] = [
+  openaiAdminAdapter,
   opencodeGoAdapter,
   ollamaCloudAdapter,
   mistralAdapter,

@@ -179,6 +179,15 @@ const ptBR: Catalog<typeof en> = {
     hideKey: 'Ocultar chave',
     revealingKey: 'Carregando chave...',
     revealKeyFailed: 'Não foi possível mostrar a chave',
+    adminKey: 'Chave admin da API (opcional)',
+    adminKeyHint:
+      'Usada só para ler o custo, o uso de tokens e o limite de gasto da organização no painel de Cota (Admin API da OpenAI). Nunca vai na inferência. Crie em Organization → Admin keys; começa com sk-admin-.',
+    currentAdminKey: 'Chave admin atual',
+    newAdminKeyPlaceholder: 'sk-admin-...',
+    saveAdminKey: 'Salvar',
+    removeAdminKey: 'Remover',
+    adminKeySaved: 'Chave admin salva',
+    adminKeyRemoved: 'Chave admin removida',
     reauthenticate: 'Autenticar novamente',
     reconnect: 'Reconectar',
     reconnectRequiredBody:
@@ -349,6 +358,15 @@ const ptBR: Catalog<typeof en> = {
     hideRates: 'Ocultar limites de taxa',
     pollUnavailable: 'Esta conta do provedor não expõe a cota.',
     pollFailed: 'A última consulta de cota falhou; exibindo a leitura anterior.',
+    spendOfLimit: '{{percent}}% do limite de gasto mensal',
+    noSpendLimit: 'A organização não tem limite de gasto mensal.',
+    spendEnforcing:
+      'O limite de gasto da organização está em vigor: a OpenAI recusa pedidos até o limite subir ou o mês virar.',
+    usageTokens: 'Tokens no mês',
+    usageDetail:
+      '{{input}} de entrada ({{cached}} em cache) · {{output}} de saída · {{requests}} pedidos',
+    adminKeyHint:
+      'Adicione uma chave admin da OpenAI a esta conexão (Gerenciar → Credencial) para ver o gasto, os tokens e o limite de gasto do mês.',
   },
   models: {
     subtitle:

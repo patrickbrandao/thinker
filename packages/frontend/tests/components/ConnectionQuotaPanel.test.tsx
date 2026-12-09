@@ -54,6 +54,56 @@ describe('ConnectionQuotaPanel', () => {
     expect(screen.queryByText('Refresh')).toBeNull();
   });
 
+  it('shows the OpenAI month spend against the limit, the tokens and the enforcement notice', async () => {
+    getQuota.mockResolvedValue({
+      quota: snapshot({
+        provider: 'openai',
+        authType: 'api_key',
+        windows: [],
+        spend: {
+          amount: 45,
+          currency: 'USD',
+          limit: 50,
+          enforcing: true,
+          label: 'Spend this month',
+          resetsAt: '2030-01-01T00:00:00.000Z',
+          source: 'poll',
+          observedAt: NOW,
+        },
+        usage: {
+          period: 'month',
+          inputTokens: 1500,
+          cachedInputTokens: 200,
+          outputTokens: 400,
+          requests: 6,
+          source: 'poll',
+          observedAt: NOW,
+        },
+      }),
+      pollable: true,
+      pollingEnabled: true,
+      adminKey: { supported: true, configured: true },
+    });
+    render(<ConnectionQuotaPanel connectionId="c1" />);
+    await waitFor(() => expect(screen.getByText('$45.00 / $50.00')).toBeTruthy());
+    expect(screen.getByRole('progressbar').getAttribute('aria-valuenow')).toBe('90');
+    expect(screen.getByText(/90% of the monthly spend limit/)).toBeTruthy();
+    expect(screen.getByRole('alert').textContent).toMatch(/spend limit is being enforced/);
+    expect(screen.getByText('Tokens this month')).toBeTruthy();
+    expect(screen.queryByText(/Add an OpenAI admin key/)).toBeNull();
+  });
+
+  it('tells how to enable OpenAI spend when the connection has no admin key', async () => {
+    getQuota.mockResolvedValue({
+      quota: null,
+      pollable: false,
+      pollingEnabled: true,
+      adminKey: { supported: true, configured: false },
+    });
+    render(<ConnectionQuotaPanel connectionId="c1" />);
+    await waitFor(() => expect(screen.getByText(/Add an OpenAI admin key/)).toBeTruthy());
+  });
+
   it('shows balance and plan, and keeps rate limits collapsed', async () => {
     getQuota.mockResolvedValue({
       quota: snapshot({

@@ -8,6 +8,7 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, In, FindOptionsWhere, EntityManager } from 'typeorm';
 import { supportsAccountBaseUrl } from '../account-base-url';
+import { adminKeyProblem, supportsAdminKey } from '../admin-key';
 import {
   connectionUrls,
   effectiveUrlOverrides,
@@ -776,6 +777,60 @@ export class ProviderService {
       });
     }
     return { row, apiKey };
+  }
+
+  /**
+   * Set, replace or clear (null) the optional admin key of a connection. Only
+   * connections that support one (OpenAI by API key) accept it; the key is
+   * stored encrypted and never sent on inference.
+   */
+  async setAdminKey(
+    tenantId: string,
+    connectionId: string,
+    adminKey: string | null,
+  ): Promise<TenantProvider> {
+    const row = await this.providerRepo.findOne({
+      where: { id: connectionId, tenant_id: tenantId },
+    });
+    if (!row) throw new NotFoundException('Provider connection not found');
+    if (!supportsAdminKey(row.provider, row.auth_type)) {
+      throw new BadRequestException({
+        message: 'This connection does not take an admin key.',
+        code: 'admin_key_not_supported',
+      });
+    }
+    if (adminKey !== null) {
+      const problem = adminKeyProblem(row.provider, adminKey);
+      if (problem) throw new BadRequestException({ message: problem, code: 'invalid_admin_key' });
+    }
+    row.admin_key_encrypted = adminKey ? encrypt(adminKey, getEncryptionSecret()) : null;
+    row.updated_at = new Date().toISOString();
+    await this.providerRepo.save(row);
+    return row;
+  }
+
+  async revealAdminKey(
+    tenantId: string,
+    connectionId: string,
+  ): Promise<{ row: TenantProvider; adminKey: string }> {
+    const row = await this.providerRepo.findOne({
+      where: { id: connectionId, tenant_id: tenantId },
+    });
+    if (!row) throw new NotFoundException('Provider connection not found');
+    if (!row.admin_key_encrypted || !supportsAdminKey(row.provider, row.auth_type)) {
+      throw new NotFoundException({
+        message: 'This connection has no stored admin key.',
+        code: 'no_stored_key',
+      });
+    }
+    const adminKey = this.decryptOrNull(row.admin_key_encrypted);
+    if (adminKey === null) {
+      throw new ConflictException({
+        message: 'The stored key could not be decrypted with the current encryption key.',
+        code: 'key_not_decryptable',
+      });
+    }
+    return { row, adminKey };
   }
 
   async setStreamIdleTimeout(

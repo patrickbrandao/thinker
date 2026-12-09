@@ -27,7 +27,7 @@ export type ThinkingBlockLookup = (
 ) => ThinkingBlock[] | null;
 
 export type ProxyApiMode =
-  'chat_completions' | 'responses' | 'messages' | 'systemone' | 'decisions' | 'evaluate';
+  'chat_completions' | 'responses' | 'messages' | 'systemone' | 'decisions' | 'evaluate' | 'rerank';
 
 /** Lazily derive the Chat Completions view used by legacy routing or cross-protocol adapters. */
 export type ResolveChatBody = () => Promise<Record<string, unknown>>;

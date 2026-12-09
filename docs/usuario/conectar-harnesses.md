@@ -458,9 +458,10 @@ O Thinker agrupa as requisições de uma conversa (cache de prompt, momentum de 
 - **Nod:** a conexão OpenAI-compatible não manda id de sessão nem aceita cabeçalhos próprios, então todas as conversas ficam na sessão `default`.
 - **Cline:** o provedor OpenAI Compatible do Cline não manda id de sessão nem cabeçalhos por conversa. Dá para fixar `x-session-key` nos cabeçalhos do provedor, mas o valor vale para todas as conversas daquele perfil. Sem isso, as requisições do Cline ficam na sessão `default`.
 
-## Embeddings, transcrição e contagem de tokens
+## Embeddings, rerank, transcrição e contagem de tokens
 
 - `POST /v1/embeddings` e `POST /v1/audio/transcriptions` (multipart, campo `file`) vão direto ao provedor do modelo, sem roteamento: use o id com o provedor, por exemplo `openai/text-embedding-3-small` ou `groq/whisper-large-v3`, e tenha uma conexão desse provedor habilitada no harness. `auto` e modelos virtuais não valem aqui.
+- `POST /v1/rerank` reordena documentos por relevância no formato Cohere/Jina: `{"model", "query", "documents": ["..."] ou [{"text": "..."}], "top_n", "return_documents"}`, com resposta `{"id", "model", "results": [{"index", "relevance_score", "document"}], "usage"}`. O `model` é resolvido como no chat (`provedor/modelo`, nome nu único ou um modelo virtual cujas rotas sejam rerankers), nunca `auto`, e não cai para modelos de chat. Provedores: OpenRouter (`openrouter/cohere/rerank-v3.5`), Eden AI (`edenai/vertex/semantic-ranker-default-004`), Qwen com chave de API (`qwen/qwen3-rerank`), llama.cpp iniciado com `--reranking` e provedores custom OpenAI-compatíveis (repassado a `<base>/v1/rerank`). Cada chamada aparece em Requests com tokens e custo quando o provedor informa. Com llama.cpp, `relevance_score` é o valor bruto do modelo (pode ser negativo).
 - `POST /v1/messages/count_tokens` (SDK da Anthropic, Claude Code): com um modelo Claude e conexão Anthropic, o Thinker repassa à Anthropic; com `auto`, um virtual ou outro provedor, devolve uma estimativa (cerca de 4 caracteres por token).
 - `GET /v1/models` responde no formato da Anthropic quando o cliente manda `anthropic-version`, e `GET /v1/models/{id}` devolve um modelo só.
 

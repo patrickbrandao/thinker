@@ -136,6 +136,48 @@ export class QuotaSnapshotService implements OnModuleDestroy {
     return snapshot;
   }
 
+  /**
+   * Forget what a poll contributed (spend, usage, balance, poll status) and
+   * keep the header windows: the credential that could read it is gone.
+   */
+  dropPolled(tenantId: string, connectionId: string): void {
+    const entry = this.entries.get(connectionId);
+    const update = (snapshot: QuotaSnapshot): QuotaSnapshot => {
+      const next: QuotaSnapshot = {
+        ...snapshot,
+        windows: snapshot.windows.filter((w) => w.source !== 'poll'),
+      };
+      if (next.spend?.source === 'poll') delete next.spend;
+      if (next.usage?.source === 'poll') delete next.usage;
+      if (next.balance?.every((b) => b.source === 'poll')) delete next.balance;
+      delete next.poll;
+      return next;
+    };
+    if (entry) {
+      if (entry.tenantId !== tenantId) return;
+      entry.snapshot = update(entry.snapshot);
+      entry.dirty = true;
+      entry.persistedAt = 0;
+      void this.flush().catch(() => undefined);
+      return;
+    }
+    void this.repo
+      .findOne({ where: { tenant_provider_id: connectionId, tenant_id: tenantId } })
+      .then((row) =>
+        row
+          ? this.repo.upsert(
+              {
+                tenant_provider_id: connectionId,
+                tenant_id: tenantId,
+                snapshot: update(row.snapshot),
+              },
+              ['tenant_provider_id'],
+            )
+          : undefined,
+      )
+      .catch(() => undefined);
+  }
+
   /** The snapshot of one connection of the tenant: memory first, then the database. */
   async get(tenantId: string, connectionId: string): Promise<QuotaSnapshot | null> {
     const entry = this.entries.get(connectionId);

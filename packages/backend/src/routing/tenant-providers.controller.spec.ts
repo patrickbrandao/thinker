@@ -19,6 +19,7 @@ describe('TenantProvidersController', () => {
       priority: 0,
       api_key_encrypted: 'encrypted-same-key',
       key_prefix: 'sk-test',
+      admin_key_encrypted: null,
       region: null,
       base_url: null,
       url_overrides: null,

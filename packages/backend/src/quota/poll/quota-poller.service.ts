@@ -49,6 +49,8 @@ const MAX_POLLS_PER_TICK = 20;
 class QuotaPollUnavailable extends Error {}
 
 interface PollState {
+  /** Which admin key the state belongs to: a new or removed key starts over. */
+  adminKeyMark?: string | null;
   lastAt: number;
   nextAllowedAt: number;
   failures: number;
@@ -126,13 +128,35 @@ export class QuotaPollerService implements OnModuleInit, OnModuleDestroy {
     this.timer = null;
   }
 
-  adapterFor(provider: string, authType: string | null | undefined): QuotaPollAdapter | null {
-    const ref = { provider: provider.toLowerCase(), authType: authType ?? 'api_key', secret: '' };
+  adapterFor(
+    provider: string,
+    authType: string | null | undefined,
+    hasAdminKey = false,
+  ): QuotaPollAdapter | null {
+    const ref = {
+      provider: provider.toLowerCase(),
+      authType: authType ?? 'api_key',
+      secret: '',
+      ...(hasAdminKey ? { adminKey: 'set' } : {}),
+    };
     return this.adapters.find((a) => a.supports(ref)) ?? null;
   }
 
-  isPollable(row: Pick<TenantProvider, 'provider' | 'auth_type'>): boolean {
-    return !!this.adapterFor(row.provider, row.auth_type);
+  isPollable(
+    row: Pick<TenantProvider, 'provider' | 'auth_type'> &
+      Partial<Pick<TenantProvider, 'admin_key_encrypted'>>,
+  ): boolean {
+    return !!this.adapterFor(row.provider, row.auth_type, !!row.admin_key_encrypted);
+  }
+
+  /**
+   * The connection's admin key was set, replaced or removed: forget the poll
+   * state so the next read asks again, and drop what only the admin key could
+   * read when it is gone.
+   */
+  adminKeyChanged(tenantId: string, connectionId: string, present: boolean): void {
+    this.state.delete(connectionId);
+    if (!present) this.snapshots.dropPolled(tenantId, connectionId);
   }
 
   /** True when the last poll of the connection is older than the periodic interval. */
@@ -195,7 +219,8 @@ export class QuotaPollerService implements OnModuleInit, OnModuleDestroy {
 
   private afterQuotaError(ref: QuotaConnectionRef): void {
     if (!this.enabled || !ref.connectionId || !ref.tenantId) return;
-    if (!this.adapterFor(ref.provider, ref.authType)) return;
+    // The row decides for real in pollRow; an admin key may make it pollable.
+    if (!this.adapterFor(ref.provider, ref.authType, true)) return;
     const { connectionId, tenantId } = ref;
     const timer = setTimeout(() => {
       void this.refresh(tenantId, connectionId).catch(() => undefined);
@@ -204,15 +229,21 @@ export class QuotaPollerService implements OnModuleInit, OnModuleDestroy {
   }
 
   private async pollRow(row: TenantProvider): Promise<QuotaSnapshot | null> {
-    const adapter = this.adapterFor(row.provider, row.auth_type);
+    const adapter = this.adapterFor(row.provider, row.auth_type, !!row.admin_key_encrypted);
     if (!adapter) return this.snapshots.get(row.tenant_id, row.id);
     const now = Date.now();
-    const state = this.state.get(row.id);
+    const adminKeyMark = row.admin_key_encrypted ?? null;
+    let state = this.state.get(row.id);
+    if (state && (state.adminKeyMark ?? null) !== adminKeyMark && !state.inflight) {
+      this.state.delete(row.id);
+      state = undefined;
+    }
     if (state?.inflight) return state.inflight;
     if (state && (now < state.nextAllowedAt || now - state.lastAt < adapter.minIntervalMs)) {
       return this.snapshots.get(row.tenant_id, row.id);
     }
     const next: PollState = {
+      adminKeyMark,
       lastAt: now,
       nextAllowedAt: now + adapter.minIntervalMs,
       failures: state?.failures ?? 0,
@@ -245,7 +276,7 @@ export class QuotaPollerService implements OnModuleInit, OnModuleDestroy {
       if (!conn || !adapter.supports(conn)) {
         result = { status: 'unavailable', message: 'no usable credential' };
       } else {
-        const http = this.httpFor(row);
+        const http = this.httpFor(row, !!adapter.usesAdminKey);
         const run = () => adapter.poll(conn, http, Date.now());
         result = this.egress
           ? await this.egress.runForConnection(row.tenant_id, row.provider, row.id, run)
@@ -351,6 +382,14 @@ export class QuotaPollerService implements OnModuleInit, OnModuleDestroy {
       resource = resolved.resourceUrl ?? resource;
     }
     if (!secret) return null;
+    let adminKey: string | undefined;
+    if (row.admin_key_encrypted && !blob) {
+      try {
+        adminKey = decryptWithAny(row.admin_key_encrypted, getDecryptionSecrets()).plaintext;
+      } catch {
+        adminKey = undefined;
+      }
+    }
     return {
       provider,
       authType,
@@ -359,6 +398,7 @@ export class QuotaPollerService implements OnModuleInit, OnModuleDestroy {
       inferenceUrl: defaultProviderUrl(provider, authType, row.region ?? null, 'inference'),
       account: { resource, orgId: blob?.u },
       oauth: !!blob,
+      ...(adminKey ? { adminKey } : {}),
     };
   }
 
@@ -366,9 +406,10 @@ export class QuotaPollerService implements OnModuleInit, OnModuleDestroy {
    * `fetch` for an adapter. With the built-in URLs the request goes to the
    * provider's own host. With an overridden inference URL the credential
    * belongs to that host: a usage URL under the default inference origin is
-   * moved onto it, anything else is not asked at all.
+   * moved onto it, anything else is not asked at all. With `builtInHostOnly`
+   * (an admin key) an overridden inference URL means nothing is asked.
    */
-  private httpFor(row: TenantProvider): QuotaPollHttp {
+  private httpFor(row: TenantProvider, builtInHostOnly = false): QuotaPollHttp {
     const urls = connectionUrls(row);
     const inference = resolveProviderUrl(urls, 'inference');
     const builtIn = defaultProviderUrl(
@@ -389,6 +430,9 @@ export class QuotaPollerService implements OnModuleInit, OnModuleDestroy {
       let resolved = builtInProviderUrl(request.url);
       if (usage?.overridden && request.url === usageDefault) {
         resolved = usage;
+      } else if (inference?.overridden && builtInHostOnly) {
+        // An admin key belongs to the provider's own host, never a custom one.
+        throw new QuotaPollUnavailable('custom URL');
       } else if (inference?.overridden) {
         const from = originOf(builtIn);
         const to = originOf(inference.url);

@@ -105,6 +105,7 @@ import { listedCatalogModels } from '../virtual-models/model-list';
 import { LiveSessionHubService } from '../../live-session/live-session-hub.service';
 import { DecisionProxyService } from '../decisions/decision-proxy.service';
 import { anthropicWorkspaceHeaders } from '../anthropic-workspace';
+import { RerankProxyService } from '../rerank/rerank-proxy.service';
 
 const MAX_SEEN_TENANTS = 10_000;
 const SEEN_TENANT_TTL_MS = 24 * 60 * 60 * 1000;
@@ -296,6 +297,8 @@ export class ProxyController {
     private readonly liveSessions?: LiveSessionHubService,
     @Optional()
     private readonly decisionProxy?: DecisionProxyService,
+    @Optional()
+    private readonly rerankProxy?: RerankProxyService,
   ) {}
 
   /**
@@ -461,6 +464,44 @@ export class ProxyController {
     await this.passthrough(req, res, 'embeddings', body.model, (target) =>
       JSON.stringify({ ...body, model: target.model }),
     );
+  }
+
+  /**
+   * `POST /v1/rerank` (Cohere/Jina shape, issue #768): routed by `model` like
+   * chat (virtual model, then explicit model; never `auto`), recorded with
+   * `api_mode = 'rerank'` and costed from the provider's usage.
+   */
+  @Post('rerank')
+  async rerank(
+    @Req() req: Request & { ingestionContext: IngestionContext },
+    @Res() res: ExpressResponse,
+  ): Promise<void> {
+    if (!this.rerankProxy) {
+      res.status(404).json(passthroughError('Rerank is not available.', 404));
+      return;
+    }
+    const { tenantId, agentId, agentName, userId } = req.ingestionContext;
+    this.rateLimiter.checkLimit(tenantId);
+    this.rateLimiter.checkIpLimit(req.ip ?? '');
+    this.rateLimiter.acquireSlot(tenantId);
+    const abort = passthroughAbort(res);
+    try {
+      const result = await this.rerankProxy.execute({
+        tenantId,
+        agentId,
+        agentName,
+        userId: userId ?? null,
+        body: req.body,
+        callerAttribution: classifyCaller(req.headers),
+        signal: abort.signal,
+      });
+      if (res.writableEnded || res.destroyed) return;
+      for (const [k, v] of Object.entries(result.headers)) res.setHeader(k, v);
+      res.status(result.status).json(result.body);
+    } finally {
+      abort.dispose();
+      this.rateLimiter.releaseSlot(tenantId);
+    }
   }
 
   /** `POST /v1/audio/transcriptions` (multipart): passthrough like embeddings. */
