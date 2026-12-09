@@ -178,6 +178,8 @@ export default {
     adminKey: 'Admin API key (optional)',
     adminKeyHint:
       'Only used to read the organization’s cost, token usage and spend limit for the Quota panel (OpenAI Admin API). It is never sent on inference. Create one under Organization → Admin keys; it starts with sk-admin-.',
+    adminKeyInvalid:
+      'This is not an admin key: an OpenAI admin key starts with sk-admin- (Organization → Admin keys).',
     currentAdminKey: 'Current admin key',
     newAdminKeyPlaceholder: 'sk-admin-...',
     saveAdminKey: 'Save',
