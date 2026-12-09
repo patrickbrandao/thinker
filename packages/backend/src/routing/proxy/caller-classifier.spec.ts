@@ -58,6 +58,19 @@ describe('classifyCaller', () => {
     expect(result?.sdkVersion).toBe('1.6.0');
   });
 
+  it('classifies Nod by its bare User-Agent, keeping the stainless runtime', () => {
+    const result = classifyCaller({
+      'user-agent': 'nod',
+      'x-stainless-lang': 'js',
+      'x-stainless-package-version': '7.59.0',
+      'x-stainless-runtime': 'node',
+    });
+    expect(result?.sdk).toBe('nod');
+    expect(result?.sdkVersion).toBeUndefined();
+    expect(result?.runtime).toBe('node');
+    expect(classifyCaller({ 'user-agent': 'nodejs-client' })?.sdk).toBe('unknown');
+  });
+
   it('falls back to stainless-{lang} when UA does not match a known pattern', () => {
     const result = classifyCaller({
       'user-agent': 'mystery-client/1.2.3',

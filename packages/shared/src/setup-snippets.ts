@@ -314,6 +314,27 @@ OPENAI_API_BASE_URL=${baseUrl}
 OPENAI_API_KEY=${apiKey}`;
 }
 
+/** Nod `.env` for its OpenAI-compatible connection (source or self-host install). */
+export function getNodEnvSnippet(baseUrl: string, apiKey: string): string {
+  return `LLM_PROVIDER=compatible
+OPENAI_COMPATIBLE_BASE_URL=${baseUrl}
+OPENAI_COMPATIBLE_API_KEY=${apiKey}
+LLM_MODEL=auto`;
+}
+
+function getNodSnippet(baseUrl: string, apiKey: string): string {
+  return `# Nod: Settings > Models > Add connection > OpenAI-compatible
+#   Server address: ${baseUrl}
+#                   (Nod in Docker, Thinker on the host: host.docker.internal;
+#                   use the final address, Nod refuses redirects)
+#   API key:        ${apiKey}
+# Connect, then pick auto or a virtual model: Nod lists them from /v1/models.
+# Or in Nod's .env (source or self-host install):
+${getNodEnvSnippet(baseUrl, apiKey)}
+# Nod sends no session id: all its conversations share one Thinker session.
+# It treats every model of this connection as text only and without a price.`;
+}
+
 function getChatwootSnippet(baseUrl: string, apiKey: string): string {
   return `# Chatwoot: Super Admin > Settings (App Configs) > Captain
 #   OpenAI API Key:      ${apiKey}
@@ -406,6 +427,7 @@ export const PLATFORM_SETUP_SNIPPETS: Readonly<
   'deepseek-harness': getDeepSeekHarnessSnippet,
   n8n: getN8nSnippet,
   'open-webui': getOpenWebUISnippet,
+  nod: getNodSnippet,
   chatwoot: getChatwootSnippet,
   langflow: getLangflowSnippet,
   zapier: getZapierSnippet,

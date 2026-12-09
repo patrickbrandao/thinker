@@ -21,6 +21,7 @@ describe('agent-type', () => {
       'nanobot',
       'craft',
       'claude-app',
+      'nod',
       'n8n',
       'zapier',
       'langflow',

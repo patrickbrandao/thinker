@@ -335,6 +335,12 @@ const ptBR: Catalog<typeof en> = {
       'O cabeçalho {{ header }} dá a cada chat uma sessão própria no Thinker (cache de prompt e momentum de roteamento). O Thinker também lê {{ chatId }} quando o Open WebUI roda com {{ env }}.',
     openWebUITask:
       'Dica: defina um {{ task }} mais barato para que títulos, tags e sugestões de continuação não usem o modelo do chat.',
+    nod: 'No Nod, abra Settings > Models > Add connection > OpenAI-compatible e preencha estes valores. O Nod lista {{ auto }} e os seus modelos virtuais a partir de {{ models }}; depois de mudar modelos no Thinker, adicione o mesmo endereço de novo para recarregar a lista.',
+    nodEnv: 'Numa instalação pelo fonte ou self-host, a mesma conexão vai no {{ file }} do Nod:',
+    nodDocker:
+      'Quando o Nod roda em Docker e o Thinker no host, troque {{ localhost }} por {{ docker }}. Use o endereço final: o Nod recusa redirecionamentos.',
+    nodLimits:
+      'O Nod não envia id de sessão, então todas as conversas dele ficam numa sessão só no Thinker. Ele também trata todo modelo desta conexão como só texto (capturas de tela e imagens não chegam ao modelo) e não mostra preço.',
     chatwoot:
       'No Chatwoot, abra Super Admin > Settings > Captain e preencha estes valores. O endpoint vai sem {{ v1 }}: o Chatwoot acrescenta esse sufixo, então um endpoint terminado em {{ v1 }} chama {{ double }} e falha.',
     chatwootExtras:

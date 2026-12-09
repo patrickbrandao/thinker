@@ -5,6 +5,7 @@ import HermesSetup from './HermesSetup.jsx';
 import NanobotSetup from './NanobotSetup.jsx';
 import CraftAgentSetup from './CraftAgentSetup.jsx';
 import N8nSetup from './N8nSetup.jsx';
+import NodSetup from './NodSetup.jsx';
 import ClaudeCodeSetup from './ClaudeCodeSetup.jsx';
 import OpenCodeSetup from './OpenCodeSetup.jsx';
 import CodexSetup from './CodexSetup.jsx';
@@ -65,6 +66,7 @@ const NAMED_TOOLS: Record<string, string> = {
   pi: 'Agent Pi',
   'deepseek-harness': 'DeepSeek Harness',
   'open-webui': 'Open WebUI',
+  nod: 'Nod',
   chatwoot: 'Chatwoot',
   langflow: 'Langflow',
   zapier: 'Zapier',
@@ -130,6 +132,8 @@ function harnessGuide(
       return <DeepSeekHarnessSetup {...props} virtualModels={virtualModels} />;
     case 'open-webui':
       return <OpenWebUISetup {...props} />;
+    case 'nod':
+      return <NodSetup {...props} />;
     case 'chatwoot':
       return <ChatwootSetup {...props} />;
     case 'langflow':

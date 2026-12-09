@@ -23,6 +23,7 @@ export {
   getCodexKeyExportSnippet,
   getCopilotCliProvidersSnippet,
   getPiModelsSnippet,
+  getNodEnvSnippet,
   getDeepSeekHarnessNativeSnippet,
   getDeepSeekHarnessPiAiSnippet,
   getClaudeAppConfigSnippet,
