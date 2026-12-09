@@ -5,6 +5,7 @@ import ConnectionUrlsTab, {
   urlOverrideChanges,
 } from '../../components/ConnectionUrlsTab.js';
 import { setConnectionUrls, type ConnectionUrl } from '../../services/api/provider-urls.js';
+import { getPlaygroundAgent } from '../../services/api/playground.js';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import {
@@ -250,7 +251,22 @@ const ConnectionDetail = () => {
       return [] as Array<{ agent_name: string }>;
     }
   }, []);
-  const firstAgentName = (agents.data ?? [])[0]?.agent_name ?? '';
+  // The agent name only addresses the routing endpoints. With no harness yet,
+  // the reserved Playground agent stands in (as on the connections page), so
+  // the Credential tab (key replacement, admin key) works before the first harness.
+  const noHarness = agents.data !== undefined && agents.data.length === 0;
+  const playgroundAgent = useResource(
+    async () => {
+      try {
+        return (await getPlaygroundAgent()).name;
+      } catch {
+        return '';
+      }
+    },
+    [],
+    { enabled: noHarness },
+  );
+  const firstAgentName = (agents.data ?? [])[0]?.agent_name ?? playgroundAgent.data ?? '';
 
   // Fetch custom provider name for custom: providers
   const customProvider = useResource(
@@ -665,7 +681,7 @@ const ConnectionDetail = () => {
     if (!conn) return;
     const key = value === null ? null : value.replace(/\s/g, '');
     if (key !== null && !key.startsWith('sk-admin-')) {
-      setAdminKeyError(t('providers.detail.adminKeyHint'));
+      setAdminKeyError(t('providers.detail.adminKeyInvalid'));
       return;
     }
     setSavingAdminKey(true);

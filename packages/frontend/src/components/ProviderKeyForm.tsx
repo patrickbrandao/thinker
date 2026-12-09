@@ -357,7 +357,7 @@ const ProviderKeyForm = (props: ProviderKeyFormProps) => {
     }
     const adminKey = adminKeySupported ? adminKeyInput.replace(/\s/g, '') : '';
     if (adminKeyInvalid(adminKey)) {
-      props.setValidationError(t('providers.detail.adminKeyHint'));
+      props.setValidationError(t('providers.detail.adminKeyInvalid'));
       return;
     }
     const urlOverrides = collectUrlOverrides(urlsScope);
@@ -463,7 +463,7 @@ const ProviderKeyForm = (props: ProviderKeyFormProps) => {
     }
     const adminKey = adminKeySupported ? (adminKeyRaw ?? '').replace(/\s/g, '') : '';
     if (adminKeyInvalid(adminKey)) {
-      toast.error(t('providers.detail.adminKeyHint'));
+      toast.error(t('providers.detail.adminKeyInvalid'));
       return false;
     }
     const urlOverrides = collectUrlOverrides(urlsScope);

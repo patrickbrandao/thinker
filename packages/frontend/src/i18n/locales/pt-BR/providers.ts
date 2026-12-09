@@ -182,6 +182,8 @@ const ptBR: Catalog<typeof en> = {
     adminKey: 'Chave admin da API (opcional)',
     adminKeyHint:
       'Usada só para ler o custo, o uso de tokens e o limite de gasto da organização no painel de Cota (Admin API da OpenAI). Nunca vai na inferência. Crie em Organization → Admin keys; começa com sk-admin-.',
+    adminKeyInvalid:
+      'Esta não é uma chave admin: a chave admin da OpenAI começa com sk-admin- (Organization → Admin keys).',
     currentAdminKey: 'Chave admin atual',
     newAdminKeyPlaceholder: 'sk-admin-...',
     saveAdminKey: 'Salvar',
