@@ -18,6 +18,8 @@ export interface MessageRow {
   output_tokens: number | null;
   total_tokens: number | null;
   cost: number | null;
+  /** Priced from the base model's rate: the host had no price for it (#763). */
+  cost_estimated?: boolean | null;
   status: string;
   error_message?: string | null;
   error_http_status?: number | null;

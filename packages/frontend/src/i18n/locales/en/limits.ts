@@ -44,6 +44,9 @@ export default {
     hardLimit: 'Hard Limit',
     noProvider: 'No trigger',
     ruleOptions: 'Rule options',
+    budget: 'Used this period',
+    budgetOf: '{{ used }} of {{ limit }}',
+    warningsAt: 'Warnings at {{ list }}',
   },
   modal: {
     desc: 'Triggers bound to this harness with Limit alert receive an event when usage exceeds the threshold.',
@@ -55,6 +58,14 @@ export default {
     tokensPlaceholder: 'e.g. 50000',
     period: 'Period',
     blockWhenExceeded: 'Block requests when exceeded',
+    costBlockHint:
+      'A blocked cost limit still lets zero-cost routes (local models and models priced at $0) through.',
+    warnings: 'Warn at (% of the threshold)',
+    warningsPlaceholder: 'e.g. 50, 80, 100',
+    warningsHint:
+      'Each percentage fires once per period through the triggers bound to this harness. Leave empty for no warnings.',
+    warningsSuggest: 'Use 50, 80, 100',
+    warningsInvalid: 'Use whole percentages from 1 to 1000, separated by commas.',
   },
   deleteModal: {
     title: 'Delete rule',

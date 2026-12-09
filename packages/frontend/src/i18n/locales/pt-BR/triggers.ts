@@ -39,6 +39,7 @@ const ptBR: Catalog<typeof en> = {
     modelError: 'Erro de modelo',
     routeOutOfService: 'Rota fora de serviço',
     routeRestored: 'Rota de volta ao serviço',
+    routeRetiring: 'Modelo de rota em aposentadoria',
     oauthRefreshFailed: 'Falha ao renovar OAuth',
     triggerFailed: 'Falha na entrega de trigger',
     auditCreated: 'Auditoria: criação',

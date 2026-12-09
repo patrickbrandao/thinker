@@ -52,6 +52,14 @@ export type { SpecificityCategory } from './specificity';
 export { AUTH_TYPES } from './auth-types';
 export type { AuthType } from './auth-types';
 export {
+  KNOWN_MODEL_RETIREMENTS,
+  RETIREMENT_WARNING_DAYS,
+  knownModelRetirement,
+  normalizeRetiresAt,
+  retirementStatus,
+} from './model-retirements';
+export type { RetirementState, RetirementStatus } from './model-retirements';
+export {
   ERROR_ORIGINS,
   ERROR_CLASSES,
   THINKER_ERROR_ORIGINS,

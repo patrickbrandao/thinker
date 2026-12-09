@@ -258,3 +258,14 @@ export function computeTokenCost(input: CostInput): number | null {
 
   return cost < 0 ? null : cost;
 }
+
+/**
+ * True when `computeTokenCost` would price this input from an estimated
+ * catalogue entry (`pricing.estimated`), rather than from a reported cost,
+ * a subscription, local inference, or the host's own price.
+ */
+export function isEstimatedTokenCost(input: CostInput, cost: number | null): boolean {
+  if (cost == null || !input.pricing?.estimated) return false;
+  if (isRecordableReportedCost(input.reportedCostUsd)) return false;
+  return !input.isSubscription && !input.isLocalProvider;
+}

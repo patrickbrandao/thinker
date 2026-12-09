@@ -26,6 +26,7 @@ import { authBadgeFor } from './AuthBadge.js';
 import { providerIcon, customProviderLogo } from './ProviderIcon.js';
 import ModelParamsAffordance from './ModelParamsAffordance.jsx';
 import NotInCatalogBadge from './NotInCatalogBadge.js';
+import { RouteRetirementBadge } from './RetirementBadge.js';
 import { RouteStatusBadge, RouteStatusToggle } from './RouteStatusControls.js';
 import { routeNotInCatalog } from '../lib/route-catalog.js';
 import RouteKeyChip from './RouteKeyChip.js';
@@ -552,6 +553,7 @@ export default function FallbackList(props: FallbackListProps) {
                       ) : routeNotInCatalog(route, props.models) ? (
                         <NotInCatalogBadge />
                       ) : null}
+                      <RouteRetirementBadge route={route} models={props.models} />
                       {keys.length > 1 ? (
                         <RouteKeyChip
                           keys={keys}

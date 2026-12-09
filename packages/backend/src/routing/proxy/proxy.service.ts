@@ -14,7 +14,11 @@ import { XaiOauthService } from '../oauth/xai/xai-oauth.service';
 import { OpencodeOauthService } from '../oauth/opencode/opencode-oauth.service';
 import { ForwardResult } from './provider-client';
 import { SessionMomentumService } from './session-momentum.service';
-import { LimitCheckService } from '../../notifications/services/limit-check.service';
+import {
+  LimitCheckService,
+  type LimitExceeded,
+} from '../../notifications/services/limit-check.service';
+import { planZeroCostChain } from './zero-cost-routes';
 import { shouldTriggerFallback } from './fallback-status-codes';
 import { Tier, TIERS, ScorerMessage } from '../../scoring/types';
 import type {
@@ -93,6 +97,8 @@ type ResolvedRouting = Awaited<ReturnType<ResolveService['resolve']>> & {
   explicit_model_unavailable?: string;
   /** Models dropped from the chain because the request overflows their context window. */
   context_skipped_models?: string[];
+  /** Models dropped from the chain because a cost limit leaves only zero-cost routes. */
+  limit_skipped_models?: string[];
 };
 
 /**
@@ -186,6 +192,8 @@ export interface RoutingMeta {
   context_skipped_models?: string[];
   /** Models skipped before any attempt because they lack a capability the request uses. */
   capability_skipped_models?: string[];
+  /** Models skipped before any attempt because a cost limit leaves only zero-cost routes (#761). */
+  limit_skipped_models?: string[];
   /** Internal persisted identity of the response-producing Attempt. */
   attempt?: ProviderAttemptRef;
   /** False when the response was produced without invoking provider transport. */
@@ -304,12 +312,19 @@ export class ProxyService {
     this.validatePayload(body, apiMode);
     if (routingSource !== body) this.validatePayload(routingSource, apiMode);
 
-    const limitMessage = await this.enforceLimits(tenantId, agentName);
-    if (limitMessage) {
-      return buildFriendlyResponse(limitMessage, body.stream === true, 'limit_exceeded', 'M200');
-    }
+    const exceeded = agentName ? await this.limitCheck.checkLimits(tenantId, agentName) : null;
+    const limitBlocked = (): ProxyResult =>
+      buildFriendlyResponse(
+        this.limitMessage(exceeded!, agentName!),
+        body.stream === true,
+        'limit_exceeded',
+        'M200',
+      );
+    // A token limit blocks everything; a cost limit still lets zero-cost
+    // routes through (#761), decided once the chain is known.
+    if (exceeded && exceeded.metricType !== 'cost') return limitBlocked();
 
-    const resolved = await this.fitChainToCapabilities(
+    const fitted = await this.fitChainToCapabilities(
       agentId,
       tenantId,
       body,
@@ -328,6 +343,12 @@ export class ProxyService {
         ),
       ),
     );
+    let resolved = fitted;
+    if (exceeded) {
+      const restricted = await this.restrictChainToZeroCost(agentId, tenantId, fitted);
+      if (!restricted) return limitBlocked();
+      resolved = restricted;
+    }
     const responseMode = resolved.response_mode ?? DEFAULT_RESPONSE_MODE;
     const stream = body.stream === true || responseMode === 'stream';
     // Pending and cancelled attempt rows are written before any terminal
@@ -1350,6 +1371,9 @@ export class ProxyService {
       ...(resolved.capability_skipped_models
         ? { capability_skipped_models: resolved.capability_skipped_models }
         : {}),
+      ...(resolved.limit_skipped_models
+        ? { limit_skipped_models: resolved.limit_skipped_models }
+        : {}),
       ...overrides,
     };
   }
@@ -1364,11 +1388,7 @@ export class ProxyService {
     this.momentum.recordCategory(sessionKey, category as SpecificityCategory);
   }
 
-  private async enforceLimits(tenantId: string, agentName?: string): Promise<string | null> {
-    if (!agentName) return null;
-    const exceeded = await this.limitCheck.checkLimits(tenantId, agentName);
-    if (!exceeded) return null;
-
+  private limitMessage(exceeded: LimitExceeded, agentName: string): string {
     const fmt =
       exceeded.metricType === 'cost'
         ? `$${Number(exceeded.actual).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
@@ -1385,6 +1405,36 @@ export class ProxyService {
       period: exceeded.period,
       dashboardUrl,
     });
+  }
+
+  /**
+   * Cost limit reached (#761): keeps only the zero-cost routes of the chain
+   * (local, or priced at 0 in the catalog), in order. Null when none is left,
+   * so the request is blocked as before.
+   */
+  private async restrictChainToZeroCost(
+    agentId: string,
+    tenantId: string,
+    resolved: ResolvedRouting,
+  ): Promise<ResolvedRouting | null> {
+    if (!resolved.route) return null;
+    const chain = [resolved.route, ...(resolved.fallback_routes ?? [])];
+    const catalog = await this.modelDiscovery.getModelsForAgent(tenantId, agentId);
+    const plan = planZeroCostChain(chain, Array.isArray(catalog) ? catalog : []);
+    if (plan.routes.length === 0) return null;
+    if (plan.skipped.length === 0) return resolved;
+    const skippedModels = plan.skipped.map((route) => route.model);
+    this.logger.log(
+      `Cost limit: agent=${agentId} kept zero-cost routes only, skipped=${skippedModels.join(',')} ` +
+        `primary=${plan.routes[0].model}`,
+    );
+    const [primary, ...fallbacks] = plan.routes;
+    return {
+      ...resolved,
+      route: primary,
+      fallback_routes: fallbacks.length > 0 ? fallbacks : null,
+      limit_skipped_models: skippedModels,
+    };
   }
 
   private filterScoringMessages(messages: ScorerMessage[]): ScorerMessage[] {

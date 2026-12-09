@@ -35,6 +35,10 @@ export class LimitCheckService {
     private readonly triggerSignals: TriggerSignalService,
   ) {}
 
+  /**
+   * The hard limit the harness is over, or null. A `cost` result lets the
+   * caller still serve zero-cost routes; any `tokens` result blocks.
+   */
   async checkLimits(tenantId: string, agentName: string): Promise<LimitExceeded | null> {
     // Hard limits are an enforcement boundary. Read both the rules and their
     // current consumption for every provider request so changes made through a
@@ -52,8 +56,13 @@ export class LimitCheckService {
       }
     }
 
+    // A token limit blocks everything, so it wins over a cost limit; a cost
+    // limit only narrows the chain to zero-cost routes (#761), so every rule
+    // is checked before settling on one.
+    let costExceeded: LimitExceeded | null = null;
     const consumptionByMetricAndPeriod = new Map<string, number>();
     for (const rule of rules) {
+      if (costExceeded && rule.metric_type === 'cost') continue;
       const { periodStart, periodEnd } = boundariesByPeriod.get(rule.period)!;
       const consumptionKey = `${rule.metric_type}:${rule.period}`;
       let actual = consumptionByMetricAndPeriod.get(consumptionKey);
@@ -73,17 +82,19 @@ export class LimitCheckService {
           this.logger.error(`Failed to send block notification for rule ${rule.id}: ${err}`);
         });
 
-        return {
+        const exceeded: LimitExceeded = {
           ruleId: rule.id,
           metricType: rule.metric_type,
           threshold: rule.threshold,
           actual,
           period: rule.period,
         };
+        if (rule.metric_type !== 'cost') return exceeded;
+        costExceeded = exceeded;
       }
     }
 
-    return null;
+    return costExceeded;
   }
 
   private async notifyLimitExceeded(

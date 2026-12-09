@@ -8,6 +8,7 @@ import {
   StatusCell,
   statusShape,
   AttemptsCell,
+  CostCell,
 } from '../../src/components/message-table-cells';
 import { fireEvent } from '@testing-library/react';
 import type { MessageRow } from '../../src/components/message-table-types';
@@ -73,6 +74,29 @@ function baseRow(overrides: Partial<MessageRow> = {}): MessageRow {
     ...overrides,
   };
 }
+
+describe('CostCell', () => {
+  const renderCell = (row: MessageRow) =>
+    render(
+      <table>
+        <tbody>
+          <tr>{CostCell(row)}</tr>
+        </tbody>
+      </table>,
+    );
+
+  it('prefixes an estimated cost with ~ and explains it', () => {
+    const { container } = renderCell(baseRow({ cost: 0.5, cost_estimated: true }));
+    const span = container.querySelector('td span')!;
+    expect(span.textContent).toBe('~$0.50');
+    expect(span.getAttribute('title')).toBe('Estimated from the base model price');
+  });
+
+  it('shows a regular cost unchanged', () => {
+    const { container } = renderCell(baseRow({ cost: 0.5 }));
+    expect(container.querySelector('td span')!.textContent).toBe('$0.50');
+  });
+});
 
 describe('FallbackIcon', () => {
   it('renders with aria-hidden', () => {

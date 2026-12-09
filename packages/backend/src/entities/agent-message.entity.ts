@@ -87,6 +87,10 @@ export class AgentMessage {
   @Column('decimal', { precision: 16, scale: 10, nullable: true })
   cost_usd!: number | null;
 
+  /** `cost_usd` was priced from the base model's rate, not the host's own (#763). */
+  @Column('boolean', { default: false })
+  cost_estimated!: boolean;
+
   @Column('varchar', { default: 'pending' })
   status!: string;
 

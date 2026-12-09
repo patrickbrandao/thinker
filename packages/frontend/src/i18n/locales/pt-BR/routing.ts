@@ -57,6 +57,12 @@ const ptBR: Catalog<typeof en> = {
   notInCatalog: 'Fora do catálogo',
   notInCatalogTitle:
     'O provedor não lista mais este modelo; as requisições pulam para a próxima rota.',
+  retiring: 'Sai em {{ days }}d',
+  retiringTitle:
+    'O provedor aposenta este modelo em {{ date }}. Mova esta rota para outro modelo antes disso.',
+  retired: 'Aposentado',
+  retiredTitle:
+    'O provedor aposentou este modelo em {{ date }}; as requisições pulam para a próxima rota. Mova esta rota para outro modelo.',
   includedInSubscription: 'Assinado',
   pricePerM: '{{ input }} entrada · {{ output }} saída por 1M',
   free: 'Grátis',

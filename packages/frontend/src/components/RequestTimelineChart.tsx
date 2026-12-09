@@ -58,6 +58,7 @@ function eventDetail(e: RequestTimelineEvent): string {
   if (e.attempt != null) parts.push(t('messages.details.timeline.attempt', { n: e.attempt }));
   if (e.provider) parts.push(e.provider);
   if (e.model) parts.push(getModelDisplayName(e.model));
+  if (e.models?.length) parts.push(e.models.map((m) => getModelDisplayName(m)).join(', '));
   if (e.status != null) parts.push(`HTTP ${e.status}`);
   if (e.chunks != null)
     parts.push(t('messages.details.timeline.chunks', { chunks: e.chunks, bytes: e.bytes ?? 0 }));

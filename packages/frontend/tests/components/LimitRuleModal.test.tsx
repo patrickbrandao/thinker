@@ -71,7 +71,31 @@ describe('LimitRuleModal', () => {
       threshold: 10,
       period: 'day',
       action: 'both',
+      warning_thresholds: [],
     });
+  });
+
+  it('sends the warning percentages, sorted and de-duplicated', () => {
+    render(<LimitRuleModal open={true} onClose={mockOnClose} onSave={mockOnSave} />);
+    fireEvent.change(q('input[type="number"]') as HTMLInputElement, { target: { value: '10' } });
+    fireEvent.click(screen.getByText('Use 50, 80, 100'));
+    const warnings = q('#limit-warnings-input') as HTMLInputElement;
+    expect(warnings.value).toBe('50, 80, 100');
+    fireEvent.change(warnings, { target: { value: '80, 50, 80' } });
+    fireEvent.click(q('[role="dialog"] .btn') as HTMLButtonElement);
+    expect(mockOnSave).toHaveBeenCalledWith(
+      expect.objectContaining({ warning_thresholds: [50, 80] }),
+    );
+  });
+
+  it('blocks saving an invalid warning list', () => {
+    render(<LimitRuleModal open={true} onClose={mockOnClose} onSave={mockOnSave} />);
+    fireEvent.change(q('input[type="number"]') as HTMLInputElement, { target: { value: '10' } });
+    fireEvent.change(q('#limit-warnings-input') as HTMLInputElement, {
+      target: { value: '50, abc' },
+    });
+    const btn = q('[role="dialog"] .btn') as HTMLButtonElement;
+    expect(btn.disabled).toBe(true);
   });
 
   it('renders metric select with Tokens and Cost options', () => {
@@ -119,6 +143,7 @@ describe('LimitRuleModal', () => {
       threshold: 50000,
       period: 'day',
       action: 'notify',
+      warning_thresholds: [],
     });
   });
 
@@ -226,7 +251,13 @@ describe('LimitRuleModal', () => {
         open={true}
         onClose={mockOnClose}
         onSave={mockOnSave}
-        editData={{ metric_type: 'cost', threshold: 25, period: 'week', action: 'block' }}
+        editData={{
+          metric_type: 'cost',
+          threshold: 25,
+          period: 'week',
+          action: 'block',
+          warning_thresholds: [],
+        }}
       />,
     );
     expect(screen.getByText('Edit rule')).toBeDefined();
@@ -239,7 +270,13 @@ describe('LimitRuleModal', () => {
         open={true}
         onClose={mockOnClose}
         onSave={mockOnSave}
-        editData={{ metric_type: 'cost', threshold: 25.5, period: 'week', action: 'both' }}
+        editData={{
+          metric_type: 'cost',
+          threshold: 25.5,
+          period: 'week',
+          action: 'both',
+          warning_thresholds: [],
+        }}
       />,
     );
 
@@ -260,7 +297,13 @@ describe('LimitRuleModal', () => {
         open={true}
         onClose={mockOnClose}
         onSave={mockOnSave}
-        editData={{ metric_type: 'tokens', threshold: 100, period: 'day', action: 'block' }}
+        editData={{
+          metric_type: 'tokens',
+          threshold: 100,
+          period: 'day',
+          action: 'block',
+          warning_thresholds: [],
+        }}
       />,
     );
     const toggle = q('.limit-block-toggle [role="switch"]') as HTMLButtonElement;
@@ -273,7 +316,13 @@ describe('LimitRuleModal', () => {
         open={true}
         onClose={mockOnClose}
         onSave={mockOnSave}
-        editData={{ metric_type: 'tokens', threshold: 100, period: 'day', action: 'notify' }}
+        editData={{
+          metric_type: 'tokens',
+          threshold: 100,
+          period: 'day',
+          action: 'notify',
+          warning_thresholds: [],
+        }}
       />,
     );
     const toggle = q('.limit-block-toggle [role="switch"]') as HTMLButtonElement;

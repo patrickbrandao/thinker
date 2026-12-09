@@ -11,7 +11,7 @@ import {
   PROVIDER_BY_ID,
   PROVIDER_BY_ID_OR_ALIAS,
 } from '../common/constants/providers';
-import { normalizeProviderName } from 'thinker-shared';
+import { inferProviderFromModel, normalizeProviderName } from 'thinker-shared';
 import { ProviderModelRegistryService } from '../model-discovery/provider-model-registry.service';
 import { CustomProvider } from '../entities/custom-provider.entity';
 
@@ -74,6 +74,13 @@ export interface PricingEntry {
   validated?: boolean;
   /** Data source: models.dev (curated), openrouter (broad), or custom (user-defined). */
   source?: 'models.dev' | 'openrouter' | 'custom';
+  /**
+   * The price is not the serving host's own: it was borrowed from the base
+   * model (the same id without vendor/custom prefix, preferring the model's
+   * owner), or a custom provider's price was prefilled from the catalogue.
+   * Costs computed from it are flagged `cost_estimated`.
+   */
+  estimated?: boolean;
 }
 
 export type PricingEndpointKind = 'chat' | 'decisions';
@@ -263,6 +270,24 @@ export class ModelPricingCacheService implements OnApplicationBootstrap {
     modelName: string,
     provider?: string | null,
     endpointKind?: PricingEndpointKind,
+    options?: { estimateFromBaseModel?: boolean },
+  ): PricingEntry | undefined {
+    const found = this.lookupByModel(modelName, provider, endpointKind);
+    if (found || !options?.estimateFromBaseModel || endpointKind === 'decisions') return found;
+    // Last resort for costing: a known model served by a host with no price
+    // for it (Azure, a custom endpoint with no price filled, an aggregator) is
+    // priced at its base model's rate and flagged `estimated`, instead of
+    // costing nothing. Reached only after every source missed, so it never
+    // replaces the host's own price or a price the user set (even an explicit
+    // 0). Opt-in: routing callers read `provider` off the entry to detect who
+    // serves a model, and a borrowed owner's entry must not answer that.
+    return this.estimateFromBaseModel(modelName);
+  }
+
+  private lookupByModel(
+    modelName: string,
+    provider?: string | null,
+    endpointKind?: PricingEndpointKind,
   ): PricingEntry | undefined {
     if (endpointKind === 'decisions') {
       const decisionHit = this.getDecisionScoped(modelName, provider);
@@ -293,6 +318,77 @@ export class ModelPricingCacheService implements OnApplicationBootstrap {
     }
 
     return undefined;
+  }
+
+  /**
+   * The base model's price, marked `estimated`: the id with any `custom:<id>/`
+   * and vendor path stripped (`deepseek-ai/DeepSeek-V3` → `DeepSeek-V3`), looked
+   * up first at the model's owner (deepseek for `deepseek-*`, anthropic for
+   * `claude-*`), then in the shared catalogue, then across every models.dev
+   * provider. Entries without both input and output prices are skipped.
+   */
+  private estimateFromBaseModel(modelName: string): PricingEntry | undefined {
+    const base = ModelPricingCacheService.baseModelId(modelName);
+    if (!base) return undefined;
+    const candidates = [...new Set([base, base.toLowerCase()])];
+    const usable = (entry: PricingEntry | undefined): PricingEntry | undefined =>
+      entry &&
+      entry.source !== 'custom' &&
+      entry.input_price_per_token != null &&
+      entry.output_price_per_token != null
+        ? entry
+        : undefined;
+    const mark = (entry: PricingEntry): PricingEntry => ({ ...entry, estimated: true });
+
+    const owner = inferProviderFromModel(base.toLowerCase());
+    if (owner && owner !== 'openrouter') {
+      for (const candidate of candidates) {
+        const hit = usable(this.getProviderScoped(candidate, owner));
+        if (hit) return mark(hit);
+      }
+    }
+
+    for (const candidate of candidates) {
+      const direct = usable(this.cache.get(candidate));
+      if (direct) return mark(direct);
+      const resolved = resolveModelName(candidate, this.aliasMap);
+      const aliased = usable(resolved ? this.cache.get(resolved) : undefined);
+      if (aliased) return mark(aliased);
+    }
+
+    // models.dev providers outside the registry (Azure among them) and its
+    // versioned/legacy-name matching.
+    if (this.modelsDevSync) {
+      for (const candidate of candidates) {
+        const model = this.modelsDevSync.lookupModelAcrossProviders?.(candidate);
+        if (!model || model.inputPricePerToken == null || model.outputPricePerToken == null) {
+          continue;
+        }
+        return {
+          model_name: model.id,
+          provider: 'models.dev',
+          input_price_per_token: model.inputPricePerToken,
+          output_price_per_token: model.outputPricePerToken,
+          cache_read_price_per_token: model.cacheReadPricePerToken ?? null,
+          cache_write_price_per_token: model.cacheWritePricePerToken ?? null,
+          display_name: model.name || null,
+          source: 'models.dev',
+          estimated: true,
+        };
+      }
+    }
+    return undefined;
+  }
+
+  /** `custom:<uuid>/deepseek-ai/DeepSeek-V3` → `DeepSeek-V3`; empty when nothing is left. */
+  private static baseModelId(modelName: string): string {
+    let name = modelName.trim();
+    if (name.startsWith('custom:')) {
+      const slash = name.indexOf('/');
+      name = slash >= 0 ? name.slice(slash + 1) : '';
+    }
+    const lastSlash = name.lastIndexOf('/');
+    return lastSlash >= 0 ? name.slice(lastSlash + 1) : name;
   }
 
   private getDecisionScoped(modelName: string, provider?: string | null): PricingEntry | undefined {
@@ -545,6 +641,9 @@ export class ModelPricingCacheService implements OnApplicationBootstrap {
           output_price_per_token: outputPerToken,
           display_name: model.model_name,
           source: 'custom',
+          // Prefilled from the catalogue when the provider was saved, not
+          // typed by the user.
+          ...(model.price_estimated === true ? { estimated: true } : {}),
         });
         count++;
       }

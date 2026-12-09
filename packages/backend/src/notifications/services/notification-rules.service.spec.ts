@@ -65,15 +65,32 @@ describe('NotificationRulesService', () => {
   });
 
   describe('listRules', () => {
-    it('returns rules decorated with trigger counts', async () => {
-      const rule = { id: 'r1', tenant_id: 't1', agent_name: 'a1' } as NotificationRule;
+    it('returns rules decorated with trigger counts and the budget used (#765)', async () => {
+      const rule = {
+        id: 'r1',
+        tenant_id: 't1',
+        agent_name: 'a1',
+        metric_type: 'cost',
+        threshold: 20,
+        period: 'month',
+        warning_thresholds: [80, 50],
+      } as NotificationRule;
       ruleRepo.find.mockResolvedValueOnce([rule]);
       logRepo.createQueryBuilder.mockReturnValueOnce(
         makeQb(null, [{ rule_id: 'r1', trigger_count: '5' }]),
       );
+      messageRepo.createQueryBuilder.mockReturnValueOnce(makeQb({ total: '15.5' }));
 
       const result = await service.listRules('t1', 'a1');
-      expect(result).toEqual([{ ...rule, trigger_count: 5 }]);
+      expect(result).toEqual([
+        {
+          ...rule,
+          warning_thresholds: [50, 80],
+          trigger_count: 5,
+          current_value: 15.5,
+          percent_used: 77,
+        },
+      ]);
       expect(ruleRepo.find).toHaveBeenCalledWith({
         where: { tenant_id: 't1', agent_name: 'a1' },
         order: { created_at: 'DESC' },
@@ -278,28 +295,33 @@ describe('NotificationRulesService', () => {
   // (split to keep this file under the 300-line limit; see CLAUDE.md "File Size Limits").
 
   describe('getAllActiveRules', () => {
-    it('returns active notify+both rules', async () => {
+    it('returns active notify+both rules and rules with percent warnings', async () => {
       const rules = [{ id: 'r1', is_active: true, action: 'notify' }] as NotificationRule[];
       ruleRepo.find.mockResolvedValueOnce(rules);
 
       const result = await service.getAllActiveRules();
       expect(result).toEqual(rules);
-      expect(ruleRepo.find).toHaveBeenCalledWith({
-        where: { is_active: true, action: In(['notify', 'both']) },
-      });
+      const where = ruleRepo.find.mock.calls[0][0].where;
+      expect(where[0]).toEqual({ is_active: true, action: In(['notify', 'both']) });
+      expect(where[1]).toMatchObject({ is_active: true });
+      expect(where[1].warning_thresholds).toBeDefined();
     });
   });
 
   describe('getActiveRulesForTenant', () => {
-    it('returns active notify+both rules for a specific tenant', async () => {
+    it('returns the same alert rules scoped to one tenant', async () => {
       const rules = [{ id: 'r1' }] as NotificationRule[];
       ruleRepo.find.mockResolvedValueOnce(rules);
 
       const result = await service.getActiveRulesForTenant('t1');
       expect(result).toEqual(rules);
-      expect(ruleRepo.find).toHaveBeenCalledWith({
-        where: { tenant_id: 't1', is_active: true, action: In(['notify', 'both']) },
+      const where = ruleRepo.find.mock.calls[0][0].where;
+      expect(where[0]).toEqual({
+        tenant_id: 't1',
+        is_active: true,
+        action: In(['notify', 'both']),
       });
+      expect(where[1]).toMatchObject({ tenant_id: 't1', is_active: true });
     });
   });
 

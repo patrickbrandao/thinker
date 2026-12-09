@@ -1,5 +1,36 @@
-import { computeTokenCost } from './cost-calculator';
+import { computeTokenCost, isEstimatedTokenCost } from './cost-calculator';
 import { PricingEntry } from '../../model-prices/model-pricing-cache.service';
+
+describe('isEstimatedTokenCost (#763)', () => {
+  const estimated: PricingEntry = {
+    model_name: 'deepseek-chat',
+    provider: 'DeepSeek',
+    input_price_per_token: 0.000001,
+    output_price_per_token: 0.000002,
+    display_name: null,
+    estimated: true,
+  };
+  const base = { inputTokens: 100, outputTokens: 50, model: 'deepseek-chat', pricing: estimated };
+
+  it('flags a cost priced from an estimated entry', () => {
+    expect(isEstimatedTokenCost(base, computeTokenCost(base))).toBe(true);
+  });
+
+  it('does not flag the host price, a reported cost, a subscription or local inference', () => {
+    const own = { ...base, pricing: { ...estimated, estimated: undefined } };
+    expect(isEstimatedTokenCost(own, computeTokenCost(own))).toBe(false);
+    const reported = { ...base, reportedCostUsd: 0.01 };
+    expect(isEstimatedTokenCost(reported, computeTokenCost(reported))).toBe(false);
+    const sub = { ...base, isSubscription: true };
+    expect(isEstimatedTokenCost(sub, computeTokenCost(sub))).toBe(false);
+    const local = { ...base, isLocalProvider: true };
+    expect(isEstimatedTokenCost(local, computeTokenCost(local))).toBe(false);
+  });
+
+  it('does not flag a missing cost', () => {
+    expect(isEstimatedTokenCost(base, null)).toBe(false);
+  });
+});
 
 describe('computeTokenCost', () => {
   const pricing: PricingEntry = {

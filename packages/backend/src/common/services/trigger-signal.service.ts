@@ -45,6 +45,8 @@ export type TriggerSignal =
       periodStart: string;
       periodEnd: string;
       periodReset?: string;
+      /** Set for a percent warning (#765): the warning level reached, sent as `limit.alert`. */
+      warningPercent?: number;
     }
   | {
       kind: 'harness';

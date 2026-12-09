@@ -25,6 +25,25 @@ const makeRule = (overrides: Partial<NotificationRule> = {}): NotificationRule =
 });
 
 describe('LimitRuleTable', () => {
+  it('shows the budget used and the warning levels of each rule', () => {
+    const rules = [
+      makeRule({
+        metric_type: 'cost',
+        threshold: 20,
+        current_value: 15.5,
+        percent_used: 77,
+        warning_thresholds: [50, 80],
+      }),
+    ];
+    render(
+      <LimitRuleTable rules={rules} loading={false} hasProvider={true} onToggleMenu={vi.fn()} />,
+    );
+    expect(screen.getByText('$15.50 of $20.00')).toBeDefined();
+    expect(screen.getByText('77%')).toBeDefined();
+    expect(screen.getByText('Warnings at 50%, 80%')).toBeDefined();
+    expect(screen.getByRole('progressbar').getAttribute('aria-valuenow')).toBe('77');
+  });
+
   it('renders rules with aria-hidden on decorative SVGs', () => {
     const rules = [makeRule({ action: 'notify', id: 'r1' })];
     const { container } = render(

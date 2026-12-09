@@ -14,6 +14,7 @@ import {
   discoveryIntervalMs,
 } from '../../model-discovery/discovery-refresh.service';
 import { RouteImpactService } from './route-impact.service';
+import { setAlertSink } from '../../common/services/alert-sink';
 
 const r = (provider: string, model: string, extra: Partial<ModelRoute> = {}): ModelRoute => ({
   provider,
@@ -205,5 +206,58 @@ describe('RouteImpactService', () => {
         disabled: true,
       }),
     ]);
+  });
+
+  it('emits route.retiring once per connection and model a route uses', async () => {
+    const alerts: unknown[] = [];
+    setAlertSink((input) => alerts.push(input));
+    const tier = {
+      agent_id: 'a1',
+      tier: 'default',
+      override_route: r('openai', 'gpt-5'),
+      fallback_routes: [r('openai', 'gpt-5-mini'), r('openai', 'gpt-6-luna')],
+    };
+    const query = jest
+      .fn()
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([{ dedupe_key: 'route.retiring:c1:gpt-5:retiring' }]);
+    const svc = new RouteImpactService(
+      {
+        find: jest.fn().mockResolvedValue([{ id: 'a1', name: 'claude-code' }]),
+        manager: { query },
+      } as never,
+      { find: jest.fn().mockResolvedValue([]) } as never,
+      { find: jest.fn().mockResolvedValue([tier]) } as never,
+      { find: jest.fn().mockResolvedValue([]) } as never,
+      { snapshot: jest.fn().mockResolvedValue(snapshot) } as never,
+      {
+        find: jest.fn().mockResolvedValue([
+          {
+            id: 'c1',
+            tenant_id: 't1',
+            provider: 'openai',
+            auth_type: 'api_key',
+            label: null,
+            cached_models: [{ id: 'gpt-6-luna', retiresAt: '2027-06-01T00:00:00.000Z' }],
+          },
+        ]),
+      } as never,
+    );
+    const now = Date.parse('2026-12-09T00:00:00Z');
+    await svc.scanRetirements(now);
+    expect(alerts).toEqual([
+      expect.objectContaining({
+        type: 'route.retiring',
+        level: 'warning',
+        title: 'Route model retires in 2 days: gpt-5 on openai',
+        dedupeKey: 'route.retiring:c1:gpt-5:retiring',
+      }),
+      expect.objectContaining({ entityId: 'gpt-5-mini' }),
+    ]);
+    // The second round finds gpt-5's event already recorded.
+    alerts.length = 0;
+    await svc.scanRetirements(now);
+    expect(alerts.map((a) => (a as { entityId: string }).entityId)).toEqual(['gpt-5-mini']);
+    setAlertSink(null);
   });
 });

@@ -3,6 +3,7 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { VirtualModel } from '../../entities/virtual-model.entity';
 import { AgentModelParams } from '../../entities/agent-model-params.entity';
 import { Agent } from '../../entities/agent.entity';
+import { TenantProvider } from '../../entities/tenant-provider.entity';
 import { ModelDiscoveryModule } from '../../model-discovery/model-discovery.module';
 import { ModelPricesModule } from '../../model-prices/model-prices.module';
 import { RoutingCoreModule } from '../routing-core/routing-core.module';
@@ -16,7 +17,7 @@ import { RouteImpactService } from '../route-status/route-impact.service';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([VirtualModel, AgentModelParams, Agent]),
+    TypeOrmModule.forFeature([VirtualModel, AgentModelParams, Agent, TenantProvider]),
     ModelDiscoveryModule,
     ModelPricesModule,
     RoutingCoreModule,

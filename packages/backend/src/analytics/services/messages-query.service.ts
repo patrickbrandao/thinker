@@ -554,6 +554,7 @@ export class MessagesQueryService {
       .addSelect('COALESCE(SUM(at.output_tokens), 0)', 'output_tokens')
       .addSelect('COALESCE(SUM(at.input_tokens + at.output_tokens), 0)', 'total_tokens')
       .addSelect(`COALESCE(SUM(${safeCost}), 0)`, 'cost')
+      .addSelect('COALESCE(BOOL_OR(at.cost_estimated), false)', 'cost_estimated')
       .addSelect('r.status', 'status')
       .addSelect('r.api_mode', 'api_mode')
       .addSelect(`substring(r.caller_attribution from '"clientIp":"([^"]+)"')`, 'client_ip')

@@ -1,7 +1,8 @@
 import { Entity, Column, PrimaryColumn, Index } from 'typeorm';
 import { timestampType, timestampDefault } from '../common/utils/postgres-sql';
 
-export type LimitAlertType = 'soft' | 'hard';
+/** `warn<percent>` is a percent warning of the rule (#765), deduped per period like the others. */
+export type LimitAlertType = 'soft' | 'hard' | `warn${number}`;
 
 @Entity('notification_logs')
 // One soft alert and one block notice per rule and period (`both` sends both).

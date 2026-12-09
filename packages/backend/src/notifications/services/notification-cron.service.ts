@@ -4,6 +4,7 @@ import { NotificationRulesService } from './notification-rules.service';
 import { NotificationLogService, formatNotificationTimestamp } from './notification-log.service';
 import { TriggerSignalService } from '../../common/services/trigger-signal.service';
 import { computePeriodBoundaries } from '../../common/utils/period.util';
+import { crossedWarnings, warningAlertType } from '../limit-warnings';
 
 interface ActiveRule {
   id: string;
@@ -12,6 +13,8 @@ interface ActiveRule {
   metric_type: 'tokens' | 'cost';
   threshold: number;
   period: 'hour' | 'day' | 'week' | 'month';
+  action?: 'notify' | 'block' | 'both';
+  warning_thresholds?: number[] | null;
 }
 
 @Injectable()
@@ -98,7 +101,83 @@ export class NotificationCronService implements OnModuleInit {
 
   private async evaluateRule(rule: ActiveRule, actual: number): Promise<boolean> {
     const { periodStart, periodEnd } = computePeriodBoundaries(rule.period);
+    const warned = await this.evaluateWarnings(rule, actual, periodStart, periodEnd);
+    // A block-only rule is here for its percent warnings alone.
+    if (rule.action === 'block') return warned;
+    return (await this.evaluateOverflow(rule, actual, periodStart, periodEnd)) || warned;
+  }
 
+  /**
+   * Percent warnings (#765): each level fires once per period. When several
+   * are crossed at once only the highest is sent; the lower ones are logged
+   * as sent so they do not fire later in the same period. A 100% warning on a
+   * rule that already sends the overflow alert would say the same thing, so
+   * it is skipped.
+   */
+  private async evaluateWarnings(
+    rule: ActiveRule,
+    actual: number,
+    periodStart: string,
+    periodEnd: string,
+  ): Promise<boolean> {
+    const overflowAlert = rule.action !== 'block';
+    const crossed = crossedWarnings(rule.warning_thresholds, actual, rule.threshold).filter(
+      (p) => !(overflowAlert && p === 100),
+    );
+    if (crossed.length === 0) return false;
+
+    const pending: number[] = [];
+    for (const percent of crossed) {
+      if (
+        !(await this.notificationLog.hasAlreadySent(
+          rule.id,
+          periodStart,
+          warningAlertType(percent),
+        ))
+      ) {
+        pending.push(percent);
+      }
+    }
+    if (pending.length === 0) return false;
+
+    const now = formatNotificationTimestamp();
+    for (const percent of pending) {
+      await this.notificationLog.insertLog({
+        ruleId: rule.id,
+        alertType: warningAlertType(percent),
+        periodStart,
+        periodEnd,
+        actualValue: actual,
+        thresholdValue: rule.threshold,
+        metricType: rule.metric_type,
+        agentName: rule.agent_name,
+        sentAt: now,
+      });
+    }
+
+    this.triggerSignals.emit({
+      kind: 'limit',
+      tenantId: rule.tenant_id,
+      agentName: rule.agent_name,
+      alertType: 'soft',
+      ruleId: rule.id,
+      metric: rule.metric_type,
+      threshold: Number(rule.threshold),
+      actual,
+      period: rule.period,
+      periodStart,
+      periodEnd,
+      warningPercent: pending[pending.length - 1],
+    });
+    return true;
+  }
+
+  private async evaluateOverflow(
+    rule: ActiveRule,
+    actual: number,
+    periodStart: string,
+    periodEnd: string,
+  ): Promise<boolean> {
     if (await this.notificationLog.hasAlreadySent(rule.id, periodStart, 'soft')) return false;
     if (actual < rule.threshold) return false;
 

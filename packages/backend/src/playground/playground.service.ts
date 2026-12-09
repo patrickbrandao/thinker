@@ -402,7 +402,11 @@ export class PlaygroundService {
         cacheCreationTokens,
         model: dto.model,
         provider: canonicalProvider,
-        pricing: opencode?.pricing ?? this.pricingCache.getByModel(dto.model, dto.provider),
+        pricing:
+          opencode?.pricing ??
+          this.pricingCache.getByModel(dto.model, dto.provider, 'chat', {
+            estimateFromBaseModel: true,
+          }),
         isSubscription: authType === 'subscription' && !opencode?.pricing,
         // Same source order as the proxy recorder: a playground run against
         // the same provider must not report a different cost. That parity is

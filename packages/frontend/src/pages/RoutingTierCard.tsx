@@ -15,6 +15,7 @@ import {
 import { customProviderColor, formatPerRequestCost } from '../services/formatters.js';
 import FallbackList from '../components/FallbackList.js';
 import NotInCatalogBadge from '../components/NotInCatalogBadge.js';
+import { RouteRetirementBadge } from '../components/RetirementBadge.js';
 import { RouteStatusBadge, RouteStatusToggle } from '../components/RouteStatusControls.js';
 import { chainHasServingRoute } from '../services/api/route-status.js';
 import { routeNotInCatalog } from '../lib/route-catalog.js';
@@ -503,6 +504,9 @@ export default function RoutingTierCard(props: RoutingTierCardProps) {
               </>
             ) : tier && routeNotInCatalog(effectiveRoute(tier), props.models) ? (
               <NotInCatalogBadge />
+            ) : null}
+            {tier ? (
+              <RouteRetirementBadge route={effectiveRoute(tier)} models={props.models} />
             ) : null}
           </span>
         </div>

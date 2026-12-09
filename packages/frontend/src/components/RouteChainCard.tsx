@@ -15,6 +15,7 @@ import { routePriceText } from '../services/routing-utils.js';
 import { customProviderColor, formatPerRequestCost } from '../services/formatters.js';
 import ModelChainManager from './ModelChainManager.js';
 import NotInCatalogBadge from './NotInCatalogBadge.js';
+import { RouteRetirementBadge } from './RetirementBadge.js';
 import { AuthIcon, routeAccountLabel } from './RouteAccount.js';
 import { routeNotInCatalog } from '../lib/route-catalog.js';
 import { t } from '../i18n/index.js';
@@ -248,6 +249,7 @@ export default function RouteChainCard(props: RouteChainCardProps) {
               ) : routeNotInCatalog(r, props.models) ? (
                 <NotInCatalogBadge />
               ) : null}
+              <RouteRetirementBadge route={r} models={props.models} />
             </span>
           </div>
           {props.statusTarget && status ? (

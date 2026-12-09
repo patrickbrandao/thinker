@@ -36,6 +36,7 @@ export default {
     modelError: 'Model error',
     routeOutOfService: 'Route out of service',
     routeRestored: 'Route back in service',
+    routeRetiring: 'Route model retiring',
     oauthRefreshFailed: 'OAuth refresh failed',
     triggerFailed: 'Trigger delivery failed',
     auditCreated: 'Audit: created',

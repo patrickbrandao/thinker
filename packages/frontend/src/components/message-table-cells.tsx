@@ -132,9 +132,19 @@ export function CostCell(item: MessageRow) {
     : item.cost != null && Number(item.cost) > 0 && Number(item.cost) < 0.01
       ? usd(Number(item.cost), 6)
       : undefined;
+  const formatted = item.cost != null ? formatCost(item.cost) : null;
+  // Priced from the base model's rate: the serving host had no price (#763).
+  if (formatted && item.cost_estimated) {
+    const estimatedTitle = t('messages.table.estimatedCost');
+    return (
+      <td className={MONO}>
+        <span title={title ? `${estimatedTitle}: ${title}` : estimatedTitle}>~{formatted}</span>
+      </td>
+    );
+  }
   return (
     <td className={MONO}>
-      <span title={title}>{item.cost != null ? (formatCost(item.cost) ?? DASH) : DASH}</span>
+      <span title={title}>{formatted ?? DASH}</span>
     </td>
   );
 }

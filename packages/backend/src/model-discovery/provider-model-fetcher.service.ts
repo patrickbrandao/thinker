@@ -68,6 +68,8 @@ import {
 import {
   getSubscriptionCapabilities,
   getSubscriptionKnownModels,
+  knownModelRetirement,
+  normalizeRetiresAt,
   META_MODEL_API_CONTEXT_WINDOW,
   META_MODEL_API_MODEL_BY_ID,
   type ModelCapability,
@@ -120,6 +122,8 @@ interface ModelParserConfig<T> {
   inputModalities?: PerEntry<T, readonly ModelModality[] | undefined>;
   outputModalities?: PerEntry<T, readonly ModelModality[] | undefined>;
   supportedEndpoints?: (entry: T) => readonly string[] | undefined;
+  /** Announced retirement date the listing reports (any form normalizeRetiresAt reads). */
+  retiresAt?: (entry: T) => unknown;
   qualityScore?: number;
 }
 
@@ -146,6 +150,7 @@ function createModelParser<T>(
         const supportedEndpoints = config.supportedEndpoints?.(entry);
         const inputModalities = resolvePerEntry(config.inputModalities, entry);
         const outputModalities = resolvePerEntry(config.outputModalities, entry);
+        const retiresAt = config.retiresAt ? normalizeRetiresAt(config.retiresAt(entry)) : null;
         return {
           id,
           displayName: config.getDisplayName(entry, id),
@@ -162,6 +167,7 @@ function createModelParser<T>(
           ...(inputModalities ? { inputModalities } : {}),
           ...(outputModalities ? { outputModalities } : {}),
           ...(supportedEndpoints && supportedEndpoints.length > 0 ? { supportedEndpoints } : {}),
+          ...(retiresAt ? { retiresAt } : {}),
           qualityScore: config.qualityScore ?? 3,
         };
       });
@@ -559,25 +565,15 @@ export const PROVIDER_BLOCKLIST: Record<string, ReadonlySet<string>> = {
 
 /** Filter models that are not compatible with chat completions. */
 /**
- * Model retirements with a known date, per provider (api-vertex G2). After the
- * date the id answers 404, so discovery stops offering it.
+ * True once a model's announced retirement date passed (`KNOWN_MODEL_RETIREMENTS`
+ * in thinker-shared): the id answers 404, so discovery stops offering it.
+ * `configKey` is a provider id or `<provider>-subscription`.
  */
-const PROVIDER_RETIREMENTS: Record<string, Record<string, string>> = {
-  vertex: {
-    'gemini-2.0-flash': '2026-06-01',
-    'gemini-2.0-flash-lite': '2026-06-01',
-    'gemini-2.5-pro': '2026-10-20',
-    'gemini-2.5-flash': '2026-10-20',
-    'gemini-2.5-flash-lite': '2026-10-20',
-    'gemini-3.6-flash': '2026-11-19',
-    'gemini-3.7-flash': '2027-01-28',
-    'gemini-2.5-flash-image': '2027-03-15',
-  },
-};
-
 function isRetired(configKey: string, modelId: string, now = Date.now()): boolean {
-  const date = PROVIDER_RETIREMENTS[configKey]?.[modelId.replace(/^google\//, '')];
-  return !!date && Date.parse(`${date}T00:00:00Z`) <= now;
+  const subscription = configKey.endsWith('-subscription');
+  const provider = subscription ? configKey.slice(0, -'-subscription'.length) : configKey;
+  const date = knownModelRetirement(provider, subscription ? 'subscription' : null, modelId);
+  return !!date && Date.parse(date) <= now;
 }
 
 export function filterNonChatModels(
@@ -595,6 +591,12 @@ export function filterNonChatModels(
     if (blocklist && blocklist.has(m.id)) return false;
     return true;
   });
+}
+
+/** `{ retiresAt }` when the listing reports a usable date, else nothing. */
+function retiresAtField(value: unknown): { retiresAt?: string } {
+  const retiresAt = normalizeRetiresAt(value);
+  return retiresAt ? { retiresAt } : {};
 }
 
 function bearerHeaders(key: string): Record<string, string> {
@@ -631,6 +633,7 @@ const parseMistral = createModelParser<MistralModelEntry>({
   },
   getId: (entry) => entry.id,
   getDisplayName: (_entry, id) => id,
+  retiresAt: (entry) => entry.deprecation,
 });
 
 const parseMistralVibeSubscription = (body: unknown, provider: string): DiscoveredModel[] => {
@@ -645,6 +648,7 @@ interface AnthropicModelEntry {
   /** Per-model input window (api-anthropic G1). */
   max_input_tokens?: number;
   lifecycle?: string;
+  retires_at?: string | null;
 }
 
 const parseAnthropic = createModelParser<AnthropicModelEntry>({
@@ -657,6 +661,7 @@ const parseAnthropic = createModelParser<AnthropicModelEntry>({
     typeof entry.max_input_tokens === 'number' && entry.max_input_tokens > 0
       ? entry.max_input_tokens
       : ANTHROPIC_DEFAULT_CONTEXT,
+  retiresAt: (entry) => entry.retires_at,
 });
 
 interface GroqModelEntry extends OpenAIModelEntry {
@@ -793,6 +798,7 @@ function parseOpenRouter(body: unknown, provider: string): DiscoveredModel[] {
         outputPricePerToken:
           completion !== null && Number.isFinite(completion) && completion >= 0 ? completion : null,
         ...openRouterCachePrices(entry.pricing),
+        ...retiresAtField(entry.expiration_date),
         capabilityReasoning: false,
         capabilityCode: false,
         ...(inputModalities ? { inputModalities } : {}),
@@ -874,6 +880,7 @@ function parseKilo(body: unknown, provider: string): DiscoveredModel[] {
         outputPricePerToken:
           completion !== null && Number.isFinite(completion) && completion >= 0 ? completion : null,
         ...openRouterCachePrices(entry.pricing),
+        ...retiresAtField(entry.expiration_date),
         capabilityReasoning:
           supported.includes('reasoning') || supported.includes('include_reasoning'),
         capabilityCode: supported.includes('tools'),
@@ -1371,6 +1378,7 @@ function parseRequesty(body: unknown, provider: string): DiscoveredModel[] {
         ...(cacheReadPricePerToken !== null ? { cacheReadPricePerToken } : {}),
         ...(cacheWritePricePerToken !== null ? { cacheWritePricePerToken } : {}),
         ...(longContextPricing ? { longContextPricing } : {}),
+        ...retiresAtField(entry.retires),
         capabilityReasoning: !isDecisionApi && entry.supports_reasoning === true,
         capabilityCode: tools,
         capabilities: isDecisionApi ? inputModalities : gatewayCapabilities(inputModalities, tools),

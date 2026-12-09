@@ -25,6 +25,8 @@ export interface ThresholdAlertProps {
   logoUrl?: string;
   alertType?: 'soft' | 'hard';
   periodResetDate?: string;
+  /** Percent warning reached (#765); renders the soft layout with the percentage. */
+  warningPercent?: number;
   /** Extra text from the e-mail trigger's body template, one paragraph per line. */
   note?: string;
 }
@@ -62,9 +64,11 @@ export function ThresholdAlertEmail(props: ThresholdAlertProps) {
     alertType = 'hard',
     periodResetDate,
     note,
+    warningPercent,
   } = props;
 
-  const isSoft = alertType === 'soft';
+  const warning = warningPercent != null;
+  const isSoft = alertType === 'soft' || warning;
   const accentColor = isSoft ? '#ea580c' : '#dc2626';
   const accentBg = isSoft ? '#fff7ed' : '#fef2f2';
   const accentBorder = isSoft ? '#fed7aa' : '#fecaca';
@@ -73,9 +77,11 @@ export function ThresholdAlertEmail(props: ThresholdAlertProps) {
     <Html>
       <Head />
       <Preview>
-        {isSoft
-          ? `${agentName} exceeded ${metricType} threshold (${formatValue(actualValue, metricType)})`
-          : `${agentName} has been blocked — ${metricType} limit reached (${formatValue(actualValue, metricType)} / ${formatValue(threshold, metricType)})`}
+        {warning
+          ? `${agentName} reached ${warningPercent}% of its ${metricType} limit (${formatValue(actualValue, metricType)} / ${formatValue(threshold, metricType)})`
+          : isSoft
+            ? `${agentName} exceeded ${metricType} threshold (${formatValue(actualValue, metricType)})`
+            : `${agentName} has been blocked — ${metricType} limit reached (${formatValue(actualValue, metricType)} / ${formatValue(threshold, metricType)})`}
       </Preview>
       <Body style={body}>
         <Container style={container}>
@@ -94,12 +100,21 @@ export function ThresholdAlertEmail(props: ThresholdAlertProps) {
             </Section>
 
             <Text style={heading}>
-              {isSoft
-                ? `${agentName} exceeded the ${metricType} limit`
-                : `${agentName} has been blocked`}
+              {warning
+                ? `${agentName} reached ${warningPercent}% of its ${metricType} limit`
+                : isSoft
+                  ? `${agentName} exceeded the ${metricType} limit`
+                  : `${agentName} has been blocked`}
             </Text>
             <Text style={paragraph}>
-              {isSoft ? (
+              {warning ? (
+                <>
+                  Your agent <strong>{agentName}</strong> has used{' '}
+                  <strong>{warningPercent}%</strong> of its <strong>{metricType}</strong> limit of{' '}
+                  <strong>{formatValue(threshold, metricType)}</strong> for the current{' '}
+                  <strong>{period}</strong> period.
+                </>
+              ) : isSoft ? (
                 <>
                   Your agent <strong>{agentName}</strong> has exceeded the{' '}
                   <strong>{metricType}</strong> threshold for the current <strong>{period}</strong>{' '}

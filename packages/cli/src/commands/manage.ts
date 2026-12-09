@@ -602,12 +602,27 @@ const LIMIT_METRICS = ['tokens', 'cost'] as const;
 const LIMIT_PERIODS = ['hour', 'day', 'week', 'month'] as const;
 const LIMIT_ACTIONS = ['notify', 'block', 'both'] as const;
 
+/** `--warnings 50,80,100` (percent of the threshold); `--warnings none` clears them. */
+function warningsFlag(args: ParsedArgs): number[] | undefined {
+  const raw = args.strings.warnings;
+  if (raw === undefined) return undefined;
+  if (raw.trim() === '' || raw.trim() === 'none') return [];
+  return raw.split(',').map((part) => {
+    const n = Number(part.trim());
+    if (!Number.isInteger(n) || n < 1) {
+      throw new CliError('invalid_flag', '--warnings must be whole percentages, e.g. 50,80,100');
+    }
+    return n;
+  });
+}
+
 function limitTyped(args: ParsedArgs): Record<string, unknown> {
   return {
     metric_type: oneOf(args, 'metric', LIMIT_METRICS),
     threshold: numberFlag(args, 'threshold'),
     period: oneOf(args, 'period', LIMIT_PERIODS),
     action: oneOf(args, 'action', LIMIT_ACTIONS),
+    warning_thresholds: warningsFlag(args),
   };
 }
 
@@ -631,7 +646,10 @@ export const limit: Record<string, Handler> = {
   create: async (io, argv) => {
     const args = parseArgs(
       argv,
-      withBody({ strings: ['metric', 'threshold', 'period', 'action'], maxPositionals: 1 }),
+      withBody({
+        strings: ['metric', 'threshold', 'period', 'action', 'warnings'],
+        maxPositionals: 1,
+      }),
     );
     const agent = requirePositional(args, 0, '<agent>');
     const body = await readBody(io, args, { agent_name: agent, ...limitTyped(args) });
@@ -647,7 +665,7 @@ export const limit: Record<string, Handler> = {
     const args = parseArgs(
       argv,
       withBody({
-        strings: ['metric', 'threshold', 'period', 'action', 'active'],
+        strings: ['metric', 'threshold', 'period', 'action', 'active', 'warnings'],
         maxPositionals: 1,
       }),
     );
@@ -656,7 +674,7 @@ export const limit: Record<string, Handler> = {
       ...limitTyped(args),
       is_active: boolFlag(args, 'active'),
     });
-    requireNonEmpty(body, 'Pass --metric, --threshold, --period, --action or --active');
+    requireNonEmpty(body, 'Pass --metric, --threshold, --period, --action, --warnings or --active');
     const { client } = clientFromFlags(io, args);
     printJson(io, await client.request('PATCH', `/notifications/${enc(id)}`, { body }));
   },

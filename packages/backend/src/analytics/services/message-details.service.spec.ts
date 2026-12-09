@@ -129,6 +129,7 @@ describe('MessageDetailsService', () => {
       cache_read_tokens: 10,
       cache_creation_tokens: 5,
       cost_usd: 0.05,
+      cost_estimated: false,
       duration_ms: 1200,
       trace_id: 'trace-abc',
       routing_tier: 'standard',

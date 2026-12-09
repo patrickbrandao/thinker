@@ -702,6 +702,7 @@ export class ProxyController {
 
     const startTime = Date.now();
     const timelineAttempts: TimelineAttempt[] = [];
+    const timelineRouting: { limitSkippedModels?: string[] } = {};
     const saveTimeline = this.trackTimeline(
       req,
       res,
@@ -709,6 +710,7 @@ export class ProxyController {
       tenantId,
       startTime,
       timelineAttempts,
+      timelineRouting,
     );
     const clientAbort = new AbortController();
     res.once('close', () => {
@@ -868,6 +870,7 @@ export class ProxyController {
         startProviderAttempt,
       });
       currentMeta = meta;
+      timelineRouting.limitSkippedModels = meta.limit_skipped_models;
 
       this.trackFirstProxyRequest(tenantId);
 
@@ -1090,6 +1093,7 @@ export class ProxyController {
     tenantId: string,
     startTime: number,
     attempts: TimelineAttempt[],
+    routing: { limitSkippedModels?: string[] } = {},
   ): () => void {
     let responseStartedAtMs: number | undefined;
     let responseCompletedAtMs: number | undefined;
@@ -1109,6 +1113,7 @@ export class ProxyController {
         attempts,
         responseStartedAtMs,
         responseCompletedAtMs,
+        limitSkippedModels: routing.limitSkippedModels,
       });
       void this.recorder
         .recordRequestTimeline(tenantId, requestId, timeline)

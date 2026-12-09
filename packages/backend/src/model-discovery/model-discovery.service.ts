@@ -1,6 +1,7 @@
 import { Injectable, Logger, Inject, Optional } from '@nestjs/common';
 import { emitAlert } from '../common/services/alert-sink';
 import { modelChangeAlerts } from './model-change-alerts';
+import { withRetirement } from './model-retirement';
 import { diffModelIds, notifyModelCatalogChange } from './model-catalog-change';
 import { ProxyEgressService } from '../proxy-servers/proxy-egress.service';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -612,10 +613,12 @@ export class ModelDiscoveryService {
       const filterKey = nonChatFilterKey(providerId, providerAuthType);
       const cached = filterNonChatModels(rawCached, filterKey);
       for (const cachedModel of cached) {
-        const m =
+        const reconciled =
           providerAuthType === 'subscription'
             ? reconcileCachedSubscriptionContextWindow(cachedModel, p.provider)
             : cachedModel;
+        const m = withRetirement(reconciled, providerId, providerAuthType);
+        if (!m) continue;
         const effectiveAuthType = m.authType ?? providerAuthType;
         // Deduplicate by the routable tuple, not just model ID. Multiple
         // providers can expose the same native model name, and the picker must
