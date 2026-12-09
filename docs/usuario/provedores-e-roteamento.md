@@ -202,6 +202,7 @@ Toda resposta roteada pelo Thinker informa o que foi decidido. Os cabeçalhos va
 | `X-Thinker-Fallback-From` | Sempre o modelo **principal** (que falhou), quando a resposta veio de um fallback. |
 | `X-Thinker-Fallback-Index` | Posição do fallback que respondeu (a partir de 0), junto com `Fallback-From`. |
 | `X-Thinker-Context-Skipped` | Modelos da cadeia pulados antes de qualquer tentativa porque o pedido estimado passa de 95% da janela de contexto deles (separados por vírgula). Só aparece quando algum outro modelo da cadeia comporta o pedido. |
+| `X-Thinker-Limit-Skipped` | Modelos da cadeia pulados antes de qualquer tentativa porque o harness passou de um limite de **custo** com bloqueio: só as rotas de custo zero (modelos locais e modelos com preço de entrada e saída US$ 0) continuam atendendo. Se não sobrar nenhuma, a requisição é bloqueada (`M200`). Limites de tokens bloqueiam tudo. |
 | `X-Thinker-Fallback-Exhausted` | `true` quando todas as tentativas falharam. O status HTTP e o erro são os do provedor **principal**, e o objeto `error` do corpo traz `primary_model`, `primary_provider` e a lista `attempted_fallbacks`, com uma entrada por tentativa. |
 
 Valores de `X-Thinker-Reason`:

@@ -4,12 +4,22 @@ import {
   IsNumber,
   IsOptional,
   IsBoolean,
+  IsArray,
+  IsInt,
+  ArrayMaxSize,
+  Min,
+  Max,
   Validate,
   ValidatorConstraint,
   ValidatorConstraintInterface,
   ValidationArguments,
 } from 'class-validator';
 import { Type } from 'class-transformer';
+import {
+  MAX_WARNING_PERCENT,
+  MAX_WARNING_THRESHOLDS,
+  MIN_WARNING_PERCENT,
+} from '../limit-warnings';
 
 /**
  * Minimum threshold per metric: cost is a currency amount (> 0, at most two
@@ -64,6 +74,15 @@ export class CreateNotificationRuleDto {
   @IsOptional()
   @IsIn(['notify', 'block', 'both'])
   action?: 'notify' | 'block' | 'both';
+
+  /** Percent warnings (#765): whole percentages of the threshold, e.g. [50, 80, 100]. */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(MAX_WARNING_THRESHOLDS)
+  @IsInt({ each: true })
+  @Min(MIN_WARNING_PERCENT, { each: true })
+  @Max(MAX_WARNING_PERCENT, { each: true })
+  warning_thresholds?: number[];
 }
 
 export class UpdateNotificationRuleDto {
@@ -89,4 +108,12 @@ export class UpdateNotificationRuleDto {
   @IsOptional()
   @IsIn(['notify', 'block', 'both'])
   action?: 'notify' | 'block' | 'both';
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(MAX_WARNING_THRESHOLDS)
+  @IsInt({ each: true })
+  @Min(MIN_WARNING_PERCENT, { each: true })
+  @Max(MAX_WARNING_PERCENT, { each: true })
+  warning_thresholds?: number[];
 }

@@ -7,9 +7,45 @@ import type { NotificationRule } from '../services/api.js';
 import { intlLocale, t, tMaybe } from '../i18n/index.js';
 import { usd } from '../services/formatters.js';
 
+function formatValue(rule: NotificationRule, value: number): string {
+  if (rule.metric_type === 'cost') return usd(Number(value), 2);
+  return t('limits.tokensValue', { value: Math.round(Number(value)).toLocaleString(intlLocale()) });
+}
+
 function formatThreshold(rule: NotificationRule): string {
-  if (rule.metric_type === 'cost') return usd(Number(rule.threshold), 2);
-  return t('limits.tokensValue', { value: Number(rule.threshold).toLocaleString(intlLocale()) });
+  return formatValue(rule, rule.threshold);
+}
+
+/** Budget summary of one rule: used / limit, the percentage and a bar. */
+function Budget({ rule }: { rule: NotificationRule }) {
+  if (rule.current_value == null || rule.percent_used == null) {
+    return <span className="text-muted">—</span>;
+  }
+  const percent = rule.percent_used;
+  const bar = percent >= 100 ? 'bg-danger' : percent >= 80 ? 'bg-warn' : 'bg-accent';
+  return (
+    <div className="min-w-[140px]">
+      <div className="flex items-baseline justify-between gap-2 text-xs">
+        <span className="text-dim">
+          {t('limits.table.budgetOf', {
+            used: formatValue(rule, rule.current_value),
+            limit: formatThreshold(rule),
+          })}
+        </span>
+        <span className="font-mono text-ink">{percent}%</span>
+      </div>
+      <div
+        role="progressbar"
+        aria-label={t('limits.table.budget')}
+        aria-valuenow={Math.min(percent, 100)}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        className="mt-1 h-1.5 overflow-hidden rounded-full bg-s3"
+      >
+        <div className={cx('h-full', bar)} style={{ width: `${Math.min(percent, 100)}%` }} />
+      </div>
+    </div>
+  );
 }
 
 /** Localized period label ("Per day"), or undefined for an unknown period. */
@@ -33,6 +69,7 @@ function Head() {
       <tr>
         <th>{t('limits.table.type')}</th>
         <th>{t('limits.table.threshold')}</th>
+        <th>{t('limits.table.budget')}</th>
         <th className="num">{t('limits.table.triggered')}</th>
         <th className="text-right">{t('limits.table.actions')}</th>
       </tr>
@@ -61,6 +98,9 @@ export default function LimitRuleTable({
                   </td>
                   <td>
                     <Skel width={80} height={12} />
+                  </td>
+                  <td>
+                    <Skel width={120} height={12} />
                   </td>
                   <td className="num">
                     <Skel width={20} height={12} />
@@ -118,6 +158,16 @@ export default function LimitRuleTable({
                       <span className="text-muted">
                         {(periodLabel(rule.period) ?? rule.period).toLowerCase()}
                       </span>
+                      {rule.warning_thresholds?.length ? (
+                        <div className="hint">
+                          {t('limits.table.warningsAt', {
+                            list: rule.warning_thresholds.map((p) => `${p}%`).join(', '),
+                          })}
+                        </div>
+                      ) : null}
+                    </td>
+                    <td>
+                      <Budget rule={rule} />
                     </td>
                     <td className="num">{rule.trigger_count ?? 0}</td>
                     <td>

@@ -385,10 +385,106 @@ describe('ProxyService — orchestration', () => {
         threshold: 100,
         period: 'monthly',
       } as never);
+      resolveService.resolve.mockResolvedValue({
+        tier: 'standard',
+        route: null,
+        fallback_routes: null,
+        confidence: 0.9,
+        score: 5,
+        reason: 'scored',
+      });
       const result = await svc.proxyRequest(baseOpts());
       expect(result.forward.response.status).toBe(200);
       const body = await result.forward.response.text();
       expect(body).toContain('M200');
+    });
+
+    it('narrows the chain to zero-cost routes when a cost limit is reached (#761)', async () => {
+      limitCheck.checkLimits.mockResolvedValue({
+        metricType: 'cost',
+        actual: 500,
+        threshold: 100,
+        period: 'month',
+      } as never);
+      resolveService.resolve.mockResolvedValue({
+        tier: 'standard',
+        route: route('openai', 'api_key', 'gpt-4o'),
+        fallback_routes: [
+          route('ollama', 'local', 'llama3'),
+          route('openrouter', 'api_key', 'free-model'),
+          route('openrouter', 'api_key', 'unpriced-model'),
+        ],
+        confidence: 0.9,
+        score: 5,
+        reason: 'scored',
+      });
+      modelDiscovery.getModelsForAgent.mockResolvedValue([
+        { id: 'free-model', provider: 'openrouter', inputPricePerToken: 0, outputPricePerToken: 0 },
+        {
+          id: 'unpriced-model',
+          provider: 'openrouter',
+          inputPricePerToken: null,
+          outputPricePerToken: null,
+        },
+      ] as never);
+      fallbackService.tryForwardToProvider.mockResolvedValue({
+        response: okResponse(200),
+        isGoogle: false,
+        isAnthropic: false,
+        isChatGpt: false,
+      });
+
+      const result = await svc.proxyRequest(baseOpts());
+
+      expect(fallbackService.tryForwardToProvider.mock.calls[0][0]).toMatchObject({
+        provider: 'ollama',
+        model: 'llama3',
+      });
+      expect(result.meta.limit_skipped_models).toEqual(['gpt-4o', 'unpriced-model']);
+    });
+
+    it('blocks a cost limit when the chain has no zero-cost route', async () => {
+      limitCheck.checkLimits.mockResolvedValue({
+        metricType: 'cost',
+        actual: 500,
+        threshold: 100,
+        period: 'month',
+      } as never);
+      resolveService.resolve.mockResolvedValue({
+        tier: 'standard',
+        route: route('openai', 'api_key', 'gpt-4o'),
+        fallback_routes: null,
+        confidence: 0.9,
+        score: 5,
+        reason: 'scored',
+      });
+
+      const result = await svc.proxyRequest(baseOpts());
+
+      expect(await result.forward.response.text()).toContain('M200');
+      expect(fallbackService.tryForwardToProvider).not.toHaveBeenCalled();
+    });
+
+    it('a token limit still blocks zero-cost routes', async () => {
+      limitCheck.checkLimits.mockResolvedValue({
+        metricType: 'tokens',
+        actual: 1_000,
+        threshold: 500,
+        period: 'day',
+      } as never);
+      resolveService.resolve.mockResolvedValue({
+        tier: 'standard',
+        route: route('ollama', 'local', 'llama3'),
+        fallback_routes: null,
+        confidence: 0.9,
+        score: 5,
+        reason: 'scored',
+      });
+
+      const result = await svc.proxyRequest(baseOpts());
+
+      expect(await result.forward.response.text()).toContain('M200');
+      expect(fallbackService.tryForwardToProvider).not.toHaveBeenCalled();
     });
 
     it('formats token-based limits without a dollar sign', async () => {

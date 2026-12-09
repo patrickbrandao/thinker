@@ -16,6 +16,7 @@ export type RequestTimelineEventType =
   | 'received'
   | 'provider_request'
   | 'provider_skipped'
+  | 'limit_restricted'
   | 'provider_response'
   | 'provider_error'
   | 'first_chunk'
@@ -33,6 +34,8 @@ export interface RequestTimelineEvent {
   status?: number;
   chunks?: number;
   bytes?: number;
+  /** `limit_restricted`: models a cost limit dropped from the chain. */
+  models?: string[];
 }
 
 export interface RequestTimeline {
@@ -65,6 +68,8 @@ export interface MessageDetailResponse {
     cache_read_tokens: number;
     cache_creation_tokens: number;
     cost_usd: number | null;
+    /** Priced from the base model's rate: the host had no price for it. */
+    cost_estimated?: boolean;
     duration_ms: number | null;
     trace_id: string | null;
     routing_tier: string | null;
@@ -129,6 +134,7 @@ export interface MessageDetailResponse {
       error_http_status: number | null;
       duration_ms: number | null;
       cost_usd: number | null;
+      cost_estimated?: boolean;
       input_tokens: number;
       output_tokens: number;
       fallback_from_model: string | null;

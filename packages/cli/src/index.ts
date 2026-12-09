@@ -202,8 +202,8 @@ Alerts
 
 Limits (per agent: notify, block or both when a threshold is crossed)
   thinker limit list <agent> | thinker limit logs <agent>
-  thinker limit create <agent> --metric tokens|cost --threshold <n> --period hour|day|week|month [--action notify|block|both]
-  thinker limit update <limit-id> [--metric ...] [--threshold ...] [--period ...] [--action ...] [--active true|false]
+  thinker limit create <agent> --metric tokens|cost --threshold <n> --period hour|day|week|month [--action notify|block|both] [--warnings 50,80,100]
+  thinker limit update <limit-id> [--metric ...] [--threshold ...] [--period ...] [--action ...] [--warnings 50,80|none] [--active true|false]
   thinker limit delete <limit-id> --yes
 
 Organizations (workspaces) and users

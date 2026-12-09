@@ -227,6 +227,7 @@ export default function Limits() {
                 threshold: Number(editRule.threshold),
                 period: editRule.period,
                 action: editRule.action ?? 'notify',
+                warning_thresholds: editRule.warning_thresholds ?? [],
               }
             : null
         }

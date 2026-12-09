@@ -29,6 +29,7 @@ type DetailMessage = Awaited<ReturnType<typeof getMessageDetails>>['message'] & 
     model?: string | null;
     status: string;
     cost_usd?: number | string | null;
+    cost_estimated?: boolean;
   }>;
 };
 
@@ -446,7 +447,15 @@ function DetailsBody({ m }: { m: DetailMessage }) {
                     <td>{attempt.model ? getModelDisplayName(attempt.model) : '—'}</td>
                     <td>{attempt.status}</td>
                     <td className="font-mono">
-                      {attempt.cost_usd == null ? '—' : usd(Number(attempt.cost_usd), 6)}
+                      {attempt.cost_usd == null ? (
+                        '—'
+                      ) : attempt.cost_estimated ? (
+                        <span title={t('messages.table.estimatedCost')}>
+                          ~{usd(Number(attempt.cost_usd), 6)}
+                        </span>
+                      ) : (
+                        usd(Number(attempt.cost_usd), 6)
+                      )}
                     </td>
                   </tr>
                 ))}

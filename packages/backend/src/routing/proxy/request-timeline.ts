@@ -10,6 +10,7 @@ export type RequestTimelineEventType =
   | 'received'
   | 'provider_request'
   | 'provider_skipped'
+  | 'limit_restricted'
   | 'provider_response'
   | 'provider_error'
   | 'first_chunk'
@@ -26,6 +27,8 @@ export interface RequestTimelineEvent {
   status?: number;
   chunks?: number;
   bytes?: number;
+  /** `limit_restricted`: models a cost limit dropped from the chain (#761). */
+  models?: string[];
 }
 
 export interface RequestTimeline {
@@ -94,11 +97,23 @@ export interface TimelineInput {
   attempts: TimelineAttempt[];
   responseStartedAtMs?: number;
   responseCompletedAtMs?: number;
+  /**
+   * Models a cost limit dropped before any attempt, leaving only zero-cost
+   * routes (#761). Stamped at `receivedAtMs`: it is decided while routing.
+   */
+  limitSkippedModels?: string[];
 }
 
 /** Flattens the collected marks into time-ordered events. */
 export function buildRequestTimeline(input: TimelineInput): RequestTimeline {
   const events: RequestTimelineEvent[] = [{ type: 'received', at: input.receivedAtMs }];
+  if (input.limitSkippedModels?.length) {
+    events.push({
+      type: 'limit_restricted',
+      at: input.receivedAtMs,
+      models: input.limitSkippedModels,
+    });
+  }
   for (const { ref, start } of input.attempts) {
     const who = { attempt: ref.attemptNumber, provider: start.provider, model: start.model };
     if (start.providerCallStarted === false) {

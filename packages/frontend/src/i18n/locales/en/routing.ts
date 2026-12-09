@@ -55,6 +55,12 @@ export default {
   notInCatalog: 'Not in catalog',
   notInCatalogTitle:
     'This model is no longer listed by the provider; requests skip to the next route.',
+  retiring: 'Retires in {{ days }}d',
+  retiringTitle:
+    'The provider retires this model on {{ date }}. Move this route to another model before then.',
+  retired: 'Retired',
+  retiredTitle:
+    'The provider retired this model on {{ date }}; requests skip to the next route. Move this route to another model.',
   includedInSubscription: 'Subscribed',
   pricePerM: '{{ input }} in · {{ output }} out per 1M',
   free: 'Free',

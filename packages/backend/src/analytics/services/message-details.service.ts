@@ -30,6 +30,8 @@ export interface MessageDetailResponse {
     cache_read_tokens: number;
     cache_creation_tokens: number;
     cost_usd: number | null;
+    /** Part of the cost was priced from the base model's rate (#763). */
+    cost_estimated: boolean;
     duration_ms: number | null;
     trace_id: string | null;
     routing_tier: string | null;
@@ -76,6 +78,7 @@ export interface MessageDetailResponse {
       error_http_status: number | null;
       duration_ms: number | null;
       cost_usd: number | null;
+      cost_estimated: boolean;
       input_tokens: number;
       output_tokens: number;
       fallback_from_model: string | null;
@@ -208,6 +211,9 @@ export class MessageDetailsService {
         cache_read_tokens: cacheReadTokens,
         cache_creation_tokens: cacheCreationTokens,
         cost_usd: cost,
+        cost_estimated: request
+          ? attempts.some((attempt) => attempt.cost_estimated === true)
+          : message!.cost_estimated === true,
         duration_ms: duration,
         trace_id: request?.trace_id ?? message?.trace_id ?? null,
         routing_tier: message?.routing_tier ?? null,
@@ -257,6 +263,7 @@ export class MessageDetailsService {
                 error_http_status: attempt.error_http_status,
                 duration_ms: attempt.duration_ms,
                 cost_usd: attempt.cost_usd,
+                cost_estimated: attempt.cost_estimated === true,
                 input_tokens: attempt.input_tokens,
                 output_tokens: attempt.output_tokens,
                 fallback_from_model: attempt.fallback_from_model,

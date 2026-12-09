@@ -159,6 +159,12 @@ export function buildMetaHeaders(meta: RoutingMeta): Record<string, string> {
       .map((model) => model.replace(/[^\x21-\x7e]/g, ''))
       .join(',');
   }
+  // Routes dropped up front because a cost limit leaves only zero-cost ones (#761).
+  if (meta.limit_skipped_models?.length) {
+    headers['X-Thinker-Limit-Skipped'] = meta.limit_skipped_models
+      .map((model) => model.replace(/[^\x21-\x7e]/g, ''))
+      .join(',');
+  }
   return headers;
 }
 

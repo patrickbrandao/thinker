@@ -84,6 +84,11 @@ export interface DiscoveredModel {
   outputModalities?: readonly ModelModality[];
   decisionCapabilities?: DecisionCapabilities;
   supportedEndpoints?: readonly string[];
+  /**
+   * When the provider retires the model (ISO instant): from its own listing,
+   * or the announced dates of `KNOWN_MODEL_RETIREMENTS` (thinker-shared).
+   */
+  retiresAt?: string;
   qualityScore: number;
   authType?: AuthType;
   /** Labels of the connections (accounts) whose cached list holds this model, by priority. */

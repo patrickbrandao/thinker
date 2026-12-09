@@ -1,5 +1,10 @@
 import type { AuthType, AvailableModel } from '../services/api.js';
-import { inferProviderFromModel } from 'thinker-shared';
+import {
+  inferProviderFromModel,
+  knownModelRetirement,
+  retirementStatus,
+  type RetirementStatus,
+} from 'thinker-shared';
 import { resolveProviderId } from '../services/routing-utils.js';
 import { PROVIDERS } from '../services/providers.js';
 
@@ -49,4 +54,27 @@ export function routeNotInCatalog(
   );
   if (listed.length === 0) return false;
   return !listed.some((m) => m.model_name === route.model);
+}
+
+/**
+ * Retirement of a route's model (issue #771): the date its connection's list
+ * reports, or the announced one (`knownModelRetirement`), as `retiring`
+ * within RETIREMENT_WARNING_DAYS or `retired` once past; null otherwise.
+ */
+export function routeRetirement(
+  route: RouteIdentity | null | undefined,
+  models: readonly AvailableModel[],
+  now: number = Date.now(),
+): RetirementStatus | null {
+  if (!route?.provider || !route.model) return null;
+  const routeProvider = (resolveProviderId(route.provider) ?? route.provider).toLowerCase();
+  const listed = models.find(
+    (m) =>
+      m.model_name === route.model &&
+      (!m.auth_type || m.auth_type === route.authType) &&
+      providerIdsFor(m).includes(routeProvider),
+  );
+  const date =
+    listed?.retires_at ?? knownModelRetirement(routeProvider, route.authType, route.model);
+  return retirementStatus(date, now);
 }

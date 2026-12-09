@@ -1,8 +1,9 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { Boxes, List, RefreshCw, Rows3 } from 'lucide-react';
-import type { ModelCapability } from 'thinker-shared';
+import { retirementStatus, type ModelCapability } from 'thinker-shared';
 import ErrorState from '../../components/ErrorState.js';
+import RetirementBadge from '../../components/RetirementBadge.js';
 import ModelCapabilityBadges, {
   CAPABILITY_LABELS,
   ModelModalityBadges,
@@ -77,9 +78,13 @@ export function ProviderCell({ m }: { m: ProviderModelEntry }) {
 }
 
 export function ModelCell({ m }: { m: ProviderModelEntry }) {
+  const retirement = retirementStatus(m.retires_at);
   return (
     <div className="min-w-0">
-      <div className="row-title truncate">{m.display_name}</div>
+      <div className="row-title flex min-w-0 items-center gap-1.5">
+        <span className="truncate">{m.display_name}</span>
+        {retirement ? <RetirementBadge status={retirement} /> : null}
+      </div>
       {m.display_name !== m.id ? <div className="row-sub mono truncate">{m.id}</div> : null}
     </div>
   );

@@ -8,7 +8,13 @@ export interface NotificationRule {
   period: 'hour' | 'day' | 'week' | 'month';
   action: 'notify' | 'block' | 'both';
   is_active: boolean;
+  /** Percent warnings: whole percentages of the threshold, each sent once per period. */
+  warning_thresholds?: number[];
   trigger_count: number;
+  /** Tokens or USD used in the rule's current period. */
+  current_value?: number;
+  /** `current_value` as a whole percentage of the threshold. */
+  percent_used?: number;
   created_at: string;
 }
 
@@ -37,6 +43,7 @@ export function createNotificationRule(data: {
   threshold: number;
   period: string;
   action?: string;
+  warning_thresholds?: number[];
 }) {
   return fetchMutate('/notifications', {
     method: 'POST',

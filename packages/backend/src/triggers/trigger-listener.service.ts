@@ -8,6 +8,7 @@ import {
 } from '../common/services/trigger-signal.service';
 import { SystemEventsService } from '../common/services/system-events.service';
 import { TriggerDispatchService } from './trigger-dispatch.service';
+import { limitPercent } from '../notifications/limit-warnings';
 
 /** Request rows are written before their attempts; wait for those to land. */
 const REQUEST_SETTLE_MS = 2_000;
@@ -321,12 +322,24 @@ export class TriggerListenerService implements OnModuleInit, OnModuleDestroy {
     const soft = signal.alertType === 'soft';
     const value = (n: number) =>
       signal.metric === 'cost' ? `$${Number(n).toFixed(2)}` : `${Math.round(Number(n))} tokens`;
-    const title = soft
-      ? `${signal.agentName} exceeded the ${signal.metric} threshold`
-      : `${signal.agentName} has been blocked`;
-    const message = soft
-      ? `${signal.agentName} used ${value(signal.actual)} this ${signal.period}, over the ${value(signal.threshold)} threshold. Requests are still being processed.`
-      : `${signal.agentName} reached the ${value(signal.threshold)}${signal.metric === 'cost' ? ' cost' : ''} limit per ${signal.period} (${value(signal.actual)}). New requests are blocked until the period resets${signal.periodReset ? ` on ${signal.periodReset}` : ''}.`;
+    const warning = signal.warningPercent;
+    const title =
+      warning != null
+        ? `${signal.agentName} reached ${warning}% of its ${signal.metric} limit`
+        : soft
+          ? `${signal.agentName} exceeded the ${signal.metric} threshold`
+          : `${signal.agentName} has been blocked`;
+    // A cost limit still serves zero-cost routes (#761).
+    const blocked =
+      signal.metric === 'cost'
+        ? 'New requests are blocked, except on zero-cost routes (local and free models),'
+        : 'New requests are blocked';
+    const message =
+      warning != null
+        ? `${signal.agentName} used ${value(signal.actual)} this ${signal.period}, ${warning}% of the ${value(signal.threshold)} limit.`
+        : soft
+          ? `${signal.agentName} used ${value(signal.actual)} this ${signal.period}, over the ${value(signal.threshold)} threshold. Requests are still being processed.`
+          : `${signal.agentName} reached the ${value(signal.threshold)}${signal.metric === 'cost' ? ' cost' : ''} limit per ${signal.period} (${value(signal.actual)}). ${blocked} until the period resets${signal.periodReset ? ` on ${signal.periodReset}` : ''}.`;
     this.alerts?.record({
       tenantId: signal.tenantId,
       level: soft ? 'warning' : 'error',
@@ -342,8 +355,9 @@ export class TriggerListenerService implements OnModuleInit, OnModuleDestroy {
         threshold: signal.threshold,
         actual: signal.actual,
         period: signal.period,
+        ...(warning != null ? { warning_percent: warning } : {}),
       },
-      dedupeKey: `limit:${signal.ruleId}:${signal.alertType}:${signal.periodStart}`,
+      dedupeKey: `limit:${signal.ruleId}:${warning != null ? `warn${warning}` : signal.alertType}:${signal.periodStart}`,
       dedupeWindowMs: 24 * 60 * 60_000,
     });
     await this.dispatch.emit({
@@ -359,6 +373,8 @@ export class TriggerListenerService implements OnModuleInit, OnModuleDestroy {
         'rule.threshold': String(signal.threshold),
         'rule.period': signal.period,
         'value.actual': String(signal.actual),
+        'value.percent': String(limitPercent(signal.actual, signal.threshold)),
+        'warning.percent': warning != null ? String(warning) : '',
         'period.start': signal.periodStart,
         'period.end': signal.periodEnd,
         'period.reset': signal.periodReset ?? '',

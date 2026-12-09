@@ -1,4 +1,5 @@
 import type { DiscoveredModel } from '../model-discovery/model-fetcher';
+import { modelRetiresAt } from '../model-discovery/model-retirement';
 import type { TenantProvider } from '../entities/tenant-provider.entity';
 import type { CustomProvider } from '../entities/custom-provider.entity';
 
@@ -38,6 +39,8 @@ export interface ProviderModelEntry {
   output_modalities: string[];
   supported_endpoints: string[];
   long_context_pricing: DiscoveredModel['longContextPricing'] | null;
+  /** When the provider retires the model (ISO instant), if announced. */
+  retires_at: string | null;
   accounts: ProviderModelAccount[];
 }
 
@@ -107,6 +110,7 @@ export function buildProviderModels(
           output_modalities: [],
           supported_endpoints: [],
           long_context_pricing: null,
+          retires_at: null,
         }));
         entry.accounts.push(
           account({
@@ -139,7 +143,9 @@ export function buildProviderModels(
         output_modalities: [...(m.outputModalities ?? [])].map(String),
         supported_endpoints: [...(m.supportedEndpoints ?? [])],
         long_context_pricing: m.longContextPricing ?? null,
+        retires_at: null,
       }));
+      entry.retires_at ??= modelRetiresAt(m, row.provider, row.auth_type);
       // The widest context any account reports wins.
       if ((m.contextWindow ?? 0) > (entry.context_window ?? 0))
         entry.context_window = m.contextWindow;

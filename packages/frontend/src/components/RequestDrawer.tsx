@@ -112,6 +112,8 @@ interface Attempt {
   description?: string;
   duration_ms?: number;
   cost?: number;
+  /** Priced from the base model's rate (#763). */
+  cost_estimated?: boolean;
   input_tokens?: number;
   output_tokens?: number;
   fallback_from_model?: string;
@@ -212,6 +214,7 @@ function buildAttempts(msg: any): Attempt[] {
       description: att.description ?? msg.description,
       duration_ms: att.duration_ms ?? undefined,
       cost: att.cost_usd != null ? Number(att.cost_usd) : undefined,
+      cost_estimated: att.cost_estimated === true,
       input_tokens: att.input_tokens ?? undefined,
       fallback_from_model: att.fallback_from_model ?? undefined,
       fallback_index: att.fallback_index ?? undefined,
@@ -254,6 +257,7 @@ function buildAttempts(msg: any): Attempt[] {
       description: msg.description,
       duration_ms: msg.duration_ms,
       cost: msg.cost,
+      cost_estimated: msg.cost_estimated === true,
       input_tokens: msg.input_tokens,
       fallback_from_model: msg.fallback_from_model ?? undefined,
       fallback_index: msg.fallback_index ?? undefined,
@@ -421,7 +425,15 @@ function AttemptDetails({ att, attempts }: { att: Attempt; attempts: Attempt[] }
         // i18n-ignore
         <Kv label={t('messages.drawer.kv.duration')}>{att.duration_ms}ms</Kv>
       ) : null}
-      {att.cost != null ? <Kv label={t('messages.drawer.kv.cost')}>{usd(att.cost, 4)}</Kv> : null}
+      {att.cost != null ? (
+        <Kv label={t('messages.drawer.kv.cost')}>
+          {att.cost_estimated ? (
+            <span title={t('messages.table.estimatedCost')}>~{usd(att.cost, 4)}</span>
+          ) : (
+            usd(att.cost, 4)
+          )}
+        </Kv>
+      ) : null}
       <Kv label={t('messages.drawer.kv.inputTokens')}>
         {att.input_tokens?.toLocaleString(intlLocale())}
       </Kv>
