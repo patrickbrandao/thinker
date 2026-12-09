@@ -157,6 +157,12 @@ export interface HarnessModelEntry {
   fallbacks?: ModelRoute[];
   continue_on_default?: boolean;
   response_mode?: ResponseMode;
+  /** `auto` and virtual models: present only when Thinker knows them. */
+  max_output_tokens?: number;
+  efforts?: string[];
+  default_effort?: string;
+  image_input?: boolean;
+  tools?: boolean;
 }
 
 export interface HarnessModelList {

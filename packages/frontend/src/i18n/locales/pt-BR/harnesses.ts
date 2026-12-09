@@ -284,6 +284,15 @@ const ptBR: Catalog<typeof en> = {
       'Edite {{ file }} atualizando primeiro os valores existentes de {{ defaults }} e depois adicione o bloco de provedor {{ custom }} abaixo.',
     openCode: 'Adicione este bloco ao seu {{ file }} global.',
     configMethod: 'Método de configuração',
+    detailLevel: 'Nível de detalhe',
+    detailSimple: 'Simples',
+    detailDetailed: 'Detalhada',
+    detailedNote:
+      'Limites, entrada de imagem e níveis de esforço de raciocínio são os que o Thinker publica para cada modelo agora, a partir das rotas por trás dele. Copie de novo depois de mudar as rotas de um modelo virtual.',
+    openCodeDetailed:
+      'Cada nível de esforço vira uma variante do modelo: escolha com {{ variant }} e o OpenCode manda o nível em {{ effort }}. Sem essa lista o OpenCode oferece low, medium e high para todo modelo.',
+    deepSeekNativeEffort:
+      'A rota nativa tem um único ajuste de esforço para todos os modelos ({{ field }}), então nenhum nível é listado aqui. O Thinker ajusta o nível à rota que atende cada requisição.',
     configValues: 'Valores de configuração',
     hermesIntro:
       'Aponte o Hermes para o endpoint do Thinker para rotear requisições entre vários modelos.',

@@ -273,6 +273,15 @@ export default {
       'Edit {{ file }} by updating the existing {{ defaults }} values first, then add the {{ custom }} provider block below.',
     openCode: 'Add this block to your global {{ file }}.',
     configMethod: 'Configuration method',
+    detailLevel: 'Detail level',
+    detailSimple: 'Simple',
+    detailDetailed: 'Detailed',
+    detailedNote:
+      'Limits, image input and reasoning effort levels are what Thinker publishes for each model right now, from the routes behind it. Copy this again after you change the routes of a virtual model.',
+    openCodeDetailed:
+      'Each effort level becomes a variant of the model: pick it with {{ variant }} and OpenCode sends it in {{ effort }}. Without this list OpenCode offers low, medium and high for every model.',
+    deepSeekNativeEffort:
+      'The native route has one effort setting for every model ({{ field }}), so no effort levels are listed here. Thinker fits the level to the route that serves each request.',
     configValues: 'Configuration values',
     hermesIntro: 'Point Hermes at the Thinker endpoint to route requests across multiple models.',
     hermesFileTab: 'Configuration file',

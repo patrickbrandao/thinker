@@ -1,6 +1,9 @@
 import { EFFORT_SCALE, type ModelRoute, type ProviderParamSpec } from 'thinker-shared';
 import type { DiscoveredModel } from '../../model-discovery/model-fetcher';
-import type { ResolvedCapabilityMetadata } from '../../model-discovery/model-capabilities';
+import {
+  resolveModelCapabilityMetadata,
+  type ResolvedCapabilityMetadata,
+} from '../../model-discovery/model-capabilities';
 import { catalogModelMatchesRoute } from '../virtual-models/model-list-scope';
 
 /**
@@ -133,6 +136,43 @@ export function modelFacts(
     structuredOutputs,
     tools,
   };
+}
+
+/** What `resolveCatalogFacts` reads the param catalog from. */
+type ParamSpecSource = Parameters<typeof resolveModelCapabilityMetadata>[1] & {
+  getSpecs(
+    provider: string,
+    authType: NonNullable<DiscoveredModel['authType']>,
+    model: string,
+  ): Promise<readonly ProviderParamSpec[]>;
+};
+
+/**
+ * The facts and the resolved capability metadata of every model of a catalog
+ * snapshot. `/v1/models` and the dashboard's harness model list both read
+ * from it, so they report the same limits and effort levels.
+ */
+export async function resolveCatalogFacts(
+  models: readonly DiscoveredModel[],
+  paramSpecs: ParamSpecSource,
+  modelsDevSync: Parameters<typeof resolveModelCapabilityMetadata>[2],
+): Promise<{
+  resolved: Map<DiscoveredModel, ResolvedCapabilityMetadata>;
+  factsOf: (model: DiscoveredModel) => ModelFacts;
+}> {
+  const resolved = new Map<DiscoveredModel, ResolvedCapabilityMetadata>();
+  const facts = new Map<DiscoveredModel, ModelFacts>();
+  await Promise.all(
+    models.map(async (model) => {
+      const [meta, specs] = await Promise.all([
+        resolveModelCapabilityMetadata(model, paramSpecs, modelsDevSync),
+        paramSpecs.getSpecs(model.provider, model.authType ?? 'api_key', model.id),
+      ]);
+      resolved.set(model, meta);
+      facts.set(model, modelFacts(model, specs, meta));
+    }),
+  );
+  return { resolved, factsOf: (model) => facts.get(model) ?? UNKNOWN_FACTS };
 }
 
 const rank = (level: string) => (EFFORT_SCALE as readonly string[]).indexOf(level);

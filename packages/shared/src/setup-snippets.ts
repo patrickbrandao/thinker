@@ -29,16 +29,72 @@ function modelLabel(id: string): string {
   return `Thinker ${id === 'auto' ? 'Auto' : id}`;
 }
 
+/**
+ * What a detailed snippet declares about `auto` or one virtual model: the
+ * facts `GET /v1/models` publishes, for clients that never read it. A field
+ * is set only when Thinker knows it.
+ */
+export interface SnippetModelDetail {
+  id: string;
+  contextWindow?: number;
+  maxOutputTokens?: number;
+  /** Effort levels accepted, lowest first. Empty: the model takes none. */
+  efforts?: readonly string[];
+  imageInput?: boolean;
+  tools?: boolean;
+}
+
+/**
+ * The detail of each model a snippet declares, in snippet order. A model
+ * Thinker knows nothing about still gets an entry with only its id.
+ */
+export function snippetModelDetails(
+  virtualModels: readonly string[],
+  details: readonly SnippetModelDetail[],
+): SnippetModelDetail[] {
+  const byId = new Map(details.map((d) => [d.id, d]));
+  return modelIds(virtualModels).map((id) => byId.get(id) ?? { id });
+}
+
+/** Text always; image unless Thinker knows no route behind the model sees. */
+function inputModalities(detail: SnippetModelDetail): string[] {
+  return detail.imageInput === false ? ['text'] : ['text', 'image'];
+}
+
 /** `http://host:port/v1` -> `host`, or a placeholder for templated URLs. */
 function hostOf(baseUrl: string): string {
   const match = /^[a-z][a-z0-9+.-]*:\/\/(\[[^\]]+\]|[^/:?#]+)/i.exec(baseUrl);
   return match ? match[1]! : '<thinker-host>';
 }
 
+/**
+ * One model of the detailed OpenClaw provider. `supportedReasoningEfforts`
+ * is the list of `reasoning_effort` values Thinker accepts: OpenClaw lowers
+ * the level asked into it, adds `xhigh` and `max` to the menu when listed,
+ * and sends `none` for "off" only when it is there.
+ */
+function openClawDetailedModel(detail: SnippetModelDetail) {
+  const efforts = detail.efforts;
+  const reasoning = efforts?.some((level) => level !== 'none');
+  return {
+    id: detail.id,
+    name: modelLabel(detail.id),
+    ...(reasoning !== undefined ? { reasoning } : {}),
+    input: inputModalities(detail),
+    contextWindow: detail.contextWindow ?? SNIPPET_CONTEXT_WINDOW,
+    maxTokens: detail.maxOutputTokens ?? SNIPPET_MAX_TOKENS,
+    compat: {
+      supportsUsageInStreaming: true,
+      ...(reasoning ? { supportedReasoningEfforts: efforts } : {}),
+    },
+  };
+}
+
 export function getOpenClawSnippet(
   baseUrl: string,
   apiKey: string,
   virtualModels: readonly string[] = [],
+  details?: readonly SnippetModelDetail[],
 ): string {
   // Chat Completions is the surface every provider behind Thinker serves
   // without translation. OpenClaw only attaches images when `input` lists
@@ -49,14 +105,16 @@ export function getOpenClawSnippet(
     baseUrl,
     api: 'openai-completions',
     apiKey,
-    models: modelIds(virtualModels).map((id) => ({
-      id,
-      name: modelLabel(id),
-      input: ['text', 'image'],
-      contextWindow: SNIPPET_CONTEXT_WINDOW,
-      maxTokens: SNIPPET_MAX_TOKENS,
-      compat: { supportsUsageInStreaming: true },
-    })),
+    models: details
+      ? snippetModelDetails(virtualModels, details).map(openClawDetailedModel)
+      : modelIds(virtualModels).map((id) => ({
+          id,
+          name: modelLabel(id),
+          input: ['text', 'image'],
+          contextWindow: SNIPPET_CONTEXT_WINDOW,
+          maxTokens: SNIPPET_MAX_TOKENS,
+          compat: { supportsUsageInStreaming: true },
+        })),
   });
   return `openclaw config set models.providers.thinker '${providerJson}'
 openclaw config set agents.defaults.model.primary thinker/auto
@@ -189,6 +247,34 @@ ${getCopilotCliProvidersSnippet(baseUrl, apiKey)}
 copilot --model thinker/auto`;
 }
 
+/** Pi levels a reasoning model always offers, unless mapped to null. */
+const PI_BASE_LEVELS = ['minimal', 'low', 'medium', 'high'] as const;
+/** Pi levels that exist only when the map gives them a string. */
+const PI_EXTRA_LEVELS = ['xhigh', 'max'] as const;
+
+/**
+ * One model of the detailed Pi `models.json`. `thinkingLevelMap` leaves only
+ * the levels Thinker accepts: null hides a level, a string is what Pi sends
+ * in `reasoning_effort` (`off` sends `none` when the model takes it, and is
+ * hidden otherwise, so Pi never claims to turn reasoning off when it cannot).
+ */
+function piDetailedModel(detail: SnippetModelDetail) {
+  const efforts = detail.efforts ?? [];
+  const reasoning = efforts.some((level) => level !== 'none');
+  const map: Record<string, string | null> = { off: efforts.includes('none') ? 'none' : null };
+  for (const level of PI_BASE_LEVELS) if (!efforts.includes(level)) map[level] = null;
+  for (const level of PI_EXTRA_LEVELS) if (efforts.includes(level)) map[level] = level;
+  return {
+    id: detail.id,
+    name: modelLabel(detail.id),
+    contextWindow: detail.contextWindow ?? SNIPPET_CONTEXT_WINDOW,
+    maxTokens: detail.maxOutputTokens ?? SNIPPET_MAX_TOKENS,
+    input: inputModalities(detail),
+    reasoning,
+    ...(reasoning ? { thinkingLevelMap: map } : {}),
+  };
+}
+
 /**
  * Agent Pi `models.json`. Pi does not call `/v1/models` and defaults each
  * model to 128000 context, 16384 output and text only, so the metadata is
@@ -199,6 +285,7 @@ export function getPiModelsSnippet(
   baseUrl: string,
   apiKey: string,
   virtualModels: readonly string[] = [],
+  details?: readonly SnippetModelDetail[],
 ): string {
   return JSON.stringify(
     {
@@ -209,15 +296,21 @@ export function getPiModelsSnippet(
           baseUrl,
           api: 'openai-completions',
           apiKey,
-          compat: { sendSessionAffinityHeaders: true },
-          models: modelIds(virtualModels).map((id) => ({
-            id,
-            name: modelLabel(id),
-            contextWindow: SNIPPET_CONTEXT_WINDOW,
-            maxTokens: SNIPPET_MAX_TOKENS,
-            input: ['text', 'image'],
-            reasoning: false,
-          })),
+          // Pi 1.5.x sends the system prompt as `developer` to a reasoning
+          // model of an unknown host; 1.6+ already sends `system`.
+          compat: details
+            ? { sendSessionAffinityHeaders: true, supportsDeveloperRole: false }
+            : { sendSessionAffinityHeaders: true },
+          models: details
+            ? snippetModelDetails(virtualModels, details).map(piDetailedModel)
+            : modelIds(virtualModels).map((id) => ({
+                id,
+                name: modelLabel(id),
+                contextWindow: SNIPPET_CONTEXT_WINDOW,
+                maxTokens: SNIPPET_MAX_TOKENS,
+                input: ['text', 'image'],
+                reasoning: false,
+              })),
         },
       },
     },
@@ -234,15 +327,52 @@ ${getPiModelsSnippet(baseUrl, apiKey)}
 pi --model thinker/auto`;
 }
 
-function yamlModels(virtualModels: readonly string[], indent: string): string {
-  return modelIds(virtualModels)
-    .map((id) =>
-      [
-        `${indent}- id: ${JSON.stringify(id)}`,
-        `${indent}  contextWindow: ${SNIPPET_CONTEXT_WINDOW}`,
-        `${indent}  maxTokens: ${SNIPPET_MAX_TOKENS}`,
-      ].join('\n'),
-    )
+type DeepSeekRoute = 'native' | 'pi-ai';
+
+/**
+ * The model list of a dsh route. With `details`, each model declares its own
+ * window, output limit and modalities, and on the pi-ai route the effort
+ * levels its selector offers (`reasoningEfforts` maps each level to what goes
+ * on the wire; `off` sends `none`, `false` declares a model without effort).
+ * The native route has one global effort setting, so it lists none.
+ */
+function yamlModels(
+  virtualModels: readonly string[],
+  indent: string,
+  route: DeepSeekRoute,
+  details?: readonly SnippetModelDetail[],
+): string {
+  if (!details) {
+    return modelIds(virtualModels)
+      .map((id) =>
+        [
+          `${indent}- id: ${JSON.stringify(id)}`,
+          `${indent}  contextWindow: ${SNIPPET_CONTEXT_WINDOW}`,
+          `${indent}  maxTokens: ${SNIPPET_MAX_TOKENS}`,
+        ].join('\n'),
+      )
+      .join('\n');
+  }
+  return snippetModelDetails(virtualModels, details)
+    .map((detail) => {
+      const lines = [
+        `${indent}- id: ${JSON.stringify(detail.id)}`,
+        `${indent}  contextWindow: ${detail.contextWindow ?? SNIPPET_CONTEXT_WINDOW}`,
+        `${indent}  maxTokens: ${detail.maxOutputTokens ?? SNIPPET_MAX_TOKENS}`,
+        `${indent}  ${route === 'native' ? 'inputModalities' : 'input'}: [${inputModalities(detail).join(', ')}]`,
+      ];
+      if (route === 'pi-ai' && detail.efforts) {
+        if (detail.efforts.length === 0) {
+          lines.push(`${indent}  reasoningEfforts: false`);
+        } else {
+          lines.push(`${indent}  reasoningEfforts:`);
+          for (const level of detail.efforts) {
+            lines.push(`${indent}    ${level === 'none' ? 'off' : level}: ${level}`);
+          }
+        }
+      }
+      return lines.join('\n');
+    })
     .join('\n');
 }
 
@@ -255,6 +385,7 @@ function yamlModels(virtualModels: readonly string[], indent: string): string {
 export function getDeepSeekHarnessNativeSnippet(
   baseUrl: string,
   virtualModels: readonly string[] = [],
+  details?: readonly SnippetModelDetail[],
 ): string {
   return `- id: llm-deepseek
   name: '@deepseek-ai/dsh-llm-deepseek-api-key'
@@ -262,7 +393,7 @@ export function getDeepSeekHarnessNativeSnippet(
     baseURL: ${stripV1Suffix(baseUrl)}
     apiKeyEnv: THINKER_AGENT_KEY
     models:
-${yamlModels(virtualModels, '      ')}`;
+${yamlModels(virtualModels, '      ', 'native', details)}`;
 }
 
 /**
@@ -272,6 +403,7 @@ ${yamlModels(virtualModels, '      ')}`;
 export function getDeepSeekHarnessPiAiSnippet(
   baseUrl: string,
   virtualModels: readonly string[] = [],
+  details?: readonly SnippetModelDetail[],
 ): string {
   return `- id: llm-pi-ai
   name: '@deepseek-ai/dsh-llm-pi-ai'
@@ -283,7 +415,7 @@ export function getDeepSeekHarnessPiAiSnippet(
         baseURL: ${baseUrl}
         apiKeyEnv: THINKER_AGENT_KEY
         models:
-${yamlModels(virtualModels, '          ')}`;
+${yamlModels(virtualModels, '          ', 'pi-ai', details)}`;
 }
 
 function getDeepSeekHarnessSnippet(baseUrl: string, apiKey: string): string {

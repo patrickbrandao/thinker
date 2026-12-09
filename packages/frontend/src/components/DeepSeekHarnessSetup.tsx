@@ -3,6 +3,7 @@ import {
   getCodexKeyExportSnippet,
   getDeepSeekHarnessNativeSnippet,
   getDeepSeekHarnessPiAiSnippet,
+  type SnippetModelDetail,
 } from 'thinker-shared';
 import RichText from './RichText.jsx';
 import {
@@ -11,6 +12,7 @@ import {
   SetupHint,
   SetupSegment,
   SnippetBlock,
+  useDetailLevel,
   useSetupKey,
 } from './setup-ui.jsx';
 import { t } from '../i18n/index.js';
@@ -23,6 +25,8 @@ interface Props {
   baseUrl: string;
   /** Active virtual models of the harness, declared after `auto`. */
   virtualModels?: readonly string[];
+  /** What Thinker publishes about each model; enables the detailed config. */
+  modelDetails?: readonly SnippetModelDetail[];
 }
 
 const PROFILE_FILE = '$DSH_HOME/profiles/<profile>/cordis.patch.yml';
@@ -37,13 +41,15 @@ export default function DeepSeekHarnessSetup({
   keyPrefix,
   baseUrl,
   virtualModels = [],
+  modelDetails,
 }: Props) {
   const [route, setRoute] = useState<Route>('native');
   const key = useSetupKey(apiKey, keyPrefix);
+  const level = useDetailLevel(modelDetails);
   const config =
     route === 'native'
-      ? getDeepSeekHarnessNativeSnippet(baseUrl, virtualModels)
-      : getDeepSeekHarnessPiAiSnippet(baseUrl, virtualModels);
+      ? getDeepSeekHarnessNativeSnippet(baseUrl, virtualModels, level.details)
+      : getDeepSeekHarnessPiAiSnippet(baseUrl, virtualModels, level.details);
   const file = <code className={CHIP}>{PROFILE_FILE}</code>;
 
   return (
@@ -79,7 +85,17 @@ export default function DeepSeekHarnessSetup({
           />
         )}
       </SetupHint>
+      {level.segment}
       <SnippetBlock code={config} copyText={config} language="yaml" />
+      {level.details && route === 'native' ? (
+        <SetupHint>
+          <RichText
+            text={t('harnesses.guides.deepSeekNativeEffort')}
+            parts={{ field: <code className={CHIP}>reasoningEffort</code> }}
+          />
+        </SetupHint>
+      ) : null}
+      {level.note}
 
       <SetupHint>{t('harnesses.guides.deepSeekKey')}</SetupHint>
       <SnippetBlock

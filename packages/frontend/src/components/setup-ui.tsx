@@ -4,7 +4,7 @@
  * are stable hooks for tests; the look comes from tokens and utilities.
  */
 import { useMemo, useState, type ReactNode } from 'react';
-import { DARK_ICON_VARIANTS } from 'thinker-shared';
+import { DARK_ICON_VARIANTS, type SnippetModelDetail } from 'thinker-shared';
 import { Eye, EyeOff } from 'lucide-react';
 import CopyButton from './CopyButton.jsx';
 import { highlight } from '../services/syntax-highlight.js';
@@ -264,4 +264,33 @@ export function SetupSegment<K extends string>({
       ))}
     </div>
   );
+}
+
+export type DetailLevel = 'simple' | 'detailed';
+
+/**
+ * Simple / Detailed switch of a suggested configuration. The detailed one
+ * declares what Thinker publishes about each model (limits, modalities,
+ * effort levels), so it only exists where the caller loaded those details.
+ * `details` is set while the detailed configuration shows.
+ */
+export function useDetailLevel(modelDetails: readonly SnippetModelDetail[] | undefined) {
+  const [level, setLevel] = useState<DetailLevel>('simple');
+  const detailed = modelDetails !== undefined && level === 'detailed';
+  return {
+    details: detailed ? modelDetails : undefined,
+    segment:
+      modelDetails !== undefined ? (
+        <SetupSegment
+          label={t('harnesses.guides.detailLevel')}
+          value={level}
+          onChange={setLevel}
+          items={[
+            { key: 'simple', label: t('harnesses.guides.detailSimple') },
+            { key: 'detailed', label: t('harnesses.guides.detailDetailed') },
+          ]}
+        />
+      ) : null,
+    note: detailed ? <SetupHint>{t('harnesses.guides.detailedNote')}</SetupHint> : null,
+  };
 }

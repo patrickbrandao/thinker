@@ -5,6 +5,8 @@ import type { ResolveAgentService } from '../../routing-core/resolve-agent.servi
 import type { ModelDiscoveryService } from '../../../model-discovery/model-discovery.service';
 import type { DiscoveredModel } from '../../../model-discovery/model-fetcher';
 import type { TenantContext } from '../../../common/decorators/tenant-context.decorator';
+import type { ProviderParamSpecService } from '../../routing-core/provider-param-spec.service';
+import type { ModelsDevSyncService } from '../../../database/models-dev-sync.service';
 
 const model = (id: string, provider = 'openai'): DiscoveredModel => ({
   id,
@@ -41,7 +43,27 @@ function makeController(routing: ModelListRouting, catalog: DiscoveredModel[]) {
       },
     ]),
   } as unknown as VirtualModelService;
-  return new ModelListController(resolve, discovery, listRouting, virtuals);
+  const paramSpecs = {
+    getCapabilities: jest.fn().mockResolvedValue(null),
+    getSpecs: jest.fn().mockImplementation(async (_provider: string, _auth: string, id: string) =>
+      id === 'gpt-5.5'
+        ? [
+            { path: 'max_completion_tokens', type: 'number', range: { min: 1, max: 64000 } },
+            {
+              path: 'reasoning_effort',
+              type: 'enum',
+              group: 'reasoning',
+              values: ['low', 'medium', 'high'],
+              default: 'medium',
+            },
+          ]
+        : [],
+    ),
+  } as unknown as ProviderParamSpecService;
+  const modelsDev = {
+    lookupModelCapabilities: jest.fn().mockReturnValue(null),
+  } as unknown as ModelsDevSyncService;
+  return new ModelListController(resolve, discovery, listRouting, virtuals, paramSpecs, modelsDev);
 }
 
 const ctx: TenantContext = { tenantId: 'tenant-1', userId: 'user-1' };
@@ -77,6 +99,29 @@ describe('ModelListController', () => {
       input_price_per_token: 0.000001,
       reasoning: true,
     });
+  });
+
+  it('publishes the facts of auto and virtual models from the routes they reach', async () => {
+    const route = { provider: 'openai', authType: 'api_key' as const, model: 'gpt-5.5' };
+    const controller = makeController(
+      {
+        autoContextLength: 64000,
+        autoRoutes: [route],
+        virtuals: [{ name: 'deepseek', context_length: 32000, routes: [] }],
+      },
+      [model('gpt-5.5')],
+    );
+    const result = await controller.list(ctx, 'demo');
+    expect(result.data[0]).toMatchObject({
+      id: 'auto',
+      max_output_tokens: 64000,
+      efforts: ['low', 'medium', 'high'],
+      default_effort: 'medium',
+      reasoning: true,
+    });
+    // No reachable route: nothing is known, so no fact is published.
+    expect(result.data[1]).not.toHaveProperty('efforts');
+    expect(result.data[1]).not.toHaveProperty('max_output_tokens');
   });
 
   it('stops at auto and the virtual models when the listing is closed', async () => {
