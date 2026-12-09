@@ -26,5 +26,6 @@ A tabela acima vale para `recursos.md`. Cada documento por tema traz no topo o p
 |---|---|---|---|
 | [`recursos.md`](recursos.md) | Ranking dos recursos do LiteLLM Proxy que o Thinker não tem, ordenados por valor/esforço, com encaixe nos ADRs e onde ficariam no código do Thinker. | `5ef2d361` (itens N1-N8 novos; 1-36 em `aa7917a3`) | 2026-12-09 |
 | [`armazenamento-requisicoes.md`](armazenamento-requisicoes.md) | Como o LiteLLM Proxy armazena as requisições: onde (Postgres, Redis, callbacks), retenção e limpeza, campos gravados (spend logs, tabelas diárias, auditoria), privacidade e redação, caminho de escrita em lote com livro-razão, divergências entre código e docs, e comparação com as gravações do Thinker. | `c030ffb6` | 2026-11-18 |
+| [`comunidade.md`](comunidade.md) | Pesquisa da comunidade do LiteLLM (Discussions, PRs e issues): catálogo da última rodada, propostas P1-P15 para o Thinker com valor, esforço e status, e pistas para outros agentes. Primeira rodada com corte de 90 dias. | `5ef2d361` | 2026-12-09 |
 
 Novos documentos por tema (por exemplo `roteamento-fallbacks.md`, `cache.md`, `guardrails.md`) entram aqui conforme as perguntas aparecerem.

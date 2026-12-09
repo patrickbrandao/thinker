@@ -25,3 +25,4 @@ Observações:
 |---|---|---|---|
 | [`recursos.md`](recursos.md) | Ranking dos recursos do Bifrost que o Thinker não tem, por valor/esforço, com encaixe nos ADRs e onde ficariam no Thinker. | `5f338ade` (recursos) / `5ca2ca36` (parâmetros) | 2026-12-09 / 2026-11-28 |
 | [`parametros-e-modelos.md`](parametros-e-modelos.md) | Listagem `/v1/models` e as listagens por cliente (Anthropic, Cursor, LiteLLM, GenAI), campos publicados e origem, padrões e overrides de parâmetro por modelo (e a ausência deles), tradução de esforço/`thinking` entre provedores e descarte de parâmetro não suportado, comparados ao encaixe por rota da v0.47.0 do Thinker. | `5ca2ca36` | 2026-11-28 |
+| [`comunidade.md`](comunidade.md) | Pesquisa da comunidade do Bifrost (Discussions, PRs e issues dos últimos 90 dias): catálogo por tipo, conferência contra o código do Thinker e propostas P1 a P11 com status. | `5f338ade` | 2026-12-09 |

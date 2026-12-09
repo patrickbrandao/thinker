@@ -28,6 +28,12 @@ O `litellm-expert` responde tudo sobre o [LiteLLM Proxy](https://github.com/Berr
 
 O `omniroute-expert`, o `portkey-expert` e o `bifrost-expert` seguem o mesmo molde do `litellm-expert`: cada um lê um clone raso do código atual em `~/.cache/thinker/<nome>`, grava em `docs/referencia/<nome>/` um índice com o SHA revisado, o ranking `recursos.md` e um `<tema>.md` por pergunta, e não abre issues nem faz commit. Recursos que só existem na plataforma hospedada da Portkey ou na edição enterprise do Bifrost são marcados como tal e julgados pela documentação.
 
+## Comunidade dos gateways
+
+Os quatro especialistas em gateways (LiteLLM, OmniRoute, Portkey e Bifrost) também acompanham a comunidade de cada projeto: Discussions, pull requests e issues no GitHub. Eles catalogam sugestões de recursos, pedidos de correção e melhoria, funcionalidades novas e bugs, conferem cada item contra o código do Thinker (inclusive se o mesmo bug pode acontecer aqui) e mantêm `docs/referencia/<nome>/comunidade.md`. O procedimento comum está em [`.claude/community-research.md`](../.claude/community-research.md).
+
+As descobertas são só relatórios. O que pode virar algo no Thinker entra como proposta `P<n>`, com valor, esforço, impacto e a recomendação do agente, e fica `pendente`. Sempre que uma rodada cria ou reabre propostas, o Principal entrevista você sobre todas as pendentes, com a recomendação e a análise de impacto dele, e registra a decisão (`aceita`, `recusada` ou `adiada`) no próprio relatório. Só uma proposta aceita vira issue ou mudança.
+
 ## Pesquisadores de sistemas externos
 
 Cada provedor (por forma de acesso: API ou assinatura), runtime local e harness suportado tem um agente próprio que estuda a fonte da verdade e mantém uma especificação para o Principal. O procedimento comum está em [`.claude/external-research.md`](../.claude/external-research.md); a lista completa, o formato do dossiê e como acionar estão em [`docs/externos/README.md`](externos/README.md). Todo dossiê termina o contrato com `### Formato na rede`: a estrutura de pedido, resposta, stream, ferramentas e erros de cada API, com a fonte de cada linha e se ela foi vista na rede ([detalhes](externos/README.md#formato-na-rede)). Uma entidade nova ganha agente, dossiê e linha no índice de `docs/externos/`, não nesta tabela.
