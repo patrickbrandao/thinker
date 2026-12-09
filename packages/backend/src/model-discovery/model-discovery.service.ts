@@ -233,7 +233,10 @@ export class ModelDiscoveryService {
         : {}),
       ...(Object.keys(urlOverrides).length > 0 ? { urls: urlOverrides } : {}),
       // Bedrock lists its CRIS profiles in the connection's own region.
-      ...(isBedrockProvider(provider.provider) ? { region: provider.region ?? null } : {}),
+      // An organization-scoped Anthropic key lists under its workspace id.
+      ...(isBedrockProvider(provider.provider) || lowerProvider === 'anthropic'
+        ? { region: provider.region ?? null }
+        : {}),
     };
     const fetchProviderModels = () =>
       this.fetcher.fetch(

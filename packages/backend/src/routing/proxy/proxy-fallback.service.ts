@@ -134,6 +134,7 @@ import { resolveEndpointKey } from './provider-endpoints';
 import { CopilotTokenService } from './copilot-token.service';
 import { ReasoningContentCache } from './reasoning-content-cache';
 import { buildProviderExtraHeaders } from './provider-hooks';
+import { anthropicWorkspaceHeaders } from '../anthropic-workspace';
 import { shouldTriggerFallback } from './fallback-status-codes';
 import { peekStreamStart, streamWarmupMsFor } from './stream-warmup';
 import { noteServedFromBody, servedSniffer } from './served-provider';
@@ -1378,7 +1379,16 @@ export class ProxyFallbackService {
     // distinct (tenant, agent) pairs can never collide before hashing.
     const agentScopeKey =
       opts.tenantId && opts.agentId ? `${opts.tenantId}\u0000${opts.agentId}` : undefined;
-    const extraHeaders = buildProviderExtraHeaders(provider, opts.providerCacheKey, agentScopeKey);
+    // An organization-scoped Anthropic key names its workspace on every call.
+    const workspaceHeaders = anthropicWorkspaceHeaders(provider, authType, providerRegion);
+    const sessionHeaders = buildProviderExtraHeaders(
+      provider,
+      opts.providerCacheKey,
+      agentScopeKey,
+    );
+    const extraHeaders = workspaceHeaders
+      ? { ...sessionHeaders, ...workspaceHeaders }
+      : sessionHeaders;
 
     // Copilot: exchange the stored GitHub OAuth token for a short-lived API token
     let effectiveKey = opts.apiKey;

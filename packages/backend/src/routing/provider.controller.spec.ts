@@ -755,7 +755,7 @@ describe('ProviderController', () => {
           region: 'cn',
         }),
       ).rejects.toThrow(
-        'region is only supported for Alibaba/Qwen providers, AWS Bedrock, MiniMax, Xiaomi MiMo Token Plan, and Z.ai subscriptions',
+        'region is only supported for Alibaba/Qwen providers, Anthropic API keys (workspace ID), AWS Bedrock, MiniMax, Xiaomi MiMo Token Plan, and Z.ai subscriptions',
       );
     });
 

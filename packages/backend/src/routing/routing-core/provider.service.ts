@@ -45,6 +45,11 @@ import {
   normalizeQwenCompatibleBaseUrl,
 } from '../qwen-region';
 import {
+  ANTHROPIC_NO_WORKSPACE,
+  ANTHROPIC_WORKSPACE_VALIDATION_MESSAGE,
+  isAnthropicWorkspaceId,
+} from '../anthropic-workspace';
+import {
   DEFAULT_BEDROCK_REGION,
   detectBedrockRegionFromApiKey,
   isBedrockProvider,
@@ -888,6 +893,17 @@ export class ProviderService {
       const detectedRegion = detectBedrockRegionFromApiKey(apiKey);
       if (detectedRegion) return detectedRegion;
       return isBedrockRegion(existing?.region) ? existing.region : DEFAULT_BEDROCK_REGION;
+    }
+
+    if (lower === 'anthropic' && authType === 'api_key') {
+      if (requestedRegion === undefined) {
+        return isAnthropicWorkspaceId(existing?.region) ? existing.region : null;
+      }
+      if (requestedRegion === ANTHROPIC_NO_WORKSPACE) return null;
+      if (!isAnthropicWorkspaceId(requestedRegion)) {
+        throw new BadRequestException(ANTHROPIC_WORKSPACE_VALIDATION_MESSAGE);
+      }
+      return requestedRegion;
     }
 
     const isQwenProvider = lower === 'qwen' || lower === 'alibaba';

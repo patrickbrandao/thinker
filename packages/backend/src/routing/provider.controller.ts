@@ -1,6 +1,11 @@
 import { Audit } from '../alerts/audit.decorator';
 import { parseVertexDeployment } from './vertex-deployment';
 import {
+  ANTHROPIC_NO_WORKSPACE,
+  ANTHROPIC_WORKSPACE_VALIDATION_MESSAGE,
+  isAnthropicWorkspaceId,
+} from './anthropic-workspace';
+import {
   BadRequestException,
   Body,
   Controller,
@@ -190,13 +195,17 @@ export class ProviderController {
             'Vertex AI needs project/location (for example my-project/us-central1) or express',
           );
         }
+      } else if (lowerProvider === 'anthropic' && (body.authType ?? 'api_key') === 'api_key') {
+        if (body.region !== ANTHROPIC_NO_WORKSPACE && !isAnthropicWorkspaceId(body.region)) {
+          throw new BadRequestException(ANTHROPIC_WORKSPACE_VALIDATION_MESSAGE);
+        }
       } else if (isMinimaxApiKey) {
         if (!isMinimaxRegion(body.region)) {
           throw new BadRequestException(MINIMAX_API_KEY_REGION_VALIDATION_MESSAGE);
         }
       } else {
         throw new BadRequestException(
-          'region is only supported for Alibaba/Qwen providers, AWS Bedrock, MiniMax, Xiaomi MiMo Token Plan, and Z.ai subscriptions',
+          'region is only supported for Alibaba/Qwen providers, Anthropic API keys (workspace ID), AWS Bedrock, MiniMax, Xiaomi MiMo Token Plan, and Z.ai subscriptions',
         );
       }
     }
