@@ -137,6 +137,7 @@ describe('MessageDetailsService', () => {
       specificity_miscategorized: false,
       auth_type: 'api_key',
       provider_key_label: null,
+      tenant_provider_id: null,
       served_provider: null,
       upstream_generation_id: null,
       served_model: null,

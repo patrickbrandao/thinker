@@ -18,6 +18,7 @@ import {
   PinOff,
   X,
 } from 'lucide-react';
+import { Link } from 'react-router';
 import { getMessageDetails, type AttemptRecording } from '../services/api/messages.js';
 import { isFailedStatus, isSuccessStatus } from 'thinker-shared';
 import { formatParamValue } from './MessageDetailsSections.js';
@@ -91,6 +92,9 @@ interface Attempt {
   provider: string;
   model: string;
   auth_type: string;
+  /** The Connection used: recorded label and id (null on old or local rows). */
+  connection_label?: string;
+  connection_id?: string;
   error_message?: string;
   error_origin?: string;
   error_class?: string;
@@ -189,6 +193,8 @@ function buildAttempts(msg: any): Attempt[] {
       provider: att.provider ?? msg.provider,
       model: att.model ?? msg.model ?? msg.model_id,
       auth_type: att.auth_type ?? msg.auth_type,
+      connection_label: att.provider_key_label ?? undefined,
+      connection_id: att.tenant_provider_id ?? undefined,
       error_message: attemptErrorMessage(att, msg.error_message),
       error_origin: att.error_origin ?? undefined,
       error_class: att.error_class ?? undefined,
@@ -228,6 +234,8 @@ function buildAttempts(msg: any): Attempt[] {
       provider: msg.provider,
       model: msg.model || msg.model_id,
       auth_type: msg.auth_type,
+      connection_label: msg.provider_key_label ?? undefined,
+      connection_id: msg.tenant_provider_id ?? undefined,
       error_message: attemptErrorMessage(msg, msg.error_message),
       error_origin: msg.error_origin,
       error_class: msg.error_class,
@@ -334,6 +342,20 @@ function AttemptDetails({ att, attempts }: { att: Attempt; attempts: Attempt[] }
           {att.provider ?? '-'}
         </span>
       </Kv>
+      {att.connection_label || att.connection_id ? (
+        <Kv label={t('messages.drawer.kv.connection')}>
+          {att.connection_id ? (
+            <Link
+              to={`/providers/connections/${encodeURIComponent(att.connection_id)}`}
+              className="text-accent hover:underline"
+            >
+              {att.connection_label ?? att.connection_id}
+            </Link>
+          ) : (
+            att.connection_label
+          )}
+        </Kv>
+      ) : null}
       {att.auth_type ? <Kv label={t('messages.drawer.kv.auth')}>{att.auth_type}</Kv> : null}
       <Kv label={t('messages.drawer.kv.model')}>{att.model ?? '-'}</Kv>
       {att.model_id && att.model_id !== att.model ? (

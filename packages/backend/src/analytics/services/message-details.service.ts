@@ -38,6 +38,8 @@ export interface MessageDetailResponse {
     specificity_miscategorized: boolean;
     auth_type: string | null;
     provider_key_label: string | null;
+    /** Connection of the attempt shown (`tenant_providers.id`), for a link. */
+    tenant_provider_id: string | null;
     /** What the upstream says served the attempt (OpenRouter `provider`). */
     served_provider: string | null;
     upstream_generation_id: string | null;
@@ -65,6 +67,9 @@ export interface MessageDetailResponse {
       provider: string | null;
       status: string;
       auth_type: string | null;
+      /** The Connection used: its label as recorded and its id, for a link. */
+      provider_key_label: string | null;
+      tenant_provider_id: string | null;
       error_message: string | null;
       error_origin: string | null;
       error_class: string | null;
@@ -211,6 +216,7 @@ export class MessageDetailsService {
         specificity_miscategorized: message?.specificity_miscategorized ?? false,
         auth_type: message?.auth_type ?? null,
         provider_key_label: message?.provider_key_label ?? null,
+        tenant_provider_id: message?.tenant_provider_id ?? null,
         served_provider: message?.served_provider ?? null,
         upstream_generation_id: message?.upstream_generation_id ?? null,
         served_model: message?.served_model ?? null,
@@ -243,6 +249,8 @@ export class MessageDetailsService {
                 provider: attempt.provider,
                 status: attempt.status,
                 auth_type: attempt.auth_type,
+                provider_key_label: attempt.provider_key_label ?? null,
+                tenant_provider_id: attempt.tenant_provider_id ?? null,
                 error_message: attempt.error_message,
                 error_origin: attempt.error_origin,
                 error_class: attempt.error_class,
