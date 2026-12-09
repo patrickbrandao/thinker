@@ -178,6 +178,7 @@ export default {
       status: 'Status',
       type: 'Type',
       provider: 'Provider',
+      connection: 'Connection',
       auth: 'Auth',
       model: 'Model',
       modelId: 'Model ID',

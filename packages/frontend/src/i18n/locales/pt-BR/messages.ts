@@ -184,6 +184,7 @@ const ptBR: Catalog<typeof en> = {
       status: 'Status',
       type: 'Tipo',
       provider: 'Provedor',
+      connection: 'Conexão',
       auth: 'Autenticação',
       model: 'Modelo',
       modelId: 'ID do modelo',

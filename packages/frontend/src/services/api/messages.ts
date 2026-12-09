@@ -75,6 +75,8 @@ export interface MessageDetailResponse {
      *  keys configured for (provider, auth_type). `null` (or `'Default'` in
      *  the legacy single-key case) means the priority-0 key was used. */
     provider_key_label: string | null;
+    /** Connection that handled the request (`tenant_providers.id`). */
+    tenant_provider_id?: string | null;
     /** Upstream that actually served the request (e.g. an OpenRouter sub-provider). */
     served_provider: string | null;
     /** Generation id the upstream reported for this response. */
@@ -118,6 +120,8 @@ export interface MessageDetailResponse {
       provider: string | null;
       status: string;
       auth_type: string | null;
+      provider_key_label?: string | null;
+      tenant_provider_id?: string | null;
       error_message: string | null;
       error_origin: string | null;
       error_class: string | null;
