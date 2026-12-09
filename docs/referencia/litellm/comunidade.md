@@ -21,21 +21,21 @@ Sinal de demanda no LiteLLM é fraco em valores absolutos (quase nada passa de 1
 
 | ID | Título | Tipo | Valor | Esforço | Recomendação | Status |
 |---|---|---|---|---|---|---|
-| P1 | `tool_result.is_error` perdido na tradução Anthropic para OpenAI | bug | médio | P | implementar | pendente |
-| P2 | `max_tokens` padrão de 4096 para Anthropic corta a saída | bug | médio | P | implementar | pendente |
-| P3 | Erro em banda (`event: error`) num stream 200 deve contar como falha | bug | médio | P | considerar | pendente |
-| P4 | Limite bloqueante não deve barrar rotas gratuitas ou locais | melhoria | médio | P | considerar | pendente |
-| P5 | Tokens por segundo e latência por modelo/conexão | recurso | médio | P | considerar | pendente |
-| P6 | Retry na mesma rota respeitando `Retry-After`, com backoff e jitter | funcionalidade | médio | P | considerar | pendente |
-| P7 | Métricas por tentativa de rota (primária, fallback, resultado) | recurso | médio | P | considerar | pendente |
-| P8 | Cache de resposta: política por modelo e economia estimada | recurso | médio | M | considerar | pendente |
-| P9 | Alertas de limite em percentuais e resumo de orçamento | melhoria | médio | P | considerar | pendente |
-| P10 | Orçamento por modelo com fallback preventivo | funcionalidade | médio | M | considerar | pendente |
-| P11 | Roteador automático: classificador por LLM, ciência de cache e escalada por travamento | recurso | médio | G | considerar | pendente |
-| P12 | Relay de assinatura Google (Antigravity) e outros logins de assinatura | funcionalidade | médio | M | considerar | pendente |
-| P13 | Falhas de autenticação não devem gravar linhas ilimitadas | bug | baixo | P | considerar | pendente |
-| P14 | Imagem Docker assinada (cosign sem chave) e política de dependências | recurso | baixo | P | considerar | pendente |
-| P15 | Exportação de uso com metadados (CSV/FOCUS) | recurso | médio | P | implementar | pendente |
+| P1 | `tool_result.is_error` perdido na tradução Anthropic para OpenAI | bug | médio | P | implementar | aceita (2026-12-09, issue #752) |
+| P2 | `max_tokens` padrão de 4096 para Anthropic corta a saída | bug | médio | P | implementar | aceita (2026-12-09, issue #753) |
+| P3 | Erro em banda (`event: error`) num stream 200 deve contar como falha | bug | médio | P | considerar | aceita (2026-12-09, issue #754) |
+| P4 | Limite bloqueante não deve barrar rotas gratuitas ou locais | melhoria | médio | P | considerar | aceita (2026-12-09, issue #761) |
+| P5 | Tokens por segundo e latência por modelo/conexão | recurso | médio | P | considerar | aceita (2026-12-09, issue #756) |
+| P6 | Retry na mesma rota respeitando `Retry-After`, com backoff e jitter | funcionalidade | médio | P | considerar | aceita (2026-12-09, issue #764) |
+| P7 | Métricas por tentativa de rota (primária, fallback, resultado) | recurso | médio | P | considerar | adiada (2026-12-09, depois do TTFT/tok/s, #756) |
+| P8 | Cache de resposta: política por modelo e economia estimada | recurso | médio | M | considerar | recusada (2026-12-09, pouco acerto para agentes e risco no caminho quente) |
+| P9 | Alertas de limite em percentuais e resumo de orçamento | melhoria | médio | P | considerar | aceita (2026-12-09, issue #765) |
+| P10 | Orçamento por modelo com fallback preventivo | funcionalidade | médio | M | considerar | adiada (2026-12-09, decidir após os alertas percentuais, #765) |
+| P11 | Roteador automático: classificador por LLM, ciência de cache e escalada por travamento | recurso | médio | G | considerar | adiada (2026-12-09, decisão do mantenedor) |
+| P12 | Relay de assinatura Google (Antigravity) e outros logins de assinatura | funcionalidade | médio | M | considerar | recusada (2026-12-09, risco de termos e ban; backend instável) |
+| P13 | Falhas de autenticação não devem gravar linhas ilimitadas | bug | baixo | P | considerar | aceita (2026-12-09, issue #769) |
+| P14 | Imagem Docker assinada (cosign sem chave) e política de dependências | recurso | baixo | P | considerar | adiada (2026-12-09, cosign keyless pede login a cada release local) |
+| P15 | Exportação de uso com metadados (CSV/FOCUS) | recurso | médio | P | implementar | aceita (2026-12-09, issue #758) |
 
 ### P1: `tool_result.is_error` perdido na tradução Anthropic para OpenAI
 - **Tipo:** bug. **Fontes:** issues [#44979](https://github.com/BerriAI/litellm/issues/44979) (2026-10-07, 6 comentários; `/v1/messages` descarta `tool_result.is_error` ao traduzir para mensagens de ferramenta OpenAI) e [#49359](https://github.com/BerriAI/litellm/issues/49359) (2026-10-30, 6 comentários; falha de ferramenta MCP perde o `is_error` ao voltar como `tool_result`).

@@ -26,22 +26,22 @@ Não li o corpo de todos os itens: filtrei por título, rótulos, reações e co
 
 | ID | Título | Tipo | Valor | Esforço | Recomendação | Status |
 |---|---|---|---|---|---|---|
-| P1 | Tempo até o primeiro token (TTFT) e tokens por segundo em cada requisição | funcionalidade | médio | P | implementar | pendente |
-| P2 | Conexão OAuth com refresh token revogado sai da rotação | bug | médio | P | implementar | pendente |
-| P3 | 403 de recusa por requisição não pode virar "banida" na conexão de assinatura | bug | médio | P | considerar | pendente |
-| P4 | Limites por chave de API: rpm, tpm, mensal e ordem de conexões | funcionalidade | médio | M | considerar | pendente |
-| P5 | Detecção de resposta degenerada e de agente travado durante o stream | funcionalidade | médio | M | considerar | pendente |
-| P6 | Auditoria de custo e memória no caminho do stream | bug | médio | P | implementar | pendente |
-| P7 | Métricas Prometheus e exportação OTLP opt-in | recurso | médio | M | considerar | pendente |
-| P8 | Mascaramento de PII configurável e reversível | recurso | médio | G | considerar | pendente |
-| P9 | Aquecimento de cota (auto-ping) para assinaturas Claude | recurso | médio | M | considerar | pendente |
-| P10 | Aprender tetos de taxa a partir de corpos de 429 | funcionalidade | baixo | M | considerar | pendente |
-| P11 | Uso, custo e limites da API nativa da OpenAI em "Quotas" | recurso | médio | M | considerar | pendente |
-| P12 | Verificar bugs de combo/fallback relatados no OmniRoute | bug | médio | P | implementar | pendente |
-| P13 | Filtros em `GET /v1/models` e modelos de provedor custom que somem da listagem | melhoria | baixo | P | considerar | pendente |
-| P14 | Raciocínio: forçar `none` e piso de saída ao usar `max_completion_tokens` | bug | baixo | P | considerar | pendente |
-| P15 | Postura de retenção e treino de dados por provedor | recurso | baixo | M | não implementar | pendente |
-| P16 | Sanitizador de identidade do harness/gateway nos prompts | funcionalidade | baixo | P | não implementar | pendente |
+| P1 | Tempo até o primeiro token (TTFT) e tokens por segundo em cada requisição | funcionalidade | médio | P | implementar | aceita (2026-12-09, issue #756) |
+| P2 | Conexão OAuth com refresh token revogado sai da rotação | bug | médio | P | implementar | aceita (2026-12-09, issue #757) |
+| P3 | 403 de recusa por requisição não pode virar "banida" na conexão de assinatura | bug | médio | P | considerar | aceita (2026-12-09, issue #760) |
+| P4 | Limites por chave de API: rpm, tpm, mensal e ordem de conexões | funcionalidade | médio | M | considerar | recusada (2026-12-09, limite por harness já cobre o uso pessoal) |
+| P5 | Detecção de resposta degenerada e de agente travado durante o stream | funcionalidade | médio | M | considerar | aceita (2026-12-09, issue #766) |
+| P6 | Auditoria de custo e memória no caminho do stream | bug | médio | P | implementar | aceita (2026-12-09, issue #759) |
+| P7 | Métricas Prometheus e exportação OTLP opt-in | recurso | médio | M | considerar | adiada (2026-12-09, dashboard cobre o uso pessoal; volta se houver Grafana) |
+| P8 | Mascaramento de PII configurável e reversível | recurso | médio | G | considerar | recusada (2026-12-09, decisão do mantenedor) |
+| P9 | Aquecimento de cota (auto-ping) para assinaturas Claude | recurso | médio | M | considerar | recusada (2026-12-09, tráfego automático e risco de termos) |
+| P10 | Aprender tetos de taxa a partir de corpos de 429 | funcionalidade | baixo | M | considerar | adiada (2026-12-09, resolver antes as issues de cooldown abertas) |
+| P11 | Uso, custo e limites da API nativa da OpenAI em "Quotas" | recurso | médio | M | considerar | aceita (2026-12-09, issue #767) |
+| P12 | Verificar bugs de combo/fallback relatados no OmniRoute | bug | médio | P | implementar | aceita (2026-12-09, issue #759) |
+| P13 | Filtros em `GET /v1/models` e modelos de provedor custom que somem da listagem | melhoria | baixo | P | considerar | aceita (2026-12-09, issue #772) |
+| P14 | Raciocínio: forçar `none` e piso de saída ao usar `max_completion_tokens` | bug | baixo | P | considerar | aceita (2026-12-09, issue #770) |
+| P15 | Postura de retenção e treino de dados por provedor | recurso | baixo | M | não implementar | recusada (2026-12-09, recomendação do relatório) |
+| P16 | Sanitizador de identidade do harness/gateway nos prompts | funcionalidade | baixo | P | não implementar | recusada (2026-12-09, recomendação do relatório) |
 
 ### P1: Tempo até o primeiro token (TTFT) e tokens por segundo em cada requisição
 

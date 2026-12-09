@@ -23,17 +23,17 @@ Limite: a API não deu reações de PRs nem de comentários de discussões; só 
 
 | ID | Título | Tipo | Valor | Esforço | Recomendação | Status |
 |---|---|---|---|---|---|---|
-| P1 | Custo calculado da requisição na resposta (cabeçalhos `X-Thinker-*`) | recurso | médio | P | implementar | pendente |
-| P2 | Endpoint `/v1/rerank` | recurso | médio | M | considerar | pendente |
-| P3 | Campos extras do corpo chegam ao provedor custom OpenAI-compatível | bug/melhoria | alto | P | implementar (após teste de confirmação) | pendente |
-| P4 | Listagem `/v1/models` não deve esperar um provedor fora do ar | bug | médio | P | considerar | pendente |
-| P5 | Pedidos multimodais: resultado de ferramenta com imagem/documento não pode ser achatado em texto | bug | médio | M | considerar | pendente |
-| P6 | Contagem de tokens de cache em fluxos Anthropic-compatíveis (Kimi) | bug | médio | P | considerar | pendente |
-| P7 | Preço não calculado para modelo hospedado em outro provedor (Azure/DeepSeek) | bug | médio | P | considerar | pendente |
-| P8 | Seleção ponderada de alvo com afinidade de sessão | recurso | baixo | M | não implementar | pendente |
-| P9 | Esquema de ferramenta: preservar `required: []` e palavras-chave do tipo no round trip | bug | baixo | P | considerar | pendente |
-| P10 | Resiliência do cliente HTTP de saída a cabeçalhos grandes de resposta | bug | baixo | P | considerar | pendente |
-| P11 | Preço com acréscimo por processamento regional | funcionalidade | baixo | M | não implementar | pendente |
+| P1 | Custo calculado da requisição na resposta (cabeçalhos `X-Thinker-*`) | recurso | médio | P | implementar | adiada (2026-12-09, sem stream só; nenhum harness lê os cabeçalhos) |
+| P2 | Endpoint `/v1/rerank` | recurso | médio | M | considerar | aceita (2026-12-09, issue #768) |
+| P3 | Campos extras do corpo chegam ao provedor custom OpenAI-compatível | bug/melhoria | alto | P | implementar (após teste de confirmação) | recusada (2026-12-09, já coberto: o proxy repassa campos extras) |
+| P4 | Listagem `/v1/models` não deve esperar um provedor fora do ar | bug | médio | P | considerar | recusada (2026-12-09, já coberto: /v1/models vem do catálogo salvo) |
+| P5 | Pedidos multimodais: resultado de ferramenta com imagem/documento não pode ser achatado em texto | bug | médio | M | considerar | aceita (2026-12-09, issue #762) |
+| P6 | Contagem de tokens de cache em fluxos Anthropic-compatíveis (Kimi) | bug | médio | P | considerar | recusada (2026-12-09, já coberto: message_delta substitui, não soma) |
+| P7 | Preço não calculado para modelo hospedado em outro provedor (Azure/DeepSeek) | bug | médio | P | considerar | aceita (2026-12-09, issue #763) |
+| P8 | Seleção ponderada de alvo com afinidade de sessão | recurso | baixo | M | não implementar | recusada (2026-12-09, recomendação do relatório) |
+| P9 | Esquema de ferramenta: preservar `required: []` e palavras-chave do tipo no round trip | bug | baixo | P | considerar | aceita (2026-12-09, issue #770) |
+| P10 | Resiliência do cliente HTTP de saída a cabeçalhos grandes de resposta | bug | baixo | P | considerar | aceita (2026-12-09, issue #770) |
+| P11 | Preço com acréscimo por processamento regional | funcionalidade | baixo | M | não implementar | recusada (2026-12-09, recomendação do relatório) |
 
 ### P1: Custo calculado da requisição na resposta
 

@@ -23,15 +23,15 @@ Leitura de corpo: li os corpos de cerca de 20 issues e da discussão #1823. As P
 
 | ID | Título | Tipo | Valor | Esforço | Recomendação | Status |
 |---|---|---|---|---|---|---|
-| P1 | Ids de tool call gerados passam de 40 caracteres | bug | médio | P | implementar | pendente |
-| P2 | Preço do `service_tier` (flex/priority) da OpenAI | recurso | médio | M | considerar | pendente |
-| P3 | Guardrails locais determinísticos (JSON schema, PII por regex, aprovação humana) | recurso | médio | G | considerar | pendente |
-| P4 | Ciclo de vida de modelos aposentados no catálogo | recurso | baixo | M | considerar | pendente |
-| P5 | Erro dentro do stream (Bedrock, desconexão) deve virar erro ou fallback | bug | médio | P | considerar | pendente |
-| P6 | Provedores nativos que o Thinker não lista (Nebius, Databricks, FriendliAI, CoreWeave, GMI Cloud, Sarvam, FlexAI) | funcionalidade | baixo | P cada | considerar | pendente |
-| P7 | Ferramentas nativas do Gemini (`url_context`) e Gemini Live | funcionalidade | baixo | M | não implementar | pendente |
-| P8 | Fallback que muda o teto de contexto servido no meio da sessão | melhoria | baixo | M | não implementar | pendente |
-| P9 | Orçamento e limite de taxa por metadado | recurso | baixo | G | não implementar | pendente |
+| P1 | Ids de tool call gerados passam de 40 caracteres | bug | médio | P | implementar | aceita (2026-12-09, issue #755) |
+| P2 | Preço do `service_tier` (flex/priority) da OpenAI | recurso | médio | M | considerar | adiada (2026-12-09, só importa com uso de flex/priority) |
+| P3 | Guardrails locais determinísticos (JSON schema, PII por regex, aprovação humana) | recurso | médio | G | considerar | recusada (2026-12-09, decisão do mantenedor) |
+| P4 | Ciclo de vida de modelos aposentados no catálogo | recurso | baixo | M | considerar | aceita (2026-12-09, issue #771) |
+| P5 | Erro dentro do stream (Bedrock, desconexão) deve virar erro ou fallback | bug | médio | P | considerar | aceita (2026-12-09, issue #754) |
+| P6 | Provedores nativos que o Thinker não lista (Nebius, Databricks, FriendliAI, CoreWeave, GMI Cloud, Sarvam, FlexAI) | funcionalidade | baixo | P cada | considerar | recusada (2026-12-09, já funcionam como provedor custom) |
+| P7 | Ferramentas nativas do Gemini (`url_context`) e Gemini Live | funcionalidade | baixo | M | não implementar | recusada (2026-12-09, recomendação do relatório) |
+| P8 | Fallback que muda o teto de contexto servido no meio da sessão | melhoria | baixo | M | não implementar | recusada (2026-12-09, recomendação do relatório) |
+| P9 | Orçamento e limite de taxa por metadado | recurso | baixo | G | não implementar | recusada (2026-12-09, recomendação do relatório) |
 
 ### P1: Ids de tool call gerados passam de 40 caracteres
 
@@ -41,7 +41,7 @@ Leitura de corpo: li os corpos de cerca de 20 issues e da discussão #1823. As P
 - **Mudança:** gerar id com no máximo 40 caracteres (`call_` + 32 hex, sem hífens).
 - **Valor:** médio (falha dura, mas em cenário específico). **Esforço:** P. **Impacto:** só o adaptador Google; sem migração. Ids já gravados em históricos continuam válidos. Risco: o cache de assinatura de pensamento (`thought-signature-cache.ts`) usa o id como chave, então a troca de formato só vale para ids novos.
 - **Recomendação:** implementar; é uma linha por ponto.
-- **Status:** pendente.
+- **Status:** aceita (2026-12-09, issue #755).
 
 ### P2: Preço do `service_tier` (flex/priority) da OpenAI
 
@@ -50,7 +50,7 @@ Leitura de corpo: li os corpos de cerca de 20 issues e da discussão #1823. As P
 - **Mudança:** ler `service_tier` da resposta (campo que a OpenAI devolve com o tier efetivo), aplicar multiplicador ou tabela alternativa no cálculo de custo e guardar o tier na mensagem.
 - **Valor:** médio para quem usa flex em lote. **Esforço:** M. **Impacto:** cálculo de custo, possivelmente uma coluna nova (migração); a hot path do proxy só lê um campo.
 - **Recomendação:** considerar; só vale se o mantenedor usa flex/priority.
-- **Status:** pendente.
+- **Status:** adiada (2026-12-09, só importa com uso de flex/priority).
 
 ### P3: Guardrails locais determinísticos
 
@@ -59,7 +59,7 @@ Leitura de corpo: li os corpos de cerca de 20 issues e da discussão #1823. As P
 - **Encaixe:** guardrails locais (regex, JSON schema, limite de tamanho) não violam o ADR 0003; plugins que chamam serviço externo, sim.
 - **Valor:** médio. **Esforço:** G. **Impacto:** hot path do proxy (antes e depois da requisição), UI de configuração, risco de latência.
 - **Recomendação:** considerar, só a variante local, junto com o item 6 de `recursos.md`.
-- **Status:** pendente.
+- **Status:** recusada (2026-12-09, decisão do mantenedor).
 
 ### P4: Ciclo de vida de modelos aposentados
 
@@ -68,7 +68,7 @@ Leitura de corpo: li os corpos de cerca de 20 issues e da discussão #1823. As P
 - **O Thinker hoje:** o catálogo vem de OpenRouter e models.dev por `models-dev-sync.service.ts` (ADR 0003) e da descoberta por provedor em `model-discovery/`. Não verifiquei se há marcação de aposentado nem se o models.dev expõe um campo de status.
 - **Mudança:** se o catálogo já traz status, esconder modelos aposentados do seletor e avisar na rota. Um feed externo novo não pode entrar (ADR 0003).
 - **Valor:** baixo. **Esforço:** M. **Recomendação:** considerar, depois de checar o campo no models.dev.
-- **Status:** pendente.
+- **Status:** aceita (2026-12-09, issue #771).
 
 ### P5: Erro dentro do stream deve virar erro ou fallback
 
@@ -77,7 +77,7 @@ Leitura de corpo: li os corpos de cerca de 20 issues e da discussão #1823. As P
 - **O Thinker hoje:** há aquecimento de stream e detecção de resposta vazia (`routing/proxy/stream-warmup.ts`, `empty-response.ts`) e o adaptador do ChatGPT tem veredito `error` (`chatgpt-adapter.ts:317`). O Bedrock passa pelo Runtime com Responses (`provider-client.ts:678`, `bedrock-runtime-capabilities.ts`), não pelo ConverseStream, então o caminho do bug não existe igual. **Não verifiquei** se um evento de falha do Bedrock Runtime como primeiro frame aciona o fallback.
 - **Mudança:** um teste com um stream cujo primeiro frame é erro, esperando fallback e não 200 vazio.
 - **Valor:** médio. **Esforço:** P (teste) a M (se achar falha). **Recomendação:** considerar. Pista para `api-bedrock` (ver abaixo).
-- **Status:** pendente.
+- **Status:** aceita (2026-12-09, issue #754).
 
 ### P6: Provedores nativos que o Thinker não lista
 
@@ -85,28 +85,28 @@ Leitura de corpo: li os corpos de cerca de 20 issues e da discussão #1823. As P
 - **O Thinker hoje:** `grep` em `packages/shared/src` não achou Nebius, Databricks, FriendliAI, CoreWeave, GMI, Sarvam nem FlexAI como provedores embutidos. Provedores personalizados (`routing/custom-provider/`) cobrem qualquer endpoint compatível com OpenAI.
 - **Mudança:** só vale para os que têm base de usuários (Nebius, Databricks). O resto cabe como provedor personalizado.
 - **Valor:** baixo. **Esforço:** P cada, mais o dossiê `api-*` correspondente. **Recomendação:** considerar Nebius e Databricks se o mantenedor os usa; os demais não.
-- **Status:** pendente.
+- **Status:** recusada (2026-12-09, já funcionam como provedor custom).
 
 ### P7: Ferramentas nativas do Gemini e Gemini Live
 
 - **Tipo:** funcionalidade. **Fontes:** PRs abertas [#1816](https://github.com/Portkey-AI/gateway/pull/1816) (`url_context`) e [#1929](https://github.com/Portkey-AI/gateway/pull/1929) (realtime/Gemini Live), sem reações.
 - **O Thinker hoje:** `grep` por `url_context` não achou nada; não há endpoint realtime.
 - **Valor:** baixo; nenhum pedido de usuário, só PRs de contribuidores. **Esforço:** M. **Recomendação:** não implementar por ora.
-- **Status:** pendente.
+- **Status:** recusada (2026-12-09, recomendação do relatório).
 
 ### P8: Fallback que muda o teto de contexto servido
 
 - **Tipo:** melhoria. **Fonte:** discussão [#1823](https://github.com/Portkey-AI/gateway/discussions/1823) (2026-09-26, 1 upvote, 1 comentário, de um operador de agente): o mesmo modelo lógico pode ser servido com 32K num provedor e 256K em outro, e o fallback no meio de uma sessão estoura o contexto sem aviso.
 - **O Thinker hoje:** `routing/proxy/context-window-fit.ts` pula rotas cuja janela de contexto não comporta a estimativa do pedido (razão 0,95). Cobre o caso pela janela **declarada**; não cobre a janela **efetivamente servida**, que é um dado que o Thinker não tem.
 - **Valor:** baixo. **Esforço:** M (precisaria medir ou configurar o teto por rota). **Recomendação:** não implementar; o mecanismo atual já cobre o que é conhecível.
-- **Status:** pendente.
+- **Status:** recusada (2026-12-09, recomendação do relatório).
 
 ### P9: Orçamento e limite de taxa por metadado
 
 - **Tipo:** recurso. **Fonte:** [#1169](https://github.com/Portkey-AI/gateway/issues/1169) (2025-06, 3 comentários, corpo vazio). No Portkey o recurso real está no plano de controle (hospedado).
 - **O Thinker hoje:** limite de taxa em `routing/proxy/proxy-rate-limiter.ts`; não encontrei orçamento por metadado. Já registrado em [`recursos.md`](recursos.md) (itens 4 e 12-15).
 - **Valor:** baixo para uso pessoal. **Esforço:** G. **Recomendação:** não implementar.
-- **Status:** pendente.
+- **Status:** recusada (2026-12-09, recomendação do relatório).
 
 ## Catálogo da última rodada
 
