@@ -4,6 +4,7 @@ import { MessagesQueryService } from '../services/messages-query.service';
 import { MessageDetailsService } from '../services/message-details.service';
 import { MessageFeedbackService } from '../services/message-feedback.service';
 import { SpecificityFeedbackService } from '../services/specificity-feedback.service';
+import { RequestsCsvExportService } from '../services/requests-csv-export.service';
 
 describe('MessagesController', () => {
   let controller: MessagesController;
@@ -14,6 +15,7 @@ describe('MessagesController', () => {
   let mockClearFeedback: jest.Mock;
   let mockFlagMiscategorized: jest.Mock;
   let mockClearMiscategorized: jest.Mock;
+  let mockLines: jest.Mock;
 
   beforeEach(async () => {
     mockGetMessages = jest.fn().mockResolvedValue({
@@ -32,6 +34,10 @@ describe('MessagesController', () => {
     mockClearFeedback = jest.fn().mockResolvedValue(undefined);
     mockFlagMiscategorized = jest.fn().mockResolvedValue(undefined);
     mockClearMiscategorized = jest.fn().mockResolvedValue(undefined);
+    mockLines = jest.fn(async function* () {
+      yield 'timestamp,request_id\r\n';
+      yield '2026-12-09T00:00:00.000Z,r1\r\n';
+    });
 
     const module: TestingModule = await Test.createTestingModule({
       controllers: [MessagesController],
@@ -51,6 +57,7 @@ describe('MessagesController', () => {
           provide: MessageFeedbackService,
           useValue: { setFeedback: mockSetFeedback, clearFeedback: mockClearFeedback },
         },
+        { provide: RequestsCsvExportService, useValue: { lines: mockLines } },
         {
           provide: SpecificityFeedbackService,
           useValue: {
@@ -265,5 +272,31 @@ describe('MessagesController', () => {
     await controller.clearMiscategorized('msg-1', ctx as never);
 
     expect(mockClearMiscategorized).toHaveBeenCalledWith('msg-1', 'tenant-1');
+  });
+
+  it('streams the CSV export scoped to the caller tenant, never a query value', async () => {
+    const { EventEmitter } = await import('node:events');
+    const res = Object.assign(new EventEmitter(), {
+      status: jest.fn(),
+      setHeader: jest.fn(),
+      write: jest.fn().mockReturnValue(true),
+      end: jest.fn(),
+      destroy: jest.fn(),
+    });
+    await controller.exportMessages(
+      { status: 'failed', model: 'a,b', max_rows: 10, organization: 'other-org' } as never,
+      ctx as never,
+      res as never,
+    );
+    const [filters, maxRows] = mockLines.mock.calls[0];
+    expect(filters).toMatchObject({ tenantId: 'tenant-1', status: 'failed', models: ['a', 'b'] });
+    expect(filters).not.toHaveProperty('organization');
+    expect(maxRows).toBe(10);
+    expect(res.setHeader).toHaveBeenCalledWith(
+      'Content-Disposition',
+      expect.stringMatching(/^attachment; filename="thinker-requests-\d{4}-\d{2}-\d{2}\.csv"$/),
+    );
+    expect(res.write).toHaveBeenCalledTimes(2);
+    expect(res.end).toHaveBeenCalled();
   });
 });

@@ -18,6 +18,7 @@ import { AgentDuplicationService } from './services/agent-duplication.service';
 import { AgentLifecycleService } from './services/agent-lifecycle.service';
 import { TimeseriesQueriesService } from './services/timeseries-queries.service';
 import { MessagesQueryService } from './services/messages-query.service';
+import { RequestsCsvExportService } from './services/requests-csv-export.service';
 import { MessageDetailsService } from './services/message-details.service';
 import { ErrorBreakdownService } from './services/error-breakdown.service';
 import { MessageFeedbackService } from './services/message-feedback.service';
@@ -80,6 +81,7 @@ import { AgentUsageDailyService } from './services/agent-usage-daily.service';
     AgentLifecycleService,
     TimeseriesQueriesService,
     MessagesQueryService,
+    RequestsCsvExportService,
     SessionsService,
     MessageDetailsService,
     ErrorBreakdownService,

@@ -20,7 +20,11 @@ import { RequestWithTenantContext } from '../common/decorators/tenant-context.de
 export const ORGANIZATION_HEADER = 'x-thinker-organization';
 /** Query twin of the header, for EventSource routes (ORGANIZATION_QUERY_ROUTES). */
 export const ORGANIZATION_QUERY = 'organization';
-const ORGANIZATION_QUERY_ROUTES = [/^\/api\/v1\/sessions\/[^/]+\/live$/];
+const ORGANIZATION_QUERY_ROUTES = [
+  /^\/api\/v1\/sessions\/[^/]+\/live$/,
+  // The Requests log's CSV download is a plain link, so it cannot send headers either.
+  /^\/api\/v1\/messages\/export$/,
+];
 
 /**
  * While an account still has its temporary password, only these session

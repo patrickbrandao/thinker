@@ -125,7 +125,7 @@ describe('Cross-tenant isolation: GET /api/v1/messages', () => {
     }
   });
 
-  it('does not return another tenant\'s messages when filtering by attacker agent name', async () => {
+  it("does not return another tenant's messages when filtering by attacker agent name", async () => {
     // Even an explicit agent_name filter for the attacker's agent must NOT
     // reveal cross-tenant data — addTenantFilter() resolves agent_name within
     // the caller's tenant scope only.
@@ -149,10 +149,9 @@ describe('Cross-tenant isolation: GET /api/v1/messages', () => {
       .expect(404);
 
     // Confirm at the DB layer that the attacker row was NOT mutated.
-    const dbRow = await ds.query(
-      `SELECT feedback_rating FROM agent_messages WHERE id = $1`,
-      [ATTACKER_MESSAGE_ID],
-    );
+    const dbRow = await ds.query(`SELECT feedback_rating FROM agent_messages WHERE id = $1`, [
+      ATTACKER_MESSAGE_ID,
+    ]);
     expect(dbRow).toHaveLength(1);
     expect(dbRow[0].feedback_rating).toBeNull();
   });
@@ -162,5 +161,29 @@ describe('Cross-tenant isolation: GET /api/v1/messages', () => {
       .get(`/api/v1/messages/${ATTACKER_MESSAGE_ID}/details`)
       .set('x-api-key', TEST_API_KEY)
       .expect(404);
+  });
+
+  it("exports only the caller tenant's requests as CSV", async () => {
+    const res = await request(app.getHttpServer())
+      .get('/api/v1/messages/export?range=24h&organization=' + ATTACKER_TENANT_ID)
+      .set('x-api-key', TEST_API_KEY)
+      .buffer(true)
+      .parse((r, cb) => {
+        let body = '';
+        r.setEncoding('utf8');
+        r.on('data', (c: string) => (body += c));
+        r.on('end', () => cb(null, body));
+      })
+      .expect(200);
+
+    expect(res.headers['content-type']).toMatch(/^text\/csv/);
+    expect(res.headers['content-disposition']).toMatch(
+      /^attachment; filename="thinker-requests-\d{4}-\d{2}-\d{2}\.csv"$/,
+    );
+    const lines = (res.body as string).split('\r\n').filter(Boolean);
+    expect(lines[0].startsWith('timestamp,request_id,harness,')).toBe(true);
+    expect(res.body).toContain(VICTIM_MESSAGE_ID);
+    expect(res.body).not.toContain(ATTACKER_MESSAGE_ID);
+    expect(res.body).not.toContain('attacker-agent');
   });
 });

@@ -86,6 +86,8 @@ vi.mock('../../src/services/api.js', () => ({
   getSpecificityAssignments: (...args: unknown[]) => mockGetSpecificityAssignments(...args),
   getMessageDetails: (...args: unknown[]) => mockGetMessageDetails(...args),
   getRoutingStatus: (...args: unknown[]) => mockGetRoutingStatus(...args),
+  getMessagesExportUrl: (params: Record<string, string>) =>
+    `/api/v1/messages/export?${new URLSearchParams(params).toString()}`,
   setMessageFeedback: (...args: unknown[]) => mockSetMessageFeedback(...args),
   clearMessageFeedback: (...args: unknown[]) => mockClearMessageFeedback(...args),
 }));
@@ -381,6 +383,21 @@ describe('MessageLog', () => {
     const { container } = render(<MessageLog />);
     await vi.waitFor(() => {
       expect(container.textContent).toContain('2 total');
+    });
+  });
+
+  it('links Export CSV to the export endpoint with the current filters', async () => {
+    setSearch({ status: 'failed' });
+    mockGetMessages.mockResolvedValue(messagesData);
+    const { container } = render(<MessageLog />);
+    await vi.waitFor(() => {
+      const link = container.querySelector<HTMLAnchorElement>('a.message-log__export');
+      expect(link?.textContent).toContain('Export CSV');
+      expect(link?.hasAttribute('download')).toBe(true);
+      const href = new URL(link!.getAttribute('href')!, 'http://x');
+      expect(href.pathname).toBe('/api/v1/messages/export');
+      expect(href.searchParams.get('status')).toBe('failed');
+      expect(href.searchParams.get('agent_name')).toBe('test-agent');
     });
   });
 

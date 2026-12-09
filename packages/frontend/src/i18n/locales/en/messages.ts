@@ -22,6 +22,7 @@ export default {
     clearFilters: 'Clear filters',
     waiting: 'No requests yet. They appear seconds after your first LLM call.',
     total: '{{ count }} total',
+    exportCsv: 'Export CSV',
     inactive: 'inactive',
     authType: {
       subscription: 'Subscription',
