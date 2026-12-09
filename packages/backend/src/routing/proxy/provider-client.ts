@@ -134,6 +134,11 @@ export interface ForwardResult {
   streamIdleTimeoutMs?: number;
   /** Tools and JSON mode of the Chat Completions body sent upstream (completion-repair.ts). */
   repairHints?: RepairHints;
+  /**
+   * Called when the stream behind this 200 fails before completing: drops
+   * per-session pinning set from it (the Codex turn-state token).
+   */
+  onStreamFailure?: () => void;
 }
 
 function wireFormat(endpoint: ProviderEndpoint): ProviderWireFormat | undefined {
@@ -648,11 +653,21 @@ export class ProviderClient {
             }),
           }
         : { ...result, response };
-    if (affinity) {
-      this.codexAffinity.capture(affinity.storeKey, qualifiedResult.response, affinity.incarnation);
-    }
+    const turnState = affinity
+      ? this.codexAffinity.capture(
+          affinity.storeKey,
+          qualifiedResult.response,
+          affinity.incarnation,
+        )
+      : undefined;
     return {
       ...qualifiedResult,
+      ...(affinity && turnState
+        ? {
+            onStreamFailure: () =>
+              this.codexAffinity.release(affinity.storeKey, affinity.incarnation, turnState),
+          }
+        : {}),
       wireFormat: resolvedWireFormat,
       ...(endpoint.format === 'openai'
         ? { repairHints: repairHintsFromChatBody(requestBody) }

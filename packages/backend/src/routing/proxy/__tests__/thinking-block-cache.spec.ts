@@ -1,4 +1,9 @@
-import { ThinkingBlockCache, ThinkingBlock, MAX_CACHE_ENTRIES } from '../thinking-block-cache';
+import {
+  ThinkingBlockCache,
+  ThinkingBlock,
+  MAX_CACHE_ENTRIES,
+  MAX_THINKING_CACHE_BYTES,
+} from '../thinking-block-cache';
 
 describe('ThinkingBlockCache', () => {
   let cache: ThinkingBlockCache;
@@ -182,6 +187,29 @@ describe('ThinkingBlockCache', () => {
     expect(cache.retrieve('session', 'toolu_4')).toBeNull();
     expect(cache.retrieve('session', 'toolu_5')).not.toBeNull();
     expect(cache.retrieve('session', `toolu_${MAX_CACHE_ENTRIES + 4}`)).not.toBeNull();
+  });
+
+  it('bounds retained bytes, not only entries (large thinking turns)', () => {
+    // 1 MB of thinking per turn: well under the entry cap, far over the byte cap.
+    const big = 'x'.repeat(1024 * 1024);
+    const turns = Math.ceil(MAX_THINKING_CACHE_BYTES / big.length) + 10;
+    for (let i = 0; i < turns; i++) {
+      cache.store('session', `toolu_${i}`, [{ type: 'thinking', thinking: big, signature: 's' }]);
+    }
+    const held = (cache as unknown as { cacheBytes: number }).cacheBytes;
+    expect(held).toBeLessThanOrEqual(MAX_THINKING_CACHE_BYTES);
+    expect(cache.retrieve('session', 'toolu_0')).toBeNull();
+    expect(cache.retrieve('session', `toolu_${turns - 1}`)).not.toBeNull();
+  });
+
+  it('keeps the byte count right when a turn is overwritten or cleared', () => {
+    const blocks: ThinkingBlock[] = [{ type: 'thinking', thinking: 'abc', signature: 's' }];
+    cache.store('session', 'toolu_1', blocks);
+    cache.store('session', 'toolu_1', blocks);
+    const once = (cache as unknown as { cacheBytes: number }).cacheBytes;
+    expect(once).toBe(Buffer.byteLength(JSON.stringify(blocks)));
+    cache.clearSession('session');
+    expect((cache as unknown as { cacheBytes: number }).cacheBytes).toBe(0);
   });
 
   describe('maybeCleanup (lazy eviction)', () => {

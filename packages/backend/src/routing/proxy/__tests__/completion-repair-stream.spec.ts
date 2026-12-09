@@ -169,4 +169,25 @@ describe('completion-repair-stream', () => {
     expect(peek.first?.model).toBe('m');
     expect(await new Response(peek.stream).text()).toBe(raw.join(''));
   });
+
+  it('splits an event that arrives in many pieces without re-splitting each one', async () => {
+    const whole = chunk({ content: 'y'.repeat(100_000) });
+    const parts: string[] = [];
+    for (let i = 0; i < whole.length; i += 1000) parts.push(whole.slice(i, i + 1000));
+    const split = jest.spyOn(String.prototype, 'split');
+    const out = await run(parts);
+    const bufferSplits = split.mock.calls.filter(
+      ([sep]) => sep instanceof RegExp && sep.source === '\\r?\\n\\r?\\n',
+    ).length;
+    split.mockRestore();
+    expect(collect(out).content).toBe('y'.repeat(100_000));
+    expect(bufferSplits).toBeLessThanOrEqual(2);
+  });
+
+  it('fails the stream instead of holding an event without a boundary forever', async () => {
+    const piece = 'x'.repeat(64 * 1024);
+    const parts = ['data: {"choices":[{"delta":{"content":"'];
+    for (let i = 0; i < 20; i++) parts.push(piece);
+    await expect(run(parts)).rejects.toThrow('SSE buffer overflow');
+  });
 });

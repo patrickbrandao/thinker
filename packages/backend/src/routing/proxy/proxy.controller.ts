@@ -958,7 +958,11 @@ export class ProxyController {
           apiMode,
           this.reasoningCache,
           responseCapture,
-        );
+        ).catch((err: unknown) => {
+          // A stream that fails after the 200 must not keep its session pinned.
+          if (err instanceof StreamFailure) forward.onStreamFailure?.();
+          throw err;
+        });
       } else {
         streamUsage = await handleNonStreamResponse(
           res,

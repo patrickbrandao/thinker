@@ -337,6 +337,27 @@ describe('ProviderClient — Codex prompt-cache affinity (openai-subscription)',
     expect(second['x-codex-turn-state']).toBe('turn-abc');
   });
 
+  it('drops the turn-state token when the stream behind the 200 fails', async () => {
+    const completed =
+      'event: response.completed\ndata: {"response":{"output":[{"type":"message","content":[{"type":"output_text","text":"ok"}]}]}}\n\n';
+    mockFetch.mockResolvedValueOnce(
+      new Response(completed, {
+        status: 200,
+        headers: { 'x-codex-turn-state': 'turn-abc' },
+      }),
+    );
+    mockFetch.mockResolvedValueOnce(new Response(completed, { status: 200 }));
+
+    const scoped = { ...subscriptionOpts, body: { ...body, prompt_cache_key: 'conversation-1' } };
+    const failed = await client.forward(scoped);
+    failed.onStreamFailure?.();
+    await client.forward(scoped);
+
+    const second = mockFetch.mock.calls[1][1].headers as Record<string, string>;
+    expect(failed.onStreamFailure).toBeDefined();
+    expect(second).not.toHaveProperty('x-codex-turn-state');
+  });
+
   it('applies affinity on the native Responses API path too', async () => {
     mockFetch.mockResolvedValue(new Response('{}', { status: 200 }));
 

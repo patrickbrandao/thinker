@@ -762,6 +762,8 @@ export class ProxyFallbackService {
       if (idle !== undefined) result.streamIdleTimeoutMs = idle;
       const buffered = await this.bufferNonStreamBody(result, opts);
       const peeked = await this.repairStream(await this.peekStreamBody(buffered, opts), opts);
+      // A 200 turned into a failed hop must not keep its session pinned.
+      if (result.response.ok && !peeked.response.ok) peeked.onStreamFailure?.();
       // An error rebuilt from a 200 body or stream start counts like a real
       // one: a 429 starts the same cooldown.
       if (peeked.response.headers.get(EMBEDDED_UPSTREAM_ERROR_HEADER)) {

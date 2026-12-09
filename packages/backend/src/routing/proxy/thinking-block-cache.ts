@@ -31,6 +31,7 @@ interface CachedThinkingBlocks {
   blocks: ThinkingBlock[];
   routeContext?: NormalizedThinkingBlockRouteContext;
   expiresAt: number;
+  bytes: number;
 }
 
 const TTL_MS = 30 * 60 * 1000; // 30 minutes
@@ -41,6 +42,20 @@ const CLEANUP_INTERVAL_MS = 5 * 60 * 1000; // 5 minutes
  * only runs on `store()` — cannot cap a burst. Oldest entries are evicted FIFO.
  */
 export const MAX_CACHE_ENTRIES = 10_000;
+/**
+ * Bound on the thinking text and signatures retained by this process. A turn
+ * of extended thinking can carry hundreds of KB, so the entry cap alone does
+ * not bound memory.
+ */
+export const MAX_THINKING_CACHE_BYTES = 64 * 1024 * 1024;
+
+function blocksBytes(blocks: ThinkingBlock[]): number {
+  try {
+    return Buffer.byteLength(JSON.stringify(blocks), 'utf8');
+  } catch {
+    return MAX_THINKING_CACHE_BYTES + 1;
+  }
+}
 
 function normalizeRouteContext(
   routeContext?: ThinkingBlockRouteContext | null,
@@ -89,6 +104,7 @@ function routeContextMatches(
  */
 export class ThinkingBlockCache {
   private cache = new Map<string, CachedThinkingBlocks>();
+  private cacheBytes = 0;
   private lastCleanup = Date.now();
 
   /** Store the ordered thinking block sequence for an assistant turn. */
@@ -100,21 +116,34 @@ export class ThinkingBlockCache {
   ): void {
     if (blocks.length === 0) return;
     this.maybeCleanup();
+    const bytes = blocksBytes(blocks);
+    if (bytes > MAX_THINKING_CACHE_BYTES) return;
     const normalizedRouteContext = normalizeRouteContext(routeContext);
-    this.cache.set(`${sessionKey}:${firstToolUseId}`, {
+    const key = `${sessionKey}:${firstToolUseId}`;
+    this.deleteEntry(key);
+    this.cache.set(key, {
       blocks,
       ...(normalizedRouteContext ? { routeContext: normalizedRouteContext } : {}),
       expiresAt: Date.now() + TTL_MS,
+      bytes,
     });
+    this.cacheBytes += bytes;
     this.evictOverflow();
   }
 
-  /** Bound the cache to MAX_CACHE_ENTRIES, evicting oldest (FIFO) entries first. */
+  private deleteEntry(key: string): void {
+    const existing = this.cache.get(key);
+    if (!existing) return;
+    this.cache.delete(key);
+    this.cacheBytes -= existing.bytes;
+  }
+
+  /** Bound entry count and bytes, evicting oldest (FIFO) entries first. */
   private evictOverflow(): void {
-    while (this.cache.size > MAX_CACHE_ENTRIES) {
-      // size > cap (> 0) guarantees a first key exists.
+    while (this.cache.size > MAX_CACHE_ENTRIES || this.cacheBytes > MAX_THINKING_CACHE_BYTES) {
+      // Over a cap guarantees a first key exists.
       const oldest = this.cache.keys().next().value as string;
-      this.cache.delete(oldest);
+      this.deleteEntry(oldest);
     }
   }
 
@@ -127,7 +156,7 @@ export class ThinkingBlockCache {
     const entry = this.cache.get(`${sessionKey}:${firstToolUseId}`);
     if (!entry) return null;
     if (Date.now() > entry.expiresAt) {
-      this.cache.delete(`${sessionKey}:${firstToolUseId}`);
+      this.deleteEntry(`${sessionKey}:${firstToolUseId}`);
       return null;
     }
     if (!routeContextMatches(entry.routeContext, normalizeRouteContext(routeContext))) return null;
@@ -138,7 +167,7 @@ export class ThinkingBlockCache {
   clearSession(sessionKey: string): void {
     const prefix = `${sessionKey}:`;
     for (const key of this.cache.keys()) {
-      if (key.startsWith(prefix)) this.cache.delete(key);
+      if (key.startsWith(prefix)) this.deleteEntry(key);
     }
   }
 
@@ -148,7 +177,7 @@ export class ThinkingBlockCache {
     if (now - this.lastCleanup < CLEANUP_INTERVAL_MS) return;
     this.lastCleanup = now;
     for (const [key, entry] of this.cache) {
-      if (now > entry.expiresAt) this.cache.delete(key);
+      if (now > entry.expiresAt) this.deleteEntry(key);
     }
   }
 }
