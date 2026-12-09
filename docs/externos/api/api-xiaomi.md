@@ -4,8 +4,8 @@ categoria: api
 entidade: Xiaomi MiMo
 agente: api-xiaomi
 thinker_ids: [xiaomi]
-revisado_em: 2026-12-07
-versao_observada: docs mimo.mi.com 2026-12-07 (plataforma V2.2.3 de 2026-11-19; família V2.6; Billing Query OpenAPI de 2026-11-03)
+revisado_em: 2026-12-09
+versao_observada: docs mimo.mi.com 2026-12-09 (plataforma V2.2.4 de 2026-12-08; família V2.6; Billing Query OpenAPI de 2026-11-03)
 ---
 
 # Xiaomi MiMo (acesso por API)
@@ -24,12 +24,12 @@ Especificação mantida pelo agente `api-xiaomi` conforme [`.claude/external-res
 
 | Fonte | Link | Última versão vista |
 |---|---|---|
-| Índice da documentação (Markdown) | <https://mimo.mi.com/llms.txt>, páginas em `<url>.md`, sitemap em <https://mimo.mi.com/sitemap.xml> | 2026-12-07 |
-| Plataforma MiMo (console; docs redirecionam para `mimo.mi.com`) | <https://platform.xiaomimimo.com> | 2026-12-07 |
-| Notas da plataforma | <https://mimo.mi.com/docs/en-US/updates/feature/platform> | V2.2.3 (2026-11-19) |
+| Índice da documentação (Markdown) | <https://mimo.mi.com/llms.txt>, páginas em `<url>.md`, sitemap em <https://mimo.mi.com/sitemap.xml> | 2026-12-09 |
+| Plataforma MiMo (console; docs redirecionam para `mimo.mi.com`) | <https://platform.xiaomimimo.com> | 2026-12-09 |
+| Notas da plataforma | <https://mimo.mi.com/docs/en-US/updates/feature/platform> | V2.2.4 (2026-12-08; só contrato corporativo online, sem efeito na API) |
 | Notas de modelos | <https://mimo.mi.com/docs/en-US/updates/model> | 2026-09-22 (última entrada) |
-| Tabela de modelos e limites | <https://mimo.mi.com/docs/en-US/quick-start/summary/model> | doc 2026-12-07 |
-| Preços pay-as-you-go | <https://mimo.mi.com/docs/en-US/price/pay-as-you-go> | doc 2026-12-07 |
+| Tabela de modelos e limites | <https://mimo.mi.com/docs/en-US/quick-start/summary/model> | doc 2026-12-09 |
+| Preços pay-as-you-go | <https://mimo.mi.com/docs/en-US/price/pay-as-you-go> | doc 2026-12-09 (sem mudança) |
 | Limites de taxa | <https://mimo.mi.com/docs/en-US/api/guidance/rate-limit> | doc 2026-12-07 |
 | Códigos de erro | <https://mimo.mi.com/docs/en-US/api/guidance/error-codes> | doc 2026-12-07 |
 | Referência Chat Completions | <https://mimo.mi.com/docs/en-US/api/chat/openai-api-post> | doc 2026-12-07 |
@@ -41,9 +41,9 @@ Especificação mantida pelo agente `api-xiaomi` conforme [`.claude/external-res
 | Fatura diária | <https://mimo.mi.com/docs/en-US/api/asset/daily-bill-get> | doc 2026-12-07 |
 | FAQ de pagamento | <https://mimo.mi.com/docs/en-US/quick-start/faq/payment> | doc 2026-12-07 |
 | Bônus de boas-vindas | <https://mimo.mi.com/docs/en-US/quick-start/promotions/Welcome%20Bonus> | 2026-10-15 |
-| Depreciação de modelos | <https://mimo.mi.com/docs/en-US/updates/deprecate> | doc 2026-12-07 (sem aviso novo) |
+| Depreciação de modelos | <https://mimo.mi.com/docs/en-US/updates/deprecate> | doc 2026-12-09 (sem aviso novo) |
 | MiMo Code (CLI oficial, fork do OpenCode, MIT) | <https://github.com/XiaomiMiMo/MiMo-Code> | v0.1.18 (`c76be68`, 2026-11-27); mapa: [fontes/mimo-code.md](../fontes/mimo-code.md) (mantido por `sub-xiaomi`) |
-| MiMo models (Hugging Face) | <https://huggingface.co/XiaomiMiMo> | 2026-10-28 (só pesos abertos) |
+| MiMo models (Hugging Face) | <https://huggingface.co/XiaomiMiMo> | 2026-12-09 (só pesos abertos; últimas mudanças em 2026-11-27 nos MiMo-VL-7B) |
 
 ## Contrato
 
@@ -139,7 +139,7 @@ Fonte: página pay-as-you-go, 2026-12-07 (sem mudança desde 2026-11-04). Por 1M
 - RPM/TPM: só contagem local (100 RPM / 10M TPM por modelo, somados entre chaves da mesma conta) ou inferência pelo 429.
 - Riscos: as rotas são documentadas e usam a mesma credencial, então o risco de ToS é baixo. A chamada vai ao host do provedor configurado, o que é compatível com a regra de no-phone-home. O corpo de erro dessas rotas segue outro formato (`code:"invalid_api_key"`); as rotas têm só um mês e podem mudar.
 
-**O que o Thinker já faz.** Nenhuma consulta de saldo. Um 402 de qualquer provedor vira cota esgotada com cooldown de 1 h, ou o `Retry-After` se vier (`packages/backend/src/routing/proxy/proxy-fallback.service.ts:1069-1077`, `:213`). Um 429 sem `Retry-After` vira cooldown de 15 s (`:205`) e gira a chave do pool (`:216`). O `parseQuotaSignal` não tem padrão do MiMo (`packages/backend/src/routing/proxy/quota-reset.ts:23-24`); para o pay-as-you-go isso está correto, porque o 402 já cobre o saldo.
+**O que o Thinker já faz.** Desde v0.50.0 (#670) consulta `GET /v1/platform/balance` com a chave da conexão (Bearer), lendo `total_available` e as partes caixa/bônus/crédito e `is_available` (`packages/backend/src/quota/poll/documented-adapters.ts:283-307`); `is_available:false` marca a conexão como indisponível (`packages/backend/src/quota/poll/quota-poller.service.ts:74`). Além disso, um 402 de qualquer provedor vira cota esgotada com cooldown de 1 h, ou o `Retry-After` se vier (`packages/backend/src/routing/proxy/proxy-fallback.service.ts:1069-1077`, `:213`). Um 429 sem `Retry-After` vira cooldown de 15 s (`:205`) e gira a chave do pool (`:216`). O `parseQuotaSignal` não tem padrão do MiMo (`packages/backend/src/routing/proxy/quota-reset.ts:23-24`); para o pay-as-you-go isso está correto, porque o 402 já cobre o saldo.
 
 ### Formato na rede
 
@@ -183,7 +183,7 @@ Bases: [Chat Completions e Responses](api-openai.md#formato-na-rede), [Anthropic
 - Preços: nenhum preço estático de MiMo; o provedor é "capability-only" (`packages/backend/src/model-discovery/model-capabilities.ts:40,170`) e entra no sync do models.dev (`packages/backend/src/database/models-dev-sync.service.ts:67`).
 - Inferência de provedor por `mimo-v*` (`packages/shared/src/provider-inference.ts:22`); família `mimo` tratada como modelo de raciocínio (`packages/backend/src/routing/proxy/reasoning-format.ts:61`).
 - `finish_reason` `repetition_truncation` não tem mapeamento em nenhum adaptador (grep em `routing/proxy/*-adapter.ts`).
-- Cotas: 402 vira cooldown de 1 h e 429 vira cooldown de 15 s, sem consulta de saldo (ver "O que o Thinker já faz" acima). Decisões: MiMo não tem API nativa (`packages/shared/src/decision-capabilities.ts:474-479`).
+- Cotas: 402 vira cooldown de 1 h e 429 vira cooldown de 15 s; saldo consultado por polling desde v0.50.0 (ver "O que o Thinker já faz" acima). Decisões: MiMo não tem API nativa (`packages/shared/src/decision-capabilities.ts:474-479`).
 - Links do console: chaves em `platform.xiaomimimo.com/console/api-keys` (`packages/frontend/src/services/provider-api-key-urls.ts:30`).
 
 Pontos no código:
@@ -217,13 +217,14 @@ Pontos no código:
 | G4 | oportunidade | A API serve Anthropic Messages (`/anthropic/v1/messages`) e Responses (`/v1/responses`, sem `previous_response_id`); o Thinker só usa Chat Completions. | providers | — | aberta |
 | G5 | oportunidade | Thinking ligado por padrão; conferir se o parâmetro de raciocínio do Thinker vira `thinking.type` e se `tool_choice` forçado é rebaixado para `auto`. | providers | — | aberta |
 | G6 | oportunidade | Validar com chave real: `stream_options.include_usage`, resposta de `GET /v1/models` (inclui ASR/TTS?), erro de id aposentado, corpo do 402 e cabeçalhos de um 429. | providers | — | aberta |
-| G7 | oportunidade | `GET /v1/platform/balance` (mesma chave `sk-`) dá o saldo em moeda e `is_available`; o Thinker não mostra saldo e só descobre o fim dele pelo 402. Polling leve, exibir `total_available` e esfriar a rota quando `is_available:false`. | backend-dev | — | aberta |
+| G7 | oportunidade | `GET /v1/platform/balance` (mesma chave `sk-`) dá o saldo em moeda e `is_available`. | backend-dev | — | resolvida em v0.50.0 (#670, `xiaomiApiAdapter`) |
 | G8 | oportunidade | `GET /v1/platform/usage/daily` e `/billing/daily` dão gasto diário por modelo e chave; serviriam para reconciliar o custo calculado localmente. | backend-dev | — | aberta |
 
-Nenhuma lacuna `quebra` ou `degradação` no pay-as-you-go; nenhuma issue nova (G7/G8 são oportunidades de monitoramento, sem issue por instrução da rodada).
+Nenhuma lacuna `quebra` ou `degradação` no pay-as-you-go; nenhuma issue aberta (as lacunas restantes são oportunidades pequenas).
 
 ## Histórico
 
 - 2026-11-03: esqueleto criado, sem pesquisa.
 - 2026-11-04: primeira revisão completa (família V2.6, preços, limites, campos de uso). Seis lacunas de oportunidade.
 - 2026-12-07: docs em Markdown (`.md`, `llms.txt`) descobertos. Billing Query OpenAPI (saldo, consumo e fatura diários, plataforma V2.2.0) registrado em "Cotas, créditos e saldo". Responses confirmada com limitações. `response_format` aceita `json_object`; ferramenta `web_search` documentada. `### Formato na rede` escrito (doc + sonda sem chave). MiMo Code v0.1.18 lido para corpos de erro. G7 e G8 novas; G1 já resolvida.
+- 2026-12-09: revisão periódica. Na fonte, só a plataforma V2.2.4 (contrato corporativo online), sem efeito na API; modelos, preços, depreciações e erros iguais (sonda `GET /v1/models` sem chave ainda 401). G7 resolvida em v0.50.0 (polling de saldo).

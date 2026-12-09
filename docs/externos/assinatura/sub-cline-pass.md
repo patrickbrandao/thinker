@@ -4,8 +4,8 @@ categoria: assinatura
 entidade: ClinePass
 agente: sub-cline-pass
 thinker_ids: [cline-pass]
-revisado_em: 2026-12-07
-versao_observada: cline v4.1.28 (cli-v3.0.76, sdk v0.2.2; docs e SDK lidos na tag), feed recommended-models 2026-12-07
+revisado_em: 2026-12-09
+versao_observada: cline v4.1.28 (cli-v3.0.76, sdk v0.2.2; main em 6e5075d sem mudanças relevantes), feed recommended-models 2026-12-09
 ---
 
 # ClinePass (assinatura)
@@ -16,21 +16,21 @@ Especificação mantida pelo agente `sub-cline-pass` conforme [`.claude/external
 
 - ClinePass é uma assinatura de US$ 9,99/mês da Cline para modelos abertos de código (GLM, Kimi, DeepSeek, MiniMax, Qwen, Muse Spark, MiMo). A doc passou a descrever o benefício como "2-5x os limites de taxa da API" em vez de "2-5x o uso". É um provedor separado do "Cline (usage-billing)".
 - Uso por terceiros é explícito ("Using ClinePass outside of Cline"): chave de API de app.cline.bot, `POST https://api.cline.bot/api/v1/chat/completions`, `model: "cline-pass/<slug>"`. A doc agora pede o cabeçalho `X-Response-Format: openai` para respostas não-streaming no formato OpenAI.
-- O cliente oficial (CLI 3.0.75) tirou 6 modelos do ClinePass; o feed vivo lista 9. A página de docs ainda lista 15.
+- O cliente oficial (CLI 3.0.75) tirou 6 modelos do ClinePass; em 2026-12-09 o feed vivo tirou também `muse-spark-1.3-contributor` e lista 8. A página de docs ainda lista 15.
 - Não existe endpoint nem cabeçalho de uso das janelas do ClinePass (5 h, semanal, mensal); só o painel web. Existe endpoint documentado de saldo de créditos (`GET /api/v1/users/{id}/balance`), útil só para o Cline usage-billing.
-- Lacunas abertas: contexto fixo (G3), classificação de erros (G4), balde free (G5), cabeçalhos de identificação (G6), limite do ClinePass não tratado como cota esgotada (G7, #609), lista de reserva com modelos removidos (G8), erro no meio do stream (G9), monitoramento de saldo (G10).
+- Lacunas abertas: contexto fixo (G3), classificação de erros (G4), balde free (G5), cabeçalhos de identificação (G6), lista de reserva com modelos removidos (G8), erro no meio do stream (G9), monitoramento de saldo (G10). G7 (limite do ClinePass como cota esgotada) foi resolvida em v0.48.5.
 
 ## Fontes da verdade
 
 | Fonte | Link | Última versão vista |
 |---|---|---|
-| Cline repository (SDK, CLI, extensão e docs em `docs/`) | <https://github.com/cline/cline> | v4.1.28 (commit cbc7d14, 2026-11-26) |
+| Cline repository (SDK, CLI, extensão e docs em `docs/`) | <https://github.com/cline/cline> | v4.1.28 (commit cbc7d14, 2026-11-26); `main` em 6e5075d (2026-12-08), sem mudança em `docs/`, catálogo ou provedor `cline-pass` |
 | Mapa de fontes do cliente | [docs/externos/fontes/cline.md](../fontes/cline.md) (`tmp/fontes/cline`) | v4.1.28 |
 | Cline docs (ClinePass, API, Enterprise API) | <https://docs.cline.bot/> (fonte em `docs/` do repositório) | tag v4.1.28 |
 | Changelog da CLI | <https://github.com/cline/cline/blob/v4.1.28/apps/cli/CHANGELOG.md> | 3.0.76 |
-| Feed de modelos recomendados (público, sem chave) | <https://api.cline.bot/api/v1/ai/cline/recommended-models> | 2026-12-07 |
+| Feed de modelos recomendados (público, sem chave) | <https://api.cline.bot/api/v1/ai/cline/recommended-models> | 2026-12-09 |
 | Catálogo de modelos da Cline (público; não contém `cline-pass/*`) | <https://api.cline.bot/api/v1/ai/cline/models> | 2026-12-07 |
-| Catálogo models.dev, provedor `cline-pass` | <https://models.dev/api.json> | 2026-12-07 |
+| Catálogo models.dev, provedor `cline-pass` | <https://models.dev/api.json> | 2026-12-09 |
 
 ## Contrato
 
@@ -42,12 +42,12 @@ Especificação mantida pelo agente `sub-cline-pass` conforme [`.claude/external
 
 ### Modelos
 
-Feed `clinePass` em 2026-12-07 (9 modelos, prefixo `cline-pass/`): `deepseek-v4-pro`, `deepseek-v4.1-flash-1017`, `glm-5.3`, `glm-5.3-flash`, `muse-spark-1.3-contributor`, `kimi-k3.1-pro`, `kimi-k3`, `qwen3.8-max`, `minimax-m3.1-flash`. A lista embutida do SDK (`catalog.generated.ts`, v4.1.28) tem exatamente esses 9.
+Feed `clinePass` em 2026-12-09 (8 modelos, prefixo `cline-pass/`): `deepseek-v4-pro`, `deepseek-v4.1-flash-1017`, `glm-5.3`, `glm-5.3-flash`, `kimi-k3`, `kimi-k3.1-pro`, `qwen3.8-max`, `minimax-m3.1-flash` (sonda 2026-12-09). `muse-spark-1.3-contributor` saiu do feed entre 2026-12-07 e 2026-12-09, sem commit correspondente no repositório; a lista embutida do SDK (`catalog.generated.ts`, v4.1.28 e `main` 6e5075d) ainda tem os 9 anteriores. Se o backend ainda aceita o id não está confirmado.
 
 - A CLI 3.0.75 removeu do ClinePass `deepseek-v4.1-flash`, `mimo-v2.6-flash`, `mimo-v2.6-pro`, `minimax-m3`, `qwen3.7-plus` e `qwen3.7-max` (`apps/cli/CHANGELOG.md`, seção 3.0.75). A página `clinepass.mdx` da mesma tag ainda lista os 15. Se o backend ainda aceita esses 6 ids não está confirmado.
 - Aposentados antes: `glm-5.1`, `glm-5.2`, `kimi-k2.6`, `kimi-k2.7-code`, `deepseek-v4-flash`, `mimo-v2.5`, `mimo-v2.5-pro`. Padrão do cliente oficial: `kimi-k3.1-pro`.
 - Formato do feed: objeto com `recommended`, `free`, `clinePass`, `clineCloud`; entrada `{id, name, description, tags}` (sonda 2026-12-07; `name` igual ao `id`). O cliente oficial também aceita o feed embrulhado em `data` (`sdk/packages/core/src/cloud/models.ts:74-80`).
-- Contexto e saída (models.dev, 2026-12-07): 1.000.000 a 1.048.576 de contexto em todos os 9; saída de 131.072 (GLM, Qwen, Muse) a 1.048.576 (`kimi-k3`). O feed não traz contexto.
+- Contexto e saída (models.dev, 2026-12-09): 1.000.000 a 1.048.576 de contexto em todos os 8 do feed; saída de 131.072 (GLM, Qwen) a 1.048.576 (`kimi-k3`); `deepseek-v4.1-flash-1017` 393.216, `kimi-k3.1-pro` 943.718, `minimax-m3.1-flash` 524.288. models.dev ainda lista ids aposentados (`glm-5.2`, `kimi-k2.6`, `deepseek-v4-flash` etc.). O feed não traz contexto.
 
 ### Autenticação
 
@@ -122,7 +122,7 @@ Os status HTTP exatos dessas respostas não estão nas fontes (não confirmado).
 **Terceiros.** Não achei ferramenta de terceiros (CodexBar, ccusage, plugins de status bar) que leia cota do ClinePass; a ausência de endpoint no cliente oficial é consistente com isso.
 
 **Recomendação para o Thinker.**
-- Janelas do ClinePass: não dá para monitorar por endpoint. Usar inferência a partir de erro (G7: reconhecer o texto "clinepass limit" e esfriar a rota pelo padrão de cota, 1 h) e, opcionalmente, contagem local do custo de referência por janela de 5 h/semana/mês para mostrar uma tendência, sem teto.
+- Janelas do ClinePass: não dá para monitorar por endpoint. A inferência a partir de erro já existe (G7 resolvida: "clinepass limit" esfria a conexão por 1 h); opcionalmente, contagem local do custo de referência por janela de 5 h/semana/mês para mostrar uma tendência, sem teto.
 - Assinatura ativa e período: `GET /api/v1/users/me/plan` com a chave já guardada (não documentado; verificar se a chave de API é aceita). Útil para avisar "chave sem ClinePass" antes da primeira falha.
 - Saldo de créditos: `GET /users/me` + `GET /users/{id}/balance` com a mesma chave (documentado). Só importa se o Thinker passar a servir o Cline usage-billing ou o balde free.
 - Riscos: rotas de conta não são parte da API pública de inferência e podem mudar; a chave de API pode não ter acesso a `users/me/plan`; tudo isso é tráfego ao provedor configurado (permitido pela regra de no-phone-home) mas deve ser opcional.
@@ -149,11 +149,11 @@ Legenda em [`.claude/external-research.md`](../../../.claude/external-research.m
 - Inferência: base `https://api.cline.bot`, caminho `/api/v1/chat/completions`, formato OpenAI, uso em stream via `stream_options` (`packages/backend/src/routing/proxy/provider-endpoints.ts:402-408`); cabeçalhos só `Authorization: Bearer` e `Content-Type` (`provider-endpoints.ts:128-131`). Não envia `X-Response-Format`, User-Agent nem `X-*` da Cline.
 - Id do modelo preservado com o prefixo `cline-pass/` (`packages/backend/src/routing/proxy/model-prefix.ts:26-41`).
 - Envelope `{success, data}`: desembrulhado em respostas não-streaming por `unwrapSuccessEnvelope` (`packages/backend/src/routing/proxy/proxy-response-handler.ts:850` e `:909-916`). Equivale a mandar `X-Response-Format: openai`.
-- Descoberta: `fetchClinePassModels` (`packages/backend/src/model-discovery/provider-model-fetcher.service.ts:2430-2455`) lê o feed sem chave (`:103`, `:2462-2491`), fica só com `clinePass` de prefixo `cline-pass/`, e cai na lista embutida se o feed falhar. Contexto 200000 de `subscriptionCapabilities`, preços nulos, raciocínio e código verdadeiros, qualidade 3. URL do feed sobrescrevível (`packages/shared/src/provider-urls.ts:265-268`, `packages/backend/src/routing/provider-urls/provider-url-defaults.ts:124`).
-- Lista embutida (`configs.ts:392-408`): 15 modelos da página de docs, incluindo os 6 que o cliente oficial removeu; `knownModelsMatch: 'exact'`; contexto máximo 200000, sem cache, sem batch (`configs.ts:409-414`).
+- Descoberta: `fetchClinePassModels` (`packages/backend/src/model-discovery/provider-model-fetcher.service.ts:2436-2462`) lê o feed sem chave (`:104`, `:2464-2495`), fica só com `clinePass` de prefixo `cline-pass/`, e cai na lista embutida se o feed falhar. Contexto 200000 de `subscriptionCapabilities`, preços nulos, raciocínio e código verdadeiros, qualidade 3. URL do feed sobrescrevível (`packages/shared/src/provider-urls.ts:265-268`, `packages/backend/src/routing/provider-urls/provider-url-defaults.ts:124`).
+- Lista embutida (`configs.ts:392-408`): 15 modelos da página de docs, incluindo os 6 que o cliente oficial removeu e `muse-spark-1.3-contributor`, fora do feed desde 2026-12-09; `knownModelsMatch: 'exact'`; contexto máximo 200000, sem cache, sem batch (`configs.ts:409-414`).
 - Capacidades: models.dev só para capacidades, nunca preço (`packages/backend/src/database/models-dev-sync.service.ts:66`).
 - Custo: plano fixo com custo 0; `usage.cost` reportado é ignorado para `cline-pass` (`packages/backend/src/routing/proxy/proxy-message-recorder.ts:539-545` e `:1447-1450`; `packages/backend/src/common/utils/cost-calculator.ts:187-197`).
-- Cota: `parseQuotaSignal` (`packages/backend/src/routing/proxy/quota-reset.ts:23-24`, `:117-134`) não reconhece "clinepass limit" nem "free limit reached on model". Em `recordRateLimitCooldown` (`packages/backend/src/routing/proxy/proxy-fallback.service.ts:1062-1079`), 402 vira cota esgotada (cooldown 1 h, `:213`), 429 sem sinal vira rate limit curto (máx. 5 min, `:206`), outro 4xx sem sinal não esfria. Não lê cabeçalho de cota da Cline (não há) nem consulta saldo/plano. Não detecta `finish_reason: "error"` no stream.
+- Cota: regra por provedor `clinePassRule` (`packages/backend/src/routing/proxy/quota-reset.ts:409-418`, registrada em `:716`, desde e6e5667a / v0.48.5): texto "clinepass limit" esfria a conexão pelo padrão (1 h); `SPEND_LIMIT_EXCEEDED` esfria até `resets_at`; `insufficient_credits` por 1 h. "free limit reached on model" não é reconhecido (irrelevante enquanto o balde free não é servido, G5). Não lê cabeçalho de cota da Cline (não há) nem consulta saldo/plano. Não detecta `finish_reason: "error"` no stream.
 - Frontend: cartão com assinatura por chave de API, link `https://app.cline.bot` e link de chave `https://app.cline.bot/settings/api-keys` (`packages/frontend/src/services/providers.ts:263-280`, `packages/frontend/src/services/provider-api-key-urls.ts:7` e `:46`).
 
 Pontos no código:
@@ -165,8 +165,7 @@ Pontos no código:
 - `packages/backend/src/database/models-dev-sync.service.ts`
 - `packages/backend/src/common/utils/cost-calculator.ts`
 - `packages/frontend/src/services/providers.ts`, `packages/frontend/src/services/provider-api-key-urls.ts`, `packages/frontend/src/components/ProviderIcon.tsx`
-- Cota e cooldown (2026-12-07, `packages/backend/src/routing/proxy/quota-reset.ts`): "clinepass limit" esfria a conexão por 1 h; `SPEND_LIMIT_EXCEEDED` até `resets_at`; `insufficient_credits` por 1 h (G7 resolvida).
-
+- `packages/backend/src/routing/proxy/quota-reset.ts` (`clinePassRule`)
 
 ## Lacunas
 
@@ -174,12 +173,12 @@ Pontos no código:
 |---|---|---|---|---|---|
 | G1 | degradação | Lista embutida com modelos aposentados e sem os novos. | providers | [#330](https://github.com/patrickbrandao/thinker/issues/330) | resolvida (lista de modelos atualizada) |
 | G2 | degradação | `usage.cost` de mercado gravado como custo real. | backend-dev | [#331](https://github.com/patrickbrandao/thinker/issues/331) | resolvida (custo reportado ignorado em plano fixo) |
-| G3 | oportunidade | Contexto fixo em 200000 (`configs.ts:409-414`), enquanto models.dev declara 1.000.000 a 1.048.576 para todos os 9 modelos atuais. Mudança: usar contexto e saída do models.dev (`cline-pass`) na descoberta. | providers | — | aberta |
+| G3 | oportunidade | Contexto fixo em 200000 (`configs.ts:409-414`), enquanto models.dev declara 1.000.000 a 1.048.576 para todos os 8 modelos atuais. Mudança: usar contexto e saída do models.dev (`cline-pass`) na descoberta. | providers | — | aberta |
 | G4 | oportunidade | Sem assinatura, conta de organização e modelo inexistente são reconhecidos por texto no cliente oficial; o Thinker os trata como erro genérico. Mudança: classificar esses textos para mensagem útil e para não tentar de novo a chave sem assinatura. (O limite do plano saiu para G7.) | backend-dev | — | aberta |
 | G5 | oportunidade | Balde `free` do feed ignorado (só `cline-pass/`). Mudança: opcionalmente listar esses modelos. | providers | — | aberta |
 | G6 | oportunidade | Não envia `X-Title`, `HTTP-Referer`, `X-Task-ID` (ajudam o rastreio do lado da Cline). Não exigidos. | backend-dev | — | aberta |
-| G7 | degradação | O texto "you have reached your ... clinepass limit ... please try again later." (janela de 5 h/semana/mês esgotada) não casa `QUOTA_EXHAUSTED_RE` (`quota-reset.ts:23-24`); a rota esfria no máximo 5 min (se 429) ou nada (outro 4xx) e é tentada de novo por horas. Mudança: reconhecer "clinepass limit" (e "free limit reached on model", com `try again in` como reset) como cota esgotada. | backend-dev | [#609](https://github.com/patrickbrandao/thinker/issues/609) | aberta |
-| G8 | oportunidade | A lista de reserva (`configs.ts:392-408`) mantém `deepseek-v4.1-flash`, `mimo-v2.6-flash`, `mimo-v2.6-pro`, `minimax-m3`, `qwen3.7-plus`, `qwen3.7-max`, removidos do cliente oficial na CLI 3.0.75 e ausentes do feed, mas ainda listados na doc. Só pesa quando o feed falha. Mudança: alinhar a lista ao feed quando a doc confirmar. | providers | — | aberta |
+| G7 | degradação | O texto "you have reached your ... clinepass limit ... please try again later." (janela de 5 h/semana/mês esgotada) não casa `QUOTA_EXHAUSTED_RE` (`quota-reset.ts:23-24`); a rota esfria no máximo 5 min (se 429) ou nada (outro 4xx) e é tentada de novo por horas. Mudança: reconhecer "clinepass limit" (e "free limit reached on model", com `try again in` como reset) como cota esgotada. | backend-dev | [#609](https://github.com/patrickbrandao/thinker/issues/609) | resolvida em e6e5667a (v0.48.5; "free limit reached" fica para G5) |
+| G8 | oportunidade | A lista de reserva (`configs.ts:392-408`) mantém `deepseek-v4.1-flash`, `mimo-v2.6-flash`, `mimo-v2.6-pro`, `minimax-m3`, `qwen3.7-plus`, `qwen3.7-max`, removidos do cliente oficial na CLI 3.0.75 e ausentes do feed, e `muse-spark-1.3-contributor`, fora do feed desde 2026-12-09, mas ainda listados na doc. Só pesa quando o feed falha. Mudança: alinhar a lista ao feed quando a doc confirmar. | providers | — | aberta |
 | G9 | oportunidade | Erros depois do HTTP 200 (`finish_reason: "error"`, inclusive `rate_limit`) não são detectados; a tentativa é registrada como sucesso e não há fallback nem cooldown. Pede captura. | backend-dev | — | aberta |
 | G10 | oportunidade | Nenhuma visibilidade de assinatura/saldo. `GET /api/v1/users/me/plan` (não documentado) e `GET /api/v1/users/{id}/balance` (documentado) aceitam a chave já guardada segundo a doc; o Thinker poderia mostrar "assinatura ativa até <currentPeriodEnd>" e saldo de créditos. Janelas do ClinePass não são consultáveis. | backend-dev | — | aberta |
 
@@ -187,3 +186,4 @@ Pontos no código:
 
 - 2026-11-03: primeira revisão completa. Fontes: cline/cline na tag v4.1.26 (docs e SDK), feed `recommended-models` e models.dev lidos em 2026-11-03. Abertas G1 (#330) e G2 (#331); registradas G3 a G6 como oportunidades sem issue.
 - 2026-12-07: revisão para v4.1.28 (cli-v3.0.76) com foco em cotas e saldo. Novos: cabeçalho `X-Response-Format: openai` na doc; descrição do plano mudou para "2-5x os limites de taxa"; CLI 3.0.75 removeu 6 modelos do ClinePass (feed com 9); endpoints de conta (`users/me`, `balance`, `usages`, `users/me/plan`) mapeados; seção "Cotas, créditos e saldo" e "Formato na rede" escritas (sonda de 401 mostrou corpo `{"error":"<string>"}`). G1 e G2 confirmadas resolvidas; G4 restrita; abertas G7 (#609) e G8 a G10. Mapa de fontes criado em `docs/externos/fontes/cline.md`.
+- 2026-12-09: revisão periódica. Nenhuma release nova (v4.1.28 continua a última; `main` até 6e5075d sem mudança em docs, catálogo ou provedor `cline-pass`). Feed vivo tirou `muse-spark-1.3-contributor` (8 modelos); G8 ampliada. G7 (#609) marcada resolvida em e6e5667a (v0.48.5). Nenhuma issue nova.

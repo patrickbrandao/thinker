@@ -4,8 +4,8 @@ categoria: api
 entidade: Fireworks AI
 agente: api-fireworks
 thinker_ids: [fireworks]
-revisado_em: 2026-12-07
-versao_observada: docs 2026-12-07 (Gateway REST API 10.90.0; changelog até 2026-12-01; nexus-cli v0.12.7)
+revisado_em: 2026-12-09
+versao_observada: docs 2026-12-09 (Gateway REST API 10.90.0; changelog até 2026-12-02; nexus-cli v0.12.7)
 ---
 
 # Fireworks AI (acesso por API)
@@ -14,16 +14,16 @@ Especificação mantida pelo agente `api-fireworks` conforme [`.claude/external-
 
 ## Resumo
 
-Fireworks AI é um provedor de inferência serverless (e deployments dedicados) com API compatível com OpenAI Chat Completions, Responses e Anthropic Messages, mais a API de decisões System One (modelo Rune). Autenticação por Bearer `fw_...`. O Thinker usa Chat Completions, decisões (System One/Decisions) e descoberta de modelos pela API de gestão; funciona. Mudanças desde 2026-11-04: novos modos serverless Spot, Flex e Ultra-fast (GA) selecionados por `service_tier` ou por ids de **router** (`accounts/fireworks/routers/...`), tetos de TPM triplicados para modelos médios e grandes, Rune em serverless, aposentadorias de 2026-11-07 concluídas. Cobrança pré-paga em créditos, sem endpoint público de saldo; há endpoints documentados de estado da conta (`suspendState`), cotas (`monthly-spend-usd`) e gasto avaliado. Confiança: média-alta (docs oficiais e código do Nexus CLI v0.12.7 lidos em 2026-12-07; sondas sem credencial; nada testado com chave real).
+Fireworks AI é um provedor de inferência serverless (e deployments dedicados) com API compatível com OpenAI Chat Completions, Responses e Anthropic Messages, mais a API de decisões System One (modelo Rune). Autenticação por Bearer `fw_...`. O Thinker usa Chat Completions, decisões (System One/Decisions) e descoberta de modelos pela API de gestão; funciona. Mudanças desde 2026-11-04: novos modos serverless Spot, Flex e Ultra-fast (GA) selecionados por `service_tier` ou por ids de **router** (`accounts/fireworks/routers/...`), tetos de TPM triplicados para modelos médios e grandes, Rune em serverless, aposentadorias de 2026-11-07 concluídas. Cobrança pré-paga em créditos, sem endpoint público de saldo; há endpoints documentados de estado da conta (`suspendState`), cotas (`monthly-spend-usd`) e gasto avaliado. Desde 2026-12-07: nenhuma mudança de API ou modelo no changelog (só validação de upload de modelos próprios, 2026-12-02); achado novo é o **Fire Pass** (chave `fpk_`, só routers, hoje `kimi-fast-latest`), que o cadastro do Thinker recusa. Confiança: média-alta (docs oficiais e código do Nexus CLI v0.12.7; sondas sem credencial; nada testado com chave real).
 
 ## Fontes da verdade
 
 | Fonte | Link | Última versão vista |
 |---|---|---|
-| Docs (índice) | <https://docs.fireworks.ai/llms.txt> | 2026-12-07 |
+| Docs (índice) | <https://docs.fireworks.ai/llms.txt> | 2026-12-09 |
 | Chat Completions | <https://docs.fireworks.ai/api-reference/post-chatcompletions> | 2026-12-07 |
 | Anthropic compat | <https://docs.fireworks.ai/tools-sdks/anthropic-compatibility> | 2026-12-07 |
-| Responses | <https://docs.fireworks.ai/guides/response-api> | 2026-12-07 |
+| Responses | <https://docs.fireworks.ai/guides/response-api> | 2026-12-09 |
 | System One / Decisions | <https://docs.fireworks.ai/api-reference/post-systemone>, <https://docs.fireworks.ai/api-reference/post-decisions> | 2026-12-07 |
 | List models | <https://docs.fireworks.ai/api-reference/list-models> | 2026-12-07 (Gateway REST API 10.90.0) |
 | Serverless overview (cabeçalhos) | <https://docs.fireworks.ai/serverless/overview> | 2026-12-07 |
@@ -34,7 +34,10 @@ Fireworks AI é um provedor de inferência serverless (e deployments dedicados) 
 | Códigos de erro | <https://docs.fireworks.ai/guides/inference-error-codes> | 2026-12-07 |
 | Prompt caching | <https://docs.fireworks.ai/guides/prompt-caching> | 2026-11-04 (sem mudança relevante vista) |
 | Pricing | <https://docs.fireworks.ai/serverless/pricing> | 2026-12-07 |
-| Changelog | <https://docs.fireworks.ai/updates/changelog> | entrada de 2026-12-01 |
+| Changelog | <https://docs.fireworks.ai/updates/changelog> | entrada de 2026-12-02 |
+| Fire Pass | <https://docs.fireworks.ai/firepass> | 2026-12-09 |
+| Serverless modes (ids de router) | <https://docs.fireworks.ai/serverless/serverless-modes> | 2026-12-09 |
+| List Routers | <https://docs.fireworks.ai/api-reference/list-routers> | 2026-12-09 |
 | Nexus (planos, gateways) | <https://docs.fireworks.ai/nexus/plans>, <https://docs.fireworks.ai/nexus/llm-gateways> | 2026-12-07 |
 | Nexus CLI (cliente oficial, Apache-2.0) | <https://github.com/fw-ai-external/nexus-cli>; mapa em [`fontes/nexus-cli.md`](../fontes/nexus-cli.md) | v0.12.7 (`34da9c28`) |
 | Models | <https://fireworks.ai/models> | não lido (página dinâmica) |
@@ -44,12 +47,14 @@ Fireworks AI é um provedor de inferência serverless (e deployments dedicados) 
 ### Endpoints e protocolos
 
 - Auth: `Authorization: Bearer <chave>` (chaves `fw_...`, criadas em app.fireworks.ai/api-keys ou `firectl api-key create`). Chaves do Nexus (nexus.fireworks.ai) também são `fw_...` e servem a mesma API (doc nexus/llm-gateways, 2026-12-07).
+- **Fire Pass** (doc firepass, 2026-12-09): passe experimental, fechado a novas assinaturas (só usuários existentes e cupons). Chave dedicada `fpk_...` que só funciona em rotas do passe; hoje `accounts/fireworks/routers/kimi-fast-latest` (Kimi K3 Fast, contexto 1.040.000, saída até 131.072, imagem aceita). Mesmas bases (OpenAI `.../inference/v1`, Anthropic `.../inference`). Não serve `auto`/Nexus Auto nem Responses; ids `claude-*` falham. Uso coberto enquanto ativo (preço 0); limites e reset não documentados. Se a chave `fpk_` lê os endpoints de conta/cota: não confirmado.
 - Chat Completions: `POST https://api.fireworks.ai/inference/v1/chat/completions`; só `model` é obrigatório.
 - Responses: `POST .../inference/v1/responses` (e list/get/delete), stateful (doc response-api).
 - Anthropic Messages: `POST https://api.fireworks.ai/inference/v1/messages` (SDK usa base sem `/v1`). Só `POST /v1/messages`: `count_tokens` dá 404, sem batches, sem server tools (400), sem `cache_control`/`eager_input_streaming` em ferramentas, sem `output_config.speed`. Tool search e `defer_loading` do lado do cliente são suportados. `inference_geo: "us"` aceito.
 - System One: `POST .../inference/v1/systemone` (nativo) e `POST .../inference/v1/decisions` (forma OpenAI Decisions), modelo `accounts/fireworks/models/rune`; texto apenas, até 256 perguntas, 208 opções por `choice`, corpo até 8 MiB, chat no Rune dá 400 (doc post-systemone, 2026-12-07). Protocolo canônico em [api-typesafe](api-typesafe.md#formato-na-rede).
 - Região: `us.api.fireworks.ai/inference` para US-only; routers `-us` (ex.: `accounts/fireworks/routers/deepseek-v4p1-flash-1017-us`).
 - Listagem documentada: `GET https://api.fireworks.ai/v1/accounts/{account_id}/models` (sem `/inference`), `pageSize` (máx 200), `pageToken`, `filter` (AIP-160), `orderBy`, `readMask`. Resposta `models[]`, `nextPageToken`, `totalSize`. Campos: `name`, `displayName`, `contextLength`, `supportsImageInput`, `supportsTools`, `supportsServerless`, `deprecationDate` (data em que o serverless sai), `kind`, `state`.
+- Routers: `GET /v1/accounts/{account_id}/routers` (documentado, `pageSize`, `filter` AIP-160; itens com `name` e `aliases`) lista os routers da conta. Se `accounts/fireworks/routers` (os routers públicos de serverless) é listável com chave de cliente: não confirmado.
 - Listagem não documentada usada pelo cliente oficial: `GET https://api.fireworks.ai/v1/serverless/models[?use_cases=..&pageToken=..]` com Bearer; linhas `(modelo, serverless_mode)` com `usage_identifier` (router a chamar), `aliases` (routers `-latest`), `kind: router` para `auto`, preços por SKU (`LLM input tokens (uncached)`, `(cached)`, `LLM output tokens`) em `{units,nanos}` (sdk fw-ai-external/nexus-cli@v0.12.7 `packages/setup-cli/lib/fireworks/models.mjs:472-520,975-990,225-255`). Não documentado: pode mudar sem aviso.
 
 ### Modelos
@@ -58,6 +63,8 @@ Fireworks AI é um provedor de inferência serverless (e deployments dedicados) 
 - Modos serverless (doc serverless/overview, 2026-12-07): Standard; Priority (`service_tier: "priority"`); Fast e Ultra-fast (id de modelo/router próprio); Flex (id próprio, 50% do Standard; GLM 5.3, GLM 5.3 Flash, DeepSeek V4.1 Flash 1017); Spot (`service_tier: "spot"` ou id `-spot`, 50%, só contas Tier 3+, sem fallback automático para Standard). `service_tier` aceita `auto|default|flex|priority|spot`.
 - Changelog desde 2026-11-04: Ultra-fast preview (11-03) e GA para DeepSeek V4.1 Flash 1017 (11-25); Kimi K3.1 Pro Ultra-fast preview (11-25); Flex GLM 5.3 (11-25); Spot GLM 5.3 (11-24) e Kimi K3 / DeepSeek V4.1 Flash (+1017) (12-01). Aposentadorias de 2026-11-07 (GPT OSS 120B, Inkling, Nemotron 3 Ultra e 3.5 Lightning, endpoints US de MiniMax M3/GLM 5.3 Flash) concluídas; a tabela de preços ainda lista Nemotron e Inkling 2 (não confirmado se seguem servidos).
 - Rune 26B-A4B (decisões) em serverless desde 2026-10-27.
+- Ids de router por modo (doc serverless-modes, 2026-12-09): Fast `kimi-k3-fast`, `glm-5p3-fast`; Ultra-fast `deepseek-v4p1-flash-1017-ultrafast`, `kimi-k3p1-pro-ultrafast` (preview, $5.00/$0.50/$25.00); Flex `deepseek-v4p1-flash-1017-flex`, `glm-5p3-flex`, `glm-5p3-flash-flex`; Spot também por id de modelo `accounts/fireworks/models/glm-5p3-spot`. Todos com prefixo `accounts/fireworks/routers/` salvo o Spot.
+- Nenhum modelo novo, aposentadoria ou mudança de preço entre 2026-12-02 e 2026-12-09 (changelog).
 
 ### Capacidades
 
@@ -144,6 +151,8 @@ Riscos: chave de serviço sem e-mail não resolve usuário (Nexus); papel "Infer
 
 Sonda 2026-12-07 sem credencial: `POST https://api.fireworks.ai/inference/v1/chat/completions` e `POST .../inference/v1/messages` com `{"model":"accounts/fireworks/models/glm-5p3","messages":[{"role":"user","content":"x"}],"max_tokens":1}` → 401 nos dois, cabeçalho `x-request-id`, sem cabeçalhos de rate limit.
 
+Sonda 2026-12-09 sem credencial: `GET https://api.fireworks.ai/v1/accounts/fireworks/models?pageSize=1` → 401, `content-type: application/json`, corpo `{error:{message, param:null, code:"UNAUTHORIZED", type:"error"}, request_id}` com `x-request-id` = `request_id` em formato UUID (na inferência o id é `chatcmpl-<hex>`).
+
 #### POST /inference/v1/chat/completions (diferenças em relação a [OpenAI Chat Completions](api-openai.md#formato-na-rede))
 
 | Item | Formato | Fonte | Ao vivo |
@@ -171,7 +180,15 @@ Sonda 2026-12-07 sem credencial: `POST https://api.fireworks.ai/inference/v1/cha
 
 #### POST /inference/v1/responses (diferenças em relação a [OpenAI Responses](api-openai.md#formato-na-rede))
 
-Pendente: o Thinker não usa esta superfície no Fireworks; não pesquisado em detalhe nesta rodada.
+| Item | Formato | Fonte | Ao vivo |
+|---|---|---|---|
+| Pedido | `model` = nome de recurso completo; `store` padrão true, `previous_response_id` (cache de armazenamento: pode sumir em ~1 h, 404 `Response not found` → reenviar histórico); `background: true` (status `queued`, polling por `GET /v1/responses/{id}`); `text.format` `json_schema`/`json_object`; `max_tool_calls`; `prompt_cache_key`. Rotas list/get/delete. Fire Pass não serve esta superfície. | doc response-api (2026-12-09), firepass (2026-12-09) | não verificado em produção |
+| Resposta | Itens de saída da base; chamadas de servidor como itens `mcp_call` e `web_search_call`. | doc response-api (2026-12-09) | não verificado em produção |
+| Uso | Não documentado além da base. | — | não verificado em produção |
+| Stream | Vocabulário de eventos da base (`response.created`, `response.output_text.delta`, `response.reasoning_summary_text.*`, `response.web_search_call.*`, terminal `response.completed`). | doc response-api (2026-12-09) | não verificado em produção |
+| Ferramentas | `function` do cliente mais ferramentas executadas no servidor: `mcp` (`server_url`), `sse`, `web_search`, `python`. Ferramentas `type: "namespace"` (Codex) são achatadas como `<namespace>__<tool>` e devolvidas como `{namespace, name}`; nomes colididos → rejeição; namespaces `multi_tool_use`, `functions`, `web`, `python` passam sem expansão. `defer_loading` sem efeito. Id das chamadas e paralelas: não documentado. | doc response-api (2026-12-09) | não verificado em produção |
+| Raciocínio | `reasoning.effort`; itens `reasoning` com partes `summary_text`; `reasoning.summary` não configurável (sempre incluído). Conteúdo cifrado: não documentado. | doc response-api (2026-12-09) | não verificado em produção |
+| Erro | Corpo de erro Fireworks (ver Chat Completions); 404 `Response not found` para id expirado. | doc response-api (2026-12-09) | não verificado em produção |
 
 #### POST /inference/v1/systemone e /inference/v1/decisions (diferenças em relação a [System One](api-typesafe.md#formato-na-rede))
 
@@ -189,14 +206,17 @@ Pendente: o Thinker não usa esta superfície no Fireworks; não pesquisado em d
 - Envia `prompt_cache_key` com hash do `providerCacheKey` (`packages/backend/src/routing/proxy/provider-client.ts:1108-1110`, helper `:325`).
 - `thinking` do Anthropic vira `reasoning_effort: none` só quando `disabled` e o modelo raciocina; o campo `thinking` é removido (`provider-client.ts:351-380`). Fireworks aceitaria `thinking` nativo.
 - Descoberta: `GET https://api.fireworks.ai/v1/accounts/fireworks/models?filter=supports_serverless=true&pageSize=200[&pageToken]`, até 20 páginas, com Bearer (`packages/backend/src/model-discovery/provider-model-fetcher.service.ts:93-96,2208-2274`); parser lê `name`, `displayName`, `contextLength`, `supportsServerless`, `supportsTools` (`:735-751`); ignora `supportsImageInput` e `deprecationDate`; regex de não-chat (`:524-525`). Não lista routers (`accounts/fireworks/routers/...`).
-- Chave: prefixo `fw_`, mínimo 20 caracteres (`packages/shared/src/providers.ts:203-215`); URL de criação `packages/frontend/src/services/provider-api-key-urls.ts:10`; URL base editável `apiKeyBasic` (`packages/shared/src/provider-urls.ts:289`).
+- Chave: prefixo `fw_` (`packages/shared/src/providers.ts:211`), mínimo 20 caracteres, sem `legacyKeyPrefixes`; o dashboard recusa outro prefixo (`packages/frontend/src/services/provider-utils.ts:19-27`), logo chaves Fire Pass `fpk_` não entram; URL de criação `packages/frontend/src/services/provider-api-key-urls.ts:10`; URL base editável `apiKeyBasic` (`packages/shared/src/provider-urls.ts:289`).
 - Preços via models.dev slug `fireworks-ai` (`packages/backend/src/database/models-dev-sync.service.ts:36`); normalizador remove `accounts/fireworks/models/` (`packages/backend/src/model-prices/model-name-normalizer.ts:48`), mas não `accounts/fireworks/routers/`.
 - Cotas e erros (genéricos, nada específico do Fireworks):
   - `recordRateLimitCooldown` olha só 4xx: 429 → cooldown por `Retry-After` (padrão 15 s, máx 5 min); 402 ou corpo que casa `QUOTA_EXHAUSTED_RE` → cooldown de cota (padrão 1 h, máx 24 h) (`packages/backend/src/routing/proxy/proxy-fallback.service.ts:205-213,1063-1100`; regex em `packages/backend/src/routing/proxy/quota-reset.ts:23-24`, `parseQuotaSignal` `:117`). 412 (conta suspensa) não entra em cooldown.
   - 401 marca a credencial como rejeitada (`proxy-fallback.service.ts:716-718`).
   - Playground repassa cabeçalhos `x-ratelimit-*` ao navegador (`packages/backend/src/playground/playground-response-headers.ts:18`); o proxy não os guarda nem mostra.
   - Limites locais de tokens/custo por regra (`packages/backend/src/notifications/services/limit-check.service.ts`), sem leitura de saldo do provedor.
-- Não usa Messages, Responses, `service_tier`, routers, nem endpoints de conta/cota/billing.
+- Erros de cota: regra `fireworksRule` trata 412 como `fireworks_suspended`, escopo da conexão (`packages/backend/src/routing/proxy/quota-reset.ts:570-573`, registro `:725`), desde v0.48.5.
+- Consulta de cota (`packages/backend/src/quota/poll/documented-adapters.ts:515-560`, desde v0.50.0): `GET /v1/accounts` (primeira conta) → `GET /v1/accounts/{id}` (`suspendState` fora de `UNSUSPENDED`/vazio = indisponível) → `/quotas` (`monthly-spend-usd`: `usage/value` em %). Intervalo mínimo 5 min. Não lê `billing/summary` nem `ratelimitTier`.
+- Cabeçalhos `X-Ratelimit-Limit-Tokens-*` caem no leitor genérico `x-ratelimit-*` (`packages/backend/src/quota/quota-header-reader.ts:286-330`), por modelo, como janelas só com limite (sem restante); rótulo genérico "Tokens per minute (tokens prompt)".
+- Não usa Messages, Responses, `service_tier`, routers, nem `billing/summary`.
 
 Pontos no código:
 
@@ -219,8 +239,10 @@ Pontos no código:
 - `packages/frontend/src/components/ProviderIcon.tsx`
 - `packages/frontend/src/services/providers.ts`
 - `packages/frontend/src/services/provider-api-key-urls.ts`
-- Cota e cooldown (2026-12-07, `packages/backend/src/routing/proxy/quota-reset.ts`): 412 (conta suspensa) esfria a conexão como um 402 (G6 resolvida).
-- Consulta de cota (2026-12-07, `packages/backend/src/quota/poll/documented-adapters.ts`, [ADR 0017](../../adr/0017-consulta-de-cota-no-provedor.md)): `GET /v1/accounts`, `/v1/accounts/{id}` e `/quotas`: estado de suspensão da conta e a fração do limite mensal de gasto. No mínimo 5 min entre consultas. Sob demanda, a cada 10 min para conexões em uso e após erro de cota; `THINKER_QUOTA_POLLING=false` desliga.
+- `packages/frontend/src/services/provider-utils.ts`
+- `packages/backend/src/quota/poll/documented-adapters.ts`
+- `packages/backend/src/quota/quota-header-reader.ts`
+- Consulta de cota segue [ADR 0017](../../adr/0017-consulta-de-cota-no-provedor.md): sob demanda, a cada 10 min para conexões em uso e após erro de cota; `THINKER_QUOTA_POLLING=false` desliga.
 
 
 ## Lacunas
@@ -231,14 +253,16 @@ Pontos no código:
 | G2 | oportunidade | Descoberta ignora `supportsImageInput` (`provider-model-fetcher.service.ts:735-751`); mapear para a capacidade de visão. | providers | — | aberta |
 | G3 | degradação (baixa) | `thinking: disabled` vira `reasoning_effort: none`, que modelos só-thinking rejeitam (400). GPT-OSS saiu do serverless; impacto restante não confirmado. Depende de teste com chave real. Alternativa: repassar `thinking` nativo, que o Fireworks aceita. | providers | — | aberta |
 | G4 | informativa | Aposentadorias serverless de 2026-11-07. | providers | — | descartada (concluída em 2026-11-07; sem ação de código) |
-| G5 | oportunidade | Routers (`accounts/fireworks/routers/...`: `auto`, `-latest`, Ultra-fast, Fast, `-us`, Flex) não aparecem em `/v1/accounts/fireworks/models`, então não são descobertos nem têm preço (normalizador só remove `.../models/`). Opções: endpoint não documentado `GET /v1/serverless/models` (linhas por modo com `usage_identifier`, `aliases` e preços SKU) ou permitir id manual. | providers | — | aberta |
-| G6 | degradação | 412 (conta suspensa: créditos zerados, limite mensal, pagamento) não entra em cooldown; cada requisição tenta o Fireworks de novo antes do fallback. Tratar 412 do Fireworks como o 402 (cooldown de cota de 1 h). | backend-dev | [#662](https://github.com/patrickbrandao/thinker/issues/662) | aberta |
-| G7 | oportunidade | Monitorar a conta com a mesma chave: `GET /v1/accounts` (slug), `GET /v1/accounts/{id}` (`suspendState`, `ratelimitTier`), `GET /v1/accounts/{id}/quotas` (`monthly-spend-usd`: uso e limite), `billing/summary` (gasto do mês); guardar `X-Ratelimit-Limit-Tokens-*` por modelo. Saldo em moeda não existe na API. | backend-dev, frontend-dev | — (rodada de cotas: sem issue) | aberta |
+| G5 | oportunidade | Routers (`accounts/fireworks/routers/...`: `auto`, `-latest`, Ultra-fast, Fast, `-us`, Flex, `kimi-fast-latest` do Fire Pass) não aparecem em `/v1/accounts/fireworks/models`, então não são descobertos nem têm preço (normalizador só remove `.../models/`). Opções: `GET /v1/accounts/fireworks/routers` (documentado, acesso com chave de cliente não confirmado), endpoint não documentado `GET /v1/serverless/models` (linhas por modo com `usage_identifier`, `aliases` e preços SKU), ou lista estática dos ids da doc serverless-modes. | providers | — | aberta |
+| G6 | degradação | 412 (conta suspensa: créditos zerados, limite mensal, pagamento) não entra em cooldown; cada requisição tenta o Fireworks de novo antes do fallback. Tratar 412 do Fireworks como o 402 (cooldown de cota de 1 h). | backend-dev | [#662](https://github.com/patrickbrandao/thinker/issues/662) | resolvida em v0.48.5 (`e6e5667a`, `fireworksRule`) |
+| G7 | oportunidade | Monitorar a conta com a mesma chave: `GET /v1/accounts` (slug), `GET /v1/accounts/{id}` (`suspendState`, `ratelimitTier`), `GET /v1/accounts/{id}/quotas` (`monthly-spend-usd`: uso e limite), `billing/summary` (gasto do mês); guardar `X-Ratelimit-Limit-Tokens-*` por modelo. Saldo em moeda não existe na API. | backend-dev, frontend-dev | — (rodada de cotas: sem issue) | resolvida em v0.50.0 (`8f032632`: conta e `monthly-spend-usd`) e v0.49.0 (`536d6ffa`: cabeçalhos por modelo); `billing/summary` não lido, fica como melhoria menor |
 | G8 | oportunidade | `deprecationDate` da listagem não é lido; poderia avisar ou esconder modelos com saída marcada do serverless. | providers | — | aberta |
 | G9 | oportunidade | Semente do Rune sem `cacheRead` ($0.0084/1M, 20% da entrada); hoje o cache é estimado em 25% ($0.0105). | providers | — | aberta |
+| G10 | degradação (baixa) | Fire Pass usa chave `fpk_` (só routers do passe, hoje `kimi-fast-latest`, preço 0 enquanto ativo); o Thinker exige `fw_` (`packages/shared/src/providers.ts:211`, `packages/frontend/src/services/provider-utils.ts:19-27`), então a chave não pode ser cadastrada. Aceitar `fpk_` como prefixo alternativo, oferecer o router como modelo manual com preço 0 e pular polling de cota para `fpk_`. Fire Pass está fechado a novas assinaturas. | frontend-dev, providers | [#695](https://github.com/patrickbrandao/thinker/issues/695) | aberta |
 
 ## Histórico
 
 - 2026-11-03: esqueleto criado, sem pesquisa.
 - 2026-11-04: primeira revisão completa (docs oficiais, changelog ago-nov 2026). Contrato e lacunas preenchidos; nenhuma issue aberta.
 - 2026-12-07: revisão completa + rodada de cotas. Modos Spot/Flex/Ultra-fast e routers, tetos de TPM novos, Rune/System One, endpoints de conta, cotas e billing, Nexus CLI v0.12.7 (mapa em `fontes/nexus-cli.md`), `### Formato na rede` com sondas. G4 descartada; novas G5-G9; issue #662 (G6).
+- 2026-12-09: revisão periódica (corte 2026-12-07). Changelog sem mudanças de API/modelos (só upload de modelos, 12-02). Novo: Fire Pass (`fpk_`) → G10 (#695); List Routers documentado como opção para G5; ids de router por modo; Responses em `### Formato na rede`; sonda da listagem de modelos. G6 resolvida (v0.48.5), G7 resolvida (v0.49.0/v0.50.0).

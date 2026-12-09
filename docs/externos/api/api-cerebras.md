@@ -4,8 +4,8 @@ categoria: api
 entidade: Cerebras
 agente: api-cerebras
 thinker_ids: [cerebras]
-revisado_em: 2026-12-07
-versao_observada: docs 2026-12-07 (change log até 2026-11-09)
+revisado_em: 2026-12-09
+versao_observada: docs 2026-12-09 (change log até 2026-11-09; SDK Node 1.92.0)
 ---
 
 # Cerebras (acesso por API)
@@ -20,13 +20,13 @@ API OpenAI-compatível em `https://api.cerebras.ai` (Bearer). O Shared Inference
 
 | Fonte | Link | Última versão vista |
 |---|---|---|
-| Índice da doc (llms.txt) | <https://inference-docs.cerebras.ai/llms.txt> | 2026-12-07 |
-| Models | <https://inference-docs.cerebras.ai/models/overview> | 2026-12-07 |
+| Índice da doc (llms.txt) | <https://inference-docs.cerebras.ai/llms.txt> | 2026-12-09 |
+| Models | <https://inference-docs.cerebras.ai/models/overview> | 2026-12-09 |
 | Páginas de modelo (preço, max output, limites) | <https://inference-docs.cerebras.ai/models/openai-oss>, <https://inference-docs.cerebras.ai/models/qwen-3.8-27b> | 2026-12-07 |
-| Catálogo público sem chave | <https://inference-docs.cerebras.ai/api-reference/models/public-models> (`GET https://api.cerebras.ai/public/v1/models`) | sonda 2026-12-07 |
-| Deprecations | <https://inference-docs.cerebras.ai/support/deprecation> | 2026-12-07 (última entrada 2026-09-03) |
-| Change log | <https://inference-docs.cerebras.ai/support/change-log> | 2026-12-07 (última entrada 2026-11-09) |
-| Rate limits | <https://inference-docs.cerebras.ai/support/rate-limits> | 2026-12-07 |
+| Catálogo público sem chave | <https://inference-docs.cerebras.ai/api-reference/models/public-models> (`GET https://api.cerebras.ai/public/v1/models`) | sonda 2026-12-09 (sem mudança) |
+| Deprecations | <https://inference-docs.cerebras.ai/support/deprecation> | 2026-12-09 (última entrada 2026-09-03) |
+| Change log | <https://inference-docs.cerebras.ai/support/change-log> | 2026-12-09 (última entrada 2026-11-09) |
+| Rate limits | <https://inference-docs.cerebras.ai/support/rate-limits> | 2026-12-09 |
 | Usage & Monitoring (console) | <https://inference-docs.cerebras.ai/console/usage-monitoring> | 2026-12-07 |
 | Account & Billing (console) | <https://inference-docs.cerebras.ai/console/account-billing> | 2026-12-07 |
 | Reasoning | <https://inference-docs.cerebras.ai/capabilities/reasoning> | 2026-12-07 |
@@ -35,9 +35,10 @@ API OpenAI-compatível em `https://api.cerebras.ai` (Bearer). O Shared Inference
 | Prompt Caching | <https://inference-docs.cerebras.ai/capabilities/prompt-caching> | 2026-12-07 |
 | Errors | <https://inference-docs.cerebras.ai/support/error> | 2026-12-07 |
 | API reference (chat, OpenAPI embutido) | <https://inference-docs.cerebras.ai/api-reference/chat-completions> | 2026-12-07 |
-| SDK Node oficial | <https://github.com/Cerebras/cerebras-cloud-sdk-node> | `main@9c275652b6` (2026-11-26; repo sem tags) |
+| SDK Node oficial | <https://github.com/Cerebras/cerebras-cloud-sdk-node> | `main@9c275652b6` = 1.92.0 (2026-11-26; repo sem tags; sem commit novo em 2026-12-09) |
 | Cerebras Code (plano) | <https://www.cerebras.ai/code> | 2026-12-07 (Pro e Max "sold out"; página ainda cita GLM 4.7) |
 | Pricing (site) | <https://www.cerebras.ai/pricing> | 2026-12-07 (sem tabela por modelo; usar páginas de modelo) |
+| Catálogo de parâmetros usado pelo Thinker | <https://www.npmjs.com/package/modelparams> | `0.0.73` (2026-11-29): para `cerebras` só `zai-glm-4.7` |
 | Terceiro: cerebras-code-monitor | <https://github.com/nathabonfim59/cerebras-code-monitor> | `main@27ee6c1` (pista para GraphQL do console e cabeçalhos) |
 | Removida | FAQ Cerebras Code em `support.cerebras.net/articles/9996007307` | 404 em 2026-12-07 |
 
@@ -136,10 +137,10 @@ Aposentadorias (deprecation, 2026-12-07):
    - Saldo em USD: **não dá** com API key. Alternativa: contagem local de custo (o Thinker já calcula) contra um saldo informado pelo usuário. Não usar o GraphQL do console: exige cookie de sessão, é interno e instável, e tirar cookie do navegador fere a regra de credenciais.
    - Não fazer polling com inferência para ler cabeçalhos (gasta crédito e conta no RPM).
 7. **O que o Thinker já faz:**
-   - 402 vira cooldown de cota de 1 h (`packages/backend/src/routing/proxy/proxy-fallback.service.ts:1069-1077`, `:213`).
-   - 429 sem sinal de cota: cooldown pelo `retry-after`, limitado a 5 min, padrão 15 s (`proxy-fallback.service.ts:205-206`, `:1121`). `parseQuotaSignal` não reconhece nada da Cerebras (`packages/backend/src/routing/proxy/quota-reset.ts:117-133`).
-   - `x-ratelimit-*` só são repassados ao navegador no Playground (`packages/backend/src/playground/playground-response-headers.ts:18`); o proxy não os lê nem guarda.
-   - Custo local: preço do models.dev inclui `cache_read` igual ao input para os dois modelos (sync em `packages/backend/src/database/models-dev-sync.service.ts:748`); sem o sync, o fallback estima cache a 25% do input (`packages/backend/src/common/utils/cost-calculator.ts:68-71`), abaixo do real (G4).
+   - 429 da Cerebras com balde diário zerado (`x-ratelimit-remaining-{requests,tokens}-day <= 0`) ou texto "per day/daily/RPD/TPD" vira cota esgotada no escopo do modelo, com reset por `x-ratelimit-reset-*-day` (`packages/backend/src/routing/proxy/quota-reset.ts:511-523`, registrada em `:722`).
+   - 402 vira `payment_required` no escopo da conexão inteira (`quota-reset.ts:736-745`, `:832-836`).
+   - Leitura passiva dos `x-ratelimit-*` de toda resposta do proxy, gravada como retrato por conexão e exibida no painel Quota (`packages/backend/src/quota/quota-header-reader.ts:242`, `:352`). Sem poller de saldo para `cerebras` (correto: não há endpoint).
+   - Custo local: preço do models.dev inclui `cache_read` igual ao input (sync em `packages/backend/src/database/models-dev-sync.service.ts:31`); sem o sync, o fallback estima cache a 25% do input (`packages/backend/src/common/utils/cost-calculator.ts:68-71`), abaixo do real (G4).
 
 ### Formato na rede
 
@@ -168,16 +169,16 @@ Base: [OpenAI Chat Completions](api-openai.md#formato-na-rede) (seção canônic
 
 | Item | Formato | Fonte | Ao vivo |
 |---|---|---|---|
-| Resposta | `{object:"list", data:[{id, object, created, owned_by, name, description, hugging_face_id, pricing:{prompt, completion} (USD por token, string), capabilities:{streaming, function_calling, structured_outputs, vision, json_mode, tools, tool_choice, parallel_tool_calls, response_format, reasoning}, supported_parameters:{...bool}, architecture:{modality, tokenizer, instruct_type}, limits:{max_context_length, max_completion_tokens, requests_per_minute, tokens_per_minute}, datacenter_locations, deprecated, preview, quantization}]}`. `?format=openrouter` e `?format=huggingface` mudam o shape. | doc public-models (2026-12-07) | sonda 2026-12-07 (2 modelos, preços 0.00000035/0.00000075 e 0.00000099/0.00000149, `limits.*_per_minute: null`) |
+| Resposta | `{object:"list", data:[{id, object, created, owned_by, name, description, hugging_face_id, pricing:{prompt, completion} (USD por token, string), capabilities:{streaming, function_calling, structured_outputs, vision, json_mode, tools, tool_choice, parallel_tool_calls, response_format, reasoning}, supported_parameters:{...bool}, architecture:{modality, tokenizer, instruct_type}, limits:{max_context_length, max_completion_tokens, requests_per_minute, tokens_per_minute}, datacenter_locations, deprecated, preview, quantization}]}`. `?format=openrouter` e `?format=huggingface` mudam o shape. | doc public-models (2026-12-07) | sonda 2026-12-09 (2 modelos, sem mudança desde 2026-12-07; preços 0.00000035/0.00000075 e 0.00000099/0.00000149, `limits.*_per_minute: null`) |
 
 ## Como o Thinker implementa hoje
 
 - Provider `cerebras`, exige API key, sem prefixo, tamanho mínimo 20 (`packages/shared/src/providers.ts:167-177`).
 - Proxy: base URL `https://api.cerebras.ai`, `openaiHeaders` (Bearer + `Content-Type`), `openaiPath`, formato `openai`, `streamUsageReporting: 'openai_stream_options'` (`packages/backend/src/routing/proxy/provider-endpoints.ts:395-401`, helpers em `:126-128`). Envia `stream_options.include_usage`, não documentado pela Cerebras (aceito na prática; não confirmado).
-- Reasoning: para `cerebras`, lê `reasoning_content` e `reasoning` no stream e entrega `reasoning_content` ao cliente (`packages/backend/src/routing/proxy/reasoning-format.ts:30-34`, `:139`). Sem tratamento por modelo de `reasoning_effort` nem `clear_thinking`.
+- Reasoning: para `cerebras`, lê `reasoning_content` e `reasoning` no stream e entrega `reasoning_content` ao cliente (`packages/backend/src/routing/proxy/reasoning-format.ts:30-34`, `:139`). O ajuste de parâmetros por rota (`packages/backend/src/routing/proxy/param-fit.ts:27-41`) depende do catálogo `modelparams` (`packages/backend/src/routing/routing-core/provider-param-spec.service.ts:30-31`, `modelparams@^0.0.72` em `packages/backend/package.json:54`), que para `cerebras` só tem `zai-glm-4.7` (aposentado): `gpt-oss-120b` e `qwen-3.8-27b` passam sem ajuste de `reasoning_effort` nem de `max_completion_tokens` (G3).
 - Descoberta de modelos: `https://api.cerebras.ai/v1/models`, Bearer, parser OpenAI (`packages/backend/src/model-discovery/provider-model-fetcher.service.ts:1508-1512`).
 - Preços: nenhuma entrada em `known-model-prices.ts`; o sync do models.dev mapeia `cerebras` (`packages/backend/src/database/models-dev-sync.service.ts:31`) e o models.dev tem `gpt-oss-120b` 0,35/0,75 e `qwen-3.8-27b` 0,99/1,49 com `cache_read` igual ao input (conferido 2026-12-07), gravado em `:748`. Sem o sync, o custo de cache cai no fallback de 25% (`packages/backend/src/common/utils/cost-calculator.ts:68-71`, `:241`).
-- Cota/limite: 402 → cooldown de cota 1 h; 429 → cooldown por `retry-after` (máx. 5 min, padrão 15 s); nenhum sinal Cerebras em `quota-reset.ts` (`packages/backend/src/routing/proxy/proxy-fallback.service.ts:205-213`, `:1062-1077`, `:1121`; `packages/backend/src/routing/proxy/quota-reset.ts:117`). `x-ratelimit-*` só passam no Playground (`packages/backend/src/playground/playground-response-headers.ts:18`).
+- Cota/limite: regra própria `cerebrasRule` para 429 diário (`packages/backend/src/routing/proxy/quota-reset.ts:511-523`); 402 esfria a conexão (`quota-reset.ts:736-745`); demais 429 seguem o cooldown curto por `retry-after` (`packages/backend/src/routing/proxy/proxy-fallback.service.ts`). Leitura passiva de `x-ratelimit-*` em toda resposta (`packages/backend/src/quota/quota-header-reader.ts:352`); o Playground também repassa os cabeçalhos (`packages/backend/src/playground/playground-response-headers.ts:18`).
 - Decisions: `cerebras` marcado sem API nativa de decisões (`packages/shared/src/decision-capabilities.ts:402-407`).
 - URL para obter a chave: `https://cloud.cerebras.ai` (`packages/frontend/src/services/provider-api-key-urls.ts:6`); campos de URL básicos (`packages/shared/src/provider-urls.ts:279`).
 
@@ -190,6 +191,9 @@ Pontos no código:
 - `packages/backend/src/routing/proxy/reasoning-format.ts`
 - `packages/backend/src/routing/proxy/proxy-fallback.service.ts`
 - `packages/backend/src/routing/proxy/quota-reset.ts`
+- `packages/backend/src/routing/proxy/param-fit.ts`
+- `packages/backend/src/routing/routing-core/provider-param-spec.service.ts`
+- `packages/backend/src/quota/quota-header-reader.ts`
 - `packages/backend/src/playground/playground-response-headers.ts`
 - `packages/backend/src/common/utils/cost-calculator.ts`
 - `packages/backend/src/model-discovery/provider-model-fetcher.service.ts`
@@ -199,9 +203,6 @@ Pontos no código:
 - `packages/frontend/src/services/providers.ts`
 - `packages/frontend/src/services/provider-api-key-urls.ts`
 - `packages/cli/src/provider-catalog.gen.ts`
-- Cota e cooldown (2026-12-07, `packages/backend/src/routing/proxy/quota-reset.ts`): 429 com balde diário zerado (`x-ratelimit-remaining-*-day: 0` ou texto) esfria o modelo até `x-ratelimit-reset-*-day` (G5 resolvida).
-- Leitura passiva de cota (2026-12-07, `packages/backend/src/quota/quota-header-reader.ts`): lê os baldes `x-ratelimit-*` de toda resposta (dia e minuto). O retrato fica por conexão (`provider_quota_snapshots`, gravação a cada 30 s no máximo) e aparece no painel **Quota** do detalhe da conexão. Nenhuma chamada extra ao provedor.
-
 
 ## Lacunas
 
@@ -209,13 +210,14 @@ Pontos no código:
 |---|---|---|---|---|---|
 | G1 | degradação | Cerebras devolve reasoning em `message.reasoning` / `delta.reasoning`, não `reasoning_content`. | backend-dev | #416 | resolvida (normalização em `reasoning-format.ts:30-34,139`) |
 | G2 | oportunidade | Sem preços conhecidos para Cerebras. | providers | — | descartada (preços agora públicos e o models.dev traz input/output/cache_read corretos; conferido 2026-12-07) |
-| G3 | oportunidade | `reasoning_effort` por modelo não é validado: `none` só vale em `qwen-3.8-27b`; `gpt-oss-120b` aceita só `low`/`medium`/`high`. Valores de outros harnesses (`none`, `minimal`, `xhigh`) podem dar 400. Kimi/GLM saíram do escopo (só Dedicated). | providers | — | aberta |
+| G3 | oportunidade | `reasoning_effort` por modelo não é validado: `none` só vale em `qwen-3.8-27b`; `gpt-oss-120b` aceita só `low`/`medium`/`high`. Valores de outros harnesses (`none`, `minimal`, `xhigh`) podem dar 400. Kimi/GLM saíram do escopo (só Dedicated). O `param-fit` existe, mas o catálogo `modelparams` (0.0.72 instalado, 0.0.73 no npm) só tem `zai-glm-4.7` para `cerebras`; sugestão: specs locais para os dois modelos do Shared. | providers | #692 | aberta |
 | G4 | oportunidade | Cerebras cobra cache lido pelo preço cheio de input; com `THINKER_CATALOG_SYNC=false` (sem preço de cache), `fallbackCacheReadRatio` estima 25% e subestima o custo. Sugestão: razão 1.0 para `cerebras` em `cost-calculator.ts:68` ou entradas em `known-model-prices.ts`. | providers | — | aberta |
-| G5 | degradação | 429 por teto diário (Free Trial `gpt-oss-120b`: 1M TPD/TPH) é tratado como rate limit curto: cooldown máx. 5 min em vez de até o reset informado em `retry-after` / `x-ratelimit-reset-*-day`. `quota-reset.ts` não reconhece o corpo de nível superior da Cerebras. Sugestão: para `cerebras`, `remaining-*-day == 0` ou mensagem "per day/hour" → cota esgotada com reset dos cabeçalhos. Precisa de captura. | backend-dev | #647 | aberta |
-| G6 | oportunidade | Monitorar headroom por leitura passiva de `x-ratelimit-{limit,remaining,reset}-{requests-day,tokens-minute}` nas respostas do proxy (hoje só o Playground repassa). Sem endpoint de saldo para API key; saldo só por contagem local. | backend-dev | — | aberta |
+| G5 | degradação | 429 por teto diário (Free Trial `gpt-oss-120b`: 1M TPD/TPH) é tratado como rate limit curto: cooldown máx. 5 min em vez de até o reset informado em `retry-after` / `x-ratelimit-reset-*-day`. `quota-reset.ts` não reconhece o corpo de nível superior da Cerebras. Sugestão: para `cerebras`, `remaining-*-day == 0` ou mensagem "per day/hour" → cota esgotada com reset dos cabeçalhos. Precisa de captura. | backend-dev | #647 | resolvida em e6e5667a (#668) |
+| G6 | oportunidade | Monitorar headroom por leitura passiva de `x-ratelimit-{limit,remaining,reset}-{requests-day,tokens-minute}` nas respostas do proxy (hoje só o Playground repassa). Sem endpoint de saldo para API key; saldo só por contagem local. | backend-dev | — | resolvida em 536d6ffa (#669) |
 
 ## Histórico
 
 - 2026-11-03: esqueleto criado, sem pesquisa.
 - 2026-11-04: primeira revisão completa (docs 2026-11-04). Contrato preenchido; 3 lacunas registradas. Preços e shape de `/v1/models` não confirmados.
 - 2026-12-07: revisão completa + rodada de cotas. Kimi/GLM/Gemma confirmados só Dedicated; preços por modelo publicados (cache sem desconto); limites Developer do `gpt-oss-120b` corrigidos para 500K/1,5M TPM; Free Trial do qwen igual ao Developer; novas superfícies (`/v1/completions`, Batch, Files, `/public/v1/models`); API v2 padrão. Nova seção "Cotas, créditos e saldo" e "Formato na rede" (doc+sonda). G1 resolvida, G2 descartada; G4, G5 (#647) e G6 novas.
+- 2026-12-09: revisão periódica. Fonte sem mudança desde 2026-12-07 (change log, deprecations, rate limits, catálogo público e SDK iguais). Thinker: G5 resolvida (#668) e G6 resolvida (#669); G3 ganhou issue #692 (catálogo `modelparams` sem os modelos atuais da Cerebras).

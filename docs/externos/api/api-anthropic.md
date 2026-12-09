@@ -4,8 +4,8 @@ categoria: api
 entidade: Anthropic
 agente: api-anthropic
 thinker_ids: [anthropic]
-revisado_em: 2026-12-07
-versao_observada: docs 2026-12-07 (API version 2026-10-21; release notes até 2026-12-04)
+revisado_em: 2026-12-09
+versao_observada: docs 2026-12-09 (API version 2026-10-21; release notes até 2026-12-08; SDK TS sdk-v1.18.0)
 ---
 
 # Anthropic (acesso por API)
@@ -17,7 +17,8 @@ Especificação mantida pelo agente `api-anthropic` conforme [`.claude/external-
 - A API Messages segue em `https://api.anthropic.com/v1/messages`. Versão de API nova `2026-10-21`; `2023-06-01` continua aceita e é a que o Thinker envia.
 - Linha atual: Fable 5.2 (novo em 2026-11-09, $8/$40), Opus 5.5, Sonnet 5.5 e Haiku 5.5, todos com 1M de contexto e 128K de saída. Sonnet 4.5 foi aposentado em 2026-11-30; Opus 4.5 está deprecated e sai em 2027-01-22.
 - Cobrança: créditos pré-pagos (ou fatura por contrato) com teto mensal por tier (Start, Build, Scale, Custom). Não existe endpoint de saldo de créditos; uso, custo e limites configurados só pela Admin API (chave admin ou chave pessoal/de service account com escopo de organização). A inferência traz `anthropic-ratelimit-*` em cada resposta.
-- G1 a G5 resolvidas. Novas: G6 (teto de gasto, limite próprio e saldo zerado viram cooldown de 15 s ou nenhum, #607), G7 (chave com escopo de organização exige `anthropic-workspace-id`, #623), G8 e G9 (monitoramento, oportunidade).
+- G1 a G8 resolvidas. Abertas: G9 (Admin API para limites e gasto, oportunidade) e G10 (fast mode custeado pelo preço padrão, #685).
+- Desde 2026-12-04 as release notes só trazem itens de Admin/Enterprise/Managed Agents/Terraform; nada muda no caminho de inferência.
 
 ## Fontes da verdade
 
@@ -25,9 +26,9 @@ Especificação mantida pelo agente `api-anthropic` conforme [`.claude/external-
 |---|---|---|
 | API reference | <https://docs.claude.com/en/api/overview> (redireciona para platform.claude.com/docs) | 2026-12-07 |
 | Models overview | <https://platform.claude.com/docs/en/models/overview> | 2026-12-07 |
-| Model deprecations | <https://docs.claude.com/en/docs/about-claude/model-deprecations> | 2026-11-04 (aposentadorias novas lidas nas release notes de 2026-12-07) |
+| Model deprecations | <https://docs.claude.com/en/docs/about-claude/model-deprecations> | 2026-12-09 (sem anúncio novo desde 2026-11-23) |
 | Pricing | <https://claude.com/pricing#api> (tabela completa em platform.claude.com/docs/en/about-claude/pricing) | 2026-12-07 |
-| API release notes | <https://platform.claude.com/docs/en/release-notes/api> | 2026-12-07 (entradas de 2026-10-28 a 2026-12-04) |
+| API release notes | <https://platform.claude.com/docs/en/release-notes/api> | 2026-12-09 (entradas até 2026-12-08) |
 | Rate limits, Rate Limits API | <https://platform.claude.com/docs/en/api/rate-limits>, <https://platform.claude.com/docs/en/manage-claude/rate-limits-api> | 2026-12-07 |
 | Admin API, chaves | <https://platform.claude.com/docs/en/manage-claude/admin-api>, <https://platform.claude.com/docs/en/manage-claude/api-keys> | 2026-12-07 |
 | Usage and Cost Analytics API (beta) e Usage and Cost API (legado) | <https://platform.claude.com/docs/en/manage-claude/usage-cost-analytics-api>, <https://platform.claude.com/docs/en/manage-claude/usage-cost-api> | 2026-12-07 |
@@ -35,7 +36,7 @@ Especificação mantida pelo agente `api-anthropic` conforme [`.claude/external-
 | Fast mode | <https://platform.claude.com/docs/en/build-with-claude/fast-mode> | 2026-12-07 |
 | Camada OpenAI-compatible | <https://platform.claude.com/docs/en/api/openai-sdk> | 2026-12-07 |
 | Créditos pré-pagos (suporte) | <https://support.claude.com/en/articles/8977456-how-do-i-pay-for-my-claude-api-usage> | 2026-12-07 |
-| TypeScript SDK (betas, types) | <https://github.com/anthropics/anthropic-sdk-typescript> | sdk-v1.4.0 (2026-11-02), só a lista de releases; código não lido |
+| TypeScript SDK (betas, types) | <https://github.com/anthropics/anthropic-sdk-typescript> | sdk-v1.18.0 (2026-12-07), notas de release de 1.5.0 a 1.18.0; código não lido |
 | Guia de migração 2026-10-21 | <https://platform.claude.com/docs/en/api/migration-2026-10-21> | 2026-11-04 |
 | Erros, rate limits, caching, effort, thinking, beta headers, List Models | páginas em platform.claude.com/docs/en/ (`api/errors`, `api/rate-limits`, `build-with-claude/prompt-caching`, `build-with-claude/effort`, `build-with-claude/thinking`, `api/beta-headers`, `api/models/list`) | 2026-11-04 |
 | Formato na rede | páginas em platform.claude.com/docs/en/ (`api/messages/create`, `build-with-claude/streaming`, `agents-and-tools/tool-use/define-tools`, `handle-tool-calls`, `parallel-tool-use`, `api/errors`) e sonda sem credencial | 2026-11-15 |
@@ -51,7 +52,7 @@ Especificação mantida pelo agente `api-anthropic` conforme [`.claude/external-
 - `anthropic-version`: `2023-06-01` (atual do Thinker) ou `2026-10-21`. Na `2026-10-21`: `temperature`/`top_p`/`top_k` retornam 400 mesmo com valor padrão; bloco `document` em mensagem `assistant` e `citations` em texto de `user` retornam 400.
 - Cabeçalhos de resposta úteis: `request-id` (também `request_id` no corpo de erro), `anthropic-ratelimit-*`, `anthropic-priority-*`, `anthropic-fast-*`, `retry-after`, `x-should-retry`, `anthropic-organization-id`, `anthropic-workspace-id` (workspace em que a chave resolveu).
 - Tamanho máximo de requisição: Messages e count_tokens 128 MB (era 32 MB até 2026-10-28), batch 256 MB, Files 500 MB.
-- Beta headers: `anthropic-beta` com flags separadas por vírgula ou o cabeçalho repetido. Flag inválida ou sem acesso dá 400 (`Unexpected value(s) ... for the anthropic-beta header`). Flags datadas, por exemplo `thinking-binding-controls-2026-08-01`, `compact-2026-09-04`, `inline-tools-2026-09-15`, `mcp-client-2026-09-15`, `server-side-fallback-2026-07-01`, `output-300k-2026-03-24`. GA sem header (2026-08-19 em diante): Files API, Skills API, `computer_toolset_20260801`; cache diagnostics (2026-09-23); fast mode do Opus 5.5 (2026-10-15) e do Fable 5.2 (2026-11-09). Novos desde 2026-11-04: `message-threads-2026-08-12` (2026-11-02), `user-profiles-billing-2026-10-01` (linked billing com `billing_policy`, 2026-11-17), `analytics-usage-cost-2026-08-24` (Admin API, 2026-10-29); `fast-mode-2026-02-01` continua exigido só para Opus 5.
+- Beta headers: `anthropic-beta` com flags separadas por vírgula ou o cabeçalho repetido. Flag inválida ou sem acesso dá 400 (`Unexpected value(s) ... for the anthropic-beta header`). Flags datadas, por exemplo `thinking-binding-controls-2026-08-01`, `compact-2026-09-04`, `inline-tools-2026-09-15`, `mcp-client-2026-09-15`, `server-side-fallback-2026-07-01`, `output-300k-2026-03-24`. GA sem header (2026-08-19 em diante): Files API, Skills API, `computer_toolset_20260801`; cache diagnostics (2026-09-23); fast mode do Opus 5.5 (2026-10-15) e do Fable 5.2 (2026-11-09). Novos desde 2026-11-04: `message-threads-2026-08-12` (2026-11-02), `user-profiles-billing-2026-10-01` (linked billing com `billing_policy`, 2026-11-17), `analytics-usage-cost-2026-08-24` (Admin API, 2026-10-29); `fast-mode-2026-02-01` continua exigido só para Opus 5. Valores antigos marcados deprecated no SDK (sdk-v1.9.0, 2026-11-16): `prompt-caching-2024-07-31`, `pdfs-2024-09-25`, `token-counting-2024-11-01`, `token-efficient-tools-2025-02-19`, `extended-cache-ttl-2025-04-11`, `cache-diagnosis-2026-04-07`, `message-batches-2024-09-24`; a API ainda os aceita, mas um SDK futuro deixa de enviá-los. `files-api-2025-04-14` e `skills-2025-10-02` ainda selecionam o formato beta da resposta.
 
 ### Modelos
 
@@ -153,7 +154,7 @@ Valores por MTok (fonte: [pricing](https://platform.claude.com/docs/en/about-cla
 | 504 | `timeout_error` | | Tempo esgotado | sim |
 | 529 | `overloaded_error` | | Sobrecarga (503 com `overloaded_error` conta como 5xx) | sim |
 
-Fonte: [errors](https://platform.claude.com/docs/en/api/errors) e [$shared › ErrorDetails](https://platform.claude.com/docs/en/api/$shared), 2026-12-07. A doc diz para não casar `message` em código; usar `error.details.error_code` quando existir. O SDK segue `x-should-retry` quando presente; senão repete 408, 409, 429 e 5xx (2 vezes, backoff 0,5 a 8 s, respeitando `retry-after`). Os SDKs expõem uma classe de exceção por código desde 2026-11-04.
+Fonte: [errors](https://platform.claude.com/docs/en/api/errors) e [$shared › ErrorDetails](https://platform.claude.com/docs/en/api/$shared), 2026-12-07. A doc diz para não casar `message` em código; usar `error.details.error_code` quando existir. Códigos novos no SDK desde 2026-11-04 que podem aparecer na inferência: `ramp_limit_exceeded` (1.6.0), `contract_spend_limit_reached` (1.10.0), `image_dimensions_too_large` (1.12.0, superfície não confirmada), código de criação de batch (1.13.0); os demais (`storage_not_ready`, `organization_url_fetch_disabled`, `storage_capacity_reached`) são de Admin/Managed Agents. O SDK segue `x-should-retry` quando presente; senão repete 408, 409, 429 e 5xx (2 vezes, backoff 0,5 a 8 s, respeitando `retry-after`). Os SDKs expõem uma classe de exceção por código desde 2026-11-04.
 
 - Limites por modelo e tier (Start, Build, Scale; Custom sob contrato; organizações novas podem começar no tier **Evaluation**, abaixo do Start). Start: Fable 5.2, Fable 5.1+5 (balde comum) 4.000 RPM / 500K ITPM / 100K OTPM; Opus 5.5, Sonnet 5.5, Haiku 5.5 4.000 / 2M / 400K; Opus 5, Opus 4.x (balde comum 4.5 a 4.8), Sonnet 5, Sonnet 4.6, Haiku 4.5 1.000 / 2M / 400K. Build e Scale multiplicam (Opus 5.5 Build 10.000 / 5M / 1M; Scale 13.000 / 10M / 2M). Mythos 5.x tem balde próprio. Algoritmo token bucket (reposição contínua, sem janela fixa). Só `input_tokens` e escrita de cache contam no ITPM; leitura de cache não. `max_tokens` não conta no OTPM.
 - Ramp limit: teto de crescimento por minuto acima do pico recente; 429 `ramp_limit_exceeded` mesmo abaixo do RPM/TPM. Fast mode tem limites e rampa próprios.
@@ -195,7 +196,7 @@ Fonte: [errors](https://platform.claude.com/docs/en/api/errors) e [$shared › E
 3. Opcional, com credencial extra: um campo "Admin key" na conexão (ou detectar que a própria chave tem escopo de organização) para ler `/v1/organizations/rate_limits` (limites e tier implícito) e `/analytics/cost` (gasto do mês) a cada 15 a 60 min. Riscos: chave admin dá poder de gerenciar a organização (guardar cifrada, preferir chave de leitura restrita quando existir); API em beta; dados atrasam horas.
 4. Saldo de créditos: **não é monitorável** por API; só inferir pelo erro de saldo ou estimar com o custo local do Thinker contra um saldo informado pelo usuário.
 
-**O que o Thinker já faz hoje** (conferido em 2026-12-07):
+**O que o Thinker já faz hoje** (conferido em 2026-12-09; os três itens abaixo descrevem o estado anterior a #668/#669 e ficam como histórico; o estado atual está em "Como o Thinker implementa hoje"):
 
 - Cooldown de cota: `parseQuotaSignal` (`packages/backend/src/routing/proxy/quota-reset.ts:117-134`) não tem regra da Anthropic; o regex genérico (`quota-reset.ts:23-24`) não casa as mensagens de teto, limite próprio ou saldo da Anthropic, e `error.details.error_code` não é lido.
 - `recordRateLimitCooldown` (`packages/backend/src/routing/proxy/proxy-fallback.service.ts:1062-1101`): 429 sem `retry-after` vira cooldown de 15 s (`:205`); com `retry-after`, até 5 min (`:206`); 402 vira cota esgotada de 1 h (`:1069-1077`, `:213`); 400 não gera cooldown. Logo o teto mensal da Anthropic é tentado de novo a cada 15 s e o limite próprio e o saldo zerado a cada pedido (G6).
@@ -240,7 +241,7 @@ O Thinker não usa esta superfície (traduz para `/v1/messages`).
 
 ## Como o Thinker implementa hoje
 
-Conferido no código em 2026-12-07 nos itens de endpoint, cabeçalhos, descoberta, política de parâmetros, custo de cache de 1h e cotas; os demais mantêm as referências de 2026-11-04.
+Conferido no código em 2026-12-09 nos itens de cota e fast mode; em 2026-12-07 nos itens de endpoint, cabeçalhos, descoberta, política de parâmetros, custo de cache de 1h e cotas; os demais mantêm as referências de 2026-11-04.
 
 - Endpoint: `anthropic` com base `https://api.anthropic.com`, caminho `/v1/messages`, formato `anthropic` (`packages/backend/src/routing/proxy/provider-endpoints.ts:307-312`).
 - Cabeçalhos da chave de API: `Content-Type`, `anthropic-version: 2023-06-01` e `x-api-key` (`provider-endpoints.ts:194-205`). Uma conexão de chave de API com ID de workspace (`wrkspc_...`, guardado na coluna `region`, escolhido em "Key scope" no formulário) envia `anthropic-workspace-id` no proxy, no Playground, na descoberta de modelos e no `count_tokens` (`routing/anthropic-workspace.ts`, G7). O caminho de assinatura usa outro construtor (cobertura em `sub-anthropic`).
@@ -253,6 +254,7 @@ Conferido no código em 2026-12-07 nos itens de endpoint, cabeçalhos, descobert
 - Uso: lê `cache_read_input_tokens`, `cache_creation_input_tokens` e `cache_creation.ephemeral_1h_input_tokens` (`anthropic-adapter.ts:785,926-931`). Custo: escrita de 1h a 2x da entrada (`packages/backend/src/common/utils/cost-calculator.ts:256`), demais preços vindos de catálogos (OpenRouter/models.dev). `usage.speed` (fast mode, preço 2x) não é lido; o custo de fast mode depende do catálogo (não confirmado).
 - Conversão: `tool_choice` `required` vira `any` e função nomeada vira `tool` (`anthropic-adapter.ts:347-367`); `temperature`, `top_p`, `top_k` e `thinking` são copiados (`anthropic-adapter.ts:530-538`); `reasoning_effort` não é mapeado; `response_format` vira `output_config.format` com `additionalProperties:false` forçado (`anthropic-adapter.ts:440-470`); `max_tokens` padrão 4096.
 - Thinking: blocos `thinking`/`redacted_thinking` sem assinatura reaproveitável são removidos e os assinados são reinjetados do cache antes do `tool_use` (`anthropic-adapter.ts:159-175,296-310`, `thinking-block-cache.ts`).
+- Fast mode: `speed` do corpo nativo é repassado, mas `usage.speed` não é lido e o custo usa o preço padrão (`cost-calculator.ts:187-256`); `anthropic-fast-*` não é lido (`packages/backend/src/quota/quota-header-reader.ts:356-360`, só o prefixo `anthropic-ratelimit-`). G10.
 - Erros: `stop_reason` `refusal` vira `content_filter` e `model_context_window_exceeded` vira `length` (`anthropic-adapter.ts:733-748`). Cotas e cabeçalhos de limite: ver "O que o Thinker já faz hoje" em "Cotas, créditos e saldo".
 - Setup do harness: o Claude Code usa a superfície `messages` (`packages/shared/src/agent-type.ts:79-85`).
 
@@ -278,6 +280,8 @@ Pontos no código:
 - `packages/backend/src/routing/proxy/quota-reset.ts`
 - `packages/backend/src/routing/proxy/proxy-fallback.service.ts`
 - `packages/backend/src/playground/playground-response-headers.ts`
+- `packages/backend/src/quota/quota-header-reader.ts`
+- `packages/backend/src/quota/poll/documented-adapters.ts` (sem adaptador da Admin API da Anthropic; G9)
 - Cota e cooldown (2026-12-07, `packages/backend/src/routing/proxy/quota-reset.ts`): `error.details.error_code` `enforced_spend_limit_reached`/`contract_spend_limit_reached` esfria a conexão até o dia 1 00:00 UTC; limite próprio ("reached your specified ... usage limits") até a data da mensagem; "credit balance is too low" por 1 h (G6 resolvida).
 - Leitura passiva de cota (2026-12-07, `packages/backend/src/quota/quota-header-reader.ts`): lê os baldes `anthropic-ratelimit-{requests,tokens,input-tokens,output-tokens}-*` de toda resposta. O retrato fica por conexão (`provider_quota_snapshots`, gravação a cada 30 s no máximo) e aparece no painel **Quota** do detalhe da conexão. Nenhuma chamada extra ao provedor.
 
@@ -291,16 +295,18 @@ Pontos no código:
 | G3 | quebra | `temperature`/`top_p`/`top_k` seguem no pedido e dão 400 em Claude 4.7+ com valor não padrão. Mudança: remover por família de modelo | providers | [#403](https://github.com/patrickbrandao/thinker/issues/403) | resolvida (política de parâmetros: sampling removido em Claude 4.7+) |
 | G4 | quebra | `tool_choice` `any`/`tool` (de `required`/função nomeada ou do corpo nativo) dá 400 em Fable 5.1, Mythos 5.1, Opus 5.5 e Sonnet 5.5. Mudança: rebaixar para `auto` ou erro claro | providers | [#404](https://github.com/patrickbrandao/thinker/issues/404) | resolvida (tool_choice any/tool rebaixado para auto) |
 | G5 | oportunidade | `reasoning_effort` do Chat Completions não vira `output_config.effort` e `thinking` não é traduzido por modelo (`enabled` com `budget_tokens` dá 400 em 4.7+; `disabled` dá 400 em Fable/Opus 5.5/Sonnet 5.5) | providers | [#405](https://github.com/patrickbrandao/thinker/issues/405) | resolvida (normalização de reasoning na entrada e na saída) |
-| G6 | degradação | Teto mensal (429 `enforced_spend_limit_reached`/`contract_spend_limit_reached`, sem `retry-after`) cai no cooldown de 15 s; limite de gasto próprio (400 `You have reached your specified ... usage limits`) e saldo zerado (400 `credit balance is too low`, não confirmado) não geram cooldown. Mudança: ler `error.details.error_code` e essas mensagens em `quota-reset.ts`, com reset em 00:00 UTC do dia 1 seguinte para o teto | backend-dev | [#607](https://github.com/patrickbrandao/thinker/issues/607) | aberta |
+| G6 | degradação | Teto mensal (429 `enforced_spend_limit_reached`/`contract_spend_limit_reached`, sem `retry-after`) cai no cooldown de 15 s; limite de gasto próprio (400 `You have reached your specified ... usage limits`) e saldo zerado (400 `credit balance is too low`, não confirmado) não geram cooldown. Mudança: ler `error.details.error_code` e essas mensagens em `quota-reset.ts`, com reset em 00:00 UTC do dia 1 seguinte para o teto | backend-dev | [#607](https://github.com/patrickbrandao/thinker/issues/607) | resolvida em #668 (`quota-reset.ts:210-255`, regra `anthropicRule`) |
 | G7 | degradação | Chave pessoal ou de service account com escopo de organização exige `anthropic-workspace-id` em toda chamada (sem ele, 400); a conexão não tem o campo e o proxy e a descoberta não enviam. Mudança: campo opcional de workspace enviado no proxy, descoberta e `count_tokens`, ou ao menos uma dica no erro | providers | [#623](https://github.com/patrickbrandao/thinker/issues/623) | resolvida |
-| G8 | oportunidade | Ler passivamente `anthropic-ratelimit-*` e `anthropic-fast-*` das respostas e mostrar a folga e o `reset` por conexão e modelo; hoje só o Playground mostra parte deles (`playground-response-headers.ts:1-16`) | backend-dev, frontend-dev | sem issue (plano de cotas) | aberta |
-| G9 | oportunidade | Admin key opcional na conexão para ler `/v1/organizations/rate_limits` e `/v1/organizations/analytics/cost` (gasto do mês) periodicamente. Saldo de créditos não tem API | backend-dev | sem issue (plano de cotas) | aberta |
+| G8 | oportunidade | Ler passivamente `anthropic-ratelimit-*` e `anthropic-fast-*` das respostas e mostrar a folga e o `reset` por conexão e modelo; hoje só o Playground mostra parte deles (`playground-response-headers.ts:1-16`) | backend-dev, frontend-dev | sem issue (plano de cotas) | resolvida em #669 (`quota-header-reader.ts`, painel Quota); `anthropic-fast-*` ficou de fora, coberto em G10 |
+| G9 | oportunidade | Admin key opcional na conexão para ler `/v1/organizations/rate_limits` e `/v1/organizations/analytics/cost` (gasto do mês) periodicamente. Saldo de créditos não tem API | backend-dev | sem issue (plano de cotas) | aberta (#670 trouxe o poller de cotas, mas sem adaptador da Admin API da Anthropic) |
+| G10 | degradação | Fast mode (`speed: "fast"`, GA em Opus 5.5, Fable 5.2 e Mythos 5.2) cobra 2x o preço padrão em todas as categorias e a resposta informa `usage.speed`; o Thinker não lê `usage.speed` e custeia pelo preço padrão (`anthropic-adapter.ts`, `cost-calculator.ts:187-256`), nem lê `anthropic-fast-*`. Mudança: ler `usage.speed` e aplicar o multiplicador; opcionalmente ler `anthropic-fast-*` no leitor de cota | backend-dev | [#685](https://github.com/patrickbrandao/thinker/issues/685) | aberta |
 
 Observações sem lacuna aberta:
 
 - `claude-sonnet-4-5-20250929` foi aposentado em 2026-11-30 e `claude-opus-4-5-20251101` sai em 2027-01-22. O Thinker lê a lista de modelos da API e descarta `retired`, então os modelos somem sozinhos; rotas salvas para eles falham com 404 (acompanhar).
 - Fable 5.2 recusa prefix check falho com 400 quando `prefix_mismatch_behavior` não é enviado e descarta thinking de outro modelo. O Thinker reinjeta blocos `thinking` do cache (`thinking-block-cache.ts`); não confirmado se isso dispara o 400 em fallback entre modelos. Pedir captura antes de abrir lacuna.
 - Sem confirmação, não há lacuna aberta para a versão de API `2026-10-21`: o Thinker envia sempre `2023-06-01`. Se um dia passar a repassar o `anthropic-version` do cliente, G3 vira obrigatório e `document` em `assistant` e `citations` em `user` passam a dar 400.
+- Os valores antigos de `anthropic-beta` marcados deprecated (sdk-v1.9.0) seguem aceitos pela API; o Thinker repassa o que o cliente manda e não injeta nenhum deles, então não há lacuna. Se a API passar a recusá-los (400 `Unexpected value(s)`), o saneamento em `anthropic-beta.ts` é o lugar para filtrá-los.
 - Beta flags dos clientes são repassadas só no host `api.anthropic.com`; provedor customizado apontando para outro domínio que fale com a Anthropic (por exemplo, um proxy) não recebe as flags. Consistente com a decisão registrada em `anthropic-beta.ts`.
 
 ## Histórico
@@ -309,3 +315,4 @@ Observações sem lacuna aberta:
 - 2026-11-04: primeira revisão completa contra a documentação (platform.claude.com/docs, API version 2026-10-21, release notes até 2026-11-02). Contrato escrito, código conferido, lacunas G1 a G5 abertas (#401 a #405). Não lidos: tabela de fast mode, páginas individuais de cada modelo e o código do SDK TypeScript.
 - 2026-11-15: seção `Formato na rede` (canônica do Messages) escrita a partir da referência da API e dos guias de streaming e ferramentas, mais uma sonda sem credencial (formato do 401). Revisão parcial: o resto do contrato não foi reconferido, por isso `revisado_em` não mudou. Nenhuma captura ainda.
 - 2026-12-07: revisão completa (release notes até 2026-12-04) e rodada de cotas. Fable 5.2 e Mythos 5.2, aposentadoria do Sonnet 4.5, deprecation do Opus 4.5, fim do fast mode no Opus 4.8, camada `/v1/chat/completions`, tipos de chave e `anthropic-workspace-id`, `error.details.error_code`, tier Evaluation e ramp limits. Seção nova `Cotas, créditos e saldo` (Rate Limits API, Usage and Cost Analytics API, ausência de API de saldo). G1 a G5 marcadas resolvidas; G6 (#607) e G7 (#623) abertas; G8 e G9 oportunidades sem issue.
+- 2026-12-09: revisão periódica (release notes até 2026-12-08, deprecations, SDK TS até sdk-v1.18.0). Nada novo no caminho de inferência; registrados os valores de `anthropic-beta` deprecated e os códigos de erro novos. G6 e G8 marcadas resolvidas (#668, #669); G10 aberta (#685, fast mode sem custo próprio).

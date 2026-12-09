@@ -4,8 +4,8 @@ categoria: api
 entidade: AWS Bedrock
 agente: api-bedrock
 thinker_ids: [bedrock]
-revisado_em: 2026-12-07
-versao_observada: docs 2026-12-07
+revisado_em: 2026-12-09
+versao_observada: docs 2026-12-09
 ---
 
 # AWS Bedrock (acesso por API)
@@ -18,7 +18,8 @@ Especificação mantida pelo agente `api-bedrock` conforme [`.claude/external-re
 - **Chave de API do Bedrock** (bearer) funciona nos dois endpoints de inferência e no plano de controle `bedrock.<região>`, e **só** em ações do Bedrock: não serve para Service Quotas, CloudWatch nem Cost Explorer (que exigem SigV4 com credenciais IAM).
 - **Cotas**: pós-pago (fatura AWS), sem saldo nem créditos consultáveis pela chave. Limites por minuto (TPM, às vezes RPM) por modelo e região, mais um teto diário de tokens no Runtime. Nenhuma API de consulta aceita a chave; o Mantle expõe (via CORS) nomes de cabeçalhos de cota não documentados (`x-amzn-usage-reservation-*`, `x-amzn-gateway-limit-*`).
 - Os modelos GPT fechados da OpenAI só aceitam perfil CRIS (`us.`/`global.`) no Runtime; no Mantle usam o ID base.
-- Lacunas abertas: G3, G4, G5, G6 (#610), G7, G8. Confiança alta nos documentos; formato de erro sem credencial confirmado por sonda; cabeçalhos de cota e mensagens de 429 dependem de captura.
+- Perfis CRIS geográficos agora incluem `ca.`, `au.` e `jp.` (Sonnet 5.5), além de `us.`, `eu.`, `apac.`, `in.`, `us-gov.` e `global.`. Amazon Ergo-1.0 (2026-12-01) é só Runtime e só CRIS.
+- Lacunas abertas: G3 (#400), G4, G5, G7, G8, G9 (#694), G10 (#696). Confiança alta nos documentos; formato de erro sem credencial confirmado por sonda; cabeçalhos de cota e mensagens de 429 dependem de captura.
 
 ## Fontes da verdade
 
@@ -26,7 +27,7 @@ Especificação mantida pelo agente `api-bedrock` conforme [`.claude/external-re
 |---|---|---|
 | User guide | <https://docs.aws.amazon.com/bedrock/latest/userguide/what-is-bedrock.html> | docs 2026-11-04 |
 | Endpoints suportados | <https://docs.aws.amazon.com/bedrock/latest/userguide/endpoints.html> | docs 2026-11-04 |
-| Disponibilidade por endpoint (modelos) | <https://docs.aws.amazon.com/bedrock/latest/userguide/models-endpoint-availability.html> | docs 2026-12-07 |
+| Disponibilidade por endpoint (modelos) | <https://docs.aws.amazon.com/bedrock/latest/userguide/models-endpoint-availability.html> | docs 2026-12-09 |
 | Regiões por endpoint | <https://docs.aws.amazon.com/bedrock/latest/userguide/endpoints-region-availability.html> | docs 2026-11-04 |
 | Chaves de API | <https://docs.aws.amazon.com/bedrock/latest/userguide/api-keys.html>, `api-keys-reference.html`, `api-keys-supported.html`, `api-keys-how.html` | docs 2026-12-07 |
 | Responses API (e Mantle) | <https://docs.aws.amazon.com/bedrock/latest/userguide/bedrock-mantle.html> | docs 2026-12-07 |
@@ -45,6 +46,12 @@ Especificação mantida pelo agente `api-bedrock` conforme [`.claude/external-re
 | Preço do Cost Explorer | <https://aws.amazon.com/aws-cost-management/aws-cost-explorer/pricing/> | 2026-12-07 |
 | Cartão de modelo (ex.: GPT-6 Sol) | <https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-6-sol.html> | docs 2026-11-04 |
 | Pricing | <https://aws.amazon.com/bedrock/pricing/> | 2026-11-04 (não relida nesta rodada) |
+| Document history (corte de novidades) | <https://docs.aws.amazon.com/bedrock/latest/userguide/doc-history.html> | entrada de 2026-12-08 |
+| Perfis de inferência (lista por região) | <https://docs.aws.amazon.com/bedrock/latest/userguide/inference-profiles-support.html> | docs 2026-12-09 |
+| Cartão Claude Sonnet 5.5 (perfis `ca.`/`au.`/`jp.`) | <https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-sonnet-5-5.html> | docs 2026-12-09 |
+| Cartão Amazon Ergo-1.0 | <https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-ergo-1-0.html> | docs 2026-12-09 |
+| Daybreak (OpenAI, preview) | <https://docs.aws.amazon.com/bedrock/latest/userguide/openai-daybreak.html> | docs 2026-12-09 |
+| Watermarking | <https://docs.aws.amazon.com/bedrock/latest/userguide/watermarking.html> | docs 2026-12-09 |
 | Supported models and regions | <https://docs.aws.amazon.com/bedrock/latest/userguide/models-supported.html> | substituída pelas tabelas de disponibilidade acima |
 
 Mapa de fontes de agente próprio: **sem agente próprio** (a AWS não tem cliente/CLI oficial de inferência do Bedrock que o Thinker espelhe; os geradores de token `aws-bedrock-token-generator` só criam chaves de curta duração).
@@ -74,18 +81,20 @@ Caminhos:
 - **Escopo da chave**: só ações "Amazon Bedrock" e "Amazon Bedrock Runtime"; não vale para `InvokeModelWithBidirectionalStream`, Agents nem Data Automation (`api-keys-reference.html`). Por consequência, não autentica em Service Quotas, CloudWatch, Cost Explorer, Budgets ou CUR.
 - **Regiões que aceitam chave de API** (`api-keys-supported.html`, 2026-12-07): ap-northeast-1/2/3, ap-south-1/2, ap-southeast-1/2, ca-central-1, eu-central-1/2, eu-north-1, eu-south-1/2, eu-west-1/2/3, sa-east-1, us-east-1, us-west-2, us-gov-east-1/west-1. A lista não inclui us-east-2, us-west-1, ap-southeast-3, ap-east-1, af-south-1, me-*, il-central-1 (a página pode estar defasada: us-east-2 hospeda Mantle; não confirmado).
 - O prefixo da chave (`ABSK`, `bedrock-api-key-`) não aparece na doc (não confirmado).
-- Cabeçalhos extras no Runtime: `X-Amzn-Bedrock-GuardrailIdentifier`, `X-Amzn-Bedrock-GuardrailVersion`, `X-Amzn-Bedrock-Trace`, `X-Amzn-Bedrock-Service-Tier` (`priority|default|flex|reserved`), `X-Amzn-Bedrock-Request-Metadata`, `X-Amzn-Bedrock-ProjectIdentifier` (InvokeModel); `OpenAI-Project` só `default`; `x-openai-watermark: true` liga marca d'água em GPT no Runtime.
+- Cabeçalhos extras no Runtime: `X-Amzn-Bedrock-GuardrailIdentifier`, `X-Amzn-Bedrock-GuardrailVersion`, `X-Amzn-Bedrock-Trace`, `X-Amzn-Bedrock-Service-Tier` (`priority|default|flex|reserved`), `X-Amzn-Bedrock-Request-Metadata`, `X-Amzn-Bedrock-ProjectIdentifier` (InvokeModel); `OpenAI-Project` só `default`.
+- `x-openai-watermark: true` liga a marca d'água em GPT (desligada por padrão) na Responses do Runtime **e do Mantle** e em Converse/InvokeModel; valor diferente de `true`/`false`, cabeçalho repetido ou modelo sem suporte dão 400; indisponível no GovCloud. Claude tem marca d'água sempre ligada, sem parâmetro (`watermarking.html`, 2026-12-09).
 
 ### Modelos
 
 - **Listagem**: só o Mantle implementa `GET /v1/models` (formato OpenAI, bearer). O Runtime não tem `GET /openai/v1/models`; a descoberta usa `ListInferenceProfiles` e `ListFoundationModels` no plano de controle (`bedrock-mantle.html`, 2026-12-07).
-- **IDs**: base `fornecedor.modelo[-versão:n]` (ex.: `openai.gpt-6-sol`, `anthropic.claude-sonnet-5`). Perfis CRIS: prefixo geográfico + ID base (`us.`, `eu.`, `apac.`, `in.`, `global.`; GovCloud `us-gov.`). Perfis de aplicação são rejeitados com 400 na Responses do Runtime.
+- **IDs**: base `fornecedor.modelo[-versão:n]` (ex.: `openai.gpt-6-sol`, `anthropic.claude-sonnet-5`, `amazon.ergo-1.0` com ponto). Perfis CRIS: prefixo geográfico + ID base. Prefixos vistos nos cartões: `us.`, `ca.`, `eu.`, `au.`, `jp.`, `apac.`, `in.`, `global.`; GovCloud `us-gov.` (`model-card-anthropic-claude-sonnet-5-5.html`, 2026-12-09: `ca.` origem ca-central-1/ca-west-1, `au.` ap-southeast-2/4, `jp.` ap-northeast-1/3, este anunciado em 2026-12-07; `in.moonshotai.kimi-k3`). A AWS avisa para não deduzir as regiões de destino pelo prefixo: a lista vem de `ListInferenceProfiles`/`GetInferenceProfile` na região de origem, e perfis geográficos novos podem surgir (`inference-profiles-support.html`, 2026-12-09). Perfis de aplicação são rejeitados com 400 na Responses do Runtime.
 - **GPT fechados da OpenAI** no Runtime: só perfil CRIS (`us.`/`global.`; `us-gov.` no GovCloud). No Mantle: ID base.
 - **Disponibilidade por endpoint (docs 2026-12-07)**, o que importa ao roteamento:
-  - Só Runtime: Claude Fable 5.2, Mythos 5.2, Mythos 5.1, Opus 4.1/4.5/4.6, Sonnet 4/4.5/4.6, Claude 3 Haiku; DeepSeek-R1; Llama; Mistral Large/Small/7B/Mixtral/Pixtral; Kimi K3 e **K3.1 Pro Highspeed**; Grok 4.7; GLM 5.3 e **5.4**; Palmyra X4/X5; Nova, Titan, Cohere, Stability, TwelveLabs.
+  - Só Runtime: **Amazon Ergo-1.0** (só CRIS `us.`/`global.`), Claude Fable 5.2, Mythos 5.2, Mythos 5.1, Opus 4.1/4.5/4.6, Sonnet 4/4.5/4.6, Claude 3 Haiku; DeepSeek-R1; Llama; Mistral Large/Small/7B/Mixtral/Pixtral; Kimi K3 e **K3.1 Pro Highspeed**; Grok 4.7; GLM 5.3 e **5.4**; Palmyra X4/X5; Nova, Titan, Cohere, Stability, TwelveLabs.
   - Só Mantle: Claude Mythos 5; GPT-5.4, GPT-5.5, Daybreak Red GPT-5.6 Cyber, Daybreak Blue GPT-5.6 Sol; Grok 4.3; Gemma 4 (31B, 26B-A4B, E2B).
   - Ambos: Claude Haiku 5.5, Sonnet 5/5.5, Opus 4.7/4.8/5/5.5, Fable 5/5.1, Haiku 4.5; **GPT-6.2 Astra/Sol**, GPT-6.1 Sol, GPT-6 Astra/Sol/Luna, **Daybreak Red GPT-6 Cyber**, **Daybreak Blue GPT-6 Sol/Luna**, GPT-5.6 Sol/Terra/Luna, gpt-oss-120b/20b e Safeguard; DeepSeek V3.1/V3.2; MiniMax M2/M2.1/M2.5; Kimi K2 Thinking/K2.5; Qwen3 (vários); GLM 4.7/4.7 Flash/5; Mistral (Devstral 2, Magistral, Ministral, Large 3, Voxtral); Nemotron; Gemma 3; Grok 4.6; Palmyra Vision 7B.
   - Disponibilidade por endpoint não implica disponibilidade em toda região.
+- **Daybreak (OpenAI, preview, 2026-12-08)**: `openai.gpt-daybreak-blue-5.6-sol`, `-blue-6-sol`, `-blue-6-luna` (programa Blue, pedido pela API de trusted access `openai-daybreak-blue`) e `openai.gpt-5.6-cyber`, `openai.gpt-6-cyber` (Red, via time de conta AWS). Mesmos endpoints e APIs dos GPT; uso só interno à organização (proibido expor a terceiros ou revender). Sem aprovação, o pedido falha com erro de acesso (formato não documentado). GPT-6 Cyber não tem ZDR: exige PSP ou retenção `aws_review` (`openai-daybreak.html`, 2026-12-09).
 - **Aposentadoria**: cada cartão traz "EOL no sooner than" e período legado mínimo de 6 meses. Modelos Legacy/Deprecated não recebem aumento de quota (`quotas-runtime.html`).
 
 ### Capacidades
@@ -106,6 +115,8 @@ Exemplo detalhado (cartão GPT-6 Sol, docs 2026-11-04):
 
 - GPT no Runtime rejeitam `max_tokens` (exigem `max_completion_tokens`); não está na doc pública (código do Thinker, `verifiedAt 2026-09-28`).
 - Claude via Messages: extended/adaptive thinking, structured outputs, compaction, ferramentas, visão, cache de prompt suportados nos dois endpoints.
+- Amazon Ergo-1.0 (cartão, 2026-12-09): contexto 1 M, saída 131.072; Responses, Chat Completions, Converse e Invoke no Runtime; ferramentas de cliente, busca na web server-side, structured outputs, cache implícito e explícito (TTL 30 min), resumo de raciocínio; `reasoning_effort` `low…max`, **`none` dá 400**; exemplo oficial usa `max_completion_tokens`. Tiers Standard, Flex e Batch ao mesmo preço.
+- Claude Sonnet 5.5 no Runtime: só Messages, Converse e Invoke (sem Chat Completions nem Responses); `tool_choice` só `auto`/`none` (cartão, 2026-12-09). Detalhes de thinking ficam com [api-anthropic](api-anthropic.md).
 - GPT OSS no Runtime: Chat Completions, Converse e Invoke, mas **não** Responses (usar Mantle) (`bedrock-mantle.html`, 2026-12-07).
 
 ### Streaming e uso
@@ -125,6 +136,7 @@ Não relidos nesta rodada (última leitura 2026-11-04):
 | Mantle in-Region / CRIS geo EUA (> 272 K) | 4,40 | 5,50 | 0,44 | 16,50 |
 | CRIS global (> 272 K) | 4,00 | 5,00 | 0,40 | 15,00 |
 
+- Amazon Ergo-1.0 (cartão, 2026-12-09, USD/M): global 1,00 entrada / 3,00 saída / 0,03 cache lido / 1,25 cache write; US CRIS 1,10 / 3,30 / 0,033 / 1,375.
 - A faixa longa vale para a requisição inteira acima de 272 K tokens de entrada. Requisições na faixa longa aparecem no CloudWatch com a dimensão `ContextWindow=1M` (`monitoring-runtime-metrics.html`, 2026-12-07).
 - CRIS global ~10% mais barato que o geográfico; Priority +75%, Flex e Batch −50% (nem todo modelo). Preço por token igual no Runtime e no Mantle.
 
@@ -199,8 +211,8 @@ Detalhes de cota, consulta e cabeçalhos estão em [Cotas, créditos e saldo](#c
 - Riscos: guardar credencial IAM aumenta a superfície (preferir política mínima só-leitura); `EstimatedTPMQuotaUsage` é aproximado; cabeçalhos do Mantle não documentados podem mudar; consultas ao CloudWatch e ao Cost Explorer são cobradas.
 
 **7. O que o Thinker faz hoje.**
-- `packages/backend/src/routing/proxy/quota-reset.ts:23-24`: nenhum padrão do Bedrock em `QUOTA_EXHAUSTED_RE`; um 429 do Bedrock vira cooldown curto de rate limit.
-- `packages/backend/src/routing/proxy/proxy-fallback.service.ts:1062-1101`: 429 sem sinal de cota usa `retry-after` ou 15 s (`:205`), teto 5 min (`:206`); 402 e cota esgotada, 1 h (`:213`) até 24 h (`:212`). 400 `ServiceQuotaExceededException` não gera cooldown.
+- `packages/backend/src/routing/proxy/quota-reset.ts:589-593`: `bedrockRule` reconhece o teto diário (escopo conexão) e `ServiceQuotaExceededException` (escopo modelo); outros 429 do Bedrock viram cooldown curto de rate limit.
+- `packages/backend/src/routing/proxy/proxy-fallback.service.ts:1062-1101`: 429 sem sinal de cota usa `retry-after` ou 15 s (`:205`), teto 5 min (`:206`); 402 e cota esgotada, 1 h (`:213`) até 24 h (`:212`) (linhas da revisão de 2026-12-07; o arquivo mudou em `e6e5667a`).
 - Nenhum cabeçalho do Bedrock é lido; nenhuma consulta ao Service Quotas, CloudWatch ou Cost Explorer; o painel de uso é a contagem local (`packages/backend/src/analytics/`, limites em `packages/backend/src/notifications/services/notification-rules.service.ts`).
 
 ### Formato na rede
@@ -216,14 +228,14 @@ Os três protocolos servidos seguem as seções canônicas ([Chat Completions e 
 | Uso | `prompt_tokens_details.cached_tokens` e `cache_write_tokens` | doc cartão GPT-6 Sol (2026-11-04) | não verificado em produção |
 | Stream | sem diferenças conhecidas; o Thinker pede `stream_options.include_usage` | doc (2026-11-04) | não verificado em produção |
 | Ferramentas | Runtime, perfis GPT: function tools + `reasoning_effort` ≠ `none` dá 400 ("use /v1/responses or set reasoning_effort to 'none'"); GPT-6 Astra rejeita `none` | mnfst/llm-gateway#3110 (testes ao vivo do upstream, 2026-11-03) | não verificado em produção |
-| Raciocínio | `reasoning_effort` `none…max` (GPT-6 Sol) | doc cartão (2026-11-04) | não verificado em produção |
+| Raciocínio | `reasoning_effort` `none…max` (GPT-6 Sol); Amazon Ergo-1.0 aceita `low…max` e rejeita `none` com 400 | doc cartão GPT-6 Sol (2026-11-04); doc cartão Ergo-1.0 (2026-12-09) | não verificado em produção |
 | Erro | Runtime sem credencial: 401 `{"error":{"message":"Authorization header is missing","type":"permission_denied_error","param":null,"code":"access_denied"}}`, cabeçalhos `x-amzn-requestid` e `x-request-id` (UUID). Mantle sem credencial: 401 `{"error":{"code":"invalid_api_key","message":"Missing 'authorization' or 'x-api-key' header","param":null,"type":"permission_denied_error"}}`, `x-amzn-requestid`/`x-request-id` com prefixo `req_`, `access-control-expose-headers` com os cabeçalhos de cota listados em "Cotas". Prefixo errado no Mantle: `model <id> isn't supported on this route`. Erro de cota (429): corpo não documentado. | doc `bedrock-mantle.html` (2026-12-07) | sonda 2026-12-07: POST sem credencial, `{"model":"x","max_tokens":1,...}`, em `bedrock-runtime.us-east-1` e `bedrock-mantle.us-east-1`; status e corpos acima |
 
 #### POST /openai/v1/responses (Runtime) e /v1/responses ou /openai/v1/responses (Mantle) (diferenças em relação a OpenAI Responses)
 
 | Item | Formato | Fonte | Ao vivo |
 |---|---|---|---|
-| Pedido | Runtime: `model` obrigatório mesmo com `previous_response_id`; `background=true` → 400; perfil de aplicação → 400; `OpenAI-Project` só `default`; ferramentas server-side só no Mantle (exceto busca na web no Runtime); `store` padrão `true` (30 dias) | doc `bedrock-mantle.html` (2026-12-07) | não verificado em produção |
+| Pedido | Cabeçalho opcional `x-openai-watermark: true` (GPT; Runtime e Mantle; outro valor ou repetido → 400). Runtime: `model` obrigatório mesmo com `previous_response_id`; `background=true` → 400; perfil de aplicação → 400; `OpenAI-Project` só `default`; ferramentas server-side só no Mantle (exceto busca na web no Runtime); `store` padrão `true` (30 dias) | doc `bedrock-mantle.html` (2026-12-07); doc `watermarking.html` (2026-12-09) | não verificado em produção |
 | Resposta | sem diferenças conhecidas | doc (2026-12-07) | não verificado em produção |
 | Uso | idem Chat (cached / cache write) | doc cartão (2026-11-04) | não verificado em produção |
 | Stream | Runtime envia frames SSE sem linha `event:` (o nome só em `data.type`) | mnfst/llm-gateway#3110 (2026-11-03) | não verificado em produção |
@@ -247,7 +259,7 @@ Os três protocolos servidos seguem as seções canônicas ([Chat Completions e 
 
 ## Como o Thinker implementa hoje
 
-Estado conferido contra `main` em `b357e722` (2026-12-07):
+Estado conferido contra `main` em `ee8669e6` (2026-12-09):
 
 - **Provedor**: `id: 'bedrock'`, nome "AWS Bedrock", aliases `aws-bedrock`/`amazon-bedrock`, placeholder `ABSK...`, tamanho mínimo 100 (`packages/shared/src/providers.ts:118-129`).
 - **Seis chaves de endpoint** (`packages/backend/src/routing/proxy/provider-endpoints.ts:313-370`):
@@ -263,7 +275,7 @@ Estado conferido contra `main` em `b357e722` (2026-12-07):
 
 - **Escolha do endpoint** (`resolveBedrockEndpointKey`, `provider-endpoints.ts:172-191`): perfil CRIS de Claude verificado → Runtime Messages; perfil CRIS catalogado → Runtime na API pedida; demais IDs → Mantle (OpenAI → Responses, Anthropic → Messages, resto → Chat).
 - **Região** (`packages/backend/src/routing/bedrock-region.ts`): padrão `us-east-1`; 13 regiões do Mantle mais regiões só-Runtime e GovCloud (`:7-36`); fora das 13, o Mantle cai em us-east-1 (`:68-71`). Hosts: Mantle `bedrock-mantle.<r>.api.aws`, Runtime `bedrock-runtime.<r>.amazonaws.com`, controle `bedrock.<r>.amazonaws.com` (`:85-95`). Detecta região só em chave legada `bedrock-api-key-` (`X-Amz-Credential`); `ABSK` não detecta (`:119-134`). URLs por conta editáveis (ADR 0012, commit `1d01902d`).
-- **Prefixo CRIS** reconhecido: `global|us|eu|apac|in` (`bedrock-region.ts:77`).
+- **Prefixo CRIS** reconhecido: `global|us|eu|apac|in` (`bedrock-region.ts:77`); o comentário em `:73-76` deixa `jp.`, `au.` e `us-gov.` de fora de propósito (G9). A descoberta só mantém perfis cujo ID base está no catálogo Runtime ou na lista Claude (`provider-model-fetcher.service.ts:255-265`, `isBedrockRuntimeProfile`).
 - **Catálogo Runtime** (`packages/backend/src/routing/bedrock-runtime-capabilities.ts:36-73`, verificado 2026-09-28): `moonshotai.kimi-k3`, `openai.gpt-6-astra` (`rejectsReasoningNone`), `gpt-6-sol`, `gpt-6-luna`, `gpt-5.6-luna`. Claude em Runtime Messages (`:89-105`): Sonnet 5/5.5, Opus 4.7/4.8/5/5.5, Haiku 4.5, Haiku 5.5 (só 403), Fable 5/5.1.
 - **Chat via Responses** (`bedrockRuntimeChatNeedsResponses`, `bedrock-runtime-capabilities.ts:135-145`): GPT catalogado com function tools e esforço ≠ `none` (ou Astra com tools) vai para `bedrock-runtime-responses`; `THINKER_BEDROCK_RUNTIME_CHAT_VIA_RESPONSES=false` desliga.
 - **Descoberta** (`packages/backend/src/model-discovery/provider-model-fetcher.service.ts:1652, 1809-1811, 1834-1851, 1937-1947`): `GET <mantle>/v1/models` com bearer, mais `GET <controle>/inference-profiles?type=SYSTEM_DEFINED&maxResults=1000`; bloqueio `voxtral-` (`:535`).
@@ -294,7 +306,7 @@ Pontos no código:
 - `packages/frontend/src/components/ProviderIcon.tsx`
 
 Outros arquivos que citam `bedrock`: `routing/proxy/anthropic-adapter.ts`, `routing/proxy/anthropic-beta.ts`, `routing/provider.controller.ts`, `routing/routing-core/provider.service.ts`, `model-discovery/model-capabilities.ts`, `routing/vertex-deployment.ts`.
-- Cota e cooldown (2026-12-07, `packages/backend/src/routing/proxy/quota-reset.ts`): 429 "Too many tokens per day" esfria a conexão por 1 h e 400 `ServiceQuotaExceededException` o modelo (G6 resolvida).
+- Cota e cooldown (`packages/backend/src/routing/proxy/quota-reset.ts:589-593`, regra `bedrockRule` registrada em `:727`, commit `e6e5667a`, v0.48.5): `too many tokens per day` esfria a conexão (`bedrock_tokens_per_day`) e `ServiceQuotaExceededException` o modelo (`bedrock_service_quota`).
 
 
 ## Lacunas
@@ -306,11 +318,13 @@ Outros arquivos que citam `bedrock`: `routing/proxy/anthropic-adapter.ts`, `rout
 | G3 | oportunidade | Catálogo Runtime (5 modelos) e Claude Messages (10) defasados: faltam GPT-6.1/6.2 Sol, GPT-6.2 Astra, GPT-6 Cyber, Daybreak Blue 6 Sol/Luna, GPT-5.6 Sol/Terra, Kimi K3.1 Pro Highspeed, Grok 4.6/4.7, GLM 5.3/5.4, Claude Fable 5.2, Mythos 5.1/5.2. Exige verificação ao vivo. `bedrock-runtime-capabilities.ts`. | providers | [#400](https://github.com/patrickbrandao/thinker/issues/400) | aberta (comentário com a lista de 2026-12-07) |
 | G4 | oportunidade | Cache de prompt explícito da AWS (`prompt_cache_options`, `prompt_cache_breakpoint`, TTL `30m`) não é exposto. | providers | — | aberta |
 | G5 | oportunidade | Preço dos perfis CRIS não é diferenciado (geo EUA e Mantle +10% sobre global; faixa > 272 K). Depende do models.dev. | providers | — | aberta |
-| G6 | degradação | O teto diário `Cross-Model Max Tokens Per Day` (429 `ThrottlingException`, mensagem de comunidade `Too many tokens per day…`) e o 400 `ServiceQuotaExceededException` não são reconhecidos como cota esgotada: o 429 vira cooldown de 15 s e a rota é retentada o dia inteiro; o 400 não gera cooldown. `quota-reset.ts:23-24`, `proxy-fallback.service.ts:1068`. Sugestão: casar `too many tokens per day` e `ServiceQuotaExceededException` como `exhausted` (cooldown padrão de 1 h, reset não publicado), após confirmar o texto com captura. | backend-dev | [#610](https://github.com/patrickbrandao/thinker/issues/610) | aberta |
+| G6 | degradação | O teto diário `Cross-Model Max Tokens Per Day` (429 `ThrottlingException`, mensagem de comunidade `Too many tokens per day…`) e o 400 `ServiceQuotaExceededException` não são reconhecidos como cota esgotada: o 429 vira cooldown de 15 s e a rota é retentada o dia inteiro; o 400 não gera cooldown. `quota-reset.ts:23-24`, `proxy-fallback.service.ts:1068`. Sugestão: casar `too many tokens per day` e `ServiceQuotaExceededException` como `exhausted` (cooldown padrão de 1 h, reset não publicado), após confirmar o texto com captura. | backend-dev | [#610](https://github.com/patrickbrandao/thinker/issues/610) | resolvida em `e6e5667a` (v0.48.5): `bedrockRule` em `quota-reset.ts:589-593`; texto do 429 ainda depende de captura |
 | G7 | oportunidade | O Mantle expõe via CORS cabeçalhos não documentados de cota (`x-amzn-usage-reservation-quota`, `-remaining-quota`, `x-amzn-gateway-limit-*`, `-reset-at`, `retry-after-ms`, `x-should-retry`); o Thinker não lê nenhum. Se uma captura provar que vêm em 200/429, ler `-reset-at`/`retry-after-ms` para o cooldown e `remaining` para um indicador de vazão. | backend-dev | — | aberta (depende de captura) |
 | G8 | oportunidade | Monitorar limites e consumo reais (Service Quotas `ServiceCode=bedrock`, CloudWatch `AWS/Bedrock` e `AWS/BedrockMantle`, Cost Explorer) exige credencial IAM com SigV4; a chave de API não serve. Seria preciso um campo opcional de credencial só-leitura por conta. | backend-dev | — | aberta |
+| G9 | degradação | Prefixos CRIS `jp.`, `au.`, `ca.` e `us-gov.` não são reconhecidos (`bedrock-region.ts:77`): a descoberta descarta esses perfis e um pedido manual cai no Mantle, que não serve CRIS. Afeta Sonnet 5.5 em Tóquio/Osaka, Sydney/Melbourne, Canadá e o GovCloud. Sugestão: aceitar esses prefixos (ou um padrão genérico de geografia) e atualizar o comentário `:73-76`. | providers | [#694](https://github.com/patrickbrandao/thinker/issues/694) | aberta |
+| G10 | oportunidade | Amazon Ergo-1.0 (`amazon.ergo-1.0`, só `us.`/`global.` no Runtime, Chat Completions e Responses, `none` → 400, US$ 1/3 por M) não está no catálogo Runtime (`bedrock-runtime-capabilities.ts:36-73`): fica fora da descoberta e um pedido manual vai ao Mantle. | providers | [#696](https://github.com/patrickbrandao/thinker/issues/696) | aberta |
 
-Pendente para conferência humana com chave real: G1, G3, G6, G7, `ABSK` como prefixo, e se `GET /inference-profiles` aceita a chave em todas as regiões.
+Pendente para conferência humana com chave real: G1, G3, G6 (texto do 429), G7, G10 (Chat com tools + esforço no Ergo), `ABSK` como prefixo, e se `GET /inference-profiles` aceita a chave em todas as regiões.
 
 ## Histórico
 
@@ -318,3 +332,4 @@ Pendente para conferência humana com chave real: G1, G3, G6, G7, `ABSK` como pr
 - 2026-11-04: primeira revisão completa (docs AWS lidos em 2026-11-04). Lacunas G1 a G5, issues #398 a #400. Prioridade para o dono de `api-anthropic`: perfis `anthropic.*` em Runtime/Mantle e `count_tokens` ficaram fora deste escopo (ver issue #371 do harness `anthropic-sdk`).
 - 2026-11-12: agente `providers` (issue #497): rota Chat→Responses para GPT com tools + raciocínio no Runtime e perfis Fable 5/5.1, a partir de mnfst/llm-gateway#3110 e #3111.
 - 2026-12-07: revisão com foco em cotas (docs relidos em 2026-12-07). Nova subseção "Cotas, créditos e saldo"; escopo da chave de API (só ações Bedrock; lista de regiões); métricas CloudWatch Runtime/Mantle; taxas de queima novas (Claude 4.8 15×, Mythos 2,5×, GPT-5.6 10×); erros 529 `overloaded_error`, `ServiceQuotaExceededException`, `FTUFormNotFilled`; modelos novos (GPT-6.2, Fable 5.2, Mythos 5.2, Kimi K3.1, GLM 5.4). "Formato na rede" escrito com sondas sem credencial (Runtime e Mantle). G1 e G2 marcadas resolvidas; G6 (#610), G7, G8 abertas; comentário em #400.
+- 2026-12-09: revisão periódica (corte 2026-12-07; Document history até 2026-12-08). Novidades: perfis `jp.` (Sonnet 5.5, 2026-12-07), `au.` e `ca.` registrados; Amazon Ergo-1.0 (só Runtime/CRIS); Daybreak em preview com regras de acesso; `x-openai-watermark` vale também no Mantle e em Converse/Invoke. G6 marcada resolvida (`e6e5667a`, v0.48.5); novas G9 (#694) e G10 (#696). Preços gerais não relidos.

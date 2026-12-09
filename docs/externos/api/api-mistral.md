@@ -4,8 +4,8 @@ categoria: api
 entidade: Mistral
 agente: api-mistral
 thinker_ids: [mistral]
-revisado_em: 2026-12-07
-versao_observada: docs 2026-12-07 (changelog até 2026-12-03); SDK mistralai/client-python v3.9.0 (6e9e31a)
+revisado_em: 2026-12-09
+versao_observada: docs 2026-12-09 (changelog até 2026-12-03); SDK mistralai/client-python 3.11.0 (PyPI 2026-12-01, commit 5af31d9)
 ---
 
 # Mistral (acesso por API)
@@ -23,9 +23,9 @@ Especificação mantida pelo agente `api-mistral` conforme [`.claude/external-re
 
 | Fonte | Link | Última versão vista |
 |---|---|---|
-| Docs | <https://docs.mistral.ai/> | 2026-12-07 |
-| Models | <https://docs.mistral.ai/getting-started/models/> | 2026-12-07 (tabelas de modelos atuais, deprecados e retirados) |
-| Changelog | <https://docs.mistral.ai/getting-started/changelog/> | entrada de 2026-12-03 (Workflows SDK v4) |
+| Docs | <https://docs.mistral.ai/> | 2026-12-09 |
+| Models | <https://docs.mistral.ai/getting-started/models/> | 2026-12-09 (sem mudança desde 2026-12-07; GLM 5.4 não aparece entre os destaques) |
+| Changelog | <https://docs.mistral.ai/getting-started/changelog/> | 2026-12-09: última entrada ainda 2026-12-03 (Vibe Slides, Workflows SDK v4) |
 | Pricing | <https://mistral.ai/pricing#api-pricing> | 2026-12-07 (só Mistral Large com preço) |
 | Chat Completions (referência) | <https://docs.mistral.ai/api/endpoint/chat> | 2026-11-04 |
 | Responses (referência) | <https://docs.mistral.ai/api/endpoint/responses> | 2026-12-07 |
@@ -37,10 +37,10 @@ Especificação mantida pelo agente `api-mistral` conforme [`.claude/external-re
 | Limitações conhecidas | <https://docs.mistral.ai/resources/known-limitations> | 2026-12-07 |
 | Billing (beta) | <https://docs.mistral.ai/api/endpoint/beta/billing> | 2026-12-07 |
 | Admin API (Enterprise) | <https://docs.mistral.ai/admin/admin-api/usage-metrics>, <https://docs.mistral.ai/api/endpoint/beta/admin/billing> | 2026-12-07 |
-| SDK Python oficial | <https://github.com/mistralai/client-python> | v3.9.0 (2026-11-24, commit `6e9e31a`) |
+| SDK Python oficial | <https://github.com/mistralai/client-python> | 3.11.0 (PyPI 2026-12-01, commit `5af31d9`; 3.10.0 e 3.11.0 sem release no GitHub, só em `RELEASES.md` e PyPI) |
 | Cliente oficial Vibe (leitura de cota) | <https://github.com/mistralai/mistral-vibe>; mapa de fontes `mistral-vibe` é de `sub-mistral` | v3.2.1 (2026-12-03, commit `0634fdb`) |
 
-Páginas lidas por resumo (WebFetch); campos e tipos conferidos no SDK Python v3.9.0 (gerado por Speakeasy a partir do OpenAPI oficial). A página de preços continua sem tabela por modelo.
+Páginas lidas por resumo (WebFetch); campos e tipos conferidos no SDK Python v3.9.0 e no diff `6e9e31a...5af31d9` (3.10.0/3.11.0), (gerado por Speakeasy a partir do OpenAPI oficial). A página de preços continua sem tabela por modelo.
 
 ## Contrato
 
@@ -78,7 +78,7 @@ Ids e estado vistos na página de modelos e na de raciocínio (2026-12-07). Jane
 
 Retirados recentes: GLM 5.2 (2026-10-31), OCR 4.0 e Leanstral 1.5 (2026-09-30), Medium 3/3.1 (2026-08-31), NeMo, Magistral 1.2, Devstral 2, Small 3.2 (2026-07-31). Tabela completa na página de modelos.
 
-Listagem (`BaseModelCard`, sdk `models/basemodelcard.py`): `id`, `object`, `created`, `owned_by`, `name`, `description`, `max_context_length` (padrão 32768), `aliases`, `deprecation` (data-hora), `deprecation_replacement_model`, `default_model_temperature`, `billing_model_name`, `internal`, e `capabilities` com `completion_chat`, `completion_fim`, `function_calling`, `fine_tuning`, `vision`, `reasoning`, `classification`, `moderation`, `ocr`, `audio*`, `unified_resources`. O campo `deprecation` que o Thinker lê existe (confirmado no SDK).
+Listagem (`BaseModelCard`, sdk `models/basemodelcard.py`): `id`, `object`, `created`, `owned_by`, `name`, `description`, `max_context_length` (padrão 32768), `aliases`, `deprecation` (data-hora), `deprecation_replacement_model`, `default_model_temperature`, `billing_model_name`, `internal`, e `capabilities` com `completion_chat`, `completion_fim`, `function_calling`, `fine_tuning`, `vision`, `reasoning`, `classification`, `moderation`, `embedding` (novo no SDK 3.10.0), `ocr`, `audio*`, `unified_resources`. O campo `deprecation` que o Thinker lê existe (confirmado no SDK).
 
 ### Capacidades
 
@@ -88,7 +88,9 @@ Listagem (`BaseModelCard`, sdk `models/basemodelcard.py`): `id`, `object`, `crea
 - Raciocínio: `reasoning_effort` com enum do SDK `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max` (`max` acrescentado no SDK 3.5.0, 2026-10-25), mas cada modelo aceita um subconjunto: Small 4 e Medium 3.5 `high`/`none`; Large 4 `low`/`medium`/`high` (padrão `high`, rejeita `none`, `minimal`, `xhigh`, `max` desde 2026-10-29); GLM 5.3/5.3 Flash `low`/`high`/`max`. Também `prompt_mode: "reasoning"`. Fonte: doc reasoning (2026-12-07), sdk `models/reasoningeffort.py`.
 - Saída de raciocínio: `message.content` vira lista de `{type:"thinking", thinking:[{type:"text", text}], signature?, closed?}` e `{type:"text"}`; com `none` é string; GLM 5.3 sempre lista. O histórico deve reenviar o ThinkChunk inteiro.
 - Saída estruturada: `response_format` `text`, `json_object` (o prompt precisa conter "JSON"), `json_schema`.
-- Outros parâmetros: `prediction`, `guardrails`, `metadata`, `service_tier` (`auto`/`standard_only`), `top_k`, `min_tokens`, `repetition_penalty`, `random_seed`, `n`, penalidades, `logprobs`/`top_logprobs`/`prompt_logprobs`, `safe_prompt`, `prompt_cache_key` (sdk `models/chatcompletionrequest.py`).
+- `service_tier` (pedido, SDK 3.10.0, 2026-11-30): `auto` (prioritária com volta à padrão), `priority` ou `fast` (exigem capacidade prioritária), `standard_only`; omitido = padrão, salvo organização configurada para `auto`. Sem direito: 403; limite prioritário esgotado: 429; serviço prioritário indisponível: 503. Fonte: sdk client-python@5af31d9 `chat.py` (docstring de `service_tier`), RELEASES.md 2026-11-30.
+- `watermarking: bool` (SDK 3.11.0, 2026-12-01): marca d'água no texto gerado; há também `POST` de detecção (`sdk.watermarking.detect`), fora do gateway. Fonte: sdk client-python@5af31d9 RELEASES.md 2026-12-01.
+- Outros parâmetros: `prediction`, `guardrails`, `metadata`, `top_k`, `min_tokens`, `repetition_penalty`, `random_seed`, `n`, penalidades, `logprobs`/`top_logprobs`/`prompt_logprobs`, `safe_prompt`, `prompt_cache_key` (sdk `models/chatcompletionrequest.py`).
 - Cache de prompt: `prompt_cache_key`; leitura em cache custa até 10% da entrada.
 
 ### Streaming e uso
@@ -164,9 +166,9 @@ Fonte: doc error-glossary e usage-limits (2026-12-07). Nenhum erro de cota tem h
 
 **O que o Thinker já faz hoje**
 
-- `parseQuotaSignal` não conhece códigos da Mistral (`packages/backend/src/routing/proxy/quota-reset.ts:22-24`, `:117-134`); 402 vira cota esgotada genérica com cooldown de 1 h (`packages/backend/src/routing/proxy/proxy-fallback.service.ts:1069-1077`, `:212-213`); 429 sem sinal de cota usa `Retry-After` ou 15 s (`:205`, `:1095-1100`).
-- Cabeçalhos `x-ratelimit-*` só são repassados na resposta do playground (`packages/backend/src/playground/playground-response-headers.ts:18`); não há leitura para roteamento nem painel de cota da Mistral.
-- Nenhuma chamada a `/v1/billing/*`.
+- `mistralRule` (`packages/backend/src/routing/proxy/quota-reset.ts:595-604`, registrada em `:728`): `code` 2300-2399 esfria a conexão (1 h padrão, sem usar `reset_at` do budget); 429 `1300` só vira cota mensal quando um balde `x-ratelimit-*month*` está zerado, com cooldown até o início do próximo mês UTC (`untilNextMonthUtc`, `:155`). 429 `1300` comum segue `Retry-After`.
+- Leitura passiva dos `x-ratelimit-*` de toda resposta, por conexão (`packages/backend/src/quota/quota-header-reader.ts`), exibida no painel Quota.
+- Consulta `GET /v1/billing/budget` + `/v1/billing/subscription` (`packages/backend/src/quota/poll/documented-adapters.ts:149-200`, `mistralAdapter`); 403 = sem `see_org_inference_usage`, plano lido de `plan_name`. Sob demanda, a cada 10 min para conexões em uso e após erro de cota ([ADR 0017](../../adr/0017-consulta-de-cota-no-provedor.md)).
 
 ### Formato na rede
 
@@ -176,7 +178,7 @@ Base: [api-openai, Formato na rede](api-openai.md#formato-na-rede).
 
 | Item | Formato | Fonte | Ao vivo |
 |---|---|---|---|
-| Pedido | Campos extras: `random_seed` (no lugar de `seed`), `safe_prompt`, `prompt_mode`, `min_tokens`, `top_k`, `repetition_penalty`, `prompt_logprobs`, `guardrails`, `prediction`, `service_tier` (`auto`/`standard_only`), `prompt_cache_key`, `reasoning_effort` (subconjunto por modelo). Assistant aceita `prefix: true`. Sem `user`, `seed`, `logit_bias` no esquema; campo inesperado dá 422 | sdk mistralai/client-python@v3.9.0 `models/chatcompletionrequest.py`, `assistantmessage.py`; doc error-glossary (2026-12-07) | não verificado em produção |
+| Pedido | Campos extras: `random_seed` (no lugar de `seed`), `safe_prompt`, `prompt_mode`, `min_tokens`, `top_k`, `repetition_penalty`, `prompt_logprobs`, `guardrails`, `prediction`, `service_tier` (`auto`/`priority`/`fast`/`standard_only`; 403/429/503 quando a capacidade prioritária falta), `watermarking`, `prompt_cache_key`, `reasoning_effort` (subconjunto por modelo). Assistant aceita `prefix: true`. Sem `user`, `seed`, `logit_bias` no esquema; campo inesperado dá 422 | sdk mistralai/client-python@v3.9.0 `models/chatcompletionrequest.py`, `assistantmessage.py`; sdk@5af31d9 (3.11.0) `chat.py`, RELEASES.md; doc error-glossary (2026-12-07) | não verificado em produção |
 | Resposta | `message.content` pode ser string **ou lista** de chunks `{type:"text"}`/`{type:"thinking", thinking:[...], signature?, closed?}`; `finish_reason` `stop`, `length`, `model_length`, `error`, `tool_calls` | sdk `models/chatcompletionchoice.py`, `thinkchunk.py`; doc reasoning (2026-12-07) | não verificado em produção |
 | Uso | `usage` com `prompt_tokens_details.cached_tokens`/`audio_tokens`, `prompt_audio_seconds`, `service_tier`; sem `completion_tokens_details` | sdk `models/usageinfo.py`, `prompttokensdetails.py` | não verificado em produção |
 | Stream | SSE `data:`-only, `[DONE]`; `delta.content` passa por lista (thinking), lista mista e string; `finish_reason` de stream sem `model_length`; `usage` no último chunk só com `stream_options.include_usage` | sdk `models/completionresponsestreamchoice.py`, `completionchunk.py`; doc known-limitations, reasoning (2026-12-07) | não verificado em produção |
@@ -193,6 +195,7 @@ Não usado pelo Thinker (G8). Diferenças conhecidas: sem estado (`store:false`,
 - Cadastro: id `mistral`, nome `Mistral`, prefixo OpenRouter `mistralai`, chave sem prefixo fixo e mínimo de 32 caracteres (`packages/shared/src/providers.ts:343-352`). URL de criação de chave: `https://console.mistral.ai/api-keys/` (`packages/frontend/src/services/provider-api-key-urls.ts:18`).
 - Endpoint: base fixa `https://api.mistral.ai` (sem hosts regionais), caminho OpenAI, `Authorization: Bearer` + `Content-Type`; com `authType === 'subscription'` acrescenta `User-Agent: Mistral-Vibe/3.0.4`; `stream_options.include_usage` ligado (`packages/backend/src/routing/proxy/provider-endpoints.ts:450-460`, `:126`; `packages/backend/src/common/constants/subscription-clients.ts:112`).
 - Cabeçalho `x-affinity: <sessionKey>` enviado para `mistral` em qualquer modo de auth (`packages/backend/src/routing/proxy/provider-hooks.ts:105-106`).
+- Campos só-OpenAI removidos antes do envio, inclusive `service_tier`, `metadata`, `prediction` e `stream_options` (este recolocado pelo endpoint) (`packages/backend/src/routing/proxy/provider-client-converters.ts:125-135`); `reasoning_effort` é mantido para `mistral` (`:150`).
 - Corpo: `prompt_cache_key` com hash (`packages/backend/src/routing/proxy/provider-client.ts:1099-1101`). `reasoning_effort` mantido para `mistral`; `thinking` Anthropic vira effort `none` ou `high` (`packages/backend/src/routing/proxy/provider-client-converters.ts:143-163`, `:507-523`).
 - Raciocínio na resposta: chunks `thinking` levantados para `reasoning_content` (`packages/backend/src/routing/proxy/reasoning-format.ts:36-40`, `:140`, `:147`).
 - Tool call ids: reescritos para 9 alfanuméricos sem colisão (`provider-client-converters.ts:164`, `:340-428`).
@@ -221,9 +224,8 @@ Pontos no código:
 - `packages/backend/src/common/constants/subscription-clients.ts`
 - `packages/frontend/src/services/provider-api-key-urls.ts`
 - `packages/frontend/src/services/providers.ts`
-- Cota e cooldown (2026-12-07, `packages/backend/src/routing/proxy/quota-reset.ts`): Códigos `23xx` (402/403) esfriam a conexão por 1 h; 429 `1300` só vira cota quando um cabeçalho `x-ratelimit-remaining-*month*` está zerado (G5 resolvida).
-- Leitura passiva de cota (2026-12-07, `packages/backend/src/quota/quota-header-reader.ts`): lê os baldes `x-ratelimit-*` de toda resposta. O retrato fica por conexão (`provider_quota_snapshots`, gravação a cada 30 s no máximo) e aparece no painel **Quota** do detalhe da conexão. Nenhuma chamada extra ao provedor.
-- Consulta de cota (2026-12-07, `packages/backend/src/quota/poll/documented-adapters.ts`, [ADR 0017](../../adr/0017-consulta-de-cota-no-provedor.md)): `GET /v1/billing/budget` (beta) e `GET /v1/billing/subscription` para o nome do plano; 403 (sem `see_org_inference_usage`) marca a consulta como indisponível. Sob demanda, a cada 10 min para conexões em uso e após erro de cota; `THINKER_QUOTA_POLLING=false` desliga.
+- `packages/backend/src/quota/quota-header-reader.ts`
+- `packages/backend/src/quota/poll/documented-adapters.ts`
 
 
 ## Lacunas
@@ -234,8 +236,8 @@ Pontos no código:
 | G2 | degradação | Raciocínio em lista de blocos em `content` sem conversão | providers | [#435](https://github.com/patrickbrandao/thinker/issues/435) | resolvida (normalização de reasoning na entrada e na saída) |
 | G3 | degradação | `parseMistral` ocultava modelos deprecados ainda ativos | providers | [#436](https://github.com/patrickbrandao/thinker/issues/436) | resolvida (filtro por data de retirada) |
 | G4 | degradação | Regex de inferência não cobria `ministral-`, `magistral-`, `devstral-`, `voxtral-` | providers | [#437](https://github.com/patrickbrandao/thinker/issues/437) | resolvida |
-| G5 | degradação | Erros de billing da Mistral (402 `2300`/`2303`/`2308`-`2314`, 403 `2305`-`2307`) e 429 `1300` de limite mensal/zero não são reconhecidos: 402 esfria só 1 h genérico, 403 não esfria, 429 mensal esfria 15 s. Sugestão: `mistralSignal` em `quota-reset.ts` e cooldown até `reset_at` do budget | backend-dev | [#650](https://github.com/patrickbrandao/thinker/issues/650) | aberta |
-| G6 | oportunidade | Monitorar orçamento de API (% usado, `initial_budget`, moeda, `reset_at`) e plano/PAYG via `GET /v1/billing/budget` e `/v1/billing/subscription` com a própria API key | backend-dev, frontend-dev | — | aberta |
+| G5 | degradação | Erros de billing da Mistral (402 `2300`/`2303`/`2308`-`2314`, 403 `2305`-`2307`) e 429 `1300` de limite mensal/zero não são reconhecidos: 402 esfria só 1 h genérico, 403 não esfria, 429 mensal esfria 15 s. Sugestão: `mistralSignal` em `quota-reset.ts` e cooldown até `reset_at` do budget | backend-dev | [#650](https://github.com/patrickbrandao/thinker/issues/650) | resolvida em #668 (`mistralRule`; 23xx esfria 1 h, não até `reset_at`) |
+| G6 | oportunidade | Monitorar orçamento de API (% usado, `initial_budget`, moeda, `reset_at`) e plano/PAYG via `GET /v1/billing/budget` e `/v1/billing/subscription` com a própria API key | backend-dev, frontend-dev | — | resolvida em #670 (`mistralAdapter`, ADR 0017) |
 | G7 | oportunidade | Hosts regionais `api.eu.mistral.ai` / `api.us.mistral.ai` não configuráveis (base fixa em `provider-endpoints.ts:451`) | providers | — | aberta |
 | G8 | oportunidade | API Responses (`/v1/responses`, `/v1/responses/input_tokens`) disponível; o Thinker usa só Chat Completions | providers | — | aberta |
 
@@ -247,6 +249,7 @@ Relacionadas à assinatura (não duplicadas aqui): #336 e #337 (`sub-mistral`); 
 - Resposta 2xx de chat (stream e não stream): quais `x-ratelimit-*` vêm e seus nomes exatos.
 - Um 402 real (por exemplo chave de org Free, `2314`) e um 429 `1300`: corpo e cabeçalhos.
 - `usage` com `prompt_tokens_details.cached_tokens` numa segunda chamada com o mesmo `prompt_cache_key`.
+- Um pedido com `service_tier:"priority"` (hoje removido pelo Thinker) numa conta sem direito: confirmar 403 e o `code` do corpo.
 - Se o id de Large 4 em `/v1/models` é `mistral-large-4` ou `mistral-large-4-0`, e `deprecation` de `codestral-2508`.
 
 ## Histórico
@@ -254,3 +257,4 @@ Relacionadas à assinatura (não duplicadas aqui): #336 e #337 (`sub-mistral`); 
 - 2026-11-03: esqueleto criado, sem pesquisa.
 - 2026-11-04: primeira revisão completa. Quatro lacunas abertas (#434 a #437).
 - 2026-12-07: revisão completa com SDK client-python v3.9.0 e Vibe v3.2.1. Novos: API Responses, hosts regionais, GLM 5.4 e DeepSeek V4.1 Flash, Codestral deprecado (retirada 2026-12-31), restrição de effort do Large 4, glossário de erros 23xx, endpoints `/v1/billing/budget` e `/v1/billing/subscription`. Seções "Cotas, créditos e saldo" e "Formato na rede" escritas (sonda 401). G1-G4 marcadas resolvidas; G5 (#650) a G8 abertas.
+- 2026-12-09: revisão periódica (corte 2026-12-07). Changelog e página de modelos sem mudança; SDK 3.10.0/3.11.0: `service_tier` `priority`/`fast` (403/429/503), `watermarking`, `capabilities.embedding`. G5 resolvida em #668 e G6 em #670. Abertas: G7, G8.

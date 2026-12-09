@@ -4,8 +4,8 @@ categoria: harness
 entidade: OpenCode
 agente: harness-opencode
 thinker_ids: [opencode]
-revisado_em: 2026-12-08
-versao_observada: opencode v2.4.6 (tag 9f37636, 2026-12-08)
+revisado_em: 2026-12-09
+versao_observada: opencode v2.5.0 (tag e6b216f, 2026-12-09)
 ---
 
 # OpenCode (harness)
@@ -14,26 +14,29 @@ Especificação mantida pelo agente `harness-opencode` conforme [`.claude/extern
 
 ## Resumo
 
-- OpenCode (repositório `anomalyco/opencode`) está na **v2.4.6** (2026-12-08). Desde a v2.2.5 saíram v2.2.6, v2.2.7, v2.3.0 a v2.3.2 e v2.4.0 a v2.4.6. O OpenCode 1 segue vivo (`v1.19.6`, 2026-11-17).
+- OpenCode (repositório `anomalyco/opencode`) está na **v2.5.0** (2026-12-09). O OpenCode 1 segue vivo (`v1.19.6`, 2026-11-17).
+- Novo cliente de terminal em Rust, `opencode-native` (tags `cli-rs-v0.1.0-preview.1` a `.4`, 2026-12-08/09), em prévia. Ele embute e usa o **mesmo servidor** `opencode` 2.5.0, que é quem faz os pedidos de modelo: cabeçalhos e corpo são os mesmos. O valor de `x-opencode-client`/nome no `User-Agent` quando o servidor é iniciado por ele não foi confirmado.
+- **Novidade da v2.5.0 para gateways:** `capabilities.temperature: false` (e `topP`/`topK: false` vindos do catálogo) agora **remove** `temperature`, `top_p` e `top_k` do pedido (#69016). Novo `compatibility.requireAssistantContent`.
 - Para um gateway, o OpenCode fala **Chat Completions** e usa uma lista de modelos **escrita à mão na configuração**; não chama `GET /v1/models` de provedores customizados.
 - **Correção desta revisão:** `aisdk:@ai-sdk/openai-compatible` **não roda o AI SDK**. Ao carregar a config, o OpenCode reescreve esse pacote para o nativo `@opencode/ai/providers/openai-compatible`. Os dois nomes dão o mesmo código, os mesmos cabeçalhos, o mesmo corpo e as mesmas variantes. Isso já era assim na v2.2.5; o dossiê anterior não tinha visto.
 - **Consequência:** todo modelo customizado sem `capabilities.reasoning` nem `variants` ganha sozinho as variantes `low`, `medium` e `high`, cada uma mandando `reasoning_effort`. O snippet simples do Thinker já produz isso hoje (G7).
-- Cabeçalhos de sessão e `User-Agent` não mudaram entre v2.2.5 e v2.4.6. O Thinker já os lê.
+- Cabeçalhos de sessão e `User-Agent` não mudaram entre v2.2.5 e v2.5.0. O Thinker já os lê.
 - Sem `limit` e `capabilities` na config, o OpenCode assume janela de 200.000, saída de 32.000, ferramentas, entrada `text` + `image` (sem `pdf`).
 
 ## Fontes da verdade
 
 | Fonte | Link | Última versão vista |
 |---|---|---|
-| OpenCode repository | <https://github.com/anomalyco/opencode> | tag `v2.4.6` (2026-12-08, commit `9f37636147b5`); comparada com a tag `v2.2.5` (`9bbb8ce18c80`) |
-| Docs v2 no fonte (providers, models, migrate-v1, claude-agent) | `services/site/src/docs/content/` do repositório | v2.4.6 |
-| Testes do próprio OpenCode (comportamento esperado de config e resolução de modelo) | `packages/core/test/config/provider.test.ts`, `packages/core/test/model-resolver.test.ts` | v2.4.6 |
+| OpenCode repository | <https://github.com/anomalyco/opencode> | tag `v2.5.0` (2026-12-09, commit `e6b216fd824d`); comparada com a tag `v2.4.6` (`9f37636147b5`) |
+| Cliente Rust `opencode-native` | releases `cli-rs-v*` do mesmo repositório | `cli-rs-v0.1.0-preview.4` (2026-12-09, embute opencode 2.5.0); só notas de release lidas |
+| Docs v2 no fonte (providers, models, migrate-v1, claude-agent) | `services/site/src/docs/content/` do repositório | v2.5.0 (sem mudança em providers/models desde a v2.4.6) |
+| Testes do próprio OpenCode (comportamento esperado de config e resolução de modelo) | `packages/core/test/config/provider.test.ts`, `packages/core/test/model-resolver.test.ts` | v2.4.6 (não relidos na v2.5.0) |
 | Spec do provedor Claude Agent | `specs/v2/claude-agent-provider.md` do repositório | dev `4db5933` (2026-11-06); não relida nesta revisão |
-| CHANGELOG da v2 | `CHANGELOG.md` do repositório | v2.4.6 |
+| CHANGELOG da v2 | `CHANGELOG.md` do repositório | v2.5.0 |
 | Providers docs (site) | <https://opencode.ai/docs/providers/> | 2026-12-08 (só cita o pacote nativo; nenhum `aisdk:`) |
-| Config schema | <https://opencode.ai/config.json> | 2026-12-08 (sonda `GET`, 200, 75.907 bytes) |
+| Config schema | <https://opencode.ai/config.json> | 2026-12-09 (sonda `GET`, 200, 75.907 bytes, igual ao de 2026-12-08; ainda sem `requireAssistantContent`) |
 
-Nas referências abaixo, `arquivo:linha` sem outra indicação é da tag `v2.4.6`.
+Nas referências abaixo, `arquivo:linha` sem outra indicação é da tag `v2.4.6`; o diff para a `v2.5.0` foi lido arquivo a arquivo e só o que mudou cita `v2.5.0`. Em `openai-chat.ts`, linhas acima de 343 andaram +1 ou +2 na v2.5.0 sem mudança de comportamento.
 
 ## Contrato
 
@@ -85,7 +88,7 @@ Nas referências abaixo, `arquivo:linha` sem outra indicação é da tag `v2.4.6
 | `freeform` | lista (`text`, `regex`, `lark`) | ausente | Ferramentas de texto livre (`type: "custom"`). Ausente ou `[]`: só ferramentas JSON. |
 | `input` | lista de strings livres | `["text", "image"]` | Decide quais anexos vão ao modelo (abaixo). |
 | `output` | lista de strings livres | `["text"]` | Usado para saber se o modelo responde texto (`packages/core/src/model.ts:407-412`). |
-| `temperature` | booleano | ausente | Se o modelo aceita temperatura. |
+| `temperature` | booleano | ausente | Desde a v2.5.0, `false` **tira `temperature` do pedido** (o catálogo também pode marcar `topP`/`topK: false`, que tiram `top_p`/`top_k`; a config só expõe `temperature`). Ausente ou `true`: enviado se o agente definir (`v2.5.0 packages/ai/src/route/client.ts:154-157`; `packages/core/src/model-resolver.ts:258-263`; `packages/core/src/aisdk.ts:429-430`; #69016). |
 | `reasoning` | objeto | ausente | Gera as variantes (abaixo). |
 
 - Fonte dos tipos e padrões: `packages/schema/src/model.ts:82-96`. A config é parcial: campo omitido herda o padrão (`packages/core/src/model.ts:35-44`).
@@ -126,11 +129,11 @@ Casos, para um modelo customizado no pacote compatível:
 
 #### Compatibilidade (`compatibility`, provedor ou modelo)
 
-Campos lidos por Chat Completions (`packages/schema/src/model-compatibility.ts:26-53`): `reasoningField`, `requireReasoning`, `maxTokensField` (`max_completion_tokens` ou `max_tokens`), `requireFinishReason` (padrão `true`), `requireAssistantAfterTool`, `supportsPromptCacheKey` (padrão `false` em Chat), `streamUsage` (padrão `true`), `cacheFormat` (`anthropic` ou `alibaba`).
+Campos lidos por Chat Completions (`packages/schema/src/model-compatibility.ts:26-53`): `reasoningField`, `requireReasoning`, `maxTokensField` (`max_completion_tokens` ou `max_tokens`), `requireFinishReason` (padrão `true`), `requireAssistantAfterTool`, `supportsPromptCacheKey` (padrão `false` em Chat), `streamUsage` (padrão `true`), `cacheFormat` (`anthropic` ou `alibaba`). Novo na v2.5.0: `requireAssistantContent` (manda `content: ""` em vez de `null` na mensagem de assistente que só tem chamadas de ferramenta; ligado por padrão só no Workers AI) (`v2.5.0 packages/ai/src/schema/options.ts:225-226`; `openai-chat.ts:532`).
 
 ### Cabeçalhos e sessão
 
-Enviados em toda requisição de modelo (sessão principal, subagente, compactação, título) por `packages/core/src/session/model-request.ts:498-512`. Mesmo conjunto da v2.2.5 (`:291-305` naquela tag). Valem para qualquer pacote, nativo ou AI SDK.
+Enviados em toda requisição de modelo (sessão principal, subagente, compactação, título) por `packages/core/src/session/model-request.ts:498-512` (`:500-511` na v2.5.0). Mesmo conjunto da v2.2.5 (`:291-305` naquela tag) até a v2.5.0. Valem para qualquer pacote, nativo ou AI SDK.
 
 | Cabeçalho | Valor | Quando |
 |---|---|---|
@@ -148,7 +151,8 @@ Enviados em toda requisição de modelo (sessão principal, subagente, compacta�
 - Affinity (`packages/core/src/session/affinity.ts:7-8`): filhos usam o id da mãe, forks usam a sessão de origem, senão o id da própria sessão.
 - A chave de cache é a affinity sem o prefixo `ses_` (`model-request.ts:514`). O corpo só leva `prompt_cache_key` se `compatibility.supportsPromptCacheKey` for `true` (`openai-chat.ts:794-801`).
 - Gerações avulsas (`packages/core/src/generate.ts:158`) mandam só `x-opencode-session`.
-- O canal por distribuição (npm, brew, desktop) segue não confirmado. O OpenCode **não** envia `x-session-key`.
+- O canal por distribuição (npm, brew, desktop) segue não confirmado. O nome do app padrão é `opencode` quando quem inicia o servidor não informa outro (`packages/core/src/app.ts:16`). O OpenCode **não** envia `x-session-key`.
+- `opencode-native` (Rust) não fala com o modelo: usa o servidor `opencode` embutido, que monta os mesmos cabeçalhos. Que `app.name` esse servidor recebe nesse caso (não confirmado).
 - Os cabeçalhos `x-opencode-instructions-skills`, `x-opencode-event-watches` e `x-opencode-artifacts` são de **respostas** do Console, não vão ao gateway.
 
 ### Provedor Claude Agent (`claude-agent`) apontado para um gateway
@@ -180,28 +184,29 @@ Fonte: `services/site/src/docs/content/claude-agent.mdx` e `packages/core/src/pl
 - Rede sem caminho até o host (`ENOTFOUND`, `EAI_AGAIN`, `ENETUNREACH`, `EHOSTUNREACH`, `ENETDOWN`): orçamento próprio, intervalos de 2 s até 30 s por até **1 hora** (`model-retry.ts:38-61`; lançado na v2.2.6, #61880). Conexão recusada fica de fora.
 - O cabeçalho de resposta `x-should-retry: true|false` numa resposta de erro decide a retentativa, acima da classificação (`packages/ai/src/schema/errors.ts:253-260`, `:305-306`).
 - Classificação por status (`packages/ai/src/provider-error.ts:242-330`): 401/403 credencial; 402 cota; 429 limite de taxa (retenta); 408, 409 e 5xx falha do provedor (retenta); 413 corpo grande demais; qualquer outro 4xx é pedido inválido (não retenta).
+- Desde a v2.5.0, código `user_request_timeout` ou texto `use a smaller request size` (fora do 429) também conta como corpo grande demais e leva à redução de anexos/compactação em vez de retentativa (`v2.5.0 provider-error.ts:69-73`, `:270-274`; #69149). Stream que termina antes do fim (`incomplete-stream`) é falha do provedor, que pode retentar; saída que não decodifica não retenta (`v2.5.0 packages/ai/src/schema/errors.ts:338-341`).
 - **Estouro de contexto** dispara compactação em vez de falha. Vale para 4xx (não 429) com código `context_length_exceeded` ou `model_context_window_exceeded`, ou com texto que case com a lista de padrões (`provider-error.ts:16-59`, `:274-282`).
 - Chamadas avulsas (título etc.) só retentam falhas em que o provedor não chegou a executar, 3 vezes (`model-retry.ts:104-131`).
 - Recomendação para o Thinker: 429/5xx transitórios com `retry-after` correto; 4xx claro e rápido para modelo inexistente; erro de contexto com o código `context_length_exceeded`.
 
 ### Snippet de setup do Thinker
 
-- O snippet simples (`providers.thinker`, `package: "aisdk:@ai-sdk/openai-compatible"`, `settings.baseURL`/`apiKey`, `models` só com `name`) **continua válido** na v2.4.6. Ele roda no pacote nativo (reescrita acima).
+- O snippet simples (`providers.thinker`, `package: "aisdk:@ai-sdk/openai-compatible"`, `settings.baseURL`/`apiKey`, `models` só com `name`) **continua válido** na v2.5.0. Ele roda no pacote nativo (reescrita acima).
 - O que ele deixa por conta dos padrões do OpenCode, para cada modelo: janela 200.000, saída 32.000, entrada `text` + `image` (PDF nunca enviado) e as variantes implícitas `low`/`medium`/`high` (G7).
 - Para a configuração detalhada: usar o nome nativo `@opencode/ai/providers/openai-compatible` (é o dos docs) é cosmético; o que muda o comportamento são os campos por modelo. Sempre escrever `capabilities.reasoning`: `{ supported: true, effort: [...] }` com os níveis reais, ou `{ supported: false }` quando o modelo não tem níveis **ou quando o Thinker não sabe**. Omitir o campo traz de volta `low`/`medium`/`high`.
-- `limit.context` e `limit.output` com os valores reais; `capabilities.input` com `pdf` quando a rota aceita PDF; `capabilities.tools` não muda o pedido.
+- `limit.context` e `limit.output` com os valores reais; `capabilities.input` com `pdf` quando a rota aceita PDF; `capabilities.tools` não muda o pedido; `capabilities.temperature: false` quando a rota recusa temperatura (v2.5.0+).
 - Quem usa o OpenCode 1 precisa do formato `provider`/`npm`/`options` (G2). O caminho alternativo pelo provedor Claude Agent está em `conectar-harnesses.md` (G5), ainda sem teste ao vivo.
 
 ### Formato na rede
 
-Nenhuma captura em `docs/externos/capturas/harness-opencode/`: tudo abaixo vem do código do cliente na tag `v2.4.6`. `sdk` abrevia `sdk anomalyco/opencode@v2.4.6`.
+Nenhuma captura em `docs/externos/capturas/harness-opencode/`: tudo abaixo vem do código do cliente. `sdk` abrevia `sdk anomalyco/opencode@v2.4.6`; o diff até a `v2.5.0` foi conferido e as mudanças estão marcadas `v2.5.0`.
 
 #### `POST {baseURL}/chat/completions` (diferenças em relação a [OpenAI Chat Completions](../api/api-openai.md#formato-na-rede))
 
 | Item | Formato | Fonte | Ao vivo |
 |---|---|---|---|
-| Pedido | `{model, messages, tools?, tool_choice?, stream:true, stream_options:{include_usage:true}, max_completion_tokens, reasoning_effort?, temperature?, top_p?, frequency_penalty?, presence_penalty?, seed?, stop?, parallel_tool_calls?, prompt_cache_key?, prompt_cache_retention?, prompt_cache_options?, verbosity?, service_tier?, metadata?, safety_identifier?}`. Sempre `stream:true`; não existe pedido sem stream. `stream_options` some com `compatibility.streamUsage:false`. `max_tokens` no lugar de `max_completion_tokens` só com `compatibility.maxTokensField` ou para provedores/URLs conhecidos (DeepSeek, Moonshot, Together, Z.AI, Nvidia, Cerebras, Chutes, Cloudflare). `store` só para OpenAI/Azure. Campos de `body` da config são mesclados por cima. | `sdk packages/ai/src/protocols/openai-chat.ts:164-195`, `:714-746`, `:790-811`, `:838-861`; `packages/ai/src/route/transport/http.ts:19-27` | não verificado em produção |
-| Pedido (mensagens) | System prompt em uma mensagem `role:"system"` com texto juntado (vira lista de partes `text` com `cache_control` só com `compatibility.cacheFormat`). Mensagem de sistema no meio da conversa é anexada à mensagem `user` anterior. Partes de usuário: `text`, `image_url` (URL ou data URL), `file` (`{filename, file_data}`, só PDF), `video_url`. Mensagens de assistente só com texto vazio são omitidas. | `sdk openai-chat.ts:133-162`, `:414-430`, `:586-696` | não verificado em produção |
+| Pedido | `{model, messages, tools?, tool_choice?, stream:true, stream_options:{include_usage:true}, max_completion_tokens, reasoning_effort?, temperature?, top_p?, frequency_penalty?, presence_penalty?, seed?, stop?, parallel_tool_calls?, prompt_cache_key?, prompt_cache_retention?, prompt_cache_options?, verbosity?, service_tier?, metadata?, safety_identifier?}`. Sempre `stream:true`; não existe pedido sem stream. `stream_options` some com `compatibility.streamUsage:false`. `max_tokens` no lugar de `max_completion_tokens` só com `compatibility.maxTokensField` ou para provedores/URLs conhecidos (DeepSeek, Moonshot, Together, Z.AI, Nvidia, Cerebras, Chutes, Cloudflare). `store` só para OpenAI/Azure. Campos de `body` da config são mesclados por cima. Desde a v2.5.0, `temperature`/`top_p`/`top_k` somem quando o modelo os marca `false` (`v2.5.0 packages/ai/src/route/client.ts:154-157`). | `sdk packages/ai/src/protocols/openai-chat.ts:164-195`, `:714-746`, `:790-811`, `:838-861`; `packages/ai/src/route/transport/http.ts:19-27` | não verificado em produção |
+| Pedido (mensagens) | System prompt em uma mensagem `role:"system"` com texto juntado (vira lista de partes `text` com `cache_control` só com `compatibility.cacheFormat`). Mensagem de sistema no meio da conversa é anexada à mensagem `user` anterior. Partes de usuário: `text`, `image_url` (URL ou data URL), `file` (`{filename, file_data}`, só PDF), `video_url`. Mensagens de assistente só com texto vazio são omitidas. Assistente só com `tool_calls` leva `content: null` (ou `""` com `compatibility.requireAssistantContent`, v2.5.0, `openai-chat.ts:532`). | `sdk openai-chat.ts:133-162`, `:414-430`, `:586-696` | não verificado em produção |
 | Resposta | Só stream (linha Stream). | `sdk openai-chat.ts:174` | não verificado em produção |
 | Uso | Lê `usage` no nível do chunk (ou em `choices[0].usage`): `prompt_tokens`, `completion_tokens`, `total_tokens`, `prompt_tokens_details.{cached_tokens, cache_write_tokens}`, `completion_tokens_details.reasoning_tokens`; também `cached_tokens`, `prompt_cache_hit_tokens`, `cache_read_input_tokens`, `cache_created_input_tokens` e `reasoning_tokens` de topo. `usage.cost` (USD, número ≥ 0) é lido como custo cobrado pelo provedor. | `sdk openai-chat.ts:203-236`, `:918-930`; `packages/ai/src/protocols/shared.ts:53-84` | não verificado em produção |
 | Stream | SSE só com `data:`; terminador `data: [DONE]`. **Exige `finish_reason`** em algum chunk: stream que termina sem ele falha com `OpenAI Chat stream ended without finish_reason` (desliga com `compatibility.requireFinishReason:false`). Campos desconhecidos em chunk, `choice`, `delta` e `usage` são tolerados. Valores de `finish_reason`: `stop`/`end`, `length`/`model_context_window_exceeded`, `content_filter`/`sensitive`, `tool_calls`/`function_call`; `error` e `network_error` viram falha; outro valor vira `unknown`. | `sdk openai-chat.ts:252-296`, `:874-907`, `:1266-1274`, `:1338-1342` | não verificado em produção |
@@ -211,7 +216,7 @@ Nenhuma captura em `docs/externos/capturas/harness-opencode/`: tudo abaixo vem d
 
 ## Como o Thinker implementa hoje
 
-Estado do `main` em `532a060e`. Há uma mudança em andamento na árvore de trabalho (configuração detalhada em `OpenCodeSetup.tsx` e `setup-snippets.ts`), ainda sem commit, que não entra nas referências abaixo.
+Estado do `main` em `ee8669e6` (configuração detalhada já no `main`).
 
 Superfície: Chat Completions (`packages/shared/src/agent-type.ts:91`). Plataforma `opencode` em `AGENT_PLATFORMS` (`agent-type.ts:37`), nome `OpenCode` (`:120`), categoria `coding` (`:140`), ícone (`:156`).
 
@@ -226,7 +231,8 @@ Esforço de raciocínio: o proxy lê `reasoning_effort` do corpo e conhece `none
 Lado saída (Thinker como cliente dos provedores OpenCode e OpenCode Go, não o harness): `provider-hooks.ts:48-68` envia os cabeçalhos de sessão do OpenCode 2; `provider-endpoints.ts:738-743` e `subscription-clients.ts:25-27` fixam `User-Agent: opencode/latest/2.4.3/cli` e `x-opencode-client: cli` (ADR 0009). A última tag é v2.4.6 (assunto de `api-opencode`, `sub-opencode` e `sub-opencode-go`).
 
 Setup:
-- `packages/frontend/src/components/OpenCodeSetup.tsx:18-40` gera `opencode.json` v2: `providers.thinker` com `package: 'aisdk:@ai-sdk/openai-compatible'`, `name: 'Thinker'`, `settings: { baseURL, apiKey }`, `models` com `auto` e os virtuais do harness (só `name: 'Thinker <nome>'`), `model: 'thinker/auto'`.
+- `packages/frontend/src/components/OpenCodeSetup.tsx:64-91` (`getOpenCodeConfig`) gera `opencode.json` v2: `providers.thinker` com `package: 'aisdk:@ai-sdk/openai-compatible'`, `name: 'Thinker'`, `settings: { baseURL, apiKey }`, `models` com `auto` e os virtuais do harness, `model: 'thinker/auto'`. Guia simples: só `name: 'Thinker <nome>'`.
+- Guia **Detalhada** (`detailedModel`, `OpenCodeSetup.tsx:31-55`, dados de `snippetModelDetails` em `packages/shared/src/setup-snippets.ts:37-57`): `limit.context`/`limit.output` quando conhecidos; `capabilities.tools`; `capabilities.input` `['text','image']` ou `['text']` mais `output: ['text']` quando se sabe de imagem; `capabilities.reasoning` `{supported:true, effort}` ou `{supported:false}` **só quando o Thinker conhece os níveis** (`efforts` definido). Sem `efforts`, o campo é omitido e voltam as variantes implícitas `low`/`medium`/`high` (G9). Nunca escreve `pdf` nem `temperature`.
 - `docs/usuario/conectar-harnesses.md:62-85` documenta o mesmo snippet (só v2); `:396` cita a leitura automática do cabeçalho de sessão; `:423` lembra de listar cada virtual em `providers.thinker.models`.
 - Autenticação do proxy aceita `x-api-key` e `Authorization: Bearer`.
 
@@ -268,8 +274,10 @@ Arquivos que citam `opencode` como provedor (OpenCode/OpenCode Go, fora do escop
 | G4 | oportunidade | Parte resolvida: sessão-mãe lida (`harness-session.ts:39-43`) e `x-opencode-project`/`x-opencode-client` exibidos no detalhe da sessão (`sessions.service.ts:331-335`). Falta `caller-classifier.ts` reconhecer `User-Agent: opencode/<canal>/<versão>/<nome>` como cliente `opencode` com versão. | backend-dev | — | aberta |
 | G5 | oportunidade | Desde a v2.2.3 o OpenCode tem o provedor Claude Agent (`claude-agent`), que roda o Claude Code local e aceita `settings.baseURL`/`settings.authToken`. Apontado para o Thinker, o tráfego chega em `/v1/messages` como Claude Code. | frontend-dev | [#478](https://github.com/patrickbrandao/thinker/issues/478) | documentada em `conectar-harnesses.md` (2026-11-12); teste ao vivo pendente |
 | G6 | oportunidade | A técnica do Claude Agent (Agent SDK como backend de provedor) poderia virar um tipo de provedor no Thinker. Análise em [`claude-agent-provider-parecer.md`](../../referencia/opencode/claude-agent-provider-parecer.md). Aguarda decisão do mantenedor; sem issue. | providers | — | aberta |
-| G7 | degradação | O snippet só manda `name` por modelo, então o OpenCode assume para `auto` e para cada virtual: janela 200.000 e saída 32.000 (compacta tarde se a rota real for menor), entrada `text`+`image` (PDF anexado nunca chega ao Thinker) e as variantes implícitas `low`/`medium`/`high`, que mandam `reasoning_effort` mesmo quando a rota não tem níveis (`config/plugin/provider.ts:124-137`). Sugestão: na configuração detalhada, escrever sempre `limit.context`/`limit.output` e `capabilities.reasoning` (`{supported:false}` quando não há níveis ou quando o Thinker não sabe; omitir traz de volta as implícitas), e `pdf` em `capabilities.input` quando a rota aceita. A premissa "o OpenCode não gera variantes para o pacote AI SDK" é falsa: os dois nomes de pacote geram as mesmas. Se `none` for declarado, os pedidos de título chegam com `reasoning_effort: "none"`. | frontend-dev | [#683](https://github.com/patrickbrandao/thinker/issues/683) | resolvida na guia **Detalhada** da aba Conexão (`getOpenCodeConfig` com `details` em `OpenCodeSetup.tsx`: `limit`, `capabilities.tools/input/output/reasoning`); `pdf` em `input` segue de fora |
+| G7 | degradação | O snippet só manda `name` por modelo, então o OpenCode assume para `auto` e para cada virtual: janela 200.000 e saída 32.000 (compacta tarde se a rota real for menor), entrada `text`+`image` (PDF anexado nunca chega ao Thinker) e as variantes implícitas `low`/`medium`/`high`, que mandam `reasoning_effort` mesmo quando a rota não tem níveis (`config/plugin/provider.ts:124-137`). Sugestão: na configuração detalhada, escrever sempre `limit.context`/`limit.output` e `capabilities.reasoning` (`{supported:false}` quando não há níveis ou quando o Thinker não sabe; omitir traz de volta as implícitas), e `pdf` em `capabilities.input` quando a rota aceita. A premissa "o OpenCode não gera variantes para o pacote AI SDK" é falsa: os dois nomes de pacote geram as mesmas. Se `none` for declarado, os pedidos de título chegam com `reasoning_effort: "none"`. | frontend-dev | [#683](https://github.com/patrickbrandao/thinker/issues/683) | resolvida na guia **Detalhada** da aba Conexão (`getOpenCodeConfig` com `details` em `OpenCodeSetup.tsx`: `limit`, `capabilities.tools/input/output/reasoning`); `pdf` em `input` segue de fora; resíduo de níveis desconhecidos em G9 |
 | G8 | oportunidade | O OpenCode lê `usage.cost` (USD) do chunk de uso como custo cobrado pelo provedor (`packages/ai/src/protocols/shared.ts:53-84`). O Thinker conhece o custo de cada pedido mas não o devolve nesse campo, então o OpenCode mostra custo zero para modelos do Thinker (como o OpenCode exibe esse custo não foi confirmado). Sugestão: avaliar incluir `usage.cost` no chunk final. Sem issue. | backend-dev | — | aberta |
+| G9 | oportunidade | Resíduo da G7: na guia Detalhada, um modelo cujo conjunto de níveis o Thinker não conhece (`efforts` indefinido) fica sem `capabilities.reasoning`, e o OpenCode volta a criar `low`/`medium`/`high` com `reasoning_effort` (`config/plugin/provider.ts:124-137`). O dossiê recomendava `{supported:false}` também nesse caso. Thinker: `OpenCodeSetup.tsx:42-49`. Sugestão: escrever `{supported:false}` quando `efforts` for indefinido, ou aceitar o comportamento (o proxy já trata `reasoning_effort`, `param-policy.ts`). Escolha deliberada ("campo só quando o Thinker sabe"); sem issue. | frontend-dev | — | aberta |
+| G10 | oportunidade | Desde a v2.5.0, `capabilities.temperature: false` faz o OpenCode não mandar `temperature` (#69016; `v2.5.0 packages/ai/src/route/client.ts:154-157`). A guia Detalhada não escreve o campo. Sugestão: escrever `temperature: false` quando o Thinker souber que a rota recusa temperatura. Baixo valor, pois o proxy já pode filtrar parâmetros; sem issue. | frontend-dev | — | aberta |
 
 ## Histórico
 
@@ -277,3 +285,4 @@ Arquivos que citam `opencode` como provedor (OpenCode/OpenCode Go, fora do escop
 - 2026-11-03: primeira revisão completa contra a tag `v2.2.5` (cabeçalhos, affinity, retry, formato de config v2 e v1, docs v2) e o schema público. Aberta G1 (#318); G2-G4 registradas como oportunidade.
 - 2026-11-06: revisão contra o `dev` `4db5933` (sem tag nova). Cabeçalhos inalterados; G1 resolvida; G4 resolvida em parte; site de docs migrado para v2; novo retry de rede de 1 h no `dev`; docs movidos para `services/site/`. Analisado o provedor Claude Agent: novas G5 (#478) e G6 (parecer em `docs/referencia/opencode/`).
 - 2026-12-08: revisão contra a tag `v2.4.6`, comparada com a `v2.2.5`. Corrigido: `aisdk:@ai-sdk/openai-compatible` é reescrito para o pacote nativo (já era assim na v2.2.5). Novas seções de credencial, limites, capacidades e raciocínio/variantes; primeira versão de "Formato na rede" (só fonte, sem captura). G3 reduzida a cosmética; G4 atualizada; novas G7 (#683) e G8. Cabeçalhos de sessão inalterados.
+- 2026-12-09: revisão contra a tag `v2.5.0` (diff completo de `packages/ai`, `packages/core` e `packages/schema` desde a `v2.4.6`). Cabeçalhos inalterados. Novos: `capabilities.temperature:false` remove `temperature`/`top_p`/`top_k`, `compatibility.requireAssistantContent`, `user_request_timeout` tratado como corpo grande, cliente Rust `opencode-native` (prévia, usa o mesmo servidor). G7 marcada com resíduo; novas G9 e G10 (oportunidade, sem issue).

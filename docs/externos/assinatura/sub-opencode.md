@@ -4,8 +4,8 @@ categoria: assinatura
 entidade: OpenCode Console
 agente: sub-opencode
 thinker_ids: [opencode]
-revisado_em: 2026-12-07
-versao_observada: opencode v2.4.5 (commit 891bb1b); docs do Console no repo em v2.4.5
+revisado_em: 2026-12-09
+versao_observada: opencode v2.5.0 (commit e6b216f); docs do Console no repo em v2.5.0
 ---
 
 # OpenCode Console (assinatura)
@@ -15,8 +15,9 @@ Especificação mantida pelo agente `sub-opencode` conforme [`.claude/external-r
 ## Resumo
 
 - "OpenCode Console" não é um plano: é a **conta e o login do Console** (`opencode.ai/console`). O login (OAuth 2.0 device code, `client_id` `opencode-cli`) entrega um token escopado à organização (workspace) que autentica como Bearer tanto o pay-as-you-go (`opencode`) quanto o Go (`opencode-go`, dossiê `sub-opencode-go`). No Thinker, `opencode` com login cobra do **saldo pré-pago** do workspace, a preço de lista.
-- Login, refresh, `invalid_grant`, margem de 5 min, `/api/user` + `/api/orgs` e `User-Agent` do Thinker conferem com o cliente v2.4.5. G1, G2 e G4 estão resolvidas.
-- Divergência nova: desde a v2.4.3 o cliente relê `/api/v2/config` a cada 5 a 6 min; o monitor do Thinker continua a cada 60 s, com o UA da 2.4.3 (G5, [#635](https://github.com/patrickbrandao/thinker/issues/635)).
+- Login, refresh, `invalid_grant`, margem de 5 min, `/api/user` + `/api/orgs` e `User-Agent` do Thinker conferem com o cliente v2.5.0 (o fluxo do Console não mudou entre v2.4.5 e v2.5.0). G1, G2, G4 e G7 estão resolvidas.
+- Divergência aberta: desde a v2.4.3 o cliente relê `/api/v2/config` a cada 5 a 6 min; o monitor do Thinker continua a cada 60 s, com o UA da 2.4.3 (G5, [#635](https://github.com/patrickbrandao/thinker/issues/635)).
+- O `QuotaPollerService` do Thinker (ADR 0017) cobre o Go, mas não lê os orçamentos do Console (G6, [#719](https://github.com/patrickbrandao/thinker/issues/719)).
 - Cotas: o cliente oficial mostra **orçamentos** (`GET /api/policies/current-budgets`) e o medidor Go, mas **não lê o saldo**. Saldo, recarga automática e limite de crédito só aparecem por rotas não documentadas usadas por plugin de terceiros (`/api/billing/*`, não confirmado). Saldo zerado = 402; orçamento estourado = 429 `BudgetLimitError` com `metadata.resetsAt`.
 - O backend do Console/Zen **saiu do repositório público** em out/2026 (serviço privado "new inference"); o código de servidor legível é legado (`83f2b6f67a^`). Fonte de servidor agora são só as docs do Console (`services/site/src/docs/content/console/`) e o que o cliente espera.
 
@@ -24,12 +25,12 @@ Especificação mantida pelo agente `sub-opencode` conforme [`.claude/external-r
 
 | Fonte | Link | Última versão vista |
 |---|---|---|
-| OpenCode repository (cliente) | <https://github.com/anomalyco/opencode> | tag `v2.4.5` (2026-12-04), commit `891bb1b`; mapa em [fontes/opencode.md](../fontes/opencode.md) |
-| Docs do Console no repo (billing, budgets, go, api/index, api/inference, api/usage-export) | `services/site/src/docs/content/console/` em `v2.4.5`; publicadas em <https://opencode.ai/docs/console/> | `v2.4.5` |
+| OpenCode repository (cliente) | <https://github.com/anomalyco/opencode> tag `v2.5.0` (2026-12-09), commit `e6b216f`; diff v2.4.5...v2.5.0 sem mudança em `packages/core/src/plugin/provider/{opencode,console-access}.ts` nem em `usage-limits.ts`; mapa em [fontes/opencode.md](../fontes/opencode.md) |
+| Docs do Console no repo (billing, budgets, go, api/index, api/inference, api/usage-export) | `services/site/src/docs/content/console/` em `v2.5.0`; publicadas em <https://opencode.ai/docs/console/> | `v2.5.0` (commits `40c38297c` e `1c80cba3b`, 2026-12-08/09: ciclos de cobrança do Go e modelos; nada novo sobre login, orçamento ou saldo) |
 | Docs do Zen | <https://opencode.ai/docs/zen/> | lida em 2026-12-07 (sem data na página) |
 | Backend legado do Console/Zen (último público) | `packages/console/app/src/routes/zen/util/handler.ts` em `83f2b6f67a^` | 2026-10-11; não é o servidor atual |
 | Plugin de terceiros `slkiser/opencode-quota` (pista para rotas de billing) | <https://github.com/slkiser/opencode-quota> | `v6.3.0`, `src/lib/opencode-zen.ts` (não confirmado) |
-| Skill opencode2-console-access (MCP thinker-routing) | <https://skills.langwizard.net/skills/opencode2-console-access> | não relida; fluxo conferido no código v2.4.5 |
+| Skill opencode2-console-access (MCP thinker-routing) | <https://skills.langwizard.net/skills/opencode2-console-access> | página renderizada no cliente, sem conteúdo legível por fetch (2026-12-09); fluxo conferido no código v2.5.0 |
 | ADR 0009 (interno) | [0009-opencode-catalogo-proprio-e-modelos-gratuitos.md](../../adr/0009-opencode-catalogo-proprio-e-modelos-gratuitos.md) | 2026-11-02 |
 
 Observação: a API do GitHub marca como "latest" a `v1.19.5` (linha antiga, 2026-10-28); a série atual é `v2.x`.
@@ -46,7 +47,7 @@ Observação: a API do GitHub marca como "latest" a `v1.19.5` (linha antiga, 202
 
 ### Autenticação
 
-Código do OpenCode v2.4.5 (`packages/core/src/plugin/provider/opencode.ts`, `console-access.ts`), sem mudanças de fluxo desde a v2.2.5:
+Código do OpenCode v2.5.0 (`packages/core/src/plugin/provider/opencode.ts`, `console-access.ts`; último commit nesses arquivos `8aade5677`, 2026-11-30), sem mudanças de fluxo desde a v2.2.5:
 
 - Servidor padrão `https://opencode.ai/console`; o host antigo `console.opencode.ai` é reescrito para ele (`console-access.ts:7-15`).
 - `POST {server}/auth/device/code`, JSON `{"client_id":"opencode-cli","supports_org_scope":true}` -> `device_code`, `user_code`, `verification_uri_complete` (pode ser relativo; só http/https), `expires_in`, `interval` (`opencode.ts:120-145`).
@@ -67,7 +68,7 @@ Código do OpenCode v2.4.5 (`packages/core/src/plugin/provider/opencode.ts`, `co
 - Toda chamada ao Console leva `User-Agent: opencode/<canal>/<versão>/<app>`; o Console usa o UA para saber qual OpenCode o membro roda e se ele avalia as políticas enviadas (`opencode.ts:197-199`, `app.ts:22-24`). A leitura de limites (`usage-limits.ts`) usa o cliente HTTP genérico, sem esse mapeamento (não confirmado se outro layer injeta o UA).
 - Inferência: `User-Agent`, `x-opencode-client`, `x-opencode-session`, `x-opencode-session-id`, `x-session-affinity`, `x-opencode-project` e afins (`session/model-request.ts:320-336`).
 - **Cadência da config remota:** `/api/v2/config` é relido a cada 5 min + 0 a 1 min de jitter, só enquanto conectado (`opencode.ts:38-39`, `:566-583`); até a v2.4.0 era 1 min fixo. Após 401/403 de inferência o cliente relê a config no máximo uma vez a cada 30 s para explicar o motivo (`:538-559`).
-- Versão atual do cliente: `2.4.5` (2026-12-04). O Thinker espelha `2.4.3`.
+- Versão atual do cliente: `2.5.0` (2026-12-09; `2.4.6` em 2026-12-08). O Thinker espelha `2.4.3`. Entre 2.4.3 e 2.5.0 não mudou nenhum cabeçalho do Console nem o formato do UA.
 
 ### Clientes permitidos e termos
 
@@ -86,9 +87,10 @@ Código do OpenCode v2.4.5 (`packages/core/src/plugin/provider/opencode.ts`, `co
 | Cota gratuita | 429 | `FreeUsageLimitError` + `retry-after` (segundos) | `session-error.test.ts:79-91`; sonda em `api-opencode` |
 | Cota Go | 429 | `GoUsageLimitError` + `metadata.limitName` + `retry-after` | `sub-opencode-go` |
 | Rate limit comum | 429 | sem tipo de cota; `retry-after`; o cliente repete | `session-error.test.ts:93-99` |
+| Corpo acima de 64 MiB | 413 | código `context_length_exceeded` (não é estouro de contexto); o cliente v2.5.0 trata como `payload-too-large` e corta mídia antes de compactar | comentário em `ai/src/provider-error.ts` @v2.5.0 (dono: `api-opencode`) |
 | Legado (até out/2026) | 401 | saldo zerado (`CreditsError`) e limite mensal (`MonthlyLimitError`, `UserLimitError`) vinham como 401 | `handler.ts@83f2b6f67a^:491-505` |
 
-O cliente trata 402 e os códigos `insufficient_quota`, `usage_not_included`, `billing_error`, `gousagelimiterror`, `budgetlimiterror`, `freeusagelimiterror`, `creditlimitexceeded` como cota, não como throttle: não repete (`ai/src/provider-error.ts:80-89`, `:240-260`).
+O cliente (v2.5.0, inalterado nessa parte) trata 402 e os códigos `insufficient_quota`, `usage_not_included`, `billing_error`, `gousagelimiterror`, `budgetlimiterror`, `freeusagelimiterror`, `creditlimitexceeded` como cota, não como throttle: não repete (`ai/src/provider-error.ts:80-89`, `:240-260`).
 
 ### Cotas, créditos e saldo
 
@@ -119,7 +121,7 @@ O cliente oficial lê orçamentos e Go juntos com timeout de 15 s, **sem timer**
 - Saldo: não há fonte oficial para o token de login. As rotas `/api/billing/*` são opcionais e frágeis (não documentadas, só dono/admin); se usadas, só sob demanda e com fallback silencioso. Alternativa oficial: chave `oc_sk_` com Usage › Read para o export CSV (gasto, não saldo).
 - Passivo: acumular `usage.cost` por conexão no mês (o Thinker já lê `usage.cost`) e usar 402 como "saldo zerado" (já feito). Cooldown do `BudgetLimitError` deveria ir até `metadata.resetsAt` (G7).
 
-**O que o Thinker já faz.** `parseQuotaSignal` reconhece `budgetlimiterror`, `creditlimitexceeded`, `freeusagelimiterror`, `gousagelimiterror` e "balance is empty" (`packages/backend/src/routing/proxy/quota-reset.ts:23-24`, `:117-134`); 402 sem corpo reconhecido também vira cota esgotada; cooldown = `Retry-After` (até 24 h) ou 1 h padrão (`packages/backend/src/routing/proxy/proxy-fallback.service.ts:212-213`, `:1062-1101`). Não lê `metadata.resetsAt`. Medidor só do Go (`GET api/v1/oauth/opencode/usage`, `packages/backend/src/routing/oauth/opencode/opencode-oauth.controller.ts:39-71`; `packages/frontend/src/components/OpencodeGoUsageMeter.tsx`). Não lê orçamentos nem saldo. Custo por requisição vem de `usage.cost` (`packages/backend/src/routing/proxy/stream-writer.ts:250-256`).
+**O que o Thinker já faz.** `opencodeRule` (`packages/backend/src/routing/proxy/quota-reset.ts:645-668`, registrada para `opencode` e `opencode-go` em `:730-731`): `BudgetLimitError` esfria até `metadata.resetsAt` (família `paid` com `coverage:"all"`, senão o modelo); `GoUsageLimitError` esfria a conexão até `resetsAt`; `FreeUsageLimitError` esfria o modelo; 402, `CreditLimitExceeded`, "balance is empty" ou "insufficient account funds" esfriam a família `paid`. Consulta ativa (`QuotaPollerService`, ADR 0017): só o adaptador `opencode-go` (`GET /inference/go/v1/usage`, `packages/backend/src/quota/poll/documented-adapters.ts:51-66`); a conexão `opencode` não tem adaptador, então orçamentos e saldo não aparecem no painel Quota (G6). Custo por requisição vem de `usage.cost` (`packages/backend/src/routing/proxy/stream-writer.ts:261`).
 
 ### Formato na rede
 
@@ -135,7 +137,7 @@ A inferência com o token do login é a mesma de `api-opencode` (mesmas rotas, p
 | Stream | Sem diferenças conhecidas | idem | não verificado em produção |
 | Ferramentas | Sem diferenças conhecidas | idem | não verificado em produção |
 | Raciocínio | Ver `api-opencode` | idem | não verificado em produção |
-| Erro | Envelope `{"type":"error","error":{"type","message"},"metadata"?}`; 402 `CreditLimitExceeded` (ou `invalid_request_error` "Your balance is empty..."); 429 `BudgetLimitError` com `metadata.{coverage,resetsAt}`; Google: `RESOURCE_EXHAUSTED` + `ErrorInfo{reason,domain:"opencode.ai",metadata}`. 401/403 genérico com SSO pendente | sdk `@v2.4.5` `core/test/session-error.test.ts:70-182`, `ai/src/provider-error.ts:80-89`; doc `console/billing.mdx`, `console/budgets.mdx` | 402 "Your balance is empty" visto pelo mantenedor (commit `325e47e0`, sem captura commitada); demais não verificados |
+| Erro | Envelope `{"type":"error","error":{"type","message"},"metadata"?}`; 413 com `context_length_exceeded` para corpo acima de 64 MiB (ver `api-opencode`); 402 `CreditLimitExceeded` (ou `invalid_request_error` "Your balance is empty..."); 429 `BudgetLimitError` com `metadata.{coverage,resetsAt}`; Google: `RESOURCE_EXHAUSTED` + `ErrorInfo{reason,domain:"opencode.ai",metadata}`. 401/403 genérico com SSO pendente | sdk `@v2.4.5` `core/test/session-error.test.ts:70-182`, `ai/src/provider-error.ts:80-89`; doc `console/billing.mdx`, `console/budgets.mdx` | 402 "Your balance is empty" visto pelo mantenedor (commit `325e47e0`, sem captura commitada); demais não verificados |
 
 #### `POST {console}/auth/device/code` e `POST {console}/auth/device/token` (OAuth device grant, próprio)
 
@@ -155,16 +157,16 @@ A inferência com o token do login é a mesma de `api-opencode` (mesmas rotas, p
 
 ## Como o Thinker implementa hoje
 
-Revisado em 2026-12-07.
+Revisado em 2026-12-09.
 
 - **Provedor.** `opencode` ("OpenCode Console", `device_code`, contexto 1.000.000, cache de prompt) em `packages/shared/src/subscription/configs.ts:298-310`. Aceita chave colada (valor que não é blob OAuth vai como está).
 - **Login.** `POST /auth/device/code` e polling com `authorization_pending`/`slow_down` (+5 s), janela de 10 min, depois `GET /api/user` e `GET /api/orgs` para escolher a organização como o cliente (`packages/backend/src/routing/oauth/opencode/opencode-oauth.service.ts:44-51`, `:230-410`). Guarda só o `orgId` em `u`; e-mail e nome da organização não são guardados. Fluxos pendentes em memória.
-- **Cabeçalhos do Console.** `accept` + `user-agent: opencode/latest/2.4.3/cli` em toda chamada (`opencode-oauth.service.ts:56`, `:162-186`; `packages/backend/src/common/constants/subscription-clients.ts:25-27`).
+- **Cabeçalhos do Console.** `accept` + `user-agent: opencode/latest/2.4.3/cli` em toda chamada (`opencode-oauth.service.ts:52`, `:145`, `:155`; `packages/backend/src/common/constants/subscription-clients.ts:25-27`).
 - **Armazenamento.** Blob `{t, r, e, u}` cifrado na linha do provedor; rótulo por login.
-- **Refresh.** Margem de 5 min, timeout 30 s, sob coordenador e trava por linha (`opencode-oauth.service.ts:51-52`, `:480-525`). 400 `invalid_grant` lança `OpencodeSignedOutError` e marca o refresh token como morto, que nunca é reenviado (`:422-460`); depois que o access token expira o proxy responde M102 ("Reconnect OAuth"). Outros erros: usa o token atual se ainda válido.
-- **Monitor de fundo.** Um laço por login (workspace + org) refresca o token se preciso e lê `GET /api/v2/config` (com `x-org-id`) a cada 60 s; reescaneia o banco a cada 60 s; `invalid_grant` para o laço (`packages/backend/src/routing/oauth/opencode/opencode-console-monitor.service.ts:33-120`, `:182-234`; `opencode-oauth.service.ts:53-54`, `:579-605`). O corpo da config é descartado (ADR 0009). SSO (`SsoRequired`) não é tratado.
+- **Refresh.** Margem de 5 min, timeout 30 s, sob coordenador e trava por linha (`opencode-oauth.service.ts:47-48`, `:463-494`). 400 `invalid_grant` lança `OpencodeSignedOutError` e marca o refresh token como morto, que nunca é reenviado (`:164-170`, `:395-415`); depois que o access token expira o proxy responde M102 ("Reconnect OAuth"). Outros erros: usa o token atual se ainda válido.
+- **Monitor de fundo.** Um laço por login (workspace + org) refresca o token se preciso e lê `GET /api/v2/config` (com `x-org-id`) a cada 60 s; reescaneia o banco a cada 60 s; `invalid_grant` para o laço (`packages/backend/src/routing/oauth/opencode/opencode-console-monitor.service.ts:34`, `:108`, `:182-217`; `CONSOLE_CONFIG_INTERVAL_MS = 60_000` em `opencode-oauth.service.ts:50`, uso em `:519-529`). O corpo da config é descartado (ADR 0009). SSO (`SsoRequired`) não é tratado.
 - **Inferência.** Bases `https://opencode.ai/inference` e `/inference/go` (`packages/backend/src/routing/proxy/provider-endpoints.ts:238-239`, `:734-760`, `:970-1005`), UA e `x-opencode-client: cli` em toda requisição, `x-opencode-session[-id]` e `x-opencode-project` (`packages/backend/src/routing/proxy/provider-hooks.ts:49-90`). Token OAuth como Bearer.
-- **Cota.** Ver "Cotas, créditos e saldo" acima (`quota-reset.ts:23-24`, `proxy-fallback.service.ts:1062-1101`). Medidor só do Go.
+- **Cota.** Ver "Cotas, créditos e saldo" acima (`quota-reset.ts:645-668`). Consulta ativa só para `opencode-go` (`quota/poll/documented-adapters.ts:51-66`; o `orgId` do blob vai em `account.orgId`, `quota/poll/quota-poller.service.ts:360`).
 
 Pontos no código:
 
@@ -180,8 +182,8 @@ Pontos no código:
 - `packages/backend/src/routing/oauth/opencode/` (`opencode-oauth.service.ts`, `opencode-oauth.controller.ts`, `opencode-console-monitor.service.ts`)
 - `packages/backend/src/routing/oauth/core/oauth-refresh-coordinator.ts`
 - `packages/backend/src/model-discovery/opencode-catalog.service.ts`
-- `packages/frontend/src/components/OpencodeGoUsageMeter.tsx`
-- Cota e cooldown (2026-12-07, `packages/backend/src/routing/proxy/quota-reset.ts`): `BudgetLimitError` esfria até `metadata.resetsAt` (família `paid` com `coverage: all`); 402 esfria os modelos pagos da conexão (G7 resolvida).
+- `packages/backend/src/quota/poll/quota-poller.service.ts`, `packages/backend/src/quota/poll/documented-adapters.ts` (consulta de cota, ADR 0017)
+- `docs/adr/0017-consulta-de-cota-no-provedor.md`
 
 
 ## Lacunas
@@ -193,12 +195,13 @@ Pontos no código:
 | G3 | oportunidade | SSO obrigatório: 401/403 de organização com SSO vira erro genérico; o cliente consulta `/api/v2/config` (`SsoRequired`/`Unauthorized`) para explicar. O Thinker já lê a config a cada minuto mas descarta o status. E-mail e nome da organização não são guardados (o login já chama `/api/user` e `/api/orgs`). | backend-dev | — | aberta (parcial: `/api/user`/`/api/orgs` feitos em #454) |
 | G4 | oportunidade | Margem de refresh de 60 s contra 5 min. | backend-dev | — | resolvida (#454: `REFRESH_MARGIN_MS = 5 min`) |
 | G5 | degradação | Cadência da config: o cliente v2.4.3+ lê `/api/v2/config` a cada 5 min + 0-1 min de jitter; o monitor do Thinker lê a cada 60 s com UA de 2.4.3 (`opencode-oauth.service.ts:53-54`, `opencode-console-monitor.service.ts:182-234`). Perfil de tráfego diverge do cliente declarado; consome o limite de 300 req/min do Console. Sugestão: 5 min + jitter por login. | backend-dev | [#635](https://github.com/patrickbrandao/thinker/issues/635) | aberta |
-| G6 | oportunidade | Orçamentos não monitorados: o cliente lê `GET /api/policies/current-budgets` (Bearer + `x-org-id`) para mostrar gasto, limite e reset. Sugestão: leitura sob demanda no detalhe da conexão `opencode` e após `BudgetLimitError`, ao lado do medidor Go. Saldo (`/api/billing/status`) só por rota não documentada (não confirmado). | backend-dev, frontend-dev | — | aberta |
-| G7 | oportunidade | Cooldown de `BudgetLimitError` ignora `metadata.resetsAt` (ou `ErrorInfo.metadata.resetsAt` no envelope Google): sem `Retry-After`, a rota volta a cada 1 h até o dia 1 e cada volta é uma recusa. Sugestão: ler `resetsAt` em `parseQuotaSignal` (limitado a 24 h, como hoje). | backend-dev | — | aberta |
-| G8 | oportunidade | Versão espelhada `2.4.3` contra `2.4.5` atual. Sem mudança de cabeçalhos ou fluxo entre as duas no que o Thinker usa. | providers | — | aberta |
+| G6 | oportunidade | Orçamentos não monitorados: o cliente lê `GET /api/policies/current-budgets` (Bearer + `x-org-id`) para mostrar gasto, limite e reset. O `QuotaPollerService` (ADR 0017, que já admite rotas não documentadas lidas do cliente oficial) só tem adaptador para `opencode-go` (`quota/poll/documented-adapters.ts:51-66`). Sugestão: adaptador `opencode` com credencial OAuth, `x-org-id` e `CONSOLE_HEADERS`; uma janela por regra (`spent/limit`, `resetsAt`); 403 = indisponível. Saldo (`/api/billing/*`) fica fora: só plugin de terceiros. | backend-dev, frontend-dev | [#719](https://github.com/patrickbrandao/thinker/issues/719) | aberta |
+| G7 | oportunidade | Cooldown de `BudgetLimitError` ignora `metadata.resetsAt` (ou `ErrorInfo.metadata.resetsAt` no envelope Google): sem `Retry-After`, a rota volta a cada 1 h até o dia 1 e cada volta é uma recusa. | backend-dev | — | resolvida em v0.48.5 (`e6e5667a`, #668: `opencodeRule` esfria até `metadata.resetsAt`) |
+| G8 | oportunidade | Versão espelhada `2.4.3` contra `2.5.0` atual. Sem mudança de cabeçalhos ou fluxo entre as duas no que o Thinker usa; atualizar junto com G5. | providers | — | aberta |
 
 ## Histórico
 
 - 2026-11-03: esqueleto criado, sem pesquisa.
 - 2026-11-03: primeira revisão completa contra OpenCode v2.2.5 (`9bbb8ce`) e docs do Zen. Login e refresh conferem. G1 aberta; G2 a G4 como oportunidade.
 - 2026-12-07: revisão completa contra v2.4.5 (`891bb1b`) e docs do Console no repo; foco em cotas e saldo. G1, G2 e G4 resolvidas (#454); G3 parcial. Novas: G5 (cadência da config, [#635](https://github.com/patrickbrandao/thinker/issues/635)), G6 e G7 (orçamentos e reset), G8 (versão). Registrado que o backend do Console/Zen saiu do repo público em out/2026. Nova subseção "Cotas, créditos e saldo" e `### Formato na rede` (diferenças da inferência + superfícies do Console). Mapa de fontes em [fontes/opencode.md](../fontes/opencode.md).
+- 2026-12-09: revisão contra v2.5.0 (`e6b216f`; v2.4.6 no meio). Login, refresh, Console e leitura de orçamentos sem mudança no cliente. G7 resolvida (v0.48.5, #668). G6 atualizada para o `QuotaPollerService` (ADR 0017) e aberta como [#719](https://github.com/patrickbrandao/thinker/issues/719). G8 passa a 2.5.0. Registrado o 413 de 64 MiB com `context_length_exceeded` (dono `api-opencode`).

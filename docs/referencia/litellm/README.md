@@ -6,11 +6,11 @@ Documentos do agente `litellm-expert` sobre o [LiteLLM Proxy](https://github.com
 
 | Campo | Valor |
 |---|---|
-| SHA do LiteLLM revisado | `aa7917a3d2634c420faed46d4b2aaf87054b8728` (branch `main`) |
-| Data do commit | 2026-11-05T05:25:08-08:00 |
-| Data desta execução | 2026-11-05 |
+| SHA do LiteLLM revisado | `5ef2d361f991a1786ed1dcc02923b03b36f9923a` (branch `main`); revisão anterior `aa7917a3` |
+| Data do commit | 2026-12-09T19:49:07+09:00 |
+| Data desta execução | 2026-12-09 |
 | Clone | `~/.cache/thinker/litellm` (raso, `--depth 1`) |
-| Thinker comparado | `main` em `8d96846` |
+| Thinker comparado | `main` em `ee8669e6` (ranking base: `8d96846`) |
 
 Observações:
 
@@ -24,7 +24,7 @@ A tabela acima vale para `recursos.md`. Cada documento por tema traz no topo o p
 
 | Arquivo | Conteúdo | SHA do LiteLLM | Revisado em |
 |---|---|---|---|
-| [`recursos.md`](recursos.md) | Ranking dos recursos do LiteLLM Proxy que o Thinker não tem, ordenados por valor/esforço, com encaixe nos ADRs e onde ficariam no código do Thinker. | `aa7917a3` | 2026-11-05 |
+| [`recursos.md`](recursos.md) | Ranking dos recursos do LiteLLM Proxy que o Thinker não tem, ordenados por valor/esforço, com encaixe nos ADRs e onde ficariam no código do Thinker. | `5ef2d361` (itens N1-N8 novos; 1-36 em `aa7917a3`) | 2026-12-09 |
 | [`armazenamento-requisicoes.md`](armazenamento-requisicoes.md) | Como o LiteLLM Proxy armazena as requisições: onde (Postgres, Redis, callbacks), retenção e limpeza, campos gravados (spend logs, tabelas diárias, auditoria), privacidade e redação, caminho de escrita em lote com livro-razão, divergências entre código e docs, e comparação com as gravações do Thinker. | `c030ffb6` | 2026-11-18 |
 
 Novos documentos por tema (por exemplo `roteamento-fallbacks.md`, `cache.md`, `guardrails.md`) entram aqui conforme as perguntas aparecerem.

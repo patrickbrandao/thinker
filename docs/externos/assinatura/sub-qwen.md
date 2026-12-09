@@ -4,8 +4,8 @@ categoria: assinatura
 entidade: Qwen Token Plan
 agente: sub-qwen
 thinker_ids: [qwen]
-revisado_em: 2026-12-07
-versao_observada: qwen-code v0.29.6 (ada0d5da8ef2, 2026-12-07); docs Model Studio Token Plan atualizadas em 2026-12-04/08; docs QwenCloud lidas em 2026-12-07
+revisado_em: 2026-12-09
+versao_observada: qwen-code v0.29.7 (2026-12-08); docs Model Studio Token Plan atualizadas em 2026-12-04/08/09; docs QwenCloud lidas em 2026-12-09
 ---
 
 # Qwen Token Plan (assinatura)
@@ -28,15 +28,15 @@ Especificação mantida pelo agente `sub-qwen` conforme [`.claude/external-resea
 |---|---|---|
 | Token Plan keys (console QwenCloud, exige login) | <https://home.qwencloud.com/api-keys> | não legível sem login |
 | Token Plan Model Studio: Personal overview | <https://www.alibabacloud.com/help/en/model-studio/token-plan-personal-overview> | atualizado 2026-12-08 |
-| Token Plan Model Studio: Team overview | <https://www.alibabacloud.com/help/en/model-studio/token-plan-team-overview> | atualizado 2026-12-08 |
-| Token Plan Model Studio: FAQ / Personal FAQ | <https://www.alibabacloud.com/help/en/model-studio/token-plan-faq>, <https://www.alibabacloud.com/help/en/model-studio/token-plan-personal-faq> | atualizados 2026-12-04 |
+| Token Plan Model Studio: Team overview | <https://www.alibabacloud.com/help/en/model-studio/token-plan-team-overview> | atualizado 2026-12-09 |
+| Token Plan Model Studio: FAQ / Personal FAQ | <https://www.alibabacloud.com/help/en/model-studio/token-plan-faq>, <https://www.alibabacloud.com/help/en/model-studio/token-plan-personal-faq> | FAQ atualizada 2026-12-09; Personal FAQ 2026-12-04 |
 | Token Plan Model Studio: Usage and quota | <https://www.alibabacloud.com/help/en/model-studio/token-plan-usage-quota> | atualizado 2026-12-04 |
 | Token Plan Model Studio: Integration overview (imagem, vídeo, áudio, decisão) | <https://www.alibabacloud.com/help/en/model-studio/token-plan-integration-overview> | atualizado 2026-12-07 |
 | Model Studio: Base URL overview | <https://www.alibabacloud.com/help/en/model-studio/base-url> | atualizado 2026-10-11 |
 | OpenAPI `GetSubscriptionSeatDetails` (Team) | <https://help.aliyun.com/zh/model-studio/get-subscription-seat-details> | lido 2026-12-07 (sem data) |
-| Token Plan QwenCloud: visão geral e FAQ | <https://docs.qwencloud.com/token-plan/overview>, <https://docs.qwencloud.com/token-plan/faq> | lido 2026-12-07 (sem data) |
-| Qwen Code repository | <https://github.com/QwenLM/qwen-code> | v0.29.6 (`ada0d5da8ef2`, 2026-12-07) |
-| Mapa do código-fonte do Qwen Code | [fontes/qwen-code.md](../fontes/qwen-code.md) | v0.29.6 |
+| Token Plan QwenCloud: visão geral e FAQ | <https://docs.qwencloud.com/token-plan/overview>, <https://docs.qwencloud.com/token-plan/faq> | lido 2026-12-09 (sem data) |
+| Qwen Code repository | <https://github.com/QwenLM/qwen-code> | v0.29.7 (2026-12-08); presets, cabeçalhos e erros idênticos aos da v0.29.6; `model-catalog.ts` em main `7eeb28f931b0` (2026-12-09) |
+| Mapa do código-fonte do Qwen Code | [fontes/qwen-code.md](../fontes/qwen-code.md) | v0.29.6 (linhas ainda válidas na v0.29.7) |
 | CodexBar (terceiro, lê cotas via console) | <https://github.com/steipete/CodexBar> `docs/alibaba-token-plan.md`, `docs/qwen-cloud.md` | main em 2026-12-07 (release v0.85.0) |
 
 ## Contrato
@@ -61,14 +61,14 @@ Semântica (Usage and quota, 2026-12-04): um pool de Credits por ciclo para todo
 
 ### Modelos
 
-Model Studio (Team overview, 2026-12-08; Personal overview lista um subconjunto):
+Model Studio (Team overview, 2026-12-09; Personal overview 2026-12-08 lista um subconjunto):
 
-- Texto/raciocínio: `auto`, `qwen4-max`, `qwen3.8-max`, `qwen3.8-flash`, `qwen3.7-max`, `qwen3.7-plus`, `qwen3.6-plus`, `qwen3.6-flash`, `deepseek-v4.1-flash`, `deepseek-v4.1-flash-1017`, `deepseek-v4-pro`, `deepseek-v4-pro-0813`, `deepseek-v4-flash-0731`, `kimi-k2.7-code`, `kimi-k2.6`, `kimi-k2.5`, `glm-5.4`, `glm-5.3`, `glm-5.2`, `glm-5.1`, `glm-5`, `MiniMax-M2.5`.
-- A lista Personal não traz `qwen3.6-plus`, `kimi-*`, `glm-5.1`, `glm-5`, `MiniMax-M2.5` nem `qwen-image-2.0*`; chamá-los com chave Personal deve dar 403 `AccessDenied.Unpurchased` (só Team) `(não confirmado)`.
+- Texto/raciocínio: `auto`, `qwen4-max`, `qwen3.8-max`, `qwen3.8-flash`, `qwen3.7-max`, `qwen3.7-plus`, `qwen3.6-plus`, `qwen3.6-flash`, `deepseek-v4.1-flash`, `deepseek-v4.1-flash-1017`, `deepseek-v4-pro`, `deepseek-v4-pro-0813`, `deepseek-v4-flash-0731`, `kimi-k3.1-pro` (novo, só Team, 2026-12-09), `kimi-k2.7-code`, `kimi-k2.6`, `kimi-k2.5`, `glm-5.4`, `glm-5.3`, `glm-5.2`, `glm-5.1`, `glm-5`, `MiniMax-M2.5`.
+- A lista Personal não traz `qwen3.6-plus`, `kimi-*` (inclusive `kimi-k3.1-pro`), `glm-5.1`, `glm-5`, `MiniMax-M2.5` nem `qwen-image-2.0*`; chamá-los com chave Personal deve dar 403 `AccessDenied.Unpurchased` (só Team) `(não confirmado)`.
 - `qwen4-max-preview` aposentado; chamadas são roteadas para `qwen4-max`.
 - Não chat (endpoints próprios, ver Endpoints): `qwen-image-2.0`, `qwen-image-2.0-pro`, `qwen-image-3.0-pro`, `wan2.7-image`, `wan2.7-image-pro`, `wan3.0-video`, `happyhorse-1.1-{i2v,t2v,r2v}`, `happywan` (vídeo, novo), `qwen-audio-3.0-{tts-plus,realtime-plus,asr-flash}`, `decision-model` (novo, `/systemone`).
 - Ids sensíveis a maiúsculas (`MiniMax-M2.5`).
-- Contexto (preset `alibaba-token-plan.ts` do Qwen Code v0.29.6): 1.000.000 para `qwen4-max`, Qwen 3.6/3.7/3.8, DeepSeek V4.x, `glm-5.3`, `glm-5.2`; 262.144 para `kimi-*`; 202.752 para `glm-5.1`, `glm-5`; 196.608 para `MiniMax-M2.5`. `glm-5.4` ainda não está no preset (contexto não confirmado).
+- Contexto (preset `alibaba-token-plan.ts` do Qwen Code v0.29.6): 1.000.000 para `qwen4-max`, Qwen 3.6/3.7/3.8, DeepSeek V4.x, `glm-5.3`, `glm-5.2`; 262.144 para `kimi-*`; 202.752 para `glm-5.1`, `glm-5`; 196.608 para `MiniMax-M2.5`. `glm-5.4` e `kimi-k3.1-pro` ainda não estão no preset; o catálogo geral do Qwen Code (main 2026-12-09, `model-catalog.ts`, `CATALOG_CONTEXT_GENERATION_CORRECTIONS`) fixa 1.000.000 para toda a geração Kimi K3, e a v0.29.7 trata o raciocínio do K3 como obrigatório (PR QwenLM/qwen-code#18139) `(não confirmado para o Token Plan)`.
 - Raciocínio (preset e FAQ QwenCloud): `qwen4-max` usa `reasoning_effort` (`low`, `high`, `xhigh`) e não aceita `reasoning_effort` junto com `thinking_budget`; `qwen3.8-*` usam `reasoning_effort` (`low` a `max`); DeepSeek V4 usam esforço com `enable_thinking`; os demais `enable_thinking`; `kimi-k2.7-code`, `glm-5.3`, `MiniMax-M2.5` têm thinking obrigatório; `thinking_budget` vai de 1 a 262.144. `auto` não aceita `tool_choice` nem orçamento de thinking.
 - Visão (preset): `qwen4-max`, `qwen3.8-*`, `qwen3.7-plus`, `qwen3.6-plus`, `deepseek-v4.1-flash*`, `kimi-k2.7-code`, `kimi-k2.5`.
 - QwenCloud: a doc não lista ids; o Qwen Code descobre por `GET <base>/models` e usa o catálogo pay-as-you-go menos `kimi-k3`.
@@ -112,9 +112,10 @@ Model Studio (Team overview, 2026-12-08; Personal overview lista um subconjunto)
 |---|---|---|
 | 401 `No API-key provided.` | sem chave (corpo varia por superfície, ver Formato na rede) | FAQ; sonda 2026-12-07 |
 | 401 `InvalidApiKey: Invalid API-key provided.` | chave pay-as-you-go, assinatura expirada, chave incompleta | FAQ QwenCloud |
-| 401 `Incorrect API key provided` | base URL geral em vez da Token Plan | FAQ QwenCloud |
+| 401 `Incorrect API key provided` | base URL geral (`dashscope-intl.aliyuncs.com`) em vez da Token Plan | FAQs Model Studio e QwenCloud |
 | 403 `AccessDenied.Unpurchased: Access to model denied.` | modelo só Team | FAQ QwenCloud |
-| 404 `model_not_found: Model not exist.` | id errado ou fora do plano | FAQ QwenCloud |
+| 404 `model_not_found: Model not exist.` ou `model 'xxx' not found or not supported` | id errado ou fora do plano | FAQ Model Studio (2026-12-09), FAQ QwenCloud |
+| 401 `invalid access token or token expired` | base URL do Coding Plan ou de outro modo de cobrança | FAQ Model Studio (2026-12-09) |
 | 400 `Range of input length should be [1, N]` | contexto excedido | FAQ |
 | 400 `invalid_parameter_error: Unexpected item type in content.` | conteúdo não texto para modelo de texto | FAQ QwenCloud |
 | 429 `insufficient_quota: Your token-plan quota has been exhausted.` | cota do ciclo e pacotes esgotados; volta no próximo ciclo | FAQs Model Studio e QwenCloud |
@@ -149,7 +150,7 @@ Nenhum endpoint de saldo aceita a chave `sk-sp-` que o Thinker guarda. O Qwen Co
 - Monitoramento real exigiria uma credencial nova: AccessKey RAM só-leitura (Team, `GetSubscriptionSeatDetails`) ou cookie de console (Personal, endpoint interno e instável). AK/SK é aceitável para Team; cookie de console não é recomendado (sessão expira, endpoint não documentado, ToS).
 - Risco de ToS: consultar saldo não conta como uso; o risco é o mesmo do tráfego de gateway.
 
-**O que o Thinker já faz.** `insufficient_quota` casa `QUOTA_EXHAUSTED_RE` (`packages/backend/src/routing/proxy/quota-reset.ts:23-24`) e vira cooldown de 1 h por padrão (ou `Retry-After` até 24 h) (`packages/backend/src/routing/proxy/proxy-fallback.service.ts:207-213`, `:1093-1100`); "rate limit exceeded" e `Throttling.AllocationQuota` ficam no cooldown padrão de 15 s (`proxy-fallback.service.ts:205`, `:1121-1122`). Não há painel de saldo do Token Plan nem leitura de cabeçalhos de cota para `qwen-subscription`.
+**O que o Thinker já faz.** Desde a v0.48.5 (`e6e5667a`) a classificação é por provedor: `qwenRule` no ramo de assinatura transforma `insufficient_quota` ou o texto "token-plan quota has been exhausted" em `qwen_token_plan_exhausted` com escopo `connection` (`packages/backend/src/routing/proxy/quota-reset.ts:626-632`), sem horário de reset, logo cooldown padrão de 1 h (`packages/backend/src/routing/proxy/proxy-fallback.service.ts:213`, `:1180`). Outros 429 do Token Plan ("Requests rate limit exceeded", `Throttling.AllocationQuota`) devolvem `null` e caem no cooldown padrão de 15 s (`proxy-fallback.service.ts:207`, `:1203`); o ramo pay-as-you-go já usa 60 s (`quota-reset.ts:639-640`). O sondador de cota (`packages/backend/src/quota/poll/documented-adapters.ts`, `8f032632`) não tem adaptador Qwen, o que é coerente com a falta de endpoint para `sk-sp-`.
 
 ### Formato na rede
 
@@ -192,7 +193,7 @@ Sondas sem credencial em 2026-12-07 contra `token-plan.ap-southeast-1.maas.aliyu
 
 ## Como o Thinker implementa hoje
 
-Conferido em `main` (`b357e722`) em 2026-12-07.
+Conferido em `main` (`ee8669e6`) em 2026-12-09.
 
 - Registro: provedor `qwen` com modo assinatura "Qwen Token Plan", `subscriptionAuthMode: 'token'`, `subscriptionTokenPrefix: 'sk-sp-'`, `maxContextWindow: 1000000` e `modelContextWindows` por id exato (`kimi-k2.5/2.6/2.7-code` 262.144, `glm-5.1`/`glm-5` 202.752, `glm-5.2`/`glm-5.3` 1.000.000, `MiniMax-M2.5` 196.608) (`packages/shared/src/subscription/configs.ts:159-182`). Sem `knownModels`.
 - Validação de chave no dashboard: prefixo `sk-sp-` e tamanho mínimo 30 (`packages/frontend/src/services/provider-utils.ts:43`, `:53`). Aviso de termos no cadastro (`packages/frontend/src/services/providers.ts:159-161`, texto em `packages/frontend/src/i18n/locales/en/providerSetup.ts:386`).
@@ -200,7 +201,7 @@ Conferido em `main` (`b357e722`) em 2026-12-07.
 - Protocolo: `qwen-subscription` usa Chat Completions `/v1/chat/completions` com `stream_options` (`provider-endpoints.ts:581-587`); `qwen-subscription-responses` usa `/v1/responses` formato `chatgpt` (`provider-endpoints.ts:588-593`), escolhido quando `apiMode === 'responses'` ou o modelo é exatamente `qwen3.7-max` (`packages/backend/src/routing/proxy/provider-client.ts:182`, `:747-751`). `/apps/anthropic` não é usado.
 - Cache: `injectOpenAiMessageCacheControl` para `qwen` e `qwen-subscription` (`provider-client.ts:1111-1113`).
 - Cabeçalhos: só `Authorization` e `Content-Type` (`provider-endpoints.ts:128-131`); sem `User-Agent` próprio nem `X-DashScope-*`.
-- Descoberta: `GET https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1/models` com Bearer (`packages/backend/src/model-discovery/provider-model-fetcher.service.ts:90`, `:1621-1625`; override em `:1813-1816`); parser aceita todo `id`, contexto padrão 991000 e preço 0 (`:91`, `:412-420`). Filtro de não-chat `/(?:^qwen-image-|^wan.*(?:image|video)|^happyhorse-|^qwen-audio-)/i` (`:530`): não cobre `happywan` nem `decision-model`.
+- Descoberta: `GET https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1/models` com Bearer (`packages/backend/src/model-discovery/provider-model-fetcher.service.ts:90`, `:1621-1625`; override em `:1813-1816`); parser aceita todo `id`, contexto padrão 991000 e preço 0 (`:91`, `:412-420`). Filtro de não-chat `/(?:^qwen-image-|^wan.*(?:image|video)|^happyhorse-|^qwen-audio-)/i` (`:531`): não cobre `happywan` nem `decision-model`.
 - Cota: ver "O que o Thinker já faz" em "Cotas, créditos e saldo".
 
 Pontos no código:
@@ -216,7 +217,7 @@ Pontos no código:
 - `packages/backend/src/routing/proxy/quota-reset.ts`
 - `packages/backend/src/model-discovery/provider-model-fetcher.service.ts`
 - `packages/backend/src/routing/qwen-region.ts` (só pay-as-you-go)
-- Cota e cooldown (2026-12-07, `packages/backend/src/routing/proxy/quota-reset.ts`): `insufficient_quota` no Token Plan continua cota esgotada (1 h), agora com escopo de conexão.
+- `packages/backend/src/quota/poll/documented-adapters.ts` (sem adaptador Qwen)
 
 
 ## Lacunas
@@ -225,15 +226,16 @@ Pontos no código:
 |---|---|---|---|---|---|
 | G1 | quebra | Só o Token Plan do Model Studio Singapura é alcançável; QwenCloud, Pequim e 千问AI não. | providers | #357 | fechada: documentado que só o Model Studio Singapura funciona (decisão do mantenedor) |
 | G2 | degradação | Contexto fixo em 991000 para todo modelo descoberto. | providers | #358 | resolvida (janela de contexto por modelo) |
-| G3 | degradação | Filtro de não-chat do `qwen-subscription` não cobre os ids novos `happywan` (vídeo) e `decision-model` (`/systemone`), listados nas overviews de 2026-12-08; se `/models` os listar (não confirmado), aparecem como chat. Sugestão: acrescentar `^happywan` e `^decision-model` em `provider-model-fetcher.service.ts:530`. | providers | #359 | reaberta em 2026-12-07 (antes resolvida para vídeo/happyhorse/áudio) |
+| G3 | degradação | Filtro de não-chat do `qwen-subscription` não cobre os ids novos `happywan` (vídeo) e `decision-model` (`/systemone`), listados nas overviews de 2026-12-08; se `/models` os listar (não confirmado), aparecem como chat. Sugestão: acrescentar `^happywan` e `^decision-model` em `provider-model-fetcher.service.ts:531`. Ainda aberta em `ee8669e6`. | providers | #359 | reaberta em 2026-12-07 (antes resolvida para vídeo/happyhorse/áudio) |
 | G4 | degradação | Termos proíbem automação; sem aviso no cadastro. | frontend-dev | #360 | resolvida (aviso de termos no modal de conexão e na doc) |
 | G5 | oportunidade | Responses só para `qwen3.7-max` (regex), e `/apps/anthropic` (agora documentado no Model Studio Singapura, Base URL overview 2026-10-11) não é usado; usá-lo evitaria conversão Messages→Chat para Claude Code. Verificar com conta quais modelos aceitam Responses (`qwen4-max`, `qwen3.8-*`). | providers | — | aberta |
-| G6 | oportunidade | `Throttling.AllocationQuota` e "rate limit exceeded" ficam no cooldown de 15 s; a doc manda esperar cerca de 1 min e o Qwen Code trata `AllocationQuota` como permanente. Cota esgotada (`insufficient_quota`) vira cooldown de 1 h sem horário de reset (fim do ciclo mensal não vem no corpo). | backend-dev | — | aberta |
+| G6 | oportunidade | `Throttling.AllocationQuota` e "Requests rate limit exceeded" no Token Plan ficam no cooldown de 15 s (`qwenRule` devolve `null` no ramo `c.sub`, `quota-reset.ts:626-632`); a doc manda esperar cerca de 1 min e o Qwen Code trata `AllocationQuota` como permanente. Sugestão: `brief(..., 60_000)` para 429 de rate limit no ramo de assinatura, como já faz o ramo pay-as-you-go. Cota esgotada continua 1 h sem reset (fim do ciclo não vem no corpo). | backend-dev | #735 | aberta |
 | G7 | oportunidade | Sem `User-Agent` próprio e sem `X-DashScope-CacheControl: enable` (que o Qwen Code manda para `*.maas.aliyuncs.com`); `X-DashScope-Source-Config` não se aplica ao host aliyuncs. `qwen4-max` aceita `cache_control.ttl:"1h"`. Nada indica que sejam exigidos; verificar com captura se o cache explícito funciona sem o cabeçalho. Modelo `auto` não usado. | providers | — | aberta |
 | G8 | oportunidade | "Qwen Account with Subscription" (Plus/Pro do chat.qwen.ai; OAuth device code em `https://auth.qwen.ai/api/oauth/*`, `client_id` `qwen-code-cli`, escopo `model:invoke profile:read`; inferência em `https://api.qwen.ai/compatible-mode/v1/chat/completions`; catálogo `/models` e `/models/scenes`; cota semanal de créditos com 402 `insufficient_quota` + `quota.member_type`/`quota.reset_at`) não é suportada. Exige decisão de produto e checagem de termos. | providers | — | aberta |
-| G9 | oportunidade | Monitorar saldo do Token Plan: impossível com a chave `sk-sp-`; Team do Model Studio expõe `GetSubscriptionSeatDetails` (`CycleSurplusValue`, `CycleEndTime`) com AccessKey RAM só-leitura. Exigiria campo de credencial extra opcional e assinatura ACS3. | backend-dev | — | aberta |
+| G9 | oportunidade | Monitorar saldo do Token Plan: impossível com a chave `sk-sp-`; Team do Model Studio expõe `GetSubscriptionSeatDetails` (`CycleSurplusValue`, `CycleEndTime`) com AccessKey RAM só-leitura. Exigiria campo de credencial extra opcional e assinatura ACS3; o sondador de cota novo (`packages/backend/src/quota/poll/`) seria o lugar do adaptador. | backend-dev | — | aberta |
 
 ## Histórico
 
 - 2026-11-03: primeira revisão completa. Descoberto que "Qwen Token Plan" são dois produtos (QwenCloud e Model Studio); Thinker cobre só o Model Studio Singapura. Lacunas G1 a G7 abertas.
 - 2026-12-07: revisão contra qwen-code v0.29.6 e docs de 2026-12-04/08. Cota semanal removida (2026-09-22), novos preços/cotas Personal (2026-11-09), modelos `qwen4-max`, `glm-5.4`, `happywan`, `decision-model`; `qwen4-max-preview` aposentado; Anthropic documentado no Model Studio; prefixo `sk-sp-` documentado no Model Studio. Nova seção "Cotas, créditos e saldo" e "Formato na rede" (doc+sonda). Mapa de fontes `qwen-code` criado. G3 reaberta (#359); G8 (Qwen Account with Subscription) e G9 (saldo via OpenAPI Team) abertas.
+- 2026-12-09: revisão curta (qwen-code v0.29.7, sem mudança em presets, cabeçalhos ou erros; FAQ e Team overview de 2026-12-09). Novo modelo `kimi-k3.1-pro` (só Team); dois textos de erro novos na FAQ. Thinker passou a classificar cota por provedor (v0.48.5): `insufficient_quota` do Token Plan com escopo de conexão; rate limit continua 15 s. Issue #735 aberta para G6.

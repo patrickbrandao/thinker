@@ -4,8 +4,8 @@ categoria: api
 entidade: Z.ai
 agente: api-zai
 thinker_ids: [zai]
-revisado_em: 2026-12-07
-versao_observada: docs.z.ai 2026-12-07 (GLM-5.4 como modelo padrão)
+revisado_em: 2026-12-09
+versao_observada: docs.z.ai 2026-12-09 (GLM-5.4 como modelo padrão; sem mudanças desde 2026-12-07)
 ---
 
 # Z.ai (acesso por API)
@@ -18,32 +18,32 @@ Especificação mantida pelo agente `api-zai` conforme [`.claude/external-resear
 - Novo desde a última revisão: `glm-5.4` (Loop Transformer, contexto 1M, saída 128K, entrada texto/imagem/vídeo/arquivo) virou o modelo padrão da API, com o mesmo preço do `glm-5.3`. Raciocínio forçado, effort só `low|high|max`, e `clear_thinking` passa a ser `false` por padrão (raciocínio preservado).
 - Lacuna nova G6 (#624): a política de parâmetros do Thinker trata só `glm-5.3`; `glm-5.4` recebe `reasoning_effort: none` quando o cliente desliga o raciocínio.
 - Cotas: a API Standard é pré-paga; não há endpoint documentado de saldo nem cabeçalhos de rate limit documentados. O único sinal confiável é o corpo do 429 (`1113` saldo, `1302` taxa, `1305` sobrecarga), que o Thinker já lê.
-- Sem chamada real: docs, OpenAPI e sondas sem chave (2026-12-07).
+- Sem chamada real: docs, OpenAPI e sondas sem chave (2026-12-07). Revisão de 2026-12-09: nenhuma mudança na fonte (mesmo `openapi.json`, mesmo enum, mesmos preços e códigos de erro).
 
 ## Fontes da verdade
 
 | Fonte | Link | Última versão vista |
 |---|---|---|
-| Índice da documentação | <https://docs.z.ai/llms.txt> | lida em 2026-12-07 |
-| OpenAPI oficial | <https://docs.z.ai/openapi.json> | lida em 2026-12-07 (14 caminhos, nenhum de saldo/uso) |
-| Docs (quick start) | <https://docs.z.ai/guides/overview/quick-start> | lida em 2026-12-07 |
-| HTTP API | <https://docs.z.ai/guides/develop/http/introduction> | lida em 2026-12-07 |
-| Preços | <https://docs.z.ai/guides/overview/pricing> | lida em 2026-12-07 |
-| API Chat Completion | <https://docs.z.ai/api-reference/llm/chat-completion> | lida em 2026-12-07 |
-| Códigos de erro | <https://docs.z.ai/api-reference/api-code> | lida em 2026-12-07 |
-| Rate limits | <https://docs.z.ai/api-reference/rate-limit> | 2026-12-07: redireciona (307) para o console logado `https://z.ai/manage-apikey/rate-limits`; sem números públicos |
-| FAQ geral (saldo, rate limit, recarga) | <https://docs.z.ai/help/faq> | lida em 2026-12-07 |
-| GLM-5.4 | <https://docs.z.ai/guides/llm/glm-5.4> | lida em 2026-12-07 |
-| GLM-5.3 | <https://docs.z.ai/guides/llm/glm-5.3> | lida em 2026-12-07 |
-| GLM-5.3-Flash/FlashX | <https://docs.z.ai/guides/vlm/glm-5.3-flash> | lida em 2026-12-07 |
-| Migração (agora para GLM-5.4) | <https://docs.z.ai/guides/overview/migrate-to-glm-new> | lida em 2026-12-07 |
-| Thinking | <https://docs.z.ai/guides/capabilities/thinking-mode> | lida em 2026-12-07 |
-| Streaming | <https://docs.z.ai/guides/capabilities/streaming> | lida em 2026-12-07 |
-| Tool streaming | <https://docs.z.ai/guides/capabilities/stream-tool> | lida em 2026-12-07 |
-| Cache de contexto | <https://docs.z.ai/guides/capabilities/cache> | lida em 2026-12-07 |
-| Parâmetros (max_tokens, concorrência) | <https://docs.z.ai/guides/overview/concept-param> | lida em 2026-12-07 |
-| Gestão de chaves (Standard vs Coding Plan) | <https://docs.z.ai/devpack/notice/api-key-management> | lida em 2026-12-07 (publicada 2026-10-16) |
-| Release notes de modelos | <https://docs.z.ai/release-notes/new-released> | lida em 2026-12-07 (última entrada listada: GLM-5.3-Flash, 2026-08-26; GLM-5.4 ainda não listado) |
+| Índice da documentação | <https://docs.z.ai/llms.txt> | lida em 2026-12-09 |
+| OpenAPI oficial | <https://docs.z.ai/openapi.json> | lida em 2026-12-09 (14 caminhos, nenhum de saldo/uso) |
+| Docs (quick start) | <https://docs.z.ai/guides/overview/quick-start> | lida em 2026-12-09 |
+| HTTP API | <https://docs.z.ai/guides/develop/http/introduction> | lida em 2026-12-09 |
+| Preços | <https://docs.z.ai/guides/overview/pricing> | lida em 2026-12-09 |
+| API Chat Completion | <https://docs.z.ai/api-reference/llm/chat-completion> | lida em 2026-12-09 |
+| Códigos de erro | <https://docs.z.ai/api-reference/api-code> | lida em 2026-12-09 |
+| Rate limits | <https://docs.z.ai/api-reference/rate-limit> | 2026-12-09: redireciona (307) para o console logado `https://z.ai/manage-apikey/rate-limits`; sem números públicos |
+| FAQ geral (saldo, rate limit, recarga) | <https://docs.z.ai/help/faq> | lida em 2026-12-09 |
+| GLM-5.4 | <https://docs.z.ai/guides/llm/glm-5.4> | lida em 2026-12-09 |
+| GLM-5.3 | <https://docs.z.ai/guides/llm/glm-5.3> | lida em 2026-12-09 |
+| GLM-5.3-Flash/FlashX | <https://docs.z.ai/guides/vlm/glm-5.3-flash> | lida em 2026-12-09 |
+| Migração (agora para GLM-5.4) | <https://docs.z.ai/guides/overview/migrate-to-glm-new> | lida em 2026-12-09 |
+| Thinking | <https://docs.z.ai/guides/capabilities/thinking-mode> | lida em 2026-12-09 |
+| Streaming | <https://docs.z.ai/guides/capabilities/streaming> | lida em 2026-12-09 |
+| Tool streaming | <https://docs.z.ai/guides/capabilities/stream-tool> | lida em 2026-12-09 |
+| Cache de contexto | <https://docs.z.ai/guides/capabilities/cache> | lida em 2026-12-09 |
+| Parâmetros (max_tokens, concorrência) | <https://docs.z.ai/guides/overview/concept-param> | lida em 2026-12-09 |
+| Gestão de chaves (Standard vs Coding Plan) | <https://docs.z.ai/devpack/notice/api-key-management> | lida em 2026-12-09 (publicada 2026-10-16) |
+| Release notes de modelos | <https://docs.z.ai/release-notes/new-released> | lida em 2026-12-09 (última entrada listada: GLM-5.3-Flash, 2026-08-26; GLM-5.4 ainda não listado) |
 | CodexBar (terceiro, leitor de cota/saldo) | <https://github.com/steipete/CodexBar> | `main` @ `fb5adb1` (release `v0.85.0`), `docs/zai.md`, `Sources/CodexBarCore/Resources/Plugins/zai.js` |
 
 Docs sem versão numerada; a data é a da leitura. Sem agente/CLI oficial próprio da API Standard (só SDKs `zai-sdk` Python/Java): sem mapa de fontes.
@@ -175,10 +175,12 @@ HTTP: 400 parâmetro/modelo, 401 autenticação, 403 sem permissão, 429 limite/
 - Riscos: endpoints `/api/biz/*` são do console web, sem contrato; a sonda global pode mudar; chamadas de saldo não custam inferência, mas não há termo que as autorize.
 
 **O que o Thinker já faz.**
-- `quota-reset.ts:33-45` (`ZAI_EXHAUSTED_CODES` inclui `1113`), `:48-49` (reset em UTC+8), `:99-105` (`zaiSignal` lê `error.code` e o horário da mensagem), `:117-134` (`parseQuotaSignal`).
-- `proxy-fallback.service.ts:1062-1101`: 429 ou sinal de cota vira cooldown; esgotado sem reset usa `QUOTA_COOLDOWN_DEFAULT_MS` (1 h, `:213`), teto 24 h (`:212`); `retry-after` tem prioridade.
+- `quota-reset.ts:673-685` (`ZAI_EXHAUSTED_CODES` inclui `1113` e os códigos de plano), `:687-691` (`zaiRule` lê `error.code` e o horário da mensagem em UTC+8, escopo `connection`), `:732` (regra do provedor `zai`). `1302`/`1305` caem no tratamento genérico de 429.
+- `proxy-fallback.service.ts:1173-1180`: 429 ou sinal de cota vira cooldown; esgotado sem reset usa `QUOTA_COOLDOWN_DEFAULT_MS` (1 h, `:213`); `retry-after` tem prioridade.
+- `quota/quota-header-reader.ts:342-369`: leitura passiva genérica de `x-ratelimit-*` em qualquer provedor (inclui `zai`), gravada no snapshot de cota da conexão (v0.49+).
+- `quota/poll/client-adapters.ts:815-860`: o poller de cota só cobre `zai` com `authType === 'subscription'` (Coding Plan, `sub-zai`); chave Standard não tem adaptador, coerente com a recomendação acima.
 - `playground-response-headers.ts:1-18`: o playground repassa `x-ratelimit-*`/`ratelimit-*` se vierem.
-- Nenhum painel de saldo ou cota por provedor para `zai`.
+- O painel de cota da conexão existe, mas para chave Standard só mostra algo se a Z.ai mandar `x-ratelimit-*` (não confirmado).
 
 ### Formato na rede
 
@@ -208,7 +210,7 @@ Protocolo base: OpenAI Chat Completions ([seção canônica](api-openai.md#forma
 - Coding Plan (`zai-subscription`): bases `https://api.z.ai/api/coding/paas/v4` e região `cn` em `open.bigmodel.cn` (`packages/backend/src/routing/zai-region.ts:1-4`, `provider-endpoints.ts:601-607`, `forward-endpoint-resolver.ts:116-121`, `:193-194`).
 - Descoberta de modelos: `GET https://api.z.ai/api/paas/v4/models`, Bearer, parse OpenAI (`packages/backend/src/model-discovery/provider-model-fetcher.service.ts:1626-1631`).
 - Preços: vêm da sincronização de catálogos (`models-dev-sync.service.ts:44`, `zai: 'zai'`) e de `model-capabilities.ts:41`; nenhum `glm` em `known-model-prices.ts`.
-- Raciocínio: `glm-*` é família de raciocínio (`reasoning-format.ts:61`); `thinking: disabled` de entrada Anthropic vira `reasoning_effort: none` (`provider-client.ts:360-379`). A política `glm-5.3-reasoning` remove `thinking: disabled` e mapeia effort para `low|high|max`, mas só para `^glm-5\.3` (`param-policy.ts:137-138`, `:403-419`); `glm-5.4` fica de fora (G6).
+- Raciocínio: `glm-*` é família de raciocínio (`reasoning-format.ts:61`); `thinking: disabled` de entrada Anthropic vira `reasoning_effort: none` (`provider-client.ts:360-379`). A política `glm-5.3-reasoning` remove `thinking: disabled` e mapeia effort para `low|high|max`, mas só para `^glm-5\.3` (`param-policy.ts:137-138`, `:403-405`); `glm-5.4` fica de fora (G6).
 - Histórico: blocos `thinking` Anthropic viram `reasoning_content` na mensagem do assistente (`anthropic-messages-adapter.ts:145`), o que atende o raciocínio preservado. `clear_thinking` e `tool_stream` não são enviados.
 - Erros de cota: ver "Cotas, créditos e saldo" acima (`quota-reset.ts`, `proxy-fallback.service.ts`).
 
@@ -227,6 +229,8 @@ Pontos no código:
 - `packages/backend/src/routing/proxy/quota-reset.ts`
 - `packages/backend/src/routing/proxy/proxy-fallback.service.ts`
 - `packages/backend/src/playground/playground-response-headers.ts`
+- `packages/backend/src/quota/quota-header-reader.ts`
+- `packages/backend/src/quota/poll/client-adapters.ts`
 
 Arquivos que citam `zai`:
 
@@ -251,10 +255,11 @@ Arquivos que citam `zai`:
 | G4 | oportunidade | Parâmetros específicos não expostos: `clear_thinking`, `tool_stream`, `do_sample`. O raciocínio preservado já funciona via `reasoning_content` no histórico; `tool_stream: true` daria argumentos de ferramenta incrementais no stream (sem ele chegam num só chunk). | providers | — | aberta |
 | G5 | oportunidade | Z.ai serve Anthropic Messages (`/api/anthropic`) e Responses (`/api/v1`) com cobrança padrão para chave Standard (api-key-management, 2026-10-16); o Thinker só usa Chat Completions. Ao implementar, ler o código de erro em `error.type` no endpoint Anthropic. | providers | — | aberta |
 | G6 | degradação | `glm-5.4` (modelo padrão desde esta revisão) tem raciocínio forçado e effort só `low|high|max`, mas a regra `glm-5.3-reasoning` só casa `^glm-5\.3` (`param-policy.ts:138`); `thinking: disabled` vira `reasoning_effort: none` (`provider-client.ts:360-379`). Ampliar a regex para `glm-5.4`+ . (não confirmado com chamada real) | providers | [#624](https://github.com/patrickbrandao/thinker/issues/624) | aberta |
-| G7 | oportunidade | Sem endpoint de saldo para a API Standard global; o Thinker poderia mostrar "gasto estimado por chave" com os preços locais e, se uma captura confirmar `x-ratelimit-*` nas respostas, ler esses cabeçalhos. Polling de `/api/biz/account/query-customer-account-report` só depois de verificação com conta real. | backend-dev | — | aberta |
+| G7 | oportunidade | Sem endpoint de saldo para a API Standard global; o Thinker poderia mostrar "gasto estimado por chave" com os preços locais e, se uma captura confirmar `x-ratelimit-*` nas respostas, ler esses cabeçalhos. Polling de `/api/biz/account/query-customer-account-report` só depois de verificação com conta real. Parte passiva feita na v0.49 (`quota-header-reader.ts` lê `x-ratelimit-*` de qualquer provedor); falta o gasto estimado e a captura que diga se os cabeçalhos vêm. | backend-dev | — | aberta |
 
 ## Histórico
 
 - 2026-11-03: esqueleto criado, sem pesquisa.
 - 2026-11-04: primeira revisão completa (docs.z.ai, sondagens sem chave). Contrato escrito; G1 e G2 abertas como issues #438 e #439; G3 ligada a #346.
 - 2026-12-07: revisão completa + rodada de cotas. Novo `glm-5.4` (padrão, mesmo preço do 5.3, `clear_thinking:false` por padrão); enum oficial de modelos; `stop` único; `response_format` restrito; chave Standard cobrada pela tarifa padrão em todos os endpoints. G1-G3 confirmadas resolvidas. Novas: G6 degradação (#624, glm-5.4 fora da política de raciocínio) e G7 oportunidade (saldo). Nova subseção "Cotas, créditos e saldo" (sem endpoint documentado; candidato CN via CodexBar; sonda global inconclusiva). `### Formato na rede` preenchido (doc+sonda).
+- 2026-12-09: revisão periódica. Fonte sem mudanças desde 2026-12-07 (llms.txt, openapi.json, preços, release notes, códigos de erro, GLM-5.4). Referências de código atualizadas após a refatoração de cota (v0.49-0.50: `zaiRule`, leitor genérico de `x-ratelimit-*`, poller só para o Coding Plan). G6 (#624) segue aberta; G7 parcialmente atendida.

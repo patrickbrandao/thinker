@@ -4,8 +4,8 @@ categoria: api
 entidade: Google Vertex AI
 agente: api-vertex
 thinker_ids: [vertex]
-revisado_em: 2026-12-07
-versao_observada: docs 2026-12-07
+revisado_em: 2026-12-09
+versao_observada: docs 2026-12-09
 ---
 
 # Google Vertex AI (acesso por API)
@@ -25,11 +25,12 @@ Especificação mantida pelo agente `api-vertex` conforme [`.claude/external-res
 
 | Fonte | Link | Última versão vista |
 |---|---|---|
-| Generative AI docs | <https://cloud.google.com/vertex-ai/generative-ai/docs/overview> (redireciona para docs.cloud.google.com) | 2026-12-07 |
+| Generative AI docs | <https://cloud.google.com/vertex-ai/generative-ai/docs/overview> (redireciona para docs.cloud.google.com) | 2026-12-09 |
+| Release notes (Agent Platform) | <https://docs.cloud.google.com/gemini-enterprise-agent-platform/release-notes> | entrada mais recente 2026-12-07 (lida 2026-12-09) |
 | Express mode | <https://docs.cloud.google.com/vertex-ai/generative-ai/docs/start/express-mode/overview> | atualizada 2026-12-07 |
 | API keys | <https://docs.cloud.google.com/vertex-ai/generative-ai/docs/start/api-keys> | atualizada 2026-12-07 |
-| Localizações | <https://docs.cloud.google.com/vertex-ai/generative-ai/docs/learn/locations> | atualizada 2026-12-07 |
-| Versões e aposentadoria | <https://docs.cloud.google.com/vertex-ai/generative-ai/docs/learn/model-versions> | atualizada 2026-12-07 |
+| Localizações | <https://docs.cloud.google.com/vertex-ai/generative-ai/docs/learn/locations> | lida 2026-12-09 (sem mudança) |
+| Versões e aposentadoria | <https://docs.cloud.google.com/vertex-ai/generative-ai/docs/learn/model-versions> | lida 2026-12-09 (último lançamento listado 2026-11-23) |
 | Gemini 4 Neon | <https://docs.cloud.google.com/vertex-ai/generative-ai/docs/models/gemini/4-neon> | atualizada 2026-12-07 |
 | Standard PayGo (tiers) | <https://docs.cloud.google.com/vertex-ai/generative-ai/docs/standard-paygo> | 2026-12-07 (sem data na página) |
 | Priority PayGo | <https://docs.cloud.google.com/vertex-ai/generative-ai/docs/priority-paygo> | 2026-12-07 |
@@ -43,7 +44,7 @@ Especificação mantida pelo agente `api-vertex` conforme [`.claude/external-res
 | Chaves de API do Google Cloud | <https://docs.cloud.google.com/docs/authentication/api-keys> | 2026-12-07 |
 | Claude on Vertex | <https://cloud.google.com/vertex-ai/generative-ai/docs/partner-models/claude> | 2026-11-04 (página genérica; pertence a `api-anthropic`) |
 | OpenAI-compatible API | <https://cloud.google.com/vertex-ai/generative-ai/docs/migrate/openai/overview> | 2026-11-04 |
-| Pricing | <https://cloud.google.com/vertex-ai/generative-ai/pricing> | 2026-12-07 (extraído do HTML bruto) |
+| Pricing | <https://cloud.google.com/vertex-ai/generative-ai/pricing> | 2026-12-09 (extraído do HTML bruto; sem mudança) |
 | CodexBar (terceiro, leitura de cota via Monitoring) | `steipete/CodexBar@fb5adb1` `Sources/CodexBarCore/Providers/VertexAI/VertexAIOAuth/VertexAIUsageFetcher.swift` | fb5adb1 (2026-12-07) |
 
 Mapa de código-fonte: sem agente próprio (o Vertex não tem CLI/cliente oficial de código aberto além dos SDKs genéricos `google-genai`).
@@ -59,6 +60,7 @@ Mapa de código-fonte: sem agente próprio (o Vertex não tem CLI/cliente oficia
 | Regional | `https://{loc}-aiplatform.googleapis.com/v1/projects/{p}/locations/{loc}/...` | ex.: `us-central1`, `europe-west4`, `me-central2` | locations, 2026-12-07 |
 | Multirregional | `https://aiplatform.{us\|eu}.rep.googleapis.com/v1/projects/{p}/locations/{us\|eu}/...` | `us` ou `eu` | locations, 2026-12-07 |
 
+- Formatos de host conferidos em 2026-12-09 (locations): só esses três; multirregiões documentadas são apenas `us` e `eu`. Regra para `vertex-deployment.ts`: `global` → `aiplatform.googleapis.com`; `us`/`eu` → `aiplatform.{loc}.rep.googleapis.com`; demais → `{loc}-aiplatform.googleapis.com`; o caminho sempre leva `/locations/{loc}`.
 - Regiões listadas: `us-west1/4`, `us-central1`, `us-east1/4/5`, `us-south1`, `northamerica-northeast1`, `southamerica-east1`, `europe-west1/2/3/4/6/8/9`, `europe-north1`, `europe-central2`, `europe-southwest1`, `asia-south1`, `asia-southeast1`, `asia-east1/2`, `asia-northeast1/3`, `australia-southeast1`, `me-west1`, `me-central1/2`. Disponibilidade varia por modelo (Gemini 4 Neon: só `global`, `us`, `eu`).
 - `global` tem a maior disponibilidade e menos 429; não garante residência de dados. Multirregional mantém o processamento dentro de EUA/UE. Flex PayGo só no `global`.
 - Autenticação: `x-goog-api-key: <chave>` (ou query `key`). Express: chave gerada no cadastro (conta `@gmail.com`), sem `DATA_READ` em audit log. Modo projeto com chave "standard" ligada a uma service account (authorization key): age como a service account; só aceita restrição por IP; o Google a recomenda só para testes e ADC/OAuth para produção (api-keys, 2026-12-07; authentication/api-keys).
@@ -72,7 +74,7 @@ Mapa de código-fonte: sem agente próprio (o Vertex não tem CLI/cliente oficia
 - Listagem: o Thinker usa models.dev (`google-vertex`) mais filtros; não há endpoint de listagem validado para chave de API (não confirmado).
 - Express (2026-12-07): cota dinâmica `gemini-3-pro-image`, `gemini-3.1-flash-image`, `gemini-3.1-pro-preview`, `gemini-3-flash-preview`; 10 RPM `gemini-2.5-pro`, `gemini-2.5-flash`, `gemini-2.5-flash-image`, `gemini-2.5-flash-lite`. A tabela ainda lista os 2.5 de texto, já aposentados em 2026-10-20; o exemplo da própria página usa `gemini-3.8-flash`, fora da tabela (contradição da doc). Live não é suportado.
 - GA 12+ meses (Model versions, 2026-12-07): `gemini-4-argon` (retirada 2027-10-13 ou depois), `gemini-3.8-live` (2027-09-25+), `gemini-3.8-flash` (2027-09-02+), `gemini-3.5-flash-lite` (2027-07-21+), `gemini-3.5-flash` (2027-05-19+), `gemini-3.1-flash-lite` (2027-05-07+), `gemini-3.1-flash-lite-image`, `gemini-3-pro-image`, `gemini-3.1-flash-image`, `gemini-omni-1.2-flash`; `gemini-2.5-flash-image` 2027-03-15; `gemini-live-2.5-flash-native-audio` 2026-12-13; `gemini-2.5-pro/flash/flash-lite` 2026-10-20 (já retirados).
-- Disponibilidade curta (sem data de retirada): `gemini-4-neon` (2026-11-18), `gemini-4-neon-cyber-permissive`, `gemini-4-hydrogen` (2026-11-12), `gemini-4-carbon` (2026-11-10), `gemini-4-carbon-cyber-permissive`, `gemini-4-argon-cyber-permissive`, `gemini-3.8-flash-cyber`, `gemini-nano-banana-2.1`. `gemini-3.7-flash` e `gemini-3.6-flash`: retirada **2027-01-28** (a de 3.6 era 2026-11-19).
+- Disponibilidade curta (sem data de retirada): `gemini-4-neon` (2026-11-18), `gemini-4-neon-cyber-permissive`, `gemini-4-hydrogen` (2026-11-12), `gemini-4-carbon` (2026-11-10), `gemini-4-carbon-cyber-permissive`, `gemini-4-argon-cyber-permissive`, `gemini-3.8-flash-cyber`, `gemini-nano-banana-2.1`. `gemini-3.7-flash` e `gemini-3.6-flash`: retirada **2027-01-28** (a de 3.6 era 2026-11-19); substituto indicado: `gemini-4-hydrogen` (Model versions, lida 2026-12-09).
 - Gemini 4 Neon: contexto 1.048.576 (entrada+saída compartilhados), saída até 1M (65.536 por segmento, "long decode" estende); thinking `LOW|MEDIUM|HIGH`(padrão)`|XHIGH`; `thinking_budget` ou `MINIMAL` → 400; temperatura/top_p/top_k fixos (ignorados); só cache implícito (mín. 4.096 tokens, cache durável ligado), cache explícito não suportado (página do modelo, 2026-12-07).
 
 ### Capacidades
@@ -95,8 +97,10 @@ Pricing lido em 2026-12-07 (USD por 1M tokens; colunas entrada / cache read / ca
 | `gemini-4-neon` (e Cyber) | 3,00 | 0,15 | 3,75 | 15,00 |
 | `gemini-4-hydrogen` | 1,50 | 0,075 | 1,875 | 7,50 |
 | `gemini-4-carbon` / `-argon` (desde 2026-12-01; antes promo 2,00/10,00) | 4,00 | 0,20 | n/a | 20,00 |
-| `gemini-3.8-flash`, `gemini-3.7-flash` | 0,75 até 2026-12-31, 1,50 depois | n/l | n/l | 3,75 até 2026-12-31, 7,50 depois |
+| `gemini-3.8-flash`, `gemini-3.7-flash`, `gemini-3.6-flash` | 0,75 até 2026-12-31, 1,50 a partir de 2027-01-01 | 0,075 → 0,15 | n/l | 3,75 → 7,50 |
 
+- A virada de 2027-01-01 dobra o preço dos Flash 3.6-3.8 (inclusive Priority: 1,35 → 2,70 entrada); o Thinker depende do models.dev refletir isso a tempo (pricing, lido 2026-12-09).
+- Interactions API (não usada pelo Thinker): desde 2026-12-07, Preview de instruções de sistema e ferramentas alteradas no meio da conversa (`system_input`, `added_tools`/`removed_tools`) para Gemini 4 (release notes).
 - Priority PayGo é mais caro (Neon: 5,40 entrada / 27,00 saída, ~1,8x); Batch/Deferred e Flex com 50% de desconto.
 - Gemini 4: saída acima de 32K tokens é cobrada mesmo se a requisição falhar por timeout (desde 2026-11-13).
 - Só respostas 200 são cobradas; 4xx/5xx não.
@@ -142,8 +146,9 @@ As "authorization keys" (chave ligada a service account) são documentadas só p
 - Monitorar cota/gasto real exigiria guardar uma credencial de service account com `monitoring.viewer`/`billing.viewer`, um modo de autenticação novo (risco de segurança e escopo); não recomendado agora.
 
 **O que o Thinker faz hoje.**
-- `parseQuotaSignal` (`packages/backend/src/routing/proxy/quota-reset.ts:117`) só marca cota esgotada com `ErrorInfo.reason` em `QUOTA_EXHAUSTED`, `MODEL_CAPACITY_EXHAUSTED`, `INSUFFICIENT_G1_CREDITS_BALANCE` (`:27-31`) e lê `RetryInfo.retryDelay` (`:91-92`). O 429 do PayGo (sem esses detalhes) cai no cooldown de rate limit: `retry-after` ou 15 s padrão, máximo 5 min (`proxy-fallback.service.ts:205-206,1061-1101`), o que é o comportamento certo para contenção.
-- 401/403/429 giram para outra chave do pool (`proxy-fallback.service.ts:216`); só 401 entra na `CredentialRejectionCooldown` de 5 min (`credential-rejection-cooldown.ts:2`). Um 403 `BILLING_DISABLED` seria tentado de novo a cada requisição.
+- Classificação por provedor (desde #668): `vertex` usa a mesma `googleRule` do `gemini` (`packages/backend/src/routing/proxy/quota-reset.ts:709-710`). Marca cota esgotada (escopo modelo) só com `ErrorInfo.reason` em `QUOTA_EXHAUSTED`/`INSUFFICIENT_G1_CREDITS_BALANCE` (`:295,332-333`); `MODEL_CAPACITY_EXHAUSTED` agora vai de propósito para o caminho de rate limit (`:329-331`). Também lê `quotaResetTimeStamp`/`quotaResetDelay`, `RetryInfo.retryDelay` e `QuotaFailure.violations[].quotaId` (`PerDay` → até meia-noite do Pacífico; `PerMinute` → breve) e a mensagem `monthly spending cap` (`:310-342`); essas regras foram escritas para a Gemini API e só disparam no Vertex se o corpo trouxer os mesmos detalhes (não confirmado). O 429 do PayGo sem detalhes cai no cooldown de rate limit: `retry-after` ou 15 s, máximo 5 min (`proxy-fallback.service.ts:207-208`), o certo para contenção.
+- Snapshot/polling de cota (#669-#671, `packages/backend/src/quota/`): nenhum adaptador para `vertex`, coerente com a recomendação acima.
+- 401/403/429 giram para outra chave do pool (`proxy-fallback.service.ts:216`); só 401 entra na `CredentialRejectionCooldown` de 5 min (`credential-rejection-cooldown.ts:2`); `proxy-fallback.service.ts:223`. Um 403 `BILLING_DISABLED` continua sem regra e seria tentado de novo a cada requisição (G9).
 - Não envia headers de Priority/Flex/PT nem lê `trafficType`.
 
 ### Formato na rede
@@ -165,10 +170,10 @@ Protocolo base: [api-gemini, Formato na rede](api-gemini.md#formato-na-rede).
 ## Como o Thinker implementa hoje
 
 - Express: base `https://aiplatform.googleapis.com/v1beta1`, headers `Content-Type` e `x-goog-api-key`, caminhos `/publishers/google/models/{model}:generateContent|streamGenerateContent`, `format: 'google'` (`packages/backend/src/routing/proxy/provider-endpoints.ts:638-648`). Rota OpenAI-compatível não usada (comentário em `:635-637`). O `?alt=sse` é anexado pelo `provider-client` para todo stream `google`.
-- Modo projeto: `parseVertexDeployment(region)` aceita `project/location` com `PROJECT_ID` de 6-30 caracteres e `LOCATION` `global` ou `[a-z]+-[a-z]+\d+` (`packages/backend/src/routing/vertex-deployment.ts:15,21,33-39`); `getVertexBaseUrl` monta `aiplatform.googleapis.com` para `global` e `{loc}-aiplatform.googleapis.com` nos demais, com `/v1/projects/{p}/locations/{loc}` (`:50-55`). Multirregional `us`/`eu` é rejeitado (G5). Resolvido em `forward-endpoint-resolver.ts:132,162-165`. Valor malformado gravado cai em express; na criação, o controller valida e devolve 400 (`packages/backend/src/routing/provider.controller.ts:186-192`).
-- UI: assistente com variantes `vertexExpress` e `vertexProject` (`packages/frontend/src/components/ProviderWizard.tsx:68-71`); regiões `express` e `project` com placeholder `my-project/us-central1` (`packages/frontend/src/services/providers.ts:211-220`); link de chave em `provider-api-key-urls.ts:5`.
+- Modo projeto: `parseVertexDeployment(region)` aceita `project/location` com `PROJECT_ID` de 6-30 caracteres e `LOCATION` `global` ou `[a-z]+-[a-z]+\d+` (`packages/backend/src/routing/vertex-deployment.ts:15,21,33-39`); `getVertexBaseUrl` monta `aiplatform.googleapis.com` para `global` e `{loc}-aiplatform.googleapis.com` nos demais, com `/v1/projects/{p}/locations/{loc}` (`:50-55`). Multirregional `us`/`eu` é rejeitado (G5). Resolvido em `forward-endpoint-resolver.ts:132,162-165`. Valor malformado gravado cai em express; na criação, o controller valida e devolve 400 com `Vertex AI needs project/location (for example my-project/us-central1) or express` (`packages/backend/src/routing/provider.controller.ts:191-195`).
+- UI: assistente com variantes `vertexExpress` e `vertexProject` (`packages/frontend/src/components/ProviderWizard.tsx:68-71`); regiões `express` e `project` com placeholder `my-project/us-central1` (`packages/frontend/src/services/providers.ts:236-243`); link de chave em `provider-api-key-urls.ts:5`.
 - Chave: prefixo `AQ.`, mínimo 40 caracteres (`packages/shared/src/providers.ts:130-141`).
-- Descoberta: filtro de não-chat (`provider-model-fetcher.service.ts:508-509`); aposentadorias por data (`:565-574`), com `gemini-3.6-flash` ainda em 2026-11-19 (G6). Catálogo e preços de models.dev `google-vertex` (`models-dev-sync.service.ts:34`), sem dimensão de localização (G7).
+- Descoberta: filtro de não-chat (`provider-model-fetcher.service.ts:508-509`); aposentadorias por data (`:565-574`), com `gemini-3.6-flash` ainda em 2026-11-19 (`:572`, G6) e `gemini-3.7-flash` em 2027-01-28 (`:573`, correto). Catálogo e preços de models.dev `google-vertex` (`models-dev-sync.service.ts:34`), sem dimensão de localização (G7).
 - Custo: cache-read sem preço no catálogo estimado a 10% da entrada para ids `vertex` (`packages/backend/src/common/utils/cost-calculator.ts:70`).
 - Decisions: Vertex marcado como indisponível (`packages/shared/src/decision-capabilities.ts:359-365`).
 - Cotas: ver "O que o Thinker faz hoje" em "Cotas, créditos e saldo".
@@ -189,6 +194,7 @@ Pontos no código:
 - `packages/backend/src/model-discovery/known-model-prices.ts`
 - `packages/backend/src/database/models-dev-sync.service.ts`
 - `packages/backend/src/common/utils/cost-calculator.ts`
+- `packages/backend/src/quota/` (sem adaptador `vertex`)
 - `packages/frontend/src/services/providers.ts`
 - `packages/frontend/src/components/ProviderWizard.tsx`
 - `packages/frontend/src/services/provider-api-key-urls.ts`
@@ -201,14 +207,15 @@ Pontos no código:
 | G2 | degradação | `gemini-2.5-*` aposentados em 2026-10-20; Thinker não sinalizava ids aposentados | providers | #430 | resolvida (filtro de não-chat/aposentados na descoberta, wave 4 #459) |
 | G3 | degradação | Sem UI para projeto/localização; express cobre poucos modelos | frontend-dev | #431 | resolvida (seletor express/projeto, wave 7 #462) |
 | G4 | oportunidade | Claude em Vertex (rawPredict/streamRawPredict) e rota OpenAI-compatível não são usados; docs não esclarecem endpoints | providers | — | aberta (investigar com conta real) |
-| G5 | degradação | Location multirregional `us`/`eu` (hosts `aiplatform.{us\|eu}.rep.googleapis.com`) rejeitada por `LOCATION` (`vertex-deployment.ts:21`) e pelo controller (`provider.controller.ts:188`); `getVertexBaseUrl` montaria host inexistente. Gemini 4 Neon só existe em `global`/`us`/`eu`, e multirregião é o único jeito de manter processamento na UE/EUA. Aceitar `us`/`eu` e mapear para `.rep` | providers | #640 | aberta |
-| G6 | degradação | Retirada de `gemini-3.6-flash` adiada para 2027-01-28; `provider-model-fetcher.service.ts:571` ainda tem 2026-11-19 e esconde o modelo | providers | #645 | aberta |
+| G5 | degradação | Location multirregional `us`/`eu` (hosts `aiplatform.{us\|eu}.rep.googleapis.com`) rejeitada por `LOCATION` (`vertex-deployment.ts:21`) e pelo controller (`provider.controller.ts:193`); `getVertexBaseUrl` montaria host inexistente. Gemini 4 Neon só existe em `global`/`us`/`eu`, e multirregião é o único jeito de manter processamento na UE/EUA. Aceitar `us`/`eu` e mapear para `.rep` | providers | #640 | aberta |
+| G6 | degradação | Retirada de `gemini-3.6-flash` adiada para 2027-01-28; `provider-model-fetcher.service.ts:572` ainda tem 2026-11-19 e esconde o modelo | providers | #645 | aberta |
 | G7 | degradação | Preço não-global (regional e `us`/`eu`) é +10% sobre global; o Thinker usa um preço por modelo (models.dev) e subcota conexões em modo projeto fora de `global` | providers | #646 | aberta |
 | G8 | oportunidade | `usageMetadata.trafficType` não é lido: tráfego `PROVISIONED_THROUGHPUT` é cobrado como PayGo no Thinker; `ON_DEMAND_PRIORITY`/`ON_DEMAND_FLEX` mudariam o preço se um dia os headers forem enviados. Registrar o campo e ajustar custo | providers | — | aberta |
-| G9 | oportunidade | 403 `BILLING_DISABLED` (billing desligado, fim do trial express de 90 dias) não é tratado como parada de cobrança; a rota é tentada a cada requisição. Incluir o `reason` em `GOOGLE_EXHAUSTED_REASONS` (`quota-reset.ts:27`) depois de confirmar o corpo com captura (não confirmado no Vertex) | backend-dev | — | aberta |
+| G9 | oportunidade | 403 `BILLING_DISABLED` (billing desligado, fim do trial express de 90 dias) não é tratado como parada de cobrança; a rota é tentada a cada requisição. Incluir regra para o `reason` na `googleRule` (`quota-reset.ts:295-342`), escopo conexão depois de confirmar o corpo com captura (não confirmado no Vertex) | backend-dev | — | aberta |
 
 ## Histórico
 
 - 2026-11-03: esqueleto criado, sem pesquisa.
 - 2026-11-04: primeira revisão completa: contrato de express e projeto, lista de modelos e datas de aposentadoria, lacunas G1-G4 (issues #430, #431). Preços e endpoints do Claude não extraídos das páginas.
 - 2026-12-07: revisão completa + rodada de cotas. Renomeação para Gemini Enterprise Agent Platform; endpoints multirregionais `us`/`eu`; família Gemini 4 (Neon, Hydrogen, Carbon, Argon) e preços (extraídos do HTML bruto); retirada de `gemini-3.6-flash` adiada; tiers do Standard PayGo, Priority, Flex e PT com seus headers; `trafficType`; nova seção "Cotas, créditos e saldo" (nada consultável com API key). `### Formato na rede` escrito como deltas sobre o Gemini, com sonda 401. G2 e G3 marcadas resolvidas; novas G5-G9 (issues #640, #645, #646).
+- 2026-12-09: revisão periódica. Nenhuma mudança de contrato na fonte desde 2026-12-07 (release notes, versões de modelo, localizações e preços conferidos). Detalhes: substituto do 3.6/3.7 Flash é `gemini-4-hydrogen`; cache read dos Flash 3.6-3.8 e virada de preço em 2027-01-01; Interactions API `system_input` (Preview). Código: `vertex` passou a usar a `googleRule` por provedor (#668); sem adaptador de polling de cota; G9 continua aberta. Lacunas G1, G4-G9 sem alteração de severidade.

@@ -4,8 +4,8 @@ categoria: api
 entidade: Alibaba Cloud (Qwen / Model Studio)
 agente: api-qwen
 thinker_ids: [qwen]
-revisado_em: 2026-12-07
-versao_observada: docs Model Studio 2026-12-07 + bailian-cli v2.19.0
+revisado_em: 2026-12-09
+versao_observada: docs Model Studio 2026-12-09 + bailian-cli v2.21.0
 ---
 
 # Alibaba Cloud (Qwen / Model Studio) (acesso por API)
@@ -15,162 +15,163 @@ Especificação mantida pelo agente `api-qwen` conforme [`.claude/external-resea
 ## Resumo
 
 - O Model Studio (DashScope) serve Qwen e modelos de terceiros (DeepSeek, Kimi, GLM, MiniMax) com chave de API (`Authorization: Bearer`), por três protocolos: Chat Completions (`/compatible-mode/v1`), Responses (`/compatible-mode/v1/responses`) e Anthropic Messages (`/apps/anthropic/v1/messages`).
-- A chave é presa à região: usar a chave de uma região em outro host devolve 401. Há hosts legados (`dashscope*.aliyuncs.com`, inclusive `cn-hongkong.dashscope.aliyuncs.com`) e hosts por workspace (`{WorkspaceId}.<região>.maas.aliyuncs.com`, recomendados).
-- Cobrança pós-paga por token (sem saldo pré-pago obrigatório); cota gratuita de 1M tokens por modelo, 90 dias, só em Singapura. Limites RPM/TPM por conta e modelo, consultáveis com a própria API key em `GET /api/v1/models/limits`. Cota gratuita restante e saldo só por console/AK-SK, não pela API key.
-- Thinker fala só Chat Completions. Lacunas novas: `insufficient_quota` do Model Studio é TPM, mas o Thinker o trata como cota esgotada por 1 h (G7, #654); `Arrearage`/`FreeTierOnly` não esfriam a rota (G8, #655).
+- Seis regiões, cada uma com chave, host e lista de modelos próprios (401 se misturar). Três tipos de host: **workspace** (`{WorkspaceId}.<região>.maas.aliyuncs.com`, recomendado, existe nas seis), **DashScope legado** (`dashscope*.aliyuncs.com`, só Pequim, Singapura, Hong Kong e, conforme a página, EUA) e **trial** (`trial.<região>.maas.aliyuncs.com`, Pequim, Singapura, Hong Kong, limites menores).
+- Novo em 2026-12-09: o domínio DashScope legado **não recebe recursos novos desde 2026-09-30**. O Thinker ainda usa hosts legados por padrão (auto detecção, Pequim, Singapura, EUA): G11 ([#717](https://github.com/patrickbrandao/thinker/issues/717)).
+- Cobrança pós-paga por token; cota gratuita de 1M tokens por modelo, 90 dias, só em Singapura (modo International). Limites RPM/TPM por conta, região, modo de implantação e modelo, legíveis com a API key em `GET /api/v1/models/limits`.
+- G7 e G8 (classificação de erros de cota) foram resolvidas em `e6e5667a` (#668).
 - Planos Token Plan / Coding Plan (chaves `sk-sp-`) são outra entidade: ver `sub-qwen`.
 
 ## Fontes da verdade
 
 | Fonte | Link | Última versão vista |
 |---|---|---|
-| Model Studio docs | <https://www.alibabacloud.com/help/en/model-studio/> | 2026-12-07 |
-| Models | <https://www.alibabacloud.com/help/en/model-studio/models> | atualizada 2026-12-08 |
-| OpenAI-compatible (Chat) | <https://www.alibabacloud.com/help/en/model-studio/compatibility-of-openai-with-dashscope> | atualizada 2026-12-07 |
+| Model Studio docs | <https://www.alibabacloud.com/help/en/model-studio/> | 2026-12-09 |
+| Regions and service deployment scopes | <https://www.alibabacloud.com/help/en/model-studio/regions> (`regions.md`) | atualizada 2026-12-09 (lida em Markdown) |
+| Base URL overview | <https://www.alibabacloud.com/help/en/model-studio/base-url> | atualizada 2026-10-11 |
+| US (Virginia) region | <https://www.alibabacloud.com/help/en/model-studio/usa-virginia-global> | atualizada 2026-12-07 |
+| Aviso: modo de implantação dos EUA | <https://www.alibabacloud.com/en/notice/product_change_change_announcement_for_model_studio_us_virginia_workspace_deployment_mode_876> | 2026-09-16 (vigência 2026-10-15) |
+| Models | <https://www.alibabacloud.com/help/en/model-studio/models> | atualizada 2026-12-09 |
+| OpenAI-compatible (Chat) | <https://www.alibabacloud.com/help/en/model-studio/compatibility-of-openai-with-dashscope> | atualizada 2026-12-09 |
 | Responses API | <https://www.alibabacloud.com/help/en/model-studio/qwen-api-via-openai-responses> | 2026-11-04 (não relida) |
 | Anthropic-compatible | <https://www.alibabacloud.com/help/en/model-studio/anthropic-api-messages> | 2026-11-04 (não relida) |
-| Deep thinking | <https://www.alibabacloud.com/help/en/model-studio/deep-thinking> | 2026-11-04 (não relida) |
+| Deep thinking | <https://www.alibabacloud.com/help/en/model-studio/deep-thinking> | atualizada 2026-12-07 (relida 2026-12-09) |
 | Context cache | <https://www.alibabacloud.com/help/en/model-studio/context-cache> | 2026-11-04 (não relida) |
-| Pricing | <https://www.alibabacloud.com/help/en/model-studio/model-pricing> | 2026-11-04 (não relida) |
-| Rate limit | <https://www.alibabacloud.com/help/en/model-studio/rate-limit> | atualizada 2026-12-08 |
-| Error codes | <https://www.alibabacloud.com/help/en/model-studio/error-code> | atualizada 2026-12-07 (lida inteira) |
+| Pricing | <https://www.alibabacloud.com/help/en/model-studio/model-pricing> | atualizada 2026-12-09 (lida até ~60% da página) |
+| Rate limit | <https://www.alibabacloud.com/help/en/model-studio/rate-limit> | atualizada 2026-12-09 |
+| Error codes | <https://www.alibabacloud.com/help/en/model-studio/error-code> | atualizada 2026-12-09 (lida até ~70%) |
 | Free quota | <https://www.alibabacloud.com/help/en/model-studio/new-free-quota> | atualizada 2026-12-07 |
 | List model quotas (`/api/v1/models/limits`) | <https://www.alibabacloud.com/help/en/model-studio/list-quotas> | atualizada 2026-11-06 |
 | Bailian CLI: usage & quota | <https://www.alibabacloud.com/help/en/model-studio/cli/usage-quota> | atualizada 2026-11-05 (bl 2.8.0) |
-| Bailian CLI (código) | <https://github.com/modelstudioai/cli>, mapa em [`fontes/bailian-cli.md`](../fontes/bailian-cli.md) | v2.19.0 (`41b27e19`) |
+| Bailian CLI (código) | <https://github.com/modelstudioai/cli>, mapa em [`fontes/bailian-cli.md`](../fontes/bailian-cli.md) | v2.21.0 (`2dbad6dc`, 2026-12-09) |
 | BSS QueryAccountBalance | <https://www.alibabacloud.com/help/en/boa/latest/api-bssopenapi-2017-12-14-queryaccountbalance> | atualizada 2026-12-07 |
 
-Páginas lidas por resumo automático: números devem ser conferidos no console antes de virarem preço ou limite no código.
+Páginas lidas por resumo automático (exceto `regions.md`, lida no original): números devem ser conferidos no console antes de virarem preço ou limite no código.
 
 ## Contrato
 
-### Endpoints e protocolos
+### Endpoints e regiões
 
-Hosts por região (Chat Completions, base `.../compatible-mode/v1`, rota `POST {base}/chat/completions`):
+Rota de chat: `POST {base}/chat/completions`, com `base = https://<host>/compatible-mode/v1`. Anthropic: `https://<host>/apps/anthropic` (`/v1/messages`). Nativo: `https://<host>/api/v1`.
 
-| Região | Host de workspace (recomendado) | Host legado |
-|---|---|---|
-| Singapura | `{WorkspaceId}.ap-southeast-1.maas.aliyuncs.com` | `dashscope-intl.aliyuncs.com` |
-| EUA (Virgínia) | `{WorkspaceId}.us-east-1.maas.aliyuncs.com` | `dashscope-us.aliyuncs.com` |
-| Pequim | `{WorkspaceId}.cn-beijing.maas.aliyuncs.com` | `dashscope.aliyuncs.com` |
-| Hong Kong | `{WorkspaceId}.cn-hongkong.maas.aliyuncs.com` | `cn-hongkong.dashscope.aliyuncs.com` |
-| Tóquio | `{WorkspaceId}.ap-northeast-1.maas.aliyuncs.com` | (não confirmado) |
-| Frankfurt | `{WorkspaceId}.eu-central-1.maas.aliyuncs.com` | (não confirmado) |
+| Região (id) | Modos de implantação do workspace | Host de workspace (recomendado) | Host DashScope legado | Host trial |
+|---|---|---|---|---|
+| Pequim (`cn-beijing`) | China continental | `{WorkspaceId}.cn-beijing.maas.aliyuncs.com` | `dashscope.aliyuncs.com` | `trial.cn-beijing.maas.aliyuncs.com` |
+| Singapura (`ap-southeast-1`) | International / Global | `{WorkspaceId}.ap-southeast-1.maas.aliyuncs.com` | `dashscope-intl.aliyuncs.com` | `trial.ap-southeast-1.maas.aliyuncs.com` |
+| Hong Kong (`cn-hongkong`) | Global / Hong Kong (China) | `{WorkspaceId}.cn-hongkong.maas.aliyuncs.com` | `cn-hongkong.dashscope.aliyuncs.com` | `trial.cn-hongkong.maas.aliyuncs.com` |
+| EUA, Virgínia (`us-east-1`) | Global / United States | `{WorkspaceId}.us-east-1.maas.aliyuncs.com` | `dashscope-us.aliyuncs.com` (contraditório, ver abaixo) | ainda não |
+| Frankfurt (`eu-central-1`) | Global / European Union | `{WorkspaceId}.eu-central-1.maas.aliyuncs.com` | não suportado | ainda não |
+| Tóquio (`ap-northeast-1`) | Global / Japan | `{WorkspaceId}.ap-northeast-1.maas.aliyuncs.com` | não suportado | ainda não |
 
-Fontes: página de Chat (2026-12-07), que pede migrar para o host de workspace ("melhor desempenho e estabilidade") sem data de desativação dos legados; CLI oficial `bailian-cli@v2.19.0` `core/src/config/model-endpoints.ts:12-45` (seis regiões de workspace e quatro hosts legados, incluindo Hong Kong). A página de Chat ainda mostra o host `ap-southeast-1` na linha de Pequim (erro da documentação; a nota de migração da mesma página diz `cn-beijing`).
+Fontes: `regions.md` (2026-12-09, lido no original); base-url (2026-10-11); `bailian-cli@v2.21.0` `packages/core/src/config/model-endpoints.ts:12-45` (seis regiões de workspace e quatro hosts legados, inclusive `dashscope-us`, sem mudança desde v2.19.0).
 
-- Autenticação: `Authorization: Bearer <chave>`. A chave deve ser da mesma região do host, senão 401 (`invalid_api_key`).
-- **Responses**: `POST {base}/responses` (`/compatible-mode/v1/responses`). Campos aceitos: `input`, `instructions`, `previous_response_id`, `conversation`, `tools`, `tool_choice`, `parallel_tool_calls`, `reasoning.effort`, `max_output_tokens` (mínimo 16), `text.format`. `background` não suportado; ids de resposta valem 7 dias; entrada útil cerca de 80% da janela, o excesso é truncado sem erro (doc 2026-11-04).
-- **Anthropic Messages**: base `https://{WorkspaceId}.<região>.maas.aliyuncs.com/apps/anthropic`, rota `/v1/messages`; aceita `x-api-key` ou `Authorization: Bearer`. Sem `/v1/models`. `signature` de thinking vazia; uso de cache só em `message_delta`; `temperature` em `[0, 2)`; `effort` em `output_config` substitui `budget_tokens` (doc 2026-11-04).
-- Nativo DashScope (`/api/v1/services/aigc/...`): fora do escopo do Thinker. `/compatible-mode/v1/systemone` existe (usado pelas "decisions" do Thinker, fora do escopo desta entidade).
-- Erro 400 "current user api does not support http call": o modelo não aceita esta interface.
+- **Domínio legado congelado**: "no longer supports new features as of September 30, 2026" (`regions.md` linha 317). Continua atendendo cargas existentes; sem data de desligamento. A CLI v2.21.0 já recusa o modelo de vídeo novo (HappyWan) no host compartilhado e exige o de workspace (CHANGELOG 2.21.0). Se modelos de chat novos (ex.: `qwen4-max`) faltam nos legados: não confirmado.
+- **Host legado dos EUA**: `regions.md` (2026-12-09) marca "Not supported", mas usa-virginia-global (2026-12-07) e base-url (2026-10-11) ainda listam `dashscope-us.aliyuncs.com`, e a CLI o mantém. Sonda 2026-12-09: o host responde (401 normal sem chave). Tratar como legado em extinção nos EUA.
+- **Workspace ID**: formato `llm-xxx` no exemplo oficial; a CLI aceita `[a-zA-Z0-9_-]+` (`packages/core/src/client/endpoints.ts`, v2.21.0).
+- **Trial**: aceita chave de qualquer workspace da região, limites menores, "não recomendado para produção". Corpo de erro diferente do legado (ver Formato na rede).
+- **Modos de implantação** são do workspace, não do host nem do nome do modelo. Desde 2026-10-15 os modelos com sufixo `-us` (`qwen3.7-max-us`, `qwen-plus-us`, `qwen-flash-us`, `deepseek-v4-pro-us`, `glm-5.2-us` etc.) só existem em workspaces de modo "US (Virginia)", **sem** o sufixo; workspaces Global não os veem e workspaces novos não chamam ids `-us` (aviso 2026-09-16).
+- **Recursos por região** (`regions.md`): Batch e fine-tuning só em Singapura (International) e Pequim; tempo real em todas.
+- Autenticação: `Authorization: Bearer <chave>`. Chave de outra região ou plano: 401 `invalid_api_key`; host de workspace com chave fora do workspace: 401 `NOT AUTHORIZED` ("Access denied: Either you are not authorized to access this workspace, or the workspace does not exist.") (error-code 2026-12-09).
+- **Responses**: `POST {base}/responses`. Campos: `input`, `instructions`, `previous_response_id`, `conversation`, `tools`, `tool_choice`, `parallel_tool_calls`, `reasoning.effort`, `max_output_tokens` (mínimo 16), `text.format`. Sem `background`; ids valem 7 dias; entrada acima de ~80% da janela é truncada sem erro (doc 2026-11-04).
+- **Anthropic Messages**: aceita `x-api-key` ou `Bearer`; sem `/v1/models`; `signature` de thinking vazia; uso de cache só em `message_delta`; `temperature` em `[0, 2)`; `effort` em `output_config` (doc 2026-11-04).
+- Nativo DashScope e `/compatible-mode/v1/systemone`: fora do escopo.
+- Erros de rota: 400 "current user api does not support http call" (modelo não aceita a interface); 400 `url error, please check url！` (modelo no endpoint errado).
 
 ### Modelos
 
-- Listagem: `GET {base}/compatible-mode/v1/models` (padrão OpenAI) funciona nos hosts `*.maas`; nos hosts legados a CLI oficial usa `GET /api/v1/models?page_no&page_size` (nativo) para validar a chave (`bailian-cli` `commands/src/commands/auth/login-api-key.ts:61-69`). O Thinker usa `/compatible-mode/v1/models` também nos legados e funciona hoje (detecção de região em produção), mas a documentação não descreve esse caminho como contrato.
-- Página de modelos (atualizada 2026-12-08): carros-chefe **`qwen4-max`** (novo), `qwen3.7-plus`, `qwen3.8-flash`. Continuam válidos de 2026-11-04: `qwen3.8-max`, `qwen3.8-27b`, `qwen3.8-2.4t-a95b`, `qwen3.8-omni-flash`, `qwen3.7-max`, `qwen3.6-*`, `qwen3.5-*`, `qwen-plus`, `qwen-flash`, `qwen3-coder-flash`, `qwen3-vl-plus` (não relidos um a um). Terceiros: `deepseek-v4-pro-0813`, `deepseek-v4.1-flash`, `glm-5.3`, `kimi-k3`, `MiniMax-M2.5`.
-- Outras modalidades (não chat): áudio `qwen-audio-3.1-*`, imagem `qwen-image-3.0-pro`, embeddings `text-embedding-v4`, `qwen3.7-text-embedding`, rerank `qwen3-rerank`.
-- Snapshots datados contam como modelos separados (inclusive para cota gratuita). Aposentadorias: nenhuma na página de modelos.
-- Disponibilidade varia por região e modo de implantação (US vs Global); `model_not_found` (404) cobre modelo inexistente, não ativado ou fora da região.
+- Listagem: `GET {base}/models` (padrão OpenAI) nos hosts `*.maas`; nos legados a CLI usa `GET /api/v1/models?page_no&page_size` para validar a chave. O Thinker usa `/compatible-mode/v1/models` também nos legados e funciona (detecção de região em produção), sem contrato documentado. A página base-url não documenta endpoint de listagem.
+- Página de modelos (2026-12-09): texto `qwen4-max`, `qwen3.7-plus`, `qwen3.8-flash`; visão `qwen3.8-omni-flash`. Terceiros: `deepseek-v4-pro-0813`, `deepseek-v4.1-flash-1017` (novo snapshot), **`glm-5.4`** (novo), `ZHIPU/GLM-5.3`, **`kimi-k3.1-pro`** (novo), `MiniMax-M2.5`. Continuam válidos (deep-thinking 2026-12-07): `qwen3.8-max`, `qwen3.8-27b`, `qwen3.8-2.4t-a95b`, `qwen3.7-max`, `qwen3.7-flash`, `qwen3.6-*`, `qwen3.5-*`, `qwen-plus`, `qwen-flash`.
+- Outras modalidades (não chat): áudio `qwen-audio-3.1-*`, imagem `qwen-image-3.0-pro`, vídeo `happywan` (só host de workspace), embeddings `text-embedding-v4`, `qwen3.7-text-embedding`, rerank `qwen3-rerank`.
+- Snapshots datados contam como modelos separados (inclusive na cota gratuita). Aposentadorias: só os ids `-us` (acima).
+- Disponibilidade varia por região e modo de implantação; `model_not_found` (404) cobre modelo inexistente, não ativado ou fora da região.
 
 ### Capacidades
-
-Sem mudança desde 2026-11-04 (páginas de raciocínio e cache não relidas nesta rodada).
 
 | Tema | Contrato |
 |---|---|
 | Tools | `tools`, `tool_choice`, `parallel_tool_calls` em Chat e Responses. |
-| Visão / áudio / vídeo | `qwen3.8-omni-flash`, `qwen3-vl-plus`; áudio/vídeo só em mensagens de usuário nos omni. |
-| Raciocínio | `enable_thinking` (bool, fora do padrão OpenAI) e `thinking_budget`. Saída em `reasoning_content` (`delta.reasoning_content` antes de `delta.content`). Tokens de raciocínio cobram como saída. |
-| Modos | Híbridos ligados por padrão: qwen3.8-max/flash/27b, qwen3.7-*, qwen3.6-*, qwen3.5-*. Desligados por padrão: `qwen-plus`, `qwen-flash`, kimi-k2.5/k2.6. Só raciocínio: `qwen3.8-2.4t-a95b`, `qwen3.7-max-preview`, `qwen3.7-max-2026-05-17`, `glm-5.3`, `kimi-k2.7-code`. `qwen4-max`: modo não confirmado. |
-| `preserve_thinking` | Devolve o `reasoning_content` histórico no turno seguinte (Qwen3.8 Max, 3.7, 3.6, Kimi); conta como entrada. |
-| Restrições | Alguns modelos abertos com raciocínio exigem `stream=true` (`parameter.enable_thinking only support stream call`). `stream_options` só com `stream=true`. |
+| Visão / áudio / vídeo | `qwen4-max` (visão), `qwen3.8-omni-flash`; áudio/vídeo só em mensagens de usuário nos omni. |
+| Raciocínio | `enable_thinking` (bool, fora do padrão OpenAI; no SDK Python via `extra_body`) e `thinking_budget`. `reasoning_effort` aceito em alguns modelos (`qwen3.8-omni-flash`; `"none"` combinável com `enable_thinking=false`). Saída em `reasoning_content`. Raciocínio cobra como saída (deep-thinking 2026-12-07). |
+| Modos | Híbridos **ligados** por padrão: `qwen4-max`, qwen3.8-max/flash/27b/omni-flash, qwen3.7-max/plus/flash, `kimi-k3.1-pro` (desligar degrada muito; sem `thinking_budget`). Desligados por padrão: `qwen-plus`, `qwen-flash`. Só raciocínio: `qwen3.8-2.4t-a95b`, `qwen3.7-max-preview`, `qwen3.7-max-2026-05-17`, `glm-5.3`, `kimi-k2.7-code`. `glm-5.4`: não listado. |
+| `preserve_thinking` | Devolve o `reasoning_content` histórico (Qwen3.8 Max, 3.7, 3.6, Kimi); conta como entrada. |
+| Restrições | Alguns modelos abertos com raciocínio exigem `stream=true`. `stream_options` só com `stream=true`. |
 | Structured output | `response_format` / `text.format` json_schema; `json_object` exige a palavra JSON no prompt. |
-| Parâmetros | `n` 1 a 4 (só qwen-plus, 1 com `tools`); `presence_penalty` só em Qwen comercial. |
+| Parâmetros | `n` 1 a 4 (só qwen-plus, 1 com `tools`); `presence_penalty` só em Qwen comercial e abertos desde qwen1.5. |
 
-Cache de contexto (mutuamente exclusivos):
+Cache de contexto (mutuamente exclusivos; doc 2026-11-04, preços confirmados na página de preços 2026-12-09):
 
 | | Explícito | Implícito |
 |---|---|---|
 | Ativação | `cache_control: {"type":"ephemeral"}` | automático |
-| Criação | cerca de 125% do preço de entrada | 100% |
-| Acerto | cerca de 10% | cerca de 20% |
+| Criação | 125% do preço de entrada | 100% |
+| Acerto | 10% | cerca de 20% |
 | TTL | 5 min, renovado a cada acerto | indeterminado |
 
-Mínimo 1.024 tokens; até 4 marcadores (valem os 4 últimos); marcadores em `tools` ignorados. Modelos com cache explícito: Max, Plus, Flash, `qwen3-coder-flash`, `qwen3-vl-plus`, `kimi-k2.5`, `glm-5.1` (varia por região).
+Mínimo 1.024 tokens; até 4 marcadores; marcadores em `tools` ignorados. Modelos com cache explícito: Max, Plus, Flash, `qwen3-coder-flash`, `qwen3-vl-plus`, `kimi-k2.5`, `glm-5.1` (varia por região).
 
 ### Streaming e uso
 
 - Chat: `stream_options.include_usage=true` devolve `usage` no último chunk.
-- `usage.prompt_tokens_details.cached_tokens` (acertos) e `usage.prompt_tokens_details.cache_creation_input_tokens` (escritas), ambos incluídos em `prompt_tokens`. Em Anthropic: `cache_creation_input_tokens` e `cache_read_input_tokens` separados de `input_tokens`.
-- Tokens de raciocínio vêm em `completion_tokens`; campo separado não confirmado.
+- `usage.prompt_tokens_details.cached_tokens` (acertos) e `.cache_creation_input_tokens` (escritas), ambos dentro de `prompt_tokens`. Em Anthropic: `cache_creation_input_tokens` e `cache_read_input_tokens` separados de `input_tokens`.
+- Raciocínio: `usage.completion_tokens_details.reasoning_tokens` (compatível), dentro de `completion_tokens`; nativo `output_tokens_details.reasoning_tokens` (deep-thinking 2026-12-07).
 
 ### Preços
 
-USD por 1M tokens, lista padrão de 2026-11-04 (não relida nesta rodada; conferir no console):
+USD por 1M tokens, preço de lista (pricing 2026-12-09; conferir no console). O modo de implantação do workspace define a coluna; o host não.
 
-| Modelo | Singapura | EUA (implantação US) | Pequim / Global |
+| Modelo | Singapura International | EUA (modo United States) | Global (Singapura, Pequim, HK, Frankfurt, Tóquio, EUA) |
 |---|---|---|---|
+| `qwen4-max` (0-1M) | 1,5 / 4,5 | 1,5 / 4,5 | 1,413 / 4,24 |
 | `qwen3.8-max` | 2 / 6 | 2 / 6 | 1,65 / 4,951 |
-| `qwen3.7-max` | 2,5 / 7,5 | 2,5 / 7,5 | 1,65 / 4,951 |
-| `qwen3.7-plus` (0-256K) | 0,4 / 1,6 | 0,4 / 1,6 | 0,276 / 1,101 |
-| `qwen3.7-plus` (256K-1M) | 1,2 / 4,8 | 1,2 / 4,8 | 0,826 / 3,301 |
-| `qwen3.8-flash` | 0,15 / 0,47 | 0,15 / 0,47 | 0,113 / 0,382 |
-| `qwen-plus` (0-256K) | 0,4 / 1,2 sem raciocínio, 4 com | idem | faixas 0-128K: 0,115 / 0,287 e 1,147 |
-| `qwen-flash` (0-256K) | 0,05 / 0,4 | idem | faixas 0-128K: 0,022 / 0,216 |
+| `qwen3.7-plus` (0-256K / 256K-1M) | 0,4 / 1,6 e 1,2 / 4,8 | idem (também Japão) | 0,276 / 1,101 e 0,826 / 3,301 |
+| `qwen3.8-flash` | 0,15 / 0,47 (também HK, EU) | 0,15 / 0,47 | 0,113 / 0,382 |
+| `qwen-plus` (0-256K / 256K-1M) | 0,4 / 1,2 (4 com raciocínio) e 1,2 / 3,6 (12) | idem (também EU) | faixas 0-128K/128-256K/256K-1M: 0,115/0,345/0,689 entrada |
+| `qwen-flash` (0-256K / 256K-1M) | 0,05 / 0,4 e 0,25 / 2 | idem | 0,022 / 0,216 (0-128K) |
+| `kimi-k3.1-pro` | 2 / 10 (acerto 0,2) | idem | 1,837 / 9,611 (acerto 0,184) |
+| `deepseek-v4.1-flash` | pico 0,3 / 1,2, fora de pico 0,15 / 0,6 | n/d | pico 0,283 / 1,131 |
 
-- Preço por faixa do tamanho de entrada; depende da região e do modo de implantação (o host define). `qwen4-max`: preço não lido.
-- Lote (Batch) com 50% quando suportado; não acumula com desconto de cache.
+- Faixa pelo tamanho da entrada; todos os tokens da requisição pagam a taxa da faixa. DeepSeek tem horário fora de pico 22:00-08:00 UTC+8.
+- Batch 50% (Pequim; não acumula com cache). `glm-5.4`: preço não publicado.
 
 ### Limites e erros
 
-- Limites por conta Alibaba primária (somando RAMs, workspaces e chaves), por modelo, em RPM e TPM (entrada mais saída), aplicados também por segundo (RPS = RPM/60). Três modos: dinâmico síncrono (TPM por faixa de gasto mensal, pode passar do limite quando há folga), dinâmico assíncrono (fila) e estático. Recarga não aumenta limite estático (rate-limit, 2026-12-08).
-- Exemplos (RPM / TPM): `qwen3.7-plus` Singapura 15.000 / 5M, EUA e Pequim 30.000 / 5M; `qwen-plus` Singapura 600 / 1M, Pequim 30.000 / 5M; `qwen-flash` Singapura 600 / 5M; `qwen3.8-max` dinâmico 2M/5M/10M TPM por faixa (Singapura), EUA 30.000 / 5M. Faixa 1 = gasto mensal até US$ 8.000.
-- Erros (error-code, 2026-12-07, lida inteira):
+- Limites por conta primária, por região e modo de implantação, por modelo, em RPM e TPM (entrada mais saída), também por segundo. Dinâmico síncrono (TPM por faixa de gasto), dinâmico assíncrono e estático (rate-limit 2026-12-09). Ex.: `qwen3.7-plus` 15.000 RPM em Singapura International e 30.000 em Global. A página não diz se o tipo de host muda o limite (o trial tem limites menores, base-url).
+- Erros (error-code 2026-12-09):
 
 | HTTP | Código (nativo / compatível) | Mensagem | Significado | Retentável |
 |---|---|---|---|---|
-| 401 | `InvalidApiKey` / `invalid_api_key` | "No API-key provided." / "Invalid API-key provided." | chave errada ou de outra região | não |
-| 403 | `Arrearage` | "Access denied, please make sure your account is in good standing." | conta em atraso; volta minutos após recarga | não |
-| (n/d) | `isv.OUT_OF_SERVICE` | | saldo insuficiente, serviço suspenso | não |
-| 403 | `AllocationQuota.FreeTierOnly` | "The free tier of the model has been exhausted." | cota gratuita esgotada com "Free Quota Only" ligado | não |
-| 403 | `AccessDenied` / `access_denied` | "Access denied." | sem permissão no modelo, cota gratuita esgotada em modelo sem pagamento por uso, ou modelo descontinuado | não |
-| 403 | | "Access denied by API-Key restrictions." | escopo de modelos da chave exclui o modelo | não |
-| 404 | `ModelNotFound` / `model_not_found` | | modelo inexistente, não ativado ou fora da região | não |
-| 429 | `Throttling.RateQuota` / `limit_requests` (também `LimitRequests`, `ResourceExhausted`) | "Requests rate limit exceeded" / "You have exceeded your request limit." | RPM/RPS | sim, cerca de 1 min |
-| 429 | `Throttling.BurstRate` / `limit_burst_rate` | "Request rate increased too quickly." | pico | sim, backoff |
-| 429 | `Throttling.AllocationQuota` / `insufficient_quota` | "Allocated quota exceeded, please increase your quota limit." ou "You exceeded your current quota, please check your plan and billing details." | **TPM/TPS** (não é saldo) | sim, cerca de 1 min |
-| 429 | `Throttling.AllocationQuota` | "Free allocated quota exceeded." | cota gratuita acabou e o modelo não tem pagamento por uso | não |
-| 429 | `Throttling.Concurrency` | "Too many concurrent requests." | concorrência | sim |
-| 429 | `Throttling.ResourceExhausted` / `Throttling.ServiceOverloaded` | "Too many requests." | throttling dinâmico da plataforma (não cobrado) | sim, sem prazo |
-| 429 | `PrepaidBillOverdue` / `PostpaidBillOverdue` / `CommodityNotPurchased` | "The prepaid bill is overdue." etc. | fatura/serviço do workspace inválido | não |
+| 401 | `InvalidApiKey` / `invalid_api_key` | "No API-key provided." / "Invalid API-key provided." | chave errada, de outra região ou plano | não |
+| 401 | `NOT AUTHORIZED` | "Access denied: Either you are not authorized to access this workspace..." | chave fora do workspace do host | não |
+| 403 | `Arrearage` | "Access denied, please make sure your account is in good standing." | conta em atraso | não |
+| (n/d) | `isv.OUT_OF_SERVICE` | | saldo insuficiente | não |
+| 403 | `AllocationQuota.FreeTierOnly` | "The free tier of the model has been exhausted." | cota gratuita esgotada com "Free Quota Only" | não |
+| 403 | `AccessDenied` / `Model.AccessDenied` / `Workspace.AccessDenied` / `App.AccessDenied` | "Access denied." etc. | permissão de modelo, workspace ou subconta | não |
+| 403 | | "Access denied by API-Key restrictions." | escopo da chave exclui o modelo | não |
+| 404 | `ModelNotFound` / `model_not_found` | | modelo inexistente, não ativado ou fora da região/modo | não |
+| 429 | `Throttling.RateQuota` / `limit_requests` | "Requests rate limit exceeded" | RPM/RPS | sim, ~1 min |
+| 429 | `Throttling.BurstRate` / `limit_burst_rate` | "Request rate increased too quickly." | pico | sim |
+| 429 | `Throttling.AllocationQuota` / `insufficient_quota` | "Allocated quota exceeded..." / "You exceeded your current quota..." | **TPM/TPS** (não é saldo) | sim, ~1 min |
+| 429 | `Throttling.AllocationQuota` | "Free allocated quota exceeded." | cota gratuita acabou, modelo sem pagamento por uso | não |
+| 429 | `Throttling.Concurrency` / `Throttling.ResourceExhausted` / `Throttling.ServiceOverloaded` | | concorrência / sobrecarga da plataforma | sim |
+| 429 | `PrepaidBillOverdue` / `PostpaidBillOverdue` / `CommodityNotPurchased` | | fatura/serviço inválido | não |
 | 400 | `DataInspectionFailed` | | moderação | não |
 | 500 / 503 | | | servidor / sobrecarga | sim |
 
-- A CLI oficial distingue `AllocationQuota.FreeTierOnly` de `insufficient_quota` (TPS/TPM) e casa também a frase "use free tier only" quando o corpo compatível remapeia o código (`bailian-cli` `runtime/src/error-handler.ts:80-108`).
-- Request id: cabeçalho `x-request-id` (UUID) e `error.id`/`request_id` no corpo (sonda 2026-12-07).
+- Request id: `x-request-id` (UUID) e `error.id`/`request_id` no corpo. Sem cabeçalhos de rate limit documentados.
 
 ### Cotas, créditos e saldo
 
-**Modelo de cobrança.** Pós-pago por token, debitado do saldo da conta Alibaba Cloud ou faturado; a conta em atraso recebe `Arrearage` (403) e o serviço volta minutos após a recarga. Não há janelas de uso (5 h, semanal) na API key comum: só limites RPM/TPM por minuto (dinâmicos por faixa de gasto mensal em alguns modelos). Cota gratuita: em geral 1M tokens (entrada mais saída somadas) **por modelo**, independentes, snapshots contam à parte; validade de 90 dias a partir da ativação, do lançamento do modelo ou da aprovação; **só Singapura**; só inferência em tempo real (não Batch, fine-tuning, implantação). Com "Free Quota Only" ligado (padrão desligado, por modelo, no console ou `bl usage freetier`), a cota acabada devolve 403 `AllocationQuota.FreeTierOnly`; desligado, a cobrança por uso começa sem aviso (new-free-quota, 2026-12-07). Janelas do Token Plan/Coding Plan: ver `sub-qwen`.
+**Modelo de cobrança.** Pós-pago por token, debitado do saldo ou faturado; conta em atraso recebe 403 `Arrearage`. Sem janelas de uso na API key comum, só RPM/TPM. Cota gratuita: 1M tokens por modelo (snapshots à parte), 90 dias, **só Singapura** (modo International), só tempo real. "Free Quota Only" (padrão desligado) faz a cota acabada devolver 403 `AllocationQuota.FreeTierOnly`; desligado, a cobrança começa sem aviso (new-free-quota 2026-12-07). Token Plan/Coding Plan: `sub-qwen`.
 
 | Mecanismo | Endpoint | Credencial | Resposta | Documentado? | Fonte |
 |---|---|---|---|---|---|
-| Limites RPM/TPM por modelo | `GET {host}/api/v1/models/limits?model=&name=&page_no=&page_size=` (hosts de workspace; nos EUA `dashscope-us.aliyuncs.com`) | a própria API key (`Bearer`) | `output.quotas[]{model, workspace_id, model_limit, workspace_limit}`, cada limite `{request_limit, request_limit_period (s), usage_limit, usage_limit_field ("total_tokens"), usage_limit_period (s), async_user_*}`; `null` = sem limite. Só o teto, não o consumo | sim | doc list-quotas (2026-11-06); `bailian-cli` `commands/src/commands/quota/list.ts:7-35,104,185` |
-| Cota gratuita restante por modelo | `POST https://bailian-singapore-cs.alibabacloud.com/cli/api.json?action=IntlBroadScopeAspnGateway&product=sfm_bailian&api=zeldaEasy.bailian-commerce.freeTrial.queryFreeTierQuota` (form `params={"Api":...,"V":"1.0","Data":{"queryFreeTierQuotaRequest":{"models":[...]},"cornerstoneParam":{...}}}&region=ap-southeast-1`) | token de console (`Bearer`), obtido por OAuth Alibaba Cloud ou por `GenerateCLIAccessToken` (AK/SK, `POST modelstudio.ap-southeast-1.aliyuncs.com/modelstudio/cli/generateAccessToken`, versão `2026-02-10`). **Não aceita a API key** | `data.data.freeTierQuotas[]{model, quotaInitTotal, quotaTotal (restante, tokens), quotaValidityPeriod (epoch ms), quotaStatus ("VALID"/"UNKNOWN"/...)}` | não (API interna do console usada pela CLI oficial) | `bailian-cli` `commands/src/commands/usage/free.ts:24,121`, `shared.ts:102-147`, `core/src/console/gateway.ts:20-41,197`, `core/src/auth/refresh-token.ts:17-24` |
-| "Free Quota Only" ligado? | mesmo gateway, `api=zeldaEasy.bailian-commerce.freeTrial.queryFreeTierOnlyStatus` | token de console | `freeTierOnlyStatuses[]{model, freeTierOnly}` | não | `shared.ts:103,139` |
-| Uso por modelo / uso corrente x limite | gateway, `bailian-telemetry.model.getModelUsageStatistic`, `bailian-telemetry.monitor.getMonitorData` | token de console | séries por minuto (só referência, não base de cobrança) | não | `shared.ts:231-232`, `quota/check.ts:12,197` |
-| Saldo da conta | BSS OpenAPI `QueryAccountBalance` (versão `2017-12-14`, RPC) em `business.ap-southeast-1.aliyuncs.com` (internacional) ou `business.aliyuncs.com` (China) | AccessKey ID/Secret com assinatura Alibaba Cloud; permissão RAM `bss:DescribeAcccount`. Não aceita a API key | `Data{AvailableAmount, AvailableCashAmount, CreditAmount, MybankCreditAmount, Currency (CNY/USD/JPY), QuotaLimit}` (strings) | sim | doc BSS (2026-12-07); sonda 2026-12-07 |
+| Limites RPM/TPM por modelo | `GET {host}/api/v1/models/limits?model=&name=&page_no=&page_size=` (hosts de workspace; nos EUA `dashscope-us`) | a própria API key | `output.quotas[]{model, workspace_id, model_limit, workspace_limit}`; limite `{request_limit, request_limit_period, usage_limit, usage_limit_field, usage_limit_period, async_user_*}`. Só o teto | sim | list-quotas (2026-11-06); `bailian-cli` `commands/src/commands/quota/list.ts` |
+| Cota gratuita restante | gateway do console `bailian-singapore-cs.alibabacloud.com/cli/api.json` (`freeTrial.queryFreeTierQuota`) | token de console (OAuth ou AK/SK). Não aceita a API key | `freeTierQuotas[]{model, quotaInitTotal, quotaTotal, quotaValidityPeriod, quotaStatus}` | não (interno) | `bailian-cli` `commands/src/commands/usage/free.ts`, `shared.ts` |
+| "Free Quota Only" ligado? | mesmo gateway, `queryFreeTierOnlyStatus` | token de console | `freeTierOnlyStatuses[]{model, freeTierOnly}` | não | `shared.ts` |
+| Uso por modelo | gateway, `bailian-telemetry.*` | token de console | séries por minuto | não | `shared.ts`, `quota/check.ts` |
+| Saldo | BSS `QueryAccountBalance` (`2017-12-14`) em `business.ap-southeast-1.aliyuncs.com` / `business.aliyuncs.com` | AK/SK com `bss:DescribeAcccount`. Não aceita a API key | `Data{AvailableAmount, AvailableCashAmount, CreditAmount, Currency, ...}` | sim | doc BSS (2026-12-07) |
 
-- Nenhum dos endpoints acima custa inferência. Frequência: os dados do console atualizam por minuto; consultar a cada poucos minutos basta. Limites do próprio endpoint não publicados.
-- **Cabeçalhos de cota na inferência**: a documentação de rate limit não menciona `x-ratelimit-*` nem `retry-after`; a CLI oficial não lê nenhum (sem ocorrência no código). Na sonda sem credencial vieram só `x-request-id`, `req-cost-time`, `req-arrive-time`, `resp-start-time`, `x-envoy-upstream-service-time` (sem cota). Presença em respostas autenticadas: não verificado em produção.
-- **Distinguir erros**: rate limit comum = 429 `Throttling.RateQuota`/`BurstRate`/`Concurrency` e também `insufficient_quota` com "Allocated quota exceeded"/"You exceeded your current quota" (TPM; recupera em cerca de 1 min). Esgotado de verdade = 403 `AllocationQuota.FreeTierOnly`, 429 "Free allocated quota exceeded.", 403 `AccessDenied` por cota gratuita. Saldo/fatura = 403 `Arrearage`, `isv.OUT_OF_SERVICE`, 429 `PrepaidBillOverdue`/`PostpaidBillOverdue`/`CommodityNotPurchased`. Nenhum erro traz horário de reset; a validade da cota gratuita só vem do endpoint do console.
-- **Terceiros**: nenhum leitor de saldo/cota do Model Studio encontrado além da CLI oficial (CodexBar e plugins de quota do OpenCode cobrem o Qwen Code/Token Plan, escopo `sub-qwen`) (não confirmado).
-- **Recomendação para o Thinker**:
-  1. Corrigir a leitura passiva de erros (G7, G8): é o ganho imediato e não exige credencial nova.
-  2. Opcional: mostrar os tetos RPM/TPM por modelo com `GET /api/v1/models/limits` usando a API key já guardada (sem custo; só funciona nos hosts de workspace e no host dos EUA, não confirmado nos legados de Pequim/Singapura) e cruzar com a contagem local de tokens por minuto (G9).
-  3. Cota gratuita e saldo exigem credencial que o Thinker não guarda (token de console por OAuth Alibaba Cloud ou AK/SK com permissão de cobrança). O endpoint da cota gratuita é interno do console, instável e sem contrato; o BSS é oficial, mas AK/SK de conta tem poder amplo (risco de segurança). Não recomendado agora; se for feito, só AK/SK de um usuário RAM com `bss:DescribeAcccount` apenas.
-- **O que o Thinker já faz**: só inferência a partir de erros. `parseQuotaSignal` (`packages/backend/src/routing/proxy/quota-reset.ts:23-24,117-134`) casa `insufficient_quota` como esgotado (errado para o Qwen, G7); `recordRateLimitCooldown` (`packages/backend/src/routing/proxy/proxy-fallback.service.ts:1063-1101`) aplica 1 h para esgotado sem `retry-after` (linha 213), 15 s para 429 comum (linha 205), e nada para 403 (`Arrearage`, `FreeTierOnly`: G8). 401/403/429 também giram o pool de chaves (linha 216). Não há leitura de cabeçalhos nem polling de cota/saldo para `qwen`; a única contagem é a local (uso por requisição gravado pelo proxy).
+- Nenhum custa inferência. Recomendação: G9 (tetos por `GET /api/v1/models/limits`) é o único viável com a credencial já guardada; cota gratuita e saldo exigem credencial que o Thinker não guarda (não recomendado).
+- **O que o Thinker já faz**: `qwenRule` em `packages/backend/src/routing/proxy/quota-reset.ts:623-643` separa API e Token Plan: na API, `Arrearage`/`isv.OUT_OF_SERVICE`/faturas vencidas esfriam a conexão, `FreeTierOnly`/"Free allocated quota exceeded" esfriam o modelo, e `insufficient_quota`/`Throttling.*` em 429 viram cooldown de 60 s; o texto genérico de cota não é aplicado ao `qwen` API (linhas 817-821). Sem polling de cota nem leitura de cabeçalhos para `qwen`.
 
 ### Formato na rede
 
@@ -180,47 +181,49 @@ Base: [OpenAI Chat Completions](api-openai.md#formato-na-rede) (seção canônic
 
 | Item | Formato | Fonte | Ao vivo |
 |---|---|---|---|
-| Pedido | Extras fora do padrão no nível superior: `enable_thinking` (bool), `thinking_budget` (int), `preserve_thinking`; `cache_control: {type:"ephemeral"}` dentro de blocos de conteúdo de mensagens (até 4). `n` só em qwen-plus. | doc compatibility-of-openai-with-dashscope (2026-12-07); deep-thinking, context-cache (2026-11-04) | não verificado em produção |
-| Resposta | `choices[].message.reasoning_content` ao lado de `content` em modelos com raciocínio. | doc deep-thinking (2026-11-04) | não verificado em produção |
-| Uso | `prompt_tokens_details.cached_tokens` e `prompt_tokens_details.cache_creation_input_tokens` (incluídos em `prompt_tokens`); raciocínio dentro de `completion_tokens`. Uso só no último chunk com `stream_options.include_usage`. | doc context-cache (2026-11-04) | não verificado em produção |
-| Stream | SSE `data:`-only com `[DONE]`; `delta.reasoning_content` chega antes de `delta.content`. Erro após HTTP 200: não documentado. | doc deep-thinking (2026-11-04) | não verificado em produção |
-| Ferramentas | `tools`, `tool_choice`, `parallel_tool_calls` aceitos; formato de id da chamada e chamadas paralelas no stream: sem diferenças documentadas (não confirmado). | doc compatibility (2026-12-07) | não verificado em produção |
-| Raciocínio | `reasoning_content` em texto puro, sem assinatura; reenvio só com `preserve_thinking`. | doc deep-thinking (2026-11-04) | não verificado em produção |
-| Erro | Corpo `{error:{message, id, type}}` (sem `code` no 401 sem chave); cabeçalho `x-request-id` (UUID, igual a `error.id`). Erros de cota: `error.code`/`type` = `insufficient_quota` etc. (forma exata não confirmada). Sem `retry-after`/`x-ratelimit-*` documentados. | doc error-code (2026-12-07) | sonda 2026-12-07: `POST https://dashscope-intl.aliyuncs.com/compatible-mode/v1/chat/completions` sem chave, `{model:"qwen-flash", max_tokens:1}` → 401, `{"error":{"message":"No API-key provided.","id":"<uuid>","type":"invalid_request_error"}}`, cabeçalhos `x-request-id`, `req-cost-time`, `server: istio-envoy`, sem cabeçalhos de cota |
+| Pedido | Extras no nível superior: `enable_thinking` (bool), `thinking_budget` (int), `preserve_thinking`; `reasoning_effort` só em alguns modelos; `cache_control: {type:"ephemeral"}` dentro de blocos de conteúdo (até 4). `n` só em qwen-plus. | doc compatibility (2026-12-09); deep-thinking (2026-12-07); context-cache (2026-11-04) | não verificado em produção |
+| Resposta | `choices[].message.reasoning_content` ao lado de `content` em modelos com raciocínio. | doc deep-thinking (2026-12-07) | não verificado em produção |
+| Uso | `prompt_tokens_details.cached_tokens` e `.cache_creation_input_tokens` (dentro de `prompt_tokens`); `completion_tokens_details.reasoning_tokens` (dentro de `completion_tokens`). Uso só no último chunk com `stream_options.include_usage`. | doc deep-thinking (2026-12-07); context-cache (2026-11-04) | não verificado em produção |
+| Stream | SSE `data:`-only com `[DONE]`; `delta.reasoning_content` antes de `delta.content`. Erro após HTTP 200: não documentado. | doc deep-thinking (2026-12-07) | não verificado em produção |
+| Ferramentas | `tools`, `tool_choice`, `parallel_tool_calls`; formato de id e chamadas paralelas no stream: sem diferenças documentadas (não confirmado). | doc compatibility (2026-12-09) | não verificado em produção |
+| Raciocínio | `reasoning_content` em texto puro, sem assinatura; reenvio só com `preserve_thinking`. | doc deep-thinking (2026-12-07) | não verificado em produção |
+| Erro | Hosts DashScope: `{error:{message, id, type}}` (sem `code` no 401 sem chave), `x-request-id` = `error.id`. Host trial: formato OpenAI `{error:{message, type, param, code}, request_id}`. Erros de cota: `error.code`/`type` = `insufficient_quota` etc. (forma exata não confirmada). Sem `retry-after`/`x-ratelimit-*`. | doc error-code (2026-12-09) | sonda 2026-12-07 (`dashscope-intl`) e 2026-12-09: `POST https://dashscope-us.aliyuncs.com/compatible-mode/v1/chat/completions` sem chave (`qwen-flash`, `max_tokens:1`) → 401 `{"error":{"message":"No API-key provided.","id":"<uuid>","type":"invalid_request_error"}}`, cabeçalhos `x-request-id`, `req-cost-time`, `req-arrive-time`, `resp-start-time`, `server: istio-envoy`, sem cabeçalhos de cota (host ativo). `GET https://trial.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1/models` sem chave → 401 `{"error":{"message":"You didn't provide an API key...","type":"invalid_request_error","param":null,"code":null},"request_id":"<uuid>"}` |
 
 #### GET /api/v1/models/limits (nativo DashScope, sem protocolo base)
 
 | Item | Formato | Fonte | Ao vivo |
 |---|---|---|---|
-| Pedido | `GET`, `Authorization: Bearer <api key>`, query opcional `model`, `name`, `page_no`, `page_size`. | doc list-quotas (2026-11-06); `bailian-cli@v2.19.0` `commands/src/commands/quota/list.ts` | não verificado em produção |
-| Resposta | `{code, message, success, request_id, output:{total, page_no, page_size, quotas:[{model, workspace_id, model_limit, workspace_limit}]}}`; limite `{request_limit, request_limit_period, usage_limit, usage_limit_field, usage_limit_period, async_user_queue_limit, async_user_concurrency_limit}`. | idem | não verificado em produção |
-| Erro | Corpo nativo `{code, message, request_id}`. | — | sonda 2026-12-07: `GET` sem chave em `dashscope-intl`, `dashscope` e `dashscope-us` → 401 `{"code":"InvalidApiKey","message":"No API-key provided.","request_id":"<uuid>"}` (o 401 vem antes do roteamento, então não prova que o caminho exista nos legados) |
+| Pedido | `GET`, `Authorization: Bearer <api key>`, query opcional `model`, `name`, `page_no`, `page_size`. | doc list-quotas (2026-11-06); `bailian-cli@v2.21.0` `commands/src/commands/quota/list.ts` | não verificado em produção |
+| Resposta | `{code, message, success, request_id, output:{total, page_no, page_size, quotas:[{model, workspace_id, model_limit, workspace_limit}]}}`. | idem | não verificado em produção |
+| Erro | Corpo nativo `{code, message, request_id}`. | — | sonda 2026-12-07: 401 `{"code":"InvalidApiKey","message":"No API-key provided.","request_id":"<uuid>"}` em `dashscope-intl`, `dashscope`, `dashscope-us` |
 
 #### POST /compatible-mode/v1/responses e POST /apps/anthropic/v1/messages
 
-Diferenças conhecidas estão em "Endpoints e protocolos" (Responses: sem `background`, `max_output_tokens` mínimo 16, truncamento silencioso; Anthropic: `signature` vazia, uso de cache só em `message_delta`, `effort` em `output_config`). Doc 2026-11-04; não verificado em produção. O Thinker não usa essas superfícies na chave de API.
+Diferenças em "Endpoints e regiões" (Responses: sem `background`, `max_output_tokens` mínimo 16, truncamento silencioso; Anthropic: `signature` vazia, uso de cache só em `message_delta`, `effort` em `output_config`). Doc 2026-11-04; não verificado em produção. O Thinker não usa essas superfícies na chave de API.
 
 ## Como o Thinker implementa hoje
 
-Lido do código em 2026-12-07 (commit `b357e722`).
+Lido do código em 2026-12-09 (commit `ee8669e6`).
 
-- **Entidade**: id `qwen`, alias `alibaba`, nome "Alibaba Cloud", prefixo de chave `sk-`, tamanho mínimo 30 (`packages/shared/src/providers.ts:81-92`). Inferência por nome de modelo `^qwen[23]|^qwq-` (`packages/shared/src/provider-inference.ts:24`): não casa `qwen4-max`, `qwen-plus`, `qwen-flash` (G10).
-- **Regiões** (`packages/backend/src/routing/qwen-region.ts:4-8`): `singapore` = `dashscope-intl`, `us` = `dashscope-us`, `beijing` = `dashscope` (`.../compatible-mode`; padrão quando desconhecida, linhas 44-49). Workspace `https://<id>.<região>.maas.aliyuncs.com/compatible-mode` aceito para `cn-beijing`, `ap-southeast-1`, `ap-northeast-1`, `cn-hongkong`, `eu-central-1`, `us-east-1` (linhas 11-18). O host legado `cn-hongkong.dashscope.aliyuncs.com` é recusado (linhas 51-92).
-- **Auto detecção** (`qwen-region.ts:96-122`, chamada em `routing/routing-core/provider.service.ts:898,916`): `GET <base>/v1/models` com `Bearer`, ordem Singapura, EUA, Pequim, timeout 3 s.
-- **Endpoint de inferência** (`routing/proxy/provider-endpoints.ts:574-580`): Pequim por padrão, `openaiHeaders`, `/v1/chat/completions`, formato `openai`, uso no stream. A região salva sobrescreve a base (`routing/proxy/forward-endpoint-resolver.ts:170-173`). Decisões SystemOne (`provider-endpoints.ts:943-950`) usam `/compatible-mode/v1/systemone`, fora do escopo.
-- **Descoberta de modelos** (`model-discovery/provider-model-fetcher.service.ts:1616-1620`, override 1774 e 1813-1815): `GET <base>/v1/models`, parser OpenAI. Ids só da descoberta nativa (`routing/routing-core/provider-key.service.ts:390,447`).
-- **Cache**: injeta `cache_control` na última mensagem system/developer/user para `qwen` e `qwen-subscription` (`routing/proxy/provider-client.ts:1111-1113`, `routing/proxy/cache-injection.ts:69`). Uso lido de `prompt_tokens_details.cached_tokens` e `.cache_creation_input_tokens` (`routing/proxy/stream-writer.ts:162-195`).
-- **Raciocínio**: `reasoning_content` reconhecido pela família (`routing/proxy/reasoning-format.ts:61`); `enable_thinking`/`thinking_budget` não são enviados.
-- **Preços**: sem tabela local; custo vem do catálogo público (models.dev/OpenRouter).
-- **Cotas e erros**: ver "O que o Thinker já faz" em "Cotas, créditos e saldo" (`quota-reset.ts:23-24`, `proxy-fallback.service.ts:205,213,216,1063-1101`).
+- **Entidade**: id `qwen`, alias `alibaba`, nome "Alibaba Cloud", prefixo `sk-`, mínimo 30 (`packages/shared/src/providers.ts:81-92`). Inferência por nome `^qwen[23]|^qwq-` (`packages/shared/src/provider-inference.ts:24`): não casa `qwen4-max`, `qwen-plus`, `qwen-flash` (G10).
+- **Regiões** (`packages/backend/src/routing/qwen-region.ts:4-8`): `singapore` = `dashscope-intl`, `us` = `dashscope-us`, `beijing` = `dashscope` (todos legados; Pequim é o padrão, linhas 44-49). Workspace `https://<id>.<região>.maas.aliyuncs.com/compatible-mode` aceito nas seis regiões (linhas 11-18, 51-92; `<id>` casa `^[a-z0-9][a-z0-9-]{0,62}$`, linha 21). O host trial `trial.<região>.maas.aliyuncs.com` passa na mesma regra (id `trial`), então funciona como personalizado. O legado `cn-hongkong.dashscope.aliyuncs.com` é recusado (4 rótulos).
+- **Auto detecção** (`qwen-region.ts:98-122`, chamada em `routing/routing-core/provider.service.ts:909-968`): `GET <base>/v1/models` com `Bearer` em Singapura, EUA, Pequim (só legados), timeout 3 s; URL sobrescrevível por `region_probe_<região>` (`routing/provider-urls/provider-url-defaults.ts:130-131`).
+- **Endpoint de inferência** (`routing/proxy/provider-endpoints.ts:574-580`): Pequim legado por padrão, `openaiHeaders`, formato `openai`, uso no stream. A região salva sobrescreve a base (`routing/proxy/forward-endpoint-resolver.ts:170-173`). Validação do `baseUrl`/região no cadastro: `routing/provider.controller.ts:160-181`.
+- **Descoberta de modelos** (`model-discovery/provider-model-fetcher.service.ts:1617-1620`, override 1775-1776 e 1814-1817): `GET <base>/v1/models`, parser OpenAI. Ids só da descoberta nativa (`routing/routing-core/provider-key.service.ts:389-390,447`); sync do catálogo exclui `qwen` (`model-discovery/model-discovery.service.ts:54-56,310-314`).
+- **Cache**: injeta `cache_control` para `qwen` e `qwen-subscription` (`routing/proxy/provider-client.ts:1111`); uso lido de `prompt_tokens_details.cached_tokens` e `.cache_creation_input_tokens` (`routing/proxy/stream-writer.ts:183-195`).
+- **Raciocínio**: `reasoning_content` reconhecido pela família (`routing/proxy/reasoning-format.ts:61`); `enable_thinking`/`thinking_budget`/`reasoning_effort` não são enviados nem mapeados.
+- **Preços**: sem tabela local para modelos de chat; só sementes de modelos de decisão (`model-prices/provider-price-seeds.ts:147-150`). Custo vem do catálogo público (models.dev/OpenRouter).
+- **Cotas e erros**: `quota-reset.ts:623-643,817-821` (ver "Cotas, créditos e saldo").
 - **Capacidades**: `model-discovery/model-capabilities.ts:37`. **Virtual models**: `qwen`/`alibaba` indisponíveis (`routing/virtual-models/virtual-model-chain.ts:279`).
-- **UI**: seletor de região com auto, Pequim, Singapura, EUA e workspaces de Hong Kong, Frankfurt, Tóquio, mais personalizado (`packages/frontend/src/services/providers.ts:158-199`); não oferece workspace `us-east-1` como item próprio (aceito via personalizado). Link de chave: `packages/frontend/src/services/provider-api-key-urls.ts:29`.
+- **UI** (`packages/frontend/src/services/providers.ts:173-204`): seletor com auto, Pequim, Singapura, EUA (legados) e workspaces de Hong Kong, Frankfurt, Tóquio, mais personalizado; sem item de workspace para `us-east-1`, `cn-beijing` ou `ap-southeast-1`, e sem campo de Workspace ID (o usuário edita a URL). Link de chave: `packages/frontend/src/services/provider-api-key-urls.ts:29`.
 
 Pontos no código:
 
 - `packages/shared/src/providers.ts`
 - `packages/shared/src/provider-inference.ts`
 - `packages/backend/src/routing/qwen-region.ts`
+- `packages/backend/src/routing/provider.controller.ts`
+- `packages/backend/src/routing/provider-urls/provider-url-defaults.ts`
 - `packages/backend/src/routing/routing-core/provider.service.ts`
 - `packages/backend/src/routing/routing-core/provider-key.service.ts`
 - `packages/backend/src/routing/proxy/provider-endpoints.ts`
@@ -233,27 +236,28 @@ Pontos no código:
 - `packages/backend/src/routing/proxy/proxy-fallback.service.ts`
 - `packages/backend/src/routing/proxy/passthrough.ts`
 - `packages/backend/src/model-discovery/provider-model-fetcher.service.ts`
+- `packages/backend/src/model-discovery/model-discovery.service.ts`
 - `packages/backend/src/model-discovery/model-capabilities.ts`
+- `packages/backend/src/model-prices/provider-price-seeds.ts`
 - `packages/backend/src/routing/virtual-models/virtual-model-chain.ts`
 - `packages/frontend/src/services/providers.ts`
 - `packages/frontend/src/services/provider-api-key-urls.ts`
-- Cota e cooldown (2026-12-07, `packages/backend/src/routing/proxy/quota-reset.ts`): Na API, `insufficient_quota` e `Throttling.*` em 429 são limite de ~1 min (cooldown de 60 s); `Arrearage`, faturas vencidas e `FreeTierOnly` são cota esgotada (G7 e G8 resolvidas).
-
 
 ## Lacunas
 
 | ID | Severidade | Lacuna | Dono | Issue | Status |
 |---|---|---|---|---|---|
 | G1 | degradação | Workspace dos EUA (`us-east-1`) era recusado. | providers | [#444](https://github.com/patrickbrandao/thinker/issues/444) | resolvida (us-east-1 aceito em `qwen-region.ts:17`) |
-| G2 | oportunidade | `enable_thinking`/`thinking_budget`/`preserve_thinking` não são enviados; `qwen-plus`/`qwen-flash` ficam sem raciocínio. Mapear `reasoning_effort` na rota `qwen`. | providers | — | aberta |
-| G3 | oportunidade | `cache_control` injetado em toda requisição `qwen` ativa o modo explícito (criação a cerca de 125%) e desliga o implícito, inclusive em modelos sem suporte. Injetar só nos modelos com suporte. | providers | — | aberta |
-| G4 | oportunidade | Sem tabela de preços local por região/faixa/modo US-Global. | providers | — | aberta |
-| G5 | oportunidade | Responses e Anthropic Messages não usados com a chave de API (ferramentas embutidas, `reasoning.effort`, `thinking`). | providers | — | aberta |
-| G6 | oportunidade | Auto detecção não sonda Hong Kong, Frankfurt, Tóquio; fallback é Pequim. Hong Kong tem host legado sem WorkspaceId (`cn-hongkong.dashscope.aliyuncs.com`, doc 2026-12-07 e `bailian-cli` `model-endpoints.ts:34-40`), então dá para sondá-lo e aceitá-lo na allowlist (`qwen-region.ts:4-10`). Frankfurt e Tóquio continuam exigindo workspace. | providers | — | aberta |
-| G7 | degradação | `insufficient_quota` no Model Studio é TPM (recupera em cerca de 1 min), mas `QUOTA_EXHAUSTED_RE` (`quota-reset.ts:23-24`) o marca como esgotado e o proxy esfria a rota por 1 h (`proxy-fallback.service.ts:213`). Tratar como rate limit para `qwen`, salvo "Free allocated quota exceeded". | backend-dev | [#654](https://github.com/patrickbrandao/thinker/issues/654) | aberta |
-| G8 | degradação | 403 `Arrearage`, 403 `AllocationQuota.FreeTierOnly`, `isv.OUT_OF_SERVICE` e 429 `PrepaidBillOverdue`/`PostpaidBillOverdue`/`CommodityNotPurchased` não geram cooldown de cota (`proxy-fallback.service.ts:1063-1079`): cada requisição bate na chave e cai no fallback. Reconhecer esses códigos em `parseQuotaSignal`. | backend-dev | [#655](https://github.com/patrickbrandao/thinker/issues/655) | aberta |
-| G9 | oportunidade | Tetos RPM/TPM por modelo legíveis com a API key em `GET /api/v1/models/limits` (sem custo); o Thinker não os lê. Cota gratuita e saldo exigem token de console ou AK/SK (não recomendado agora). | backend-dev / frontend-dev | — | aberta |
-| G10 | oportunidade | `provider-inference.ts:24` (`^qwen[23]`) não reconhece `qwen4-max` (novo carro-chefe) nem `qwen-plus`/`qwen-flash`/`qwen-max`: afeta passthrough sem prefixo (`passthrough.ts:39`) e rótulos no frontend. Ampliar para `^qwen(?:\d|-)`, cuidando de ids `qwen/...` do OpenRouter. | providers | — | aberta |
+| G2 | oportunidade | `enable_thinking`/`thinking_budget`/`preserve_thinking`/`reasoning_effort` não são enviados: `qwen-plus`/`qwen-flash` ficam sem raciocínio e os híbridos novos (`qwen4-max`, 3.8, 3.7, `kimi-k3.1-pro`) não podem desligá-lo. Mapear `reasoning_effort` do cliente para esses campos na rota `qwen`. | providers | — | aberta |
+| G3 | oportunidade | `cache_control` injetado em toda requisição `qwen` ativa o modo explícito (criação a 125%) e desliga o implícito, inclusive em modelos sem suporte. Injetar só nos modelos com suporte. | providers | — | aberta |
+| G4 | oportunidade | Sem tabela de preços local por região/faixa/modo de implantação (International, Global, US, EU, Japão, HK); o mesmo modelo custa até ~45% menos em Global. | providers | — | aberta |
+| G5 | oportunidade | Responses e Anthropic Messages não usados com a chave de API. | providers | — | aberta |
+| G6 | oportunidade | Auto detecção não sonda Hong Kong (legado `cn-hongkong.dashscope.aliyuncs.com`, recusado em `qwen-region.ts:51-92`). Frankfurt, Tóquio e EUA só têm host de workspace, que exige o Workspace ID (não detectável só pela chave). Ver G11. | providers | — | aberta |
+| G7 | degradação | `insufficient_quota` do Model Studio (TPM) virava cooldown de 1 h. | backend-dev | [#654](https://github.com/patrickbrandao/thinker/issues/654) | resolvida em `e6e5667a` (#668): `quota-reset.ts:639-640` |
+| G8 | degradação | `Arrearage`, `FreeTierOnly`, faturas vencidas não esfriavam a rota. | backend-dev | [#655](https://github.com/patrickbrandao/thinker/issues/655) | resolvida em `e6e5667a` (#668): `quota-reset.ts:623-637` |
+| G9 | oportunidade | Tetos RPM/TPM por modelo legíveis com a API key em `GET /api/v1/models/limits` (sem custo); o Thinker não os lê (o poller de cota de `#670` não cobre `qwen`). | backend-dev / frontend-dev | — | aberta |
+| G10 | oportunidade | `provider-inference.ts:24` (`^qwen[23]`) não reconhece `qwen4-max` nem `qwen-plus`/`qwen-flash`/`qwen-max`. Ampliar para `^qwen(?:\d|-)`, cuidando de ids `qwen/...` do OpenRouter. | providers | — | aberta |
+| G11 | degradação | O domínio DashScope legado não recebe recursos novos desde 2026-09-30 e não existe em Frankfurt/Tóquio (nem nos EUA, segundo `regions.md`), mas o Thinker usa legado por padrão: auto detecção e itens Pequim/Singapura/EUA (`qwen-region.ts:4-8,19`, `provider-endpoints.ts:574-580`, `providers.ts:179-183`). Oferecer campo Workspace ID + região montando o host `*.maas` como opção recomendada, com item `us-east-1`; marcar legados como legado. | providers / frontend-dev | [#717](https://github.com/patrickbrandao/thinker/issues/717) | aberta |
 
 Sem issue para G2-G6, G9, G10 (oportunidade). Gaps do Token Plan (`sk-sp-`) ficam com `sub-qwen`.
 
@@ -261,4 +265,5 @@ Sem issue para G2-G6, G9, G10 (oportunidade). Gaps do Token Plan (`sk-sp-`) fica
 
 - 2026-11-03: esqueleto criado, sem pesquisa.
 - 2026-11-04: primeira revisão completa (Chat, Responses, Anthropic, raciocínio, cache, preços, limites, erros); G1 a G6; issue #444.
-- 2026-12-07: G1 marcada resolvida. Host legado de Hong Kong, `qwen4-max`, limites e erros relidos (error-code inteira). Nova seção "Cotas, créditos e saldo" (cota gratuita por modelo via console, `GET /api/v1/models/limits`, BSS `QueryAccountBalance`) e `### Formato na rede` (doc+sonda). Mapa de fontes da CLI oficial em `fontes/bailian-cli.md` (v2.19.0). Gaps G7 (#654), G8 (#655), G9, G10.
+- 2026-12-07: G1 resolvida. Host legado de Hong Kong, `qwen4-max`, limites e erros relidos. Seção "Cotas, créditos e saldo" e `### Formato na rede` (doc+sonda). Mapa `fontes/bailian-cli.md` (v2.19.0). G7 (#654), G8 (#655), G9, G10.
+- 2026-12-09: foco em regiões. Tabela de três tipos de host (workspace, legado, trial) por `regions.md`; domínio legado congelado desde 2026-09-30; contradição sobre `dashscope-us` (sonda: ativo); aviso dos modelos `-us` (2026-10-15); 401 `NOT AUTHORIZED` de workspace. Modelos novos `glm-5.4`, `kimi-k3.1-pro`, `deepseek-v4.1-flash-1017`; preços de `qwen4-max`; `reasoning_tokens` documentado. G7 e G8 resolvidas em `e6e5667a`. Nova G11 (#717). bailian-cli v2.21.0 (sem mudança de regiões).

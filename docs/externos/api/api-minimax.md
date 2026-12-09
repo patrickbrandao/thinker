@@ -4,8 +4,8 @@ categoria: api
 entidade: MiniMax
 agente: api-minimax
 thinker_ids: [minimax]
-revisado_em: 2026-12-07
-versao_observada: docs platform.minimax.io 2026-12-07 (MiniMax-M4, M3.1-Flash, M3 legado); mmx-cli v1.0.31
+revisado_em: 2026-12-09
+versao_observada: docs platform.minimax.io 2026-12-09 (MiniMax-M4, M3.1-Flash, M3 legado); mmx-cli v1.0.31
 ---
 
 # MiniMax (acesso por API)
@@ -18,26 +18,26 @@ Especificação mantida pelo agente `api-minimax` conforme [`.claude/external-re
 - Três protocolos com a mesma chave pay-as-you-go: Chat Completions (`/v1/chat/completions`), Anthropic Messages (`/anthropic/v1/messages`) e, novo, OpenAI Responses (`/v1/responses`). O Thinker usa só Chat Completions com chave de API.
 - Cobrança pré-paga: saldo em conta (USD no host global), recarga manual ou automática. Limite de taxa único publicado: 200 RPM e 10M TPM por modelo de texto.
 - Saldo consultável sem inferência por `GET /account/query_balance` com a própria chave `sk-api-` (endpoint não documentado, usado pela CLI oficial `mmx`). Nenhum cabeçalho de limite na resposta foi visto.
-- Erros HTTP vêm num envelope próprio (`{type:"error", error:{type, message:"... (<código>)", http_code}, request_id}`, visto em sonda); o código MiniMax fica dentro de `message`. O Thinker não reconhece "saldo insuficiente" (1008) nesse formato (G6, #656).
+- Erros HTTP vêm num envelope próprio (`{type:"error", error:{type, message:"... (<código>)", http_code}, request_id}`, visto em sonda); o código MiniMax fica dentro de `message`. O Thinker já reconhece 1008/2053 nesse formato (G6 resolvida) e lê o saldo por `/account/query_balance` (G7 resolvida).
 
 ## Fontes da verdade
 
 | Fonte | Link | Última versão vista |
 |---|---|---|
 | Índice da documentação (versão `.md` de cada página) | <https://platform.minimax.io/docs/llms.txt> | 2026-12-07 |
-| Modelos | <https://platform.minimax.io/docs/guides/models-intro> e <https://platform.minimax.io/docs/faq/models.md> (lista e aposentadorias) | 2026-12-07 |
-| Notas de versão de modelos | <https://platform.minimax.io/docs/release-notes/models.md> | 2026-12-07 (M4 em 2026-12-03) |
-| Guia OpenAI SDK | <https://platform.minimax.io/docs/api-reference/text-openai-api.md> | 2026-12-07 |
-| Referência Chat Completions (OpenAPI) | <https://platform.minimax.io/docs/api-reference/text-chat-openai.md> | 2026-12-07 |
-| Guia e referência Anthropic | <https://platform.minimax.io/docs/api-reference/text-anthropic-api.md>, <https://platform.minimax.io/docs/api-reference/text-chat-anthropic.md> | 2026-12-07 |
-| Referência Responses | <https://platform.minimax.io/docs/api-reference/responses-create.md> | 2026-12-07 |
-| Listagem de modelos | <https://platform.minimax.io/docs/api-reference/models/openai/list-models.md> | 2026-12-07 |
-| Prompt caching | <https://platform.minimax.io/docs/api-reference/text-prompt-caching.md> | 2026-12-07 |
-| Tool use e interleaved thinking | <https://platform.minimax.io/docs/guides/text-m3-function-call.md> | 2026-12-07 |
-| Limites de taxa | <https://platform.minimax.io/docs/guides/rate-limits.md> | 2026-12-07 |
-| Códigos de erro | <https://platform.minimax.io/docs/api-reference/errorcode.md> | 2026-12-07 |
-| Preços | <https://platform.minimax.io/docs/guides/pricing> e <https://platform.minimax.io/docs/pricing/overview.md> | 2026-12-07 |
-| FAQ de conta (saldo, alerta, recarga automática) | <https://platform.minimax.io/docs/faq/about-account.md>, <https://platform.minimax.io/docs/faq/about-apis.md> | 2026-12-07 |
+| Modelos | <https://platform.minimax.io/docs/guides/models-intro> e <https://platform.minimax.io/docs/faq/models.md> (lista e aposentadorias) | 2026-12-09 |
+| Notas de versão de modelos | <https://platform.minimax.io/docs/release-notes/models.md> | 2026-12-09 (último: M4 em 2026-12-03) |
+| Guia OpenAI SDK | <https://platform.minimax.io/docs/api-reference/text-openai-api.md> | 2026-12-09 |
+| Referência Chat Completions (OpenAPI) | <https://platform.minimax.io/docs/api-reference/text-chat-openai.md> | 2026-12-09 |
+| Guia e referência Anthropic | <https://platform.minimax.io/docs/api-reference/text-anthropic-api.md>, <https://platform.minimax.io/docs/api-reference/text-chat-anthropic.md> | 2026-12-09 |
+| Referência Responses | <https://platform.minimax.io/docs/api-reference/responses-create.md> | 2026-12-09 |
+| Listagem de modelos | <https://platform.minimax.io/docs/api-reference/models/openai/list-models.md> | 2026-12-09 |
+| Prompt caching | <https://platform.minimax.io/docs/api-reference/text-prompt-caching.md> | 2026-12-09 |
+| Tool use e interleaved thinking | <https://platform.minimax.io/docs/guides/text-m3-function-call.md> | 2026-12-09 |
+| Limites de taxa | <https://platform.minimax.io/docs/guides/rate-limits.md> | 2026-12-09 |
+| Códigos de erro | <https://platform.minimax.io/docs/api-reference/errorcode.md> | 2026-12-09 |
+| Preços | <https://platform.minimax.io/docs/guides/pricing> e <https://platform.minimax.io/docs/pricing/overview.md> | 2026-12-09 |
+| FAQ de conta (saldo, alerta, recarga automática) | <https://platform.minimax.io/docs/faq/about-account.md>, <https://platform.minimax.io/docs/faq/about-apis.md> | 2026-12-09 |
 | CLI oficial `mmx` (código) | <https://github.com/MiniMax-AI/cli>, cópia local `tmp/fontes/mmx-cli` (mapa mantido por `sub-minimax`) | v1.0.31, commit 95de8fe, 2026-12-04 |
 
 Páginas sem data de versão; "última versão vista" é a data da leitura. O agente oficial MiniMax Code (`github.com/MiniMax-AI/minimax-code`) e a CLI `mmx` são clientes da assinatura; o mapa de fontes é do `sub-minimax`.
@@ -125,6 +125,7 @@ USD por 1M tokens, pay-as-you-go (pricing/overview, 2026-12-07):
 | 2022 | modelo inexistente ou sem acesso | modelo não suportado |
 | 2069 | modelo aposentado | modelo não suportado |
 | 1026, 1027 | entrada/saída sensível | não retentar |
+| 1042 | proporção de caracteres invisíveis acima do limite | erro do cliente, não retentar |
 | 2045, 2046, 2047 | crescimento de taxa, tokens, conexões | retentável com carga estável |
 | 2064, 2066 | cluster sob carga, timeout | retentável |
 | 2056, 2057, 2061, 2062, 2067, 2068 | M Plan | escopo `sub-minimax` (#341) |
@@ -162,7 +163,7 @@ Terceiros que já leem esse endpoint com chave `sk-api-`: token-monitor ([PR #10
 2. Reconhecer 1008/2053 (código no `message` ou `base_resp`, ou `insufficient_balance_error`) como saldo esgotado e aplicar o cooldown longo de cota (G6).
 3. Limite de taxa: só inferência a partir de 429/1002 com o cooldown curto que já existe; não há cabeçalhos para leitura passiva. Contagem local de RPM contra 200 é possível, mas pouco útil.
 
-**O que o Thinker já faz.** Nada lê saldo da MiniMax. `parseQuotaSignal` só reconhece `base_resp.status_code` 2056/2067 (M Plan) (`packages/backend/src/routing/proxy/quota-reset.ts:47`, `:107-111`), e as regex genéricas não casam "insufficient balance" (`quota-reset.ts:23-24`). Um HTTP 402 vira cooldown de cota de 1 h (`packages/backend/src/routing/proxy/proxy-fallback.service.ts:1069-1077`); um 429 sem `Retry-After` vira cooldown de 15 s (`proxy-fallback.service.ts:205`, `:1100-1104`). Um 200 só com `base_resp` de erro (sem `error`) não é reconhecido como erro embutido (`packages/backend/src/routing/proxy/upstream-error-classifier.ts:141`).
+**O que o Thinker já faz.** `minimaxRule` trata 1008, 2053, 2056 e 2067 (em `base_resp.status_code` ou no sufixo `(NNNN)` da mensagem) e `insufficient_balance_error` como cota esgotada por conexão (2056 por modelo, com reset lido do texto) (`packages/backend/src/routing/proxy/quota-reset.ts:379-398`). O saldo é lido por `minimaxBalanceAdapter` (`packages/backend/src/quota/poll/client-adapters.ts:967-1000`): só chaves `sk-api-`, intervalo mínimo de 5 min, `available_amount` como total e `cash_balance`/`voucher_balance`/`credit_balance` quando ≠ 0; moeda inferida pelo host (CNY para `minimaxi.com`/`.cn`, USD no global).
 
 ### Formato na rede
 
@@ -192,13 +193,22 @@ Servido também à chave pay-as-you-go; o Thinker só o usa na assinatura (`sub-
 | Stream | Eventos `message_start`, `ping`, `content_block_start`, `content_block_delta`, `content_block_stop`, `message_delta`, `message_stop`; deltas listados: `text_delta`, `thinking_delta`, `signature_delta` (`input_json_delta` não aparece no enum; não confirmado). | doc an | não verificado em produção |
 | Erro | `{type:"error", request_id:"req_...", error{type, message}}`; tipos `invalid_request_error`, `authentication_error`, `permission_error`, `not_found_error`, `request_too_large` (413), `rate_limit_error` (429), `api_error` (500), `overloaded_error` (529). | doc an | não verificado em produção |
 
-#### `POST /v1/responses`
+#### `POST /v1/responses` (diferenças em relação a OpenAI Responses)
 
-Não usado pelo Thinker; diferenças não levantadas nesta revisão.
+Servido à chave pay-as-you-go; o Thinker não o usa. Fonte **rs** = `responses-create.md` (2026-12-09).
+
+| Item | Formato | Fonte | Ao vivo |
+|---|---|---|---|
+| Pedido | Sem estado: `store`, `previous_response_id`, `conversation`, `truncation`, `safety_identifier` e `parallel_tool_calls` são aceitos mas ignorados (a resposta devolve `store:false`, `previous_response_id:null`, `truncation:"disabled"`, `parallel_tool_calls:true`). O histórico inteiro vai em `input`, inclusive itens `reasoning` e `function_call`/`function_call_output`. | doc rs | não verificado em produção |
+| Resposta | `id` sem prefixo (32 hex); itens de saída com id derivado (`<id>_rs` para `reasoning`, `<id>_msg` para `message`). `reasoning` traz `summary: []` e `content[{type:"reasoning_text", text}]` em texto claro, sem `encrypted_content`. `service_tier` no corpo: `standard`/`priority` no M3, `null` no M4 e no Flash. | doc rs | não verificado em produção |
+| Uso | `{input_tokens, output_tokens, total_tokens, input_tokens_details{cached_tokens}, output_tokens_details{reasoning_tokens}}`; aqui, ao contrário do Chat Completions, há contagem de raciocínio. | doc rs | não verificado em produção |
+| Stream | Eventos `response.reasoning_text.delta`/`.done` antes de `response.output_text.delta`/`.done`, terminando em `response.completed`. | doc rs | não verificado em produção |
+| Ferramentas | `tool_choice: auto` nos exemplos; paralelas sempre ligadas (o campo é ignorado). Ligação chamada/resultado por `call_id`. | doc rs | não verificado em produção |
+| Erro | Status `failed` com `error{code, message}`; `incomplete_details{reason}` quando `incomplete`. Envelope HTTP presumivelmente igual ao do Chat Completions (não confirmado). | doc rs | não verificado em produção |
 
 ## Como o Thinker implementa hoje
 
-Conferido no código em 2026-12-07:
+Conferido no código em 2026-12-09:
 
 - Registro: `id: 'minimax'`, prefixos OpenRouter `['minimax']` (`packages/shared/src/providers.ts:307`); URL de criação de chave `platform.minimax.io/user-center/basic-information/interface-key` (`packages/frontend/src/services/provider-api-key-urls.ts:17`).
 - Encaminhamento com chave de API: formato `openai`, base `https://api.minimax.io`, Bearer, caminho `/v1/chat/completions`, `stream_options.include_usage` (`packages/backend/src/routing/proxy/provider-endpoints.ts:519-525`). A assinatura usa o template `minimax-subscription` (Anthropic, `provider-endpoints.ts:231`, `:533`).
@@ -206,9 +216,9 @@ Conferido no código em 2026-12-07:
 - Descoberta: `GET {base}/v1/models` com Bearer e parser OpenAI (`packages/backend/src/model-discovery/provider-model-fetcher.service.ts:1588-1592`, região CN em `:1771`, `:1800-1803`).
 - Normalização de ids do OpenRouter só para `MiniMax-M3.1-Flash` e `MiniMax-M3` (`packages/backend/src/model-discovery/model-fallback.ts:32-35`); `MiniMax-M4` não aparece em nenhum lugar de `packages/`. Aliases M1/M2.x (aposentados) em `packages/backend/src/model-prices/model-name-normalizer.ts:33-40`.
 - Modalidades: só `minimax/minimax-m3.1-flash` declarado (`packages/backend/src/model-discovery/known-model-modalities.ts:37`).
-- Parâmetros: `reasoning_effort` repassado para `minimax` (`packages/backend/src/routing/proxy/provider-client-converters.ts:142-148`); `service_tier`, `store`, `metadata` etc. removidos como "OpenAI-only" (`provider-client-converters.ts:125-135`); `thinking` passa sem alteração. Sem tratamento de `reasoning_split` nem de `<think>`.
-- `reasoning_content`: `minimax` não está em `REASONING_CONTENT_AWARE_ENDPOINTS` (`packages/backend/src/routing/proxy/reasoning-format.ts:52-57`), então `supportsReasoningContent` é falso e o cache que reinjeta `reasoning_content` em turnos de tool (`packages/backend/src/routing/proxy/reasoning-content-cache.ts:148`) não atua; o campo enviado pelo cliente segue intacto (`provider-client-converters.ts:406`).
-- Erros e cota: ver "Cotas, créditos e saldo" acima (`quota-reset.ts:47`, `:107-111`; `proxy-fallback.service.ts:1062-1100`; `upstream-error-classifier.ts:130-149`).
+- Parâmetros: `reasoning_effort` repassado para `minimax` (`packages/backend/src/routing/proxy/provider-client-converters.ts:142-148`); `service_tier`, `store`, `metadata` etc. removidos como "OpenAI-only" (`provider-client-converters.ts:125-135`); `thinking` passa sem alteração. `reasoning_split` não é enviado, mas o reparo de respostas (ligado por padrão, `THINKER_COMPLETION_REPAIR`) move um bloco `<think>` inicial do `content` para `reasoning_content`, com e sem stream (`packages/backend/src/routing/proxy/completion-repair.ts:40`, `:82`; `completion-repair-stream.ts`; aplicado em `proxy-fallback.service.ts:867`, `:742`).
+- `reasoning_content`: `minimax` não está em `REASONING_CONTENT_AWARE_ENDPOINTS` (`packages/backend/src/routing/proxy/reasoning-format.ts:54-59`; a família `minimax` só conta em gateways, `:61`), então `supportsReasoningContent` é falso e o cache que reinjeta `reasoning_content` em turnos de tool (`packages/backend/src/routing/proxy/reasoning-content-cache.ts:148`) não atua; o campo enviado pelo cliente segue intacto (`provider-client-converters.ts:406`).
+- Erros e cota: ver "Cotas, créditos e saldo" acima (`quota-reset.ts:379-398`, `:714`; `client-adapters.ts:967`).
 - Preços: sem entrada MiniMax em `known-model-prices.ts`; vêm do sync com OpenRouter/models.dev (`packages/backend/src/database/models-dev-sync.service.ts:40`).
 
 Pontos no código:
@@ -232,6 +242,8 @@ Pontos no código:
 - `packages/backend/src/database/models-dev-sync.service.ts`
 - `packages/backend/src/routing/provider-base-url.ts`
 - `packages/backend/src/routing/subscription-region.ts`
+- `packages/backend/src/routing/proxy/completion-repair.ts`, `completion-repair-stream.ts`
+- `packages/backend/src/quota/poll/client-adapters.ts`
 - Cota e cooldown (2026-12-07, `packages/backend/src/routing/proxy/quota-reset.ts`): 1008 e 2053 (em `base_resp` ou no sufixo `(NNNN)`) esfriam a conexão; um 200 só com `base_resp.status_code` ≠ 0 vira 402/429 (G6 resolvida).
 - Consulta de cota (2026-12-07, `packages/backend/src/quota/poll/client-adapters.ts`, [ADR 0017](../../adr/0017-consulta-de-cota-no-provedor.md)): `GET /account/query_balance`, só para chaves `sk-api-`. Rota não documentada, lida do cliente oficial: parser tolerante, formato de resposta ainda não capturado ao vivo. Sob demanda, periódica para conexões em uso e após erro de cota; `THINKER_QUOTA_POLLING=false` desliga. Nunca usa sonda de inferência.
 
@@ -242,12 +254,12 @@ Pontos no código:
 |---|---|---|---|---|---|
 | G1 | oportunidade | `service_tier: priority` (só M3, agora legado, 1,5x) é removido como campo só-OpenAI; cliente não pede priority e o custo não reflete o multiplicador. `provider-client-converters.ts:125-135`. | providers | — | aberta |
 | G2 | oportunidade | Preço do M3 dobra com entrada >512k e muda no priority; o Thinker usa um preço único por modelo. Impacto menor agora que o M3 é legado. | backend-dev | — | aberta |
-| G3 | degradação (não confirmado) | `reasoning_split` não é enviado. A doc agora diz que `false` deixa `<think>` no `content` e que M4/Flash não aceitam `false`, mas não diz o padrão quando omitido; no M3 o raciocínio pode vir dentro do `content`. Verificar com chave real. | providers | — | aberta |
+| G3 | degradação (não confirmado) | `reasoning_split` não é enviado. A doc agora diz que `false` deixa `<think>` no `content` e que M4/Flash não aceitam `false`, mas não diz o padrão quando omitido; no M3 o raciocínio pode vir dentro do `content`. Verificar com chave real. | providers | — | descartada (2026-12-09: o reparo de respostas, ligado por padrão, move `<think>` inicial para `reasoning_content`; e M4/Flash só aceitam `true`) |
 | G4 | oportunidade | `reasoning_effort` repassado ao M3. | providers | — | descartada (a doc de 2026-12-07 diz que o M3 ignora o campo; não há erro) |
 | G5 | degradação | `MiniMax-M4` (2026-12-03) não está na normalização de ids do OpenRouter (`model-fallback.ts:32-35`) nem em `known-model-modalities.ts:37`. Quando a descoberta cai no fallback de catálogo, o id chega minúsculo (`minimax-m4`) e a MiniMax recusa (ids sensíveis a caixa, 2022). Sugestão: normalizar qualquer `minimax-m<versão>[-flash]` para a grafia oficial e declarar M4/M3 como texto+imagem+tools. Relacionado a #616 (assinatura). | providers | #653 | aberta |
-| G6 | degradação (não confirmado) | Saldo zerado (1008) e crédito insuficiente (2053) não são reconhecidos: `parseQuotaSignal` só lê `base_resp.status_code` 2056/2067, mas o envelope de erro HTTP visto em sonda põe o código em `error.message` (`"... (1004)"`), e "insufficient balance" não casa a regex genérica (`quota-reset.ts:23-24`, `:107-111`). Se a MiniMax devolver 1008 como 429 ou 200, a rota é retentada a cada 15 s ou a falha passa como sucesso (`upstream-error-classifier.ts:141` ignora corpo só com `base_resp`). Sugestão: extrair o código de `base_resp.status_code` ou do sufixo `(\d{4})` de `error.message`, tratar 1008/2053 e `insufficient_balance_error` como cota esgotada, e reconhecer 200 com `base_resp.status_code != 0` como erro embutido. Confirmar status com captura. | backend-dev | #656 | aberta |
-| G7 | oportunidade | Saldo pay-as-you-go consultável por `GET /account/query_balance` com a chave `sk-api-` já guardada (não documentado; `mmx` v1.0.31). O Thinker não mostra saldo. Ver "Cotas, créditos e saldo". | backend-dev, frontend-dev | — | aberta |
-| G8 | oportunidade (não confirmado) | `minimax` fora de `REASONING_CONTENT_AWARE_ENDPOINTS` (`reasoning-format.ts:52-57`): o cache que reinjeta `reasoning_content` em turnos de tool não atua, e a doc pede reenviar o raciocínio para manter a qualidade em interleaved thinking. Avaliar incluir `minimax`. | providers | — | aberta |
+| G6 | degradação (não confirmado) | Saldo zerado (1008) e crédito insuficiente (2053) não são reconhecidos: `parseQuotaSignal` só lê `base_resp.status_code` 2056/2067, mas o envelope de erro HTTP visto em sonda põe o código em `error.message` (`"... (1004)"`), e "insufficient balance" não casa a regex genérica (`quota-reset.ts:23-24`, `:107-111`). Se a MiniMax devolver 1008 como 429 ou 200, a rota é retentada a cada 15 s ou a falha passa como sucesso (`upstream-error-classifier.ts:141` ignora corpo só com `base_resp`). Sugestão: extrair o código de `base_resp.status_code` ou do sufixo `(\d{4})` de `error.message`, tratar 1008/2053 e `insufficient_balance_error` como cota esgotada, e reconhecer 200 com `base_resp.status_code != 0` como erro embutido. Confirmar status com captura. | backend-dev | #656 | resolvida em e6e5667a (#668) |
+| G7 | oportunidade | Saldo pay-as-you-go consultável por `GET /account/query_balance` com a chave `sk-api-` já guardada (não documentado; `mmx` v1.0.31). O Thinker não mostra saldo. Ver "Cotas, créditos e saldo". | backend-dev, frontend-dev | — | resolvida em 8f032632/b58f9364 (#670, #671) |
+| G8 | oportunidade (não confirmado) | `minimax` fora de `REASONING_CONTENT_AWARE_ENDPOINTS` (`reasoning-format.ts:54-59`): o cache que reinjeta `reasoning_content` em turnos de tool não atua, e a doc pede reenviar o raciocínio para manter a qualidade em interleaved thinking. Avaliar incluir `minimax`. | providers | — | aberta |
 
 Lacunas de catálogo e erros do M Plan estão nas issues de `sub-minimax` (#339, #341, #616).
 
@@ -256,3 +268,4 @@ Lacunas de catálogo e erros do M Plan estão nas issues de `sub-minimax` (#339,
 - 2026-11-03: esqueleto criado, sem pesquisa.
 - 2026-11-04: primeira revisão completa. Contrato preenchido a partir das páginas de docs (modelos M3.1-Flash e M3, preços, erros, parâmetros); estado do código conferido; 4 lacunas registradas, nenhuma issue aberta.
 - 2026-12-07: revisão completa e rodada de cotas. Novo `MiniMax-M4` (0,80/3,10), M3 virou legado, M2.x aposentados em 2026-11-18, novo endpoint Responses, limite 200 RPM / 10M TPM publicado, corpo máximo 128 MB, cache automático documentado. Nova subseção "Cotas, créditos e saldo" (endpoint `/account/query_balance` da `mmx` v1.0.31). "Formato na rede" preenchido (doc+sonda). G4 descartada; G5-G8 novas; issues #653 (G5) e #656 (G6).
+- 2026-12-09: revisão periódica. Nenhuma mudança nas fontes desde 2026-12-07 (sem modelo novo, preços, limites e parâmetros iguais; `mmx` ainda v1.0.31); só o código 1042 acrescentado aos erros. "Formato na rede" ganhou o bloco do Responses. G6 e G7 resolvidas no código (#668, #670/#671), G3 descartada (reparo de `<think>`). Abertas: G1, G2, G5 (#653), G8.

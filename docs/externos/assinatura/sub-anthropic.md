@@ -4,8 +4,8 @@ categoria: assinatura
 entidade: Claude Max / Pro
 agente: sub-anthropic
 thinker_ids: [anthropic]
-revisado_em: 2026-12-07
-versao_observada: claude-code 2.1.337 (npm latest; stable 2.1.332)
+revisado_em: 2026-12-09
+versao_observada: claude-code 2.1.337 (npm latest; stable 2.1.332; next 2.1.340)
 ---
 
 # Claude Max / Pro (assinatura)
@@ -18,17 +18,18 @@ Especificação mantida pelo agente `sub-anthropic` conforme [`.claude/external-
 - Claude Code em **2.1.337** (`latest`) / **2.1.332** (`stable`). O Thinker fixa `claude-cli/2.1.318`, Stainless `0.80.0` e runtime `v24.14.0`. O cliente atual usa Stainless `0.128.0` e runtime `v26.12.1` (Bun 1.4.6). O servidor tem **versão mínima de cliente por modelo** (400 `claude_code_version_too_old`), então um UA velho pode ter modelos novos recusados (G2, #659).
 - Nesta revisão o código do cliente foi lido (binário Bun do pacote npm; mapa em [`fontes/claude-code.md`](../fontes/claude-code.md)). Hosts de OAuth, escopos, cabeçalhos de cota e o endpoint de uso agora têm âncora no código.
 - Cota: a assinatura se lê de dois jeitos sem gastar inferência extra: cabeçalhos `anthropic-ratelimit-unified-*` em toda resposta e `GET https://api.anthropic.com/api/oauth/usage` (não documentado; exige o escopo `user:profile`, que o `setup-token` **não** tem).
-- Lacunas novas: `claude-fable-5-2` fora da lista (G6, #660) e 429 de janela esgotada tratado como rate limit de 15 s (G7, #661).
+- Revisão de 2026-12-09: `latest` segue 2.1.337; `next` é 2.1.340 (mesma identidade: Stainless `0.128.0`, runtime `v26.12.1`). Desde 2.1.339 o binário é compilado AOT e as âncoras `var …=` do mapa deixaram de existir; os valores foram conferidos por busca de strings.
+- O Thinker já esfria a rota pelo `unified-reset` (G7, v0.48.5) e lê/consulta a cota (G5, v0.49.0 a v0.50.1). Lacuna nova: o sufixo de cabeçalho `7d_oi` é a semanal **com overage**, não a de Opus (G8, #722). Seguem abertas G2 (#659) e G6 (#660).
 
 ## Fontes da verdade
 
 | Fonte | Link | Última versão vista |
 |---|---|---|
-| Claude Code repository and CHANGELOG | <https://github.com/anthropics/claude-code> | CHANGELOG até 2.1.337 (2026-12-04) |
-| npm @anthropic-ai/claude-code (version for user agent) | <https://www.npmjs.com/package/@anthropic-ai/claude-code> | latest 2.1.337, stable 2.1.332, next 2.1.337 (`npm view`, 2026-12-07) |
-| Binário do Claude Code (código do cliente, minificado) | `@anthropic-ai/claude-code-linux-x64@2.1.337`; mapa [`fontes/claude-code.md`](../fontes/claude-code.md) | 2.1.337, `GIT_SHA 880a43ce`, build 2026-12-04 |
-| Using Claude Code with Pro or Max | <https://support.claude.com/en/articles/11145838-using-claude-code-with-your-pro-or-max-plan> | página datada 2026-10-30, lida em 2026-12-07 |
-| Consumer terms | <https://www.anthropic.com/legal/consumer-terms> | vigência 2025-10-08 (sem mudança em 2026-12-07) |
+| Claude Code repository and CHANGELOG | <https://github.com/anthropics/claude-code> | CHANGELOG até 2.1.340 (2026-12-08) |
+| npm @anthropic-ai/claude-code (version for user agent) | <https://www.npmjs.com/package/@anthropic-ai/claude-code> | latest 2.1.337, stable 2.1.332, next 2.1.340 (`npm view`, 2026-12-09) |
+| Binário do Claude Code (código do cliente, minificado) | `@anthropic-ai/claude-code-linux-x64@2.1.337`; mapa [`fontes/claude-code.md`](../fontes/claude-code.md) | 2.1.337 (`GIT_SHA 880a43ce`, build 2026-12-04); 2.1.340 (`next`, AOT, sem as âncoras `var`) lido por strings em 2026-12-09 |
+| Using Claude Code with Pro or Max | <https://support.claude.com/en/articles/11145838-using-claude-code-with-your-pro-or-max-plan> | página datada 2026-10-30, sem mudança em 2026-12-09 |
+| Consumer terms | <https://www.anthropic.com/legal/consumer-terms> | vigência 2025-10-08 (sem mudança em 2026-12-09) |
 | Leitores de terceiros do endpoint de uso (pistas) | crates `cship`, `clauth`, `claude-usage`, `ai-usagebar` em docs.rs | lidos por busca em 2026-12-07 `(não confirmado)` |
 
 ## Contrato
@@ -90,7 +91,8 @@ O backend aceita a requisição da assinatura quando ela se parece com o Claude 
 
 - **Versão mínima por modelo:** o servidor pode responder 400 com `error_code` `claude_code_version_too_old` ou a mensagem "Claude Code X does not support this model; version Y or newer is required". A versão vem do user agent (G2).
 - Cabeçalho opcional `anthropic-usage-limit: slow` pede o modo "lower priority" quando a janela acaba (âncora `var oOt="anthropic-usage-limit"`). O Thinker não usa.
-- Cliente a espelhar: `@anthropic-ai/claude-code`; UA = `stable` do npm (conservador) ou `latest`.
+- Cabeçalho `anthropic-usage-limit: extended` pede a zona de graça ("wrap-up"): o servidor só manda `anthropic-ratelimit-unified-grace-*` para requisições que enviaram esse valor (descrição interna no binário 2.1.340, string também presente no 2.1.337). O Thinker não envia.
+- Cliente a espelhar: `@anthropic-ai/claude-code`; UA = `stable` do npm (conservador) ou `latest`. O `next` 2.1.340 (2026-12-08) mantém Stainless `0.128.0` e runtime `v26.12.1` e passa a ser compilado AOT (CHANGELOG 2.1.339).
 
 ### Clientes permitidos e termos
 
@@ -114,7 +116,7 @@ O backend aceita a requisição da assinatura quando ela se parece com o Claude 
 
 | Item | Valor | Fonte |
 |---|---|---|
-| Método/URL | `GET https://api.anthropic.com/api/oauth/usage`; variantes do cliente: `?skip_spend=1`, `?at_wall=1&skip_spend=1`, `?cedar_ember=1&skip_spend=1` | âncora `function yt(e){switch(e.read)` |
+| Método/URL | `GET https://api.anthropic.com/api/oauth/usage`; variantes do cliente: `?skip_spend=1`, `?at_wall=1&skip_spend=1`, `?cedar_ember=1&skip_spend=1`, `?kind_fountain=1` | âncora `function yt(e){switch(e.read)` |
 | Auth | `Authorization: Bearer <access token OAuth>` + `anthropic-beta: oauth-2025-04-20`; `Content-Type: application/json`; mesmo token da inferência | âncora `"anthropic-beta":uh}}` |
 | Escopo | exige **`user:profile`**. Token de `setup-token` (só `user:inference`) não lê o endpoint; o cliente cai para os cabeçalhos (CHANGELOG: "`/usage` keeps the session and weekly bars for setup tokens") | descrição `rate_limits_available` no binário |
 | Resposta | `{five_hour, seven_day, seven_day_oauth_apps, seven_day_opus, seven_day_sonnet: {utilization, resets_at} \| null, extra_usage: {is_enabled, monthly_limit, used_credits, utilization, currency, disabled_reason} \| null, limits: [{kind, group, percent, resets_at, severity, is_active, scope:{model|surface:{display_name}}}]}` (mais chaves internas `cinder_cove`, `wattle_ember`) | âncora `five_hour:e.nullish(),seven_day:e.nullish()` |
@@ -130,6 +132,7 @@ O backend aceita a requisição da assinatura quando ela se parece com o Claude 
 | `anthropic-ratelimit-unified-status` | `allowed` \| `allowed_warning` \| `rejected` (estado agregado) |
 | `anthropic-ratelimit-unified-reset` | epoch em segundos do reset da janela que manda |
 | `anthropic-ratelimit-unified-representative-claim` | janela que manda: `five_hour`, `seven_day`, `seven_day_opus`, `seven_day_sonnet`, `seven_day_overage_included`, `overage` |
+| Sufixos por janela | `five_hour`→`5h`, `seven_day`→`7d`, `seven_day_overage_included`→`7d_oi`, `overage`→`overage` (âncora 2.1.337 `var $6e=[["five_hour","5h"],["seven_day","7d"],["seven_day_overage_included","7d_oi"],["overage","overage"]]`). **`7d_oi` não é Opus**; as semanais por modelo (`seven_day_opus`, `seven_day_sonnet`, Fable) não têm cabeçalho próprio e só aparecem em `/api/oauth/usage` ou como `representative-claim` |
 | `anthropic-ratelimit-unified-{5h,7d,7d_oi,overage}-utilization` | fração **0–1** usada da janela |
 | `anthropic-ratelimit-unified-{5h,7d,7d_oi,overage}-reset` | epoch em segundos |
 | `anthropic-ratelimit-unified-{5h,7d,7d_oi}-status` | `allowed`/`allowed_warning`/`rejected` por janela |
@@ -158,11 +161,7 @@ O backend aceita a requisição da assinatura quando ela se parece com o Claude 
 - **Cooldown**: usar `unified-reset` no 429 com `status=rejected` (G7).
 - Não fazer a "sonda de cota" por inferência: gasta cota.
 
-**7. O que o Thinker faz hoje.**
-- Nenhuma leitura de `anthropic-ratelimit-unified-*` nem de `/api/oauth/usage` (grep sem resultados em `packages/`).
-- Cooldown de 429: `proxy-fallback.service.ts:1062-1101` com `parseQuotaSignal` (`quota-reset.ts:117-134`). O corpo da Anthropic não casa com `QUOTA_EXHAUSTED_RE` (`quota-reset.ts:23-24`), então o 429 vira cooldown de `retry-after` (≤ 5 min) ou 15 s (G7).
-- Já existe um precedente de leitor de uso de assinatura: OpenCode Go (`opencode-oauth.service.ts:534-568`, slot de URL `usage` em `provider-url-defaults.ts:135-136`).
-- O playground só repassa `anthropic-ratelimit-requests-*`/`tokens-*` (`playground-response-headers.ts:10-15`).
+**7. O que o Thinker faz hoje.** Ver "Como o Thinker implementa hoje" (cooldown por `unified-reset`, leitura passiva dos cabeçalhos e consulta de `/api/oauth/usage`). Erro de mapeamento de `7d_oi` em G8.
 
 ### Formato na rede
 
@@ -195,7 +194,9 @@ Base: [Anthropic Messages](../api/api-anthropic.md#formato-na-rede). Só diferen
 - Inferência: `anthropic` → `https://api.anthropic.com/v1/messages` (`provider-endpoints.ts:307-312`); assinatura usa `buildClaudeCodeSubscriptionHeaders` (`provider-endpoints.ts:194-197`, `subscription-clients.ts:88-105`).
 - Valores fixados (`subscription-clients.ts:52-60`): `claude-cli/2.1.318 (external, sdk-cli)`, Stainless `0.80.0`, runtime `v24.14.0`, betas `claude-code-20250219, oauth-2025-04-20, context-management-2025-06-27, effort-2025-11-24`; `x-stainless-timeout: 600`, `x-stainless-helper-method: stream`.
 - Bloco de identidade como primeiro bloco de system (`anthropic-adapter.ts:46-49`). Mescla de `anthropic-beta` do chamador (`anthropic-beta.ts`); sem retry sem o beta recusado.
-- Cota: nenhuma leitura de cabeçalhos `unified` nem de `/api/oauth/usage`; cooldown de 429 genérico (`proxy-fallback.service.ts:1062-1101`, `quota-reset.ts:117-134`).
+- Cooldown de cota (`packages/backend/src/routing/proxy/quota-reset.ts:210-243`, v0.48.5): 429 com `unified-status: rejected` esfria até `unified-reset` (ou o `-reset` da janela do `representative-claim`); escopo `connection` só para `five_hour`/`seven_day`, `model` para o resto; mapeia `seven_day_opus`→`7d_oi` (`:227-228`, errado, G8). 400 `credits_required` esfria o modelo (`:241`).
+- Leitura passiva (`packages/backend/src/quota/quota-header-reader.ts:60-80`, v0.49.0): lê `anthropic-ratelimit-unified-*` de toda resposta; rótulo `7d_oi` = `Weekly (Opus)` (`:66`, errado, G8). Retrato por conexão em `provider_quota_snapshots`, painel **Quota**.
+- Consulta (`packages/backend/src/quota/poll/client-adapters.ts:116-215`, v0.50.0/v0.50.1, ADR 0017): `GET <origem>/api/oauth/usage` com `authorization`, `user-agent` do Claude Code e só o beta `oauth-*` (`:137-150`); mínimo 5 min; não consulta com setup-token (`:161`). Grava `seven_day_opus` e `weekly_scoped` de Opus com o id `7d_oi` (`:121`, `:202`), colidindo com a janela de overage dos cabeçalhos (G8).
 
 Pontos no código:
 
@@ -213,9 +214,8 @@ Pontos no código:
 - `packages/backend/src/routing/oauth/anthropic/` (config, service, controller)
 - `packages/backend/src/model-discovery/model-fallback.ts`
 - `packages/backend/src/playground/playground-response-headers.ts`
-- Cota e cooldown (2026-12-07, `packages/backend/src/routing/proxy/quota-reset.ts`): 429 com `anthropic-ratelimit-unified-status: rejected` é cota esgotada: cooldown até `unified-reset` (ou o reset da janela do `representative-claim`), na conexão inteira para `five_hour`/`seven_day` e só no modelo para janelas por modelo; 400 `credits_required` esfria o modelo (G7 resolvida).
-- Leitura passiva de cota (2026-12-07, `packages/backend/src/quota/quota-header-reader.ts`): lê `anthropic-ratelimit-unified-*` de toda resposta (utilização, reset e status por janela, mais `representative-claim` e overage). O retrato fica por conexão (`provider_quota_snapshots`, gravação a cada 30 s no máximo) e aparece no painel **Quota** do detalhe da conexão. Nenhuma chamada extra ao provedor.
-- Consulta de cota (2026-12-07, `packages/backend/src/quota/poll/client-adapters.ts`, [ADR 0017](../../adr/0017-consulta-de-cota-no-provedor.md)): `GET /api/oauth/usage` com o token OAuth, o user-agent do Claude Code e o beta `oauth-*`; janelas `5h`, `7d`, por modelo e uso extra, com os mesmos ids da leitura de cabeçalhos. Não consulta com setup-token colado (sem `user:profile`). Mínimo de 5 min. Rota não documentada, lida do cliente oficial: parser tolerante, formato de resposta ainda não capturado ao vivo. Sob demanda, periódica para conexões em uso e após erro de cota; `THINKER_QUOTA_POLLING=false` desliga. Nunca usa sonda de inferência.
+- `packages/backend/src/quota/quota-header-reader.ts`
+- `packages/backend/src/quota/poll/client-adapters.ts` ([ADR 0017](../../adr/0017-consulta-de-cota-no-provedor.md); `THINKER_QUOTA_POLLING=false` desliga)
 
 
 ## Lacunas
@@ -226,12 +226,14 @@ Pontos no código:
 | G2 | degradação | UA `claude-cli/2.1.318`, Stainless `0.80.0`, runtime `v24.14.0` (`subscription-clients.ts:52-54`); atual 2.1.337/stable 2.1.332, Stainless `0.128.0`, runtime `v26.12.1`. O servidor tem versão mínima de cliente por modelo (400 `claude_code_version_too_old`), então um UA velho pode perder modelos novos. Atualizar; opcionalmente tratar esse 400 com mensagem clara. | providers | [#659](https://github.com/patrickbrandao/thinker/issues/659) | aberta |
 | G3 | oportunidade | OAuth do Thinker usa authorize `claude.ai/oauth/authorize`, token `api.anthropic.com/v1/oauth/token` e redirect `console.anthropic.com/oauth/code/callback`; o cliente usa `claude.com/cai/oauth/authorize`, `platform.claude.com/v1/oauth/token` e `platform.claude.com/oauth/code/callback`, e manda `scope` no refresh. Hosts antigos ainda aceitos `(não confirmado)`. | providers | — | aberta |
 | G4 | oportunidade | O cliente reenvia sem o beta recusado; o Thinker não, e `effort-2025-11-24` fixo pode falhar em modelo sem suporte. | providers | — | aberta |
-| G5 | oportunidade | Mostrar o uso da assinatura: (a) leitura passiva de `anthropic-ratelimit-unified-*` em toda resposta (funciona com `setup-token`); (b) `GET /api/oauth/usage` para logins OAuth com `user:profile` (semanais por modelo, gasto de usage credits). Ver "Cotas, créditos e saldo". | backend-dev, frontend-dev | — | aberta |
+| G5 | oportunidade | Mostrar o uso da assinatura: (a) leitura passiva de `anthropic-ratelimit-unified-*` em toda resposta (funciona com `setup-token`); (b) `GET /api/oauth/usage` para logins OAuth com `user:profile` (semanais por modelo, gasto de usage credits). Ver "Cotas, créditos e saldo". | backend-dev, frontend-dev | — | resolvida em v0.49.0 (#669) e v0.50.0/v0.50.1 (#670, #671) |
 | G6 | degradação | `claude-fable-5-2` (Fable padrão desde 2.1.321, 1M) falta em `knownModels` (`configs.ts:13-35`); a lista curada é a única fonte de modelos da assinatura. | providers | [#660](https://github.com/patrickbrandao/thinker/issues/660) | aberta |
-| G7 | degradação | 429 de janela esgotada (`unified-status: rejected`, reset em `unified-reset`) não é reconhecido como cota; vira cooldown de ≤ 5 min / 15 s e a rota é testada de novo por horas (`quota-reset.ts:23-24,117-134`, `proxy-fallback.service.ts:1062-1101`). Usar os cabeçalhos `unified` para o cooldown. | backend-dev | [#661](https://github.com/patrickbrandao/thinker/issues/661) | aberta |
+| G7 | degradação | 429 de janela esgotada (`unified-status: rejected`, reset em `unified-reset`) não é reconhecido como cota; vira cooldown de ≤ 5 min / 15 s e a rota é testada de novo por horas (`quota-reset.ts:23-24,117-134`, `proxy-fallback.service.ts:1062-1101`). Usar os cabeçalhos `unified` para o cooldown. | backend-dev | [#661](https://github.com/patrickbrandao/thinker/issues/661) | resolvida em v0.48.5 (#668) |
+| G8 | degradação | O sufixo `7d_oi` dos cabeçalhos `unified` é `seven_day_overage_included` (semanal com overage), não Opus. O Thinker rotula `7d_oi` como `Weekly (Opus)` (`quota-header-reader.ts:66`), grava a semanal de Opus de `/api/oauth/usage` com o mesmo id (`client-adapters.ts:121,202`), mapeia o claim `seven_day_opus`→`7d_oi` no cooldown e põe `seven_day_overage_included`/`overage` em escopo `model` em vez de `connection` (`quota-reset.ts:222-240`). Corrigir rótulo, ids e mapeamento. | backend-dev | [#722](https://github.com/patrickbrandao/thinker/issues/722) | aberta |
 
 ## Histórico
 
 - 2026-11-03: esqueleto criado, sem pesquisa.
 - 2026-11-03: primeira revisão completa (só documentação, CHANGELOG e npm). Claude Code 2.1.318. Lacunas G1 a G5; issue #323 para G1.
 - 2026-12-07: revisão completa com leitura do binário 2.1.337 (mapa `fontes/claude-code.md`). Novos: hosts e escopos OAuth atuais, `setup-token` só com `user:inference` por 1 ano, Stainless 0.128.0 / runtime v26.12.1, versão mínima de cliente por modelo, Fable 5.2, prefixo `oat02-`, seção "Cotas, créditos e saldo" (endpoint `/api/oauth/usage` e cabeçalhos `anthropic-ratelimit-unified-*`), "Formato na rede" escrito com sonda sem credencial. G1 marcada resolvida; G2 sobe para degradação (#659); G6 (#660) e G7 (#661) novas.
+- 2026-12-09: revisão periódica. `latest` segue 2.1.337; `next` 2.1.340 lido (AOT desde 2.1.339; identidade igual). G5 e G7 marcadas resolvidas (v0.48.5 a v0.50.1); G8 nova (#722): `7d_oi` é a semanal com overage, não Opus. Acrescentados `anthropic-usage-limit: extended` (zona de graça) e a variante `?kind_fountain=1` do endpoint de uso. Artigo de suporte e termos sem mudança.

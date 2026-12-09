@@ -4,8 +4,8 @@ categoria: harness
 entidade: Open WebUI
 agente: harness-open-webui
 thinker_ids: [open-webui]
-revisado_em: 2026-11-03
-versao_observada: open-webui v0.13.0 (commit c38885a)
+revisado_em: 2026-12-09
+versao_observada: open-webui v0.14.0 (commit f8e9e6c)
 ---
 
 # Open WebUI (harness)
@@ -14,105 +14,125 @@ Especificação mantida pelo agente `harness-open-webui` conforme [`.claude/exte
 
 ## Resumo
 
-- Identificação: o harness é o **Open WebUI** (`open-webui/open-webui`, Python/FastAPI + Svelte; última release `v0.13.0`, 2026-11-03). A identificação é segura: o repositório e os docs semente são os corretos, nenhuma fonte precisou ser trocada. Além do repositório, passou a ser fonte o repositório de docs `open-webui/docs` (fonte de <https://docs.openwebui.com/>).
-- É uma interface web de chat (não um agente de código). Fala **Chat Completions** com o gateway (`POST {url}/chat/completions`); a API Responses é opt-in por conexão (`api_type: responses`, experimental). O servidor Open WebUI é quem chama o Thinker, não o navegador.
-- Configuração é uma **conexão OpenAI** (URL base com `/v1` + chave Bearer), em Admin > Connections ou por `OPENAI_API_BASE_URL(S)` / `OPENAI_API_KEY(S)`. Os modelos vêm de `GET {url}/models` (ou de uma lista manual `model_ids`).
-- **Não envia cabeçalho de sessão por padrão.** Com `ENABLE_FORWARD_USER_INFO_HEADERS=true` envia `X-OpenWebUI-Chat-Id` (+ identidade do usuário); com **cabeçalhos customizados da conexão** pode enviar qualquer cabeçalho com placeholders (`{{CHAT_ID}}`, `{{MESSAGE_ID}}`, `{{TASK}}`, ...). O Thinker lê só `x-session-key`, então a conexão deve definir `x-session-key: {{CHAT_ID}}` (sem mudança de código). Não há snippet nem guia para o Open WebUI no Thinker (lacuna G1).
-- Também dispara requisições "utilitárias" (título, tags, sugestões de follow-up, busca) ao mesmo modelo, a menos que `TASK_MODEL` esteja definido; elas chegam ao Thinker como chats comuns.
+- Harness: **Open WebUI** (`open-webui/open-webui`, Python/FastAPI + Svelte). Última release `v0.14.0` (2026-12-07); entre o corte e ela saíram `v0.13.1` a `v0.13.5`. Fontes: repositório do app e `open-webui/docs` (fonte de <https://docs.openwebui.com/>).
+- Interface web de chat (não agente de código). O **servidor** Open WebUI chama o Thinker, não o navegador. Fala **Chat Completions** (`POST {url}/chat/completions`) por padrão; a conexão pode ser do tipo Responses (`api_type: responses`, opção "Open Responses-Compatible" no menu +).
+- Configuração: conexão "OpenAI-Compatible" em Settings > Connections (seção admin) ou `OPENAI_API_BASE_URL(S)` / `OPENAI_API_KEY(S)`. Modelos de `GET {url}/models` (ou lista manual `model_ids`).
+- Sessão: nenhum cabeçalho por padrão. O Thinker já lê `X-OpenWebUI-Chat-Id` (com `ENABLE_FORWARD_USER_INFO_HEADERS=true`) e o guia recomenda o cabeçalho customizado `x-session-key: {{CHAT_ID}}`.
+- Novidades que importam: valores de `{{TASK}}` confirmados; placeholders `{{USER_IP}}`/`{{X_FORWARDED_FOR}}`; campo **Provider** da conexão controla como o raciocínio volta nos turnos seguintes; `TASK_MODEL` virou **System Model** (`SYSTEM_MODEL`); com Responses + `ENABLE_RESPONSES_API_STATEFUL` manda `previous_response_id`, que o Thinker rejeita (G6).
 
 ## Fontes da verdade
 
 | Fonte | Link | Última versão vista |
 |---|---|---|
-| Open WebUI repository | <https://github.com/open-webui/open-webui> | tag `v0.13.0` (2026-11-03, commit c38885a1a737) |
-| Docs (fonte) | <https://github.com/open-webui/docs> (publica <https://docs.openwebui.com/>) | `main` @ 5b95953 (2026-11-03) |
-| Docs: conectar provedor OpenAI-compatível | `docs/getting-started/quick-start/connect-a-provider/starting-with-openai-compatible/index.mdx` | 5b95953 |
-| Docs: variáveis de ambiente | `docs/reference/env-configuration.mdx` (`ENABLE_FORWARD_USER_INFO_HEADERS`, `FORWARD_*`) | 5b95953 |
-| Docs: exemplo de gateway com cabeçalhos customizados | `docs/ecosystem/computer/automate/open-webui.md` | 5b95953 |
+| Open WebUI repository | <https://github.com/open-webui/open-webui> | tag `v0.14.0` (2026-12-07, commit f8e9e6cef585) |
+| Release notes | <https://github.com/open-webui/open-webui/releases> | `v0.13.1` a `v0.14.0` |
+| Docs (fonte) | <https://github.com/open-webui/docs> (publica <https://docs.openwebui.com/>) | `main` @ ce4050a (2026-12-09) |
+| Docs: conectar provedor OpenAI-compatível | `docs/getting-started/quick-start/connect-a-provider/starting-with-openai-compatible/index.mdx` | ce4050a |
+| Docs: variáveis de ambiente | `docs/reference/env-configuration.mdx` | ce4050a |
 
 ## Contrato
 
+Referências de código são do repositório `open-webui/open-webui` na tag `v0.14.0`, caminhos relativos a `backend/open_webui/` salvo indicação.
+
 ### Configuração do gateway
 
-- Conexão OpenAI em **Settings > Admin > Connections > Manage OpenAI API Connections**: URL (com `/v1`), chave, `prefix_id`, `tags`, `model_ids` (lista manual), `headers` (cabeçalhos customizados), `auth_type` (`bearer` padrão, `none`, `session`, `system_oauth`), `api_type` (`responses` opcional), `enable`. (`backend/open_webui/utils/headers.py:171-226`, `routers/openai.py:599-640`, v0.13.0)
-- Por ambiente: `OPENAI_API_BASE_URL` / `OPENAI_API_KEY` (uma conexão) ou `OPENAI_API_BASE_URLS` / `OPENAI_API_KEYS` separados por `;`. Padrão é `https://api.openai.com/v1`; barra final removida. (`config.py:312-337`)
-- A URL é concatenada literalmente: `{url}/chat/completions`, `{url}/models`, `{url}/responses`. A URL **precisa incluir `/v1`** (`routers/openai.py:1553-1555`, `:127`).
-- O Open WebUI roda em Docker (porta 3000 no host, 8080 no contêiner). Se o Thinker roda no host, a URL usa `host.docker.internal` no lugar de `localhost` (docs, quick-start).
-- Autenticação: `Authorization: Bearer <chave>` com a chave da conexão (`utils/headers.py:204-220`). A chave `thk_` vai aqui.
+- Conexão OpenAI-compatível: URL (com `/v1`), chave, `prefix_id`, `tags`, `model_ids`, `headers` (cabeçalhos customizados, JSON), `auth_type` (`bearer` padrão, `none`, `session`, `system_oauth`, `azure_ad`/`microsoft_entra_id`, `aws_sigv4`), `api_type` (`''` = Chat Completions, `responses`), `provider` (`''`, `azure`, `llama.cpp`, `lmstudio`, `litellm`, `vllm`, `openrouter`), `forward_cookies`, `enable` (`utils/headers.py:178-235`; `src/lib/components/AddConnectionModal.svelte:34-48,320-366,759-800`).
+- Desde v0.14.0 a conexão pode ser salva sem chave quando o `auth_type` não exige (release notes v0.14.0).
+- No menu + há "OpenAI-Compatible" (Chat Completions) e "Open Responses-Compatible" (pré-seleciona Responses). Digitar uma URL `api.openai.com` troca o padrão para Responses; para outras URLs o padrão continua Chat Completions (`AddConnectionModal.svelte:328,362-366`; `src/lib/components/admin/Settings/Connections.svelte:57,368-387`).
+- Caminho no app: Settings > Connections (seção admin) (`src/lib/components/chat/SettingsModal.svelte:410`; docs quick-start @ ce4050a).
+- Por ambiente: `OPENAI_API_BASE_URL` / `OPENAI_API_KEY` ou `OPENAI_API_BASE_URLS` / `OPENAI_API_KEYS` separados por `;`. A URL é concatenada literalmente (`{url}/chat/completions`, `{url}/models`, `{url}/responses`), então precisa incluir `/v1` (`routers/openai.py:1589-1620`).
+- Em Docker (porta 3000 no host, 8080 no contêiner): com o Thinker no host, use `host.docker.internal` (docs quick-start).
 
 ### Seleção de modelo
 
-- Lista de modelos: `GET {url}/models` com Bearer, timeout 10 s (`AIOHTTP_CLIENT_TIMEOUT_MODEL_LIST`), resposta JSON `{ "data": [ { "id": ... } ] }`. Ignora modelos de `api.openai.com` com `babbage|dall-e|davinci|embedding|tts|whisper` no id (só para esse host). (`routers/openai.py:70,93-127,777-860`; `env.py:653`)
-- Se `model_ids` estiver preenchido na conexão, **não chama `/models`**: usa só a lista manual. Os docs recomendam isso para provedores sem `/models`. O botão "Verify Connection" chama `/models` e só reporta o estado.
-- Falha em `/models` (erro de rede, não-JSON) vira lista vazia dessa conexão (`send_get_request` devolve `None`), sem erro visível ao usuário final.
-- O id do modelo escolhido vai no campo `model`; com `prefix_id`, o Open WebUI mostra `prefix.id` e remove o prefixo antes de enviar (`routers/openai.py:1471-1473`). Para o Thinker, `auto` e os modelos virtuais aparecem como qualquer outro id.
-- Metadados de capacidade (visão, tools, `usage`) são configurados **no Open WebUI** por modelo, não lidos do `/models`.
+- `GET {url}/models` com Bearer, timeout `AIOHTTP_CLIENT_TIMEOUT_MODEL_LIST`, resposta `{ "data": [ { "id" } ] }` (`routers/openai.py:88-131,760-830`). Desde v0.14.0 reusa a conexão HTTP e, com Redis, cacheia a lista por 1 s entre workers (release notes v0.14.0).
+- Com `model_ids` preenchido não chama `/models`. Falha em `/models` vira lista vazia da conexão.
+- `prefix_id` é removido do `model` antes do envio (`routers/openai.py:1540-1541`). `auto` e virtuais do Thinker aparecem como ids comuns.
+- Capacidades (visão, `usage`, tools) são configuradas por modelo no Open WebUI; o padrão de `usage` é indefinido (desligado) (`src/lib/constants.ts:128`).
 
 ### Cabeçalhos e sessão
 
-- Cabeçalhos fixos em toda requisição de modelo: `Content-Type: application/json` e `Authorization`. Só para URL que contém `openrouter.ai` envia `HTTP-Referer` e `X-Title: Open WebUI`. **Não define `User-Agent` próprio**: usa o do aiohttp (`Python/3.x aiohttp/x.y`) (não confirmado o valor exato; nenhuma atribuição no código). (`utils/headers.py:181-194`)
-- Com `ENABLE_FORWARD_USER_INFO_HEADERS=true` (padrão `False`) e usuário presente, envia `X-OpenWebUI-User-Name`, `-User-Id`, `-User-Email`, `-User-Role`, `X-OpenWebUI-Auth-Type` (`jwt` ou `api_key`) e, quando há `chat_id` nos metadados, **`X-OpenWebUI-Chat-Id`**. Com `FORWARD_USER_INFO_HEADER_JWT_SECRET` troca os quatro de usuário por um JWT HS256 em `X-OpenWebUI-User-Jwt`. Os nomes são configuráveis por `FORWARD_*`. (`utils/headers.py:49-77,196-199`; `env.py:999-1018`)
-- `X-OpenWebUI-Message-Id` só é enviado a servidores de tools, não ao modelo (`utils/tools.py:196`; docs env-configuration).
-- **Cabeçalhos customizados da conexão** (`headers` no JSON da conexão) são mesclados por último e aceitam placeholders: `{{CHAT_ID}}`, `{{MESSAGE_ID}}`, `{{USER_MESSAGE_ID}}`, `{{USER_MESSAGE_PARENT_ID}}`, `{{TASK}}`, `{{MODEL_ID}}`, `{{USER_ID}}`, `{{USER_NAME}}`, `{{USER_EMAIL}}`, `{{USER_ROLE}}`, `{{USER_GROUPS}}`, `{{USER_GROUP_IDS}}`, `{{USER_AGENT}}`, `{{AUTH_TYPE}}`, `{{FILE_*}}`. O valor é percent-encoded após a substituição. (`utils/headers.py:120-168`; exemplo oficial em `docs/ecosystem/computer/automate/open-webui.md`: `X-OpenWebUI-Chat-Id`, `-Message-Id`, `-User-Message-Id`, `-User-Message-Parent-Id`, `-Task`; os três últimos exigem 0.10.0+)
-- Conclusão para o Thinker: `x-session-key: {{CHAT_ID}}` nos cabeçalhos da conexão dá uma sessão por conversa, sem depender de `ENABLE_FORWARD_USER_INFO_HEADERS` e sem expor dados do usuário. `{{TASK}}` permite distinguir requisições utilitárias (valor não verificado; ver "Recursos usados").
-- Sem cabeçalho de subagente: os sub-agentes multi-modelo (v0.13.0) são chamados internamente com o mesmo chat; não há cabeçalho de sessão-mãe (não confirmado).
+- Sempre: `Content-Type: application/json` e `Authorization: Bearer <chave>`. `HTTP-Referer` e `X-Title: Open WebUI` **só** para URLs com `openrouter.ai`. Nenhum `User-Agent` próprio: vai o do aiohttp (`Python/3.x aiohttp/x.y`, valor exato não confirmado) (`utils/headers.py:187-232`).
+- `ENABLE_FORWARD_USER_INFO_HEADERS=true` (padrão `False`): `X-OpenWebUI-User-Name`, `-User-Id`, `-User-Email`, `-User-Role`, `X-OpenWebUI-Auth-Type` e, com `chat_id`, `X-OpenWebUI-Chat-Id`; com `FORWARD_USER_INFO_HEADER_JWT_SECRET`, um JWT em `X-OpenWebUI-User-Jwt` (`utils/headers.py:202-205`; nomes configuráveis por `FORWARD_*`).
+- Cabeçalhos customizados da conexão são aplicados por último, com placeholders: `{{CHAT_ID}}`, `{{MESSAGE_ID}}`, `{{USER_MESSAGE_ID}}`, `{{USER_MESSAGE_PARENT_ID}}`, `{{FILE_ID}}`, `{{FILE_NAME}}`, `{{FILE_CONTENT_TYPE}}`, `{{TASK}}`, `{{MODEL_ID}}`, `{{USER_ID}}`, `{{USER_NAME}}`, `{{USER_EMAIL}}`, `{{USER_ROLE}}`, `{{USER_GROUPS}}`, `{{USER_GROUP_IDS}}`, `{{USER_AGENT}}`, `{{AUTH_TYPE}}` e, desde v0.13.1, `{{USER_IP}}` e `{{X_FORWARDED_FOR}}` (vazios em automações e jobs de fundo) (`utils/headers.py:145-163`; release notes v0.13.1).
+- Valores de `{{TASK}}` (vazio no chat principal): `title_generation`, `follow_up_generation`, `tags_generation`, `emoji_generation`, `query_generation`, `image_prompt_generation`, `autocomplete_generation`, `function_calling`, `moa_response_generation` (`constants.py:142-151`).
+- Sem cabeçalho de subagente ou sessão-mãe; subagentes multi-modelo usam o mesmo chat (não confirmado).
 
 ### Outros endpoints
 
-- Contra o gateway: `GET {url}/models` e `POST {url}/chat/completions` (ou `/responses` com `api_type: responses`). Nada de token counting, health ou telemetria para o gateway. (`routers/openai.py:1405-1555,1808`)
-- Quando o `TASK_MODEL` está vazio, os usos de fundo (título, tags, sugestões de follow-up, query de busca, autocompletar) usam o **mesmo modelo do chat** pelo mesmo caminho `/chat/completions` (`config.py:2232`). Há também endpoints de áudio, imagens e embeddings (`/audio/speech`, `/images/generations`, `/embeddings`) configuráveis separadamente com `*_OPENAI_API_BASE_URL` (herdam `OPENAI_API_BASE_URL`); só são usados se o recurso for ligado e apontado ao Thinker (`config.py:1098,1503,1576,1617`). O Thinker não oferece `/v1/embeddings` nem áudio (ver issues do Chatwoot #365/#366).
-- Não há chamada de telemetria do Open WebUI para o gateway.
+- Contra o gateway: `GET {url}/models` e `POST {url}/chat/completions` (ou `/responses`). Sem token counting, health nem telemetria.
+- Tarefas de fundo (título, tags, follow-ups, busca, autocompletar) usam o **System Model** (`SYSTEM_MODEL` / `SYSTEM_MODEL_EXTERNAL`, antes `TASK_MODEL`, que ainda funciona) ou, vazio, o modelo do chat, pelo mesmo `/chat/completions` (`config.py:2315`; release notes v0.14.0).
+- Embeddings: `EMBEDDING_OPENAI_API_BASE_URL` (antes `RAG_OPENAI_API_BASE_URL`); imagens e vídeos agora são "conexões" próprias em Images & Videos, migradas das variáveis antigas na primeira subida da v0.14.0 (release notes v0.14.0). Só chegam ao Thinker se apontados para ele.
 
 ### Recursos usados
 
-- Chat Completions com **streaming** (SSE) e não-streaming; o corpo é o `form_data` do cliente web após pré-processamento (system prompt, RAG/web como contexto, memórias). O campo `metadata` é removido antes do envio (`routers/openai.py:1425`).
-- `stream_options: { include_usage: true }` é adicionado só se o modelo tem a capacidade `usage` ligada **e** `stream=true` (`main.py:1179-1180`); em requisições sem streaming é removido (`routers/openai.py:1566-1568`). Por padrão a capacidade é configurável por modelo no Open WebUI (padrão não confirmado). O Thinker precisa tolerar a ausência de `include_usage` e devolver o chunk final de `usage` quando pedido.
-- Tool calling: modo "native" (function calling com `tools`/`tool_choice` no corpo) e modo padrão (prompt). Até 1024 rodadas de tool call por resposta (v0.13.0). Mensagens `tool` com conteúdo multimodal têm as imagens removidas no caminho Chat Completions (`routers/openai.py:1558-1564`).
-- Parâmetros: `temperature`, `top_p`, `max_tokens` (convertido para `max_completion_tokens` apenas em modelos "novos" da OpenAI e revertido para `api.openai.com` ausente), `reasoning_effort`, `seed`, `stop`, `logit_bias`, `frequency_penalty`, `presence_penalty` e passthrough de campos extras definidos pelo usuário por modelo (`routers/openai.py:1480-1500`). `logit_bias` é reescrito para JSON.
-- `user` no corpo só aparece como objeto `{name,id,email,role}` quando o modelo é um *pipeline* (`routers/openai.py:1478-1486`); chamadas normais não enviam `user`.
-- Imagens (visão) como `image_url` base64 no conteúdo; arquivos viram texto via RAG no próprio Open WebUI.
-- Reasoning: interpreta blocos `reasoning_content` / tags de raciocínio da resposta (`reasoning_tags`).
-- Compactação de contexto (v0.13.0): "reusa a estrutura do prompt da conversa" no pedido de resumo para aproveitar cache do provedor (release notes v0.13.0).
+- Chat Completions com e sem streaming; o corpo é o pedido do cliente web após pré-processamento (system prompt, RAG, memórias). `metadata` é retirado antes do envio (`routers/openai.py:1486`).
+- `stream_options.include_usage: true` só com `stream=true` e a capacidade `usage` ligada no modelo (`main.py:1223-1225`); removido sem streaming (`routers/openai.py:1641-1643`).
+- Desde v0.13.1 a cabeça da conversa fica estável entre rodadas de ferramenta (citações, memória, skills e conhecimento não são mais reescritos no system prompt), para aproveitar prompt cache do provedor (release notes v0.13.1).
+- Ferramentas: modo nativo (`tools`/`tool_choice`) ou por prompt. Mensagens `tool` multimodais viram texto; se alguma parte tinha `cache_control`, vira uma parte `{type:"text", text, cache_control}` (`routers/openai.py:1622-1637`). Imagens de resultado de ferramenta vão numa mensagem `user` seguinte (`utils/misc.py:480-500`).
+- Raciocínio de volta nos turnos seguintes depende do campo **Provider** da conexão (`utils/middleware.py:2204-2222`, `utils/misc.py:510-530,640-675`): padrão (`''`) não reenvia o texto de raciocínio; `llama.cpp` usa `reasoning_content` (e manda `reasoning_content: ""` em turnos com tool call, para o DeepSeek); `vllm`/`openrouter` usam `reasoning`. `reasoning_details` recebidos do upstream (formato OpenRouter) são reenviados no `assistant`.
+- `max_completion_tokens` vira `max_tokens` fora de `api.openai.com` (exceto modelos OpenAI "novos") (`routers/openai.py:1553-1561`). `user` (objeto) só para pipelines.
+- Com `provider: llama.cpp` e Continue: `continue_final_message: true`, `add_generation_prompt: false` (`routers/openai.py:1576-1587`).
 
 ### Erros e retentativas
 
-- **Sem retry próprio** no caminho do modelo (`grep retry` só trata cabeçalhos): erro HTTP do upstream é repassado ao chat como erro. Repassa os cabeçalhos `retry-after` e `retry-after-ms` do upstream (`routers/openai.py:1595,1646,1760`).
-- Timeout total 300 s (`AIOHTTP_CLIENT_TIMEOUT`); em streaming há um limite de ociosidade `AIOHTTP_CLIENT_STREAM_IDLE_TIMEOUT` (`utils/session_pool.py:38-52`; `env.py:598`). Uma resposta de erro com `content-type: text/event-stream` e status >= 400 é lida como corpo de erro e devolvida com o status (`routers/openai.py:1590-1600`).
-- Não faz fallback entre conexões. Erro de conexão em `/models` vira lista vazia, e `HTTPException 500 "Open WebUI: Server Connection Error"` quando se consulta uma conexão específica.
-- Recomendação para o Thinker: erros no formato `{"error": {"message": ...}}` (o Open WebUI exibe `error.message`), status 4xx claro para modelo inexistente.
+- Sem retry no caminho do modelo. Repassa `retry-after` / `retry-after-ms` (`routers/openai.py:1668,1719`).
+- Timeout total 300 s (`AIOHTTP_CLIENT_TIMEOUT`); ociosidade de stream `AIOHTTP_CLIENT_STREAM_IDLE_TIMEOUT` (sem limite por padrão) (`env.py:606-623`).
+- Erro HTTP com `content-type: text/event-stream` é lido como corpo de erro; JSON é repassado, texto vira `{"error":{"message","code"}}` (`routers/openai.py:1662-1700`).
+- Se a conexão cai no meio da resposta, o texto já recebido é salvo e um erro do provedor encerra as chamadas de ferramenta daquela resposta (release notes v0.14.0).
+- Sem fallback entre conexões.
 
 ### Snippet de setup do Thinker
 
-Não existe. O Thinker não tem snippet nem seção de guia para o Open WebUI (ver G1). Conexão recomendada, como o contrato aceita:
-
-1. Admin > Connections > OpenAI API > Add: URL `http://<thinker>:2099/v1` (`host.docker.internal` se o Open WebUI roda em Docker e o Thinker no host), chave `thk_...`.
-2. Cabeçalhos customizados da conexão (JSON): `{"x-session-key": "{{CHAT_ID}}"}`.
-3. Model IDs: vazio (usa `/models` do Thinker) ou `auto` e os virtuais.
-4. Opcional: definir `TASK_MODEL`/`TASK_MODEL_EXTERNAL` para um modelo barato, para que título/tags/follow-ups não usem o modelo principal.
-
-Equivalente por ambiente: `OPENAI_API_BASE_URL=http://host.docker.internal:2099/v1` e `OPENAI_API_KEY=thk_...`.
+O do Thinker (`packages/shared/src/setup-snippets.ts:433-447`) continua válido: URL com `/v1`, chave `thk_`, Headers `{"x-session-key": "{{CHAT_ID}}"}`, Model IDs vazio. Melhorias (G5): acrescentar `"X-Title": "Open WebUI"` e `"X-OpenWebUI-Task": "{{TASK}}"` nos Headers, trocar a dica de `TASK_MODEL` por System Model (`SYSTEM_MODEL`) e dizer para escolher "OpenAI-Compatible" no menu + (G6).
 
 ### Formato na rede
 
-Pendente: estrutura de pedido e resposta ainda não pesquisada (regras em [`.claude/external-research.md`](../../../.claude/external-research.md#wire-format)). Até a revisão, use a seção canônica do protocolo base listada no [índice](../README.md#formato-na-rede) e trate qualquer diferença desta entidade como não verificada.
+Base: [OpenAI Chat Completions](../api/api-openai.md#formato-na-rede) (e Responses, quando a conexão é `api_type: responses`). Variante de harness: o que o Open WebUI manda além do protocolo e o que lê da resposta.
+
+#### POST /v1/chat/completions (diferenças em relação a OpenAI Chat Completions)
+
+| Item | Formato | Fonte | Ao vivo |
+|---|---|---|---|
+| Pedido | `model`, `messages`, `stream`, parâmetros do modelo (`temperature`, `top_p`, `max_tokens`, `reasoning_effort`, `seed`, `stop`, `logit_bias`, penalidades) e campos extras configurados por modelo. Sem `metadata`; `user` só em pipelines. `stream_options.include_usage` só com a capacidade `usage` ligada. `assistant` pode trazer `reasoning_content` (provider `llama.cpp`), `reasoning` (`vllm`/`openrouter`) ou `reasoning_details` (se recebidos). `tool` com `content` string ou `[{type:"text", text, cache_control}]` | sdk open-webui/open-webui@v0.14.0 `routers/openai.py:1464-1643`, `utils/misc.py:480-675`, `main.py:1223-1225` | não verificado em produção |
+| Resposta | Lê `choices[0].message.content`, `reasoning_content` ou `reasoning`, `tool_calls`, `finish_reason`, `usage` | sdk @v0.14.0 `utils/middleware.py:4470-4500,4567-4616` | não verificado em produção |
+| Uso | Lê `usage` (e `timings` do llama.cpp) de qualquer chunk e guarda o último; tolera ausência | sdk @v0.14.0 `utils/middleware.py:3905-3912` | não verificado em produção |
+| Stream | `data:`-only SSE até `[DONE]`. Por delta: `content`, `reasoning_content` ou `reasoning` ou `thinking`, `tool_calls`; `finish_reason` guardado. Erro após HTTP 200: chunk com `error` (string ou objeto não vazio), `status` `error`/`failed` ou `success:false` com `message` | sdk @v0.14.0 `utils/middleware.py:225-250,3872-3920` | não verificado em produção |
+| Ferramentas | Chamadas paralelas montadas por `index` do delta; id do upstream reaproveitado em `tool_call_id`. Tolera argumentos em code fence, codificados duas vezes ou com tipos em string, e chamadas escritas como texto (v0.14.0) | sdk @v0.14.0 `utils/middleware.py:5615-5730`; release notes v0.14.0 | não verificado em produção |
+| Raciocínio | Sem assinatura própria. Reenvio no turno seguinte conforme `provider` da conexão (padrão: não reenvia texto; `reasoning_details` sim) | sdk @v0.14.0 `utils/middleware.py:2204-2222` | não verificado em produção |
+| Erro | Repassa o corpo JSON e o status ao usuário; mostra `error.message`; repassa `retry-after(-ms)` | sdk @v0.14.0 `routers/openai.py:1662-1730` | não verificado em produção |
+
+#### POST /v1/responses (diferenças em relação a OpenAI Responses; só com `api_type: responses`)
+
+| Item | Formato | Fonte | Ao vivo |
+|---|---|---|---|
+| Pedido | Convertido de Chat Completions: `system` vira `developer`; `input` com `message`, `function_call`, `function_call_output` e itens `reasoning` com `encrypted_content` reenviados; `max_tokens` → `max_output_tokens`; `response_format` → `text.format`; remove `stream_options`, `logit_bias`, penalidades e `stop`. `previous_response_id` só com `ENABLE_RESPONSES_API_STATEFUL=true` (padrão `False`) | sdk @v0.14.0 `routers/openai.py:1243-1400`, `utils/middleware.py:6555-6570`, `env.py:1137` | não verificado em produção |
+| Resposta | Sem streaming, converte para formato simples (`convert_responses_result`) | sdk @v0.14.0 `routers/openai.py:1408-1460` | não verificado em produção |
 
 ## Como o Thinker implementa hoje
 
-- Superfície: Chat Completions (`packages/shared/src/agent-type.ts:84`). Plataforma `open-webui` em `AGENT_PLATFORMS` (`agent-type.ts:34`), exibida como "Open WebUI" (`:110`), categoria `automation` (`:130`, junto com n8n, Zapier, Langflow e Chatwoot), ícones em `:145` e `:166`. No catálogo da CLI: `packages/cli/src/provider-catalog.gen.ts:248-249` (`chat_completions`).
-- **Sem snippet e sem guia**: `PLATFORM_SETUP_SNIPPETS` só tem openclaw, claude-code, nanobot, codex e n8n (`packages/shared/src/setup-snippets.ts:112-119`); não há componente `*Setup.tsx` do Open WebUI em `packages/frontend/src/components/` e `docs/usuario/conectar-harnesses.md` não cita o Open WebUI (o n8n é tratado em `:133`).
-- Sessão: só `x-session-key` é lido (`packages/backend/src/routing/proxy/proxy.controller.ts:277` e `:899`; `proxy-session-scope.ts:22-37`). Sem o cabeçalho a sessão é `default`, sem `providerCacheKey` nem `momentumKey`. Nenhum código lê `X-OpenWebUI-Chat-Id` (grep em `packages/backend/src` e `packages/shared/src`). Não existe `harness-session.ts` nesta árvore.
-- Classificação do chamador: `caller-classifier.ts:35-66` usa `User-Agent`, `Referer`, `X-Title` e `x-stainless-*`; o Open WebUI não envia nada disso para um host que não seja OpenRouter, então a atribuição fica vazia ou com o UA do aiohttp.
-- `GET /v1/models` existe (`proxy.controller.ts:176`) e devolve o formato OpenAI com `auto` e virtuais; é o que o Open WebUI consome.
-- Streaming com `stream_options.include_usage` é tratado nos clientes de provedor (`provider-endpoints.ts:45-84`); a entrada aceita o campo (`provider-client-converters.ts:125`).
+- Superfície Chat Completions; plataforma `open-webui` em `packages/shared/src/agent-type.ts:35,89,118,138,154,175` (categoria `automation`).
+- Snippet: `getOpenWebUISnippet` com `OPEN_WEBUI_SESSION_HEADERS = {"x-session-key": "{{CHAT_ID}}"}` (`packages/shared/src/setup-snippets.ts:433-447,561`). Componente `packages/frontend/src/components/OpenWebUISetup.tsx` (ligado em `SetupStepAddProvider.tsx:146-147`), textos `harnesses.guides.openWebUI*` em `packages/frontend/src/i18n/locales/{en,pt-BR}/harnesses.ts` (a dica cita `TASK_MODEL`). Guia: `docs/usuario/conectar-harnesses.md:351-362,448-450,484`.
+- Sessão: `x-openwebui-chat-id` está na lista de cabeçalhos de sessão de harness (`packages/backend/src/routing/proxy/harness-session.ts:15,31`), usada em `proxy.controller.ts:680,1400`. O nome do harness na sessão ao vivo sai de `x-openwebui-chat-id` (`packages/backend/src/live-session/live-wire.ts:53`); com só `x-session-key` a sessão não é rotulada como Open WebUI.
+- Classificação do chamador: `caller-classifier.ts:37-39` lê `HTTP-Referer`/`X-Title`; o Open WebUI não os manda para o Thinker.
+- `GET /v1/models` em `proxy.controller.ts:318`.
+- `include_usage` é forçado no upstream pelo Thinker (`provider-client.ts:1086`), então a ausência no pedido do Open WebUI não tira o custo.
+- Raciocínio: cache de `reasoning_content` por sessão e id de tool call repõe o campo quando o cliente não o reenvia (`reasoning-content-cache.ts`), o que cobre o Open WebUI com provider padrão (precisa de sessão, ou seja, do cabeçalho do snippet).
+- `/v1/responses` existe (`proxy.controller.ts:653`), mas `previous_response_id` e `conversation` dão 400 `M303` (`proxy.service.ts:641-646`).
 
 Pontos no código:
 
 - `packages/shared/src/agent-type.ts`
 - `packages/shared/src/setup-snippets.ts`
+- `packages/frontend/src/components/OpenWebUISetup.tsx`
+- `packages/frontend/src/components/SetupStepAddProvider.tsx`
+- `packages/frontend/src/i18n/locales/en/harnesses.ts`, `pt-BR/harnesses.ts`
+- `packages/backend/src/routing/proxy/harness-session.ts`
 - `packages/backend/src/routing/proxy/proxy.controller.ts`
-- `packages/backend/src/routing/proxy/proxy-session-scope.ts`
-- `packages/backend/src/routing/proxy/provider-hooks.ts`
+- `packages/backend/src/routing/proxy/proxy.service.ts`
 - `packages/backend/src/routing/proxy/caller-classifier.ts`
+- `packages/backend/src/routing/proxy/reasoning-content-cache.ts`
+- `packages/backend/src/live-session/live-wire.ts`
 - `packages/cli/src/provider-catalog.gen.ts`
 - `docs/usuario/conectar-harnesses.md`
 
@@ -120,12 +140,15 @@ Pontos no código:
 
 | ID | Severidade | Lacuna | Dono | Issue | Status |
 |---|---|---|---|---|---|
-| G1 | degradação | O Open WebUI não tem snippet (`PLATFORM_SETUP_SNIPPETS`), componente de setup nem seção em `conectar-harnesses.md`. Quem conecta segue o fluxo genérico: sem `x-session-key: {{CHAT_ID}}` nos cabeçalhos da conexão, toda conversa cai na sessão `default` (sem afinidade de cache nem momentum). Sugestão: snippet/guia com URL com `/v1`, `host.docker.internal`, chave `thk_`, cabeçalho de sessão e dica de `TASK_MODEL`. | frontend-dev | [#385](https://github.com/patrickbrandao/thinker/issues/385) | resolvida (guia e snippet com x-session-key {{CHAT_ID}}) |
-| G2 | degradação | O Open WebUI envia `X-OpenWebUI-Chat-Id` (com `ENABLE_FORWARD_USER_INFO_HEADERS=true`) e pode enviar `{{CHAT_ID}}`/`{{TASK}}` por cabeçalho customizado, mas o Thinker só lê `x-session-key`. Mesma causa do #318: o `proxy.controller.ts:277,899` precisa aceitar cabeçalhos de sessão de harnesses como fallback. Sugestão: incluir `X-OpenWebUI-Chat-Id` na lista de fallback. | backend-dev | [#318](https://github.com/patrickbrandao/thinker/issues/318) (mesma causa) | resolvida (sessão de prompt cache e momentum lida dos cabeçalhos do harness) |
-| G3 | oportunidade | Requisições utilitárias do Open WebUI (título, tags, follow-ups) usam o modelo do chat e chegam ao Thinker como chats normais; `X-OpenWebUI-Task` (via `{{TASK}}`) permitiria classificá-las, rotear para modelo barato ou marcá-las nos logs. Também `X-OpenWebUI-User-*` (se ligado) permitiria atribuir uso por usuário final. | backend-dev | — | aberta |
-| G4 | oportunidade | Sem `User-Agent` próprio nem `X-Title`, o `caller-classifier.ts` não identifica o Open WebUI. Alternativa: reconhecer pelo cabeçalho `X-OpenWebUI-Chat-Id`/`-User-Id` quando presente. | backend-dev | — | aberta |
+| G1 | degradação | Sem snippet/guia nem cabeçalho de sessão na conexão. | frontend-dev | [#385](https://github.com/patrickbrandao/thinker/issues/385) | resolvida (guia e snippet com x-session-key {{CHAT_ID}}) |
+| G2 | degradação | Thinker não lia `X-OpenWebUI-Chat-Id`. | backend-dev | [#318](https://github.com/patrickbrandao/thinker/issues/318) (mesma causa) | resolvida (`harness-session.ts:31`) |
+| G3 | oportunidade | Requisições de fundo chegam como chats normais. `{{TASK}}` em cabeçalho customizado dá o nome da tarefa (`title_generation`, `tags_generation`, `follow_up_generation`, ...; vazio no chat) e permitiria marcá-las nos logs ou roteá-las para modelo barato. Depende de G5 para o cabeçalho chegar. | backend-dev | — | aberta |
+| G4 | oportunidade | Sem `User-Agent` próprio nem `X-Title`, o `caller-classifier.ts` não identifica o Open WebUI, e a sessão com `x-session-key` não é rotulada como Open WebUI (`live-wire.ts:53` só olha `x-openwebui-chat-id`). Correção mais barata: `"X-Title": "Open WebUI"` nos Headers recomendados (G5). | frontend-dev | [#728](https://github.com/patrickbrandao/thinker/issues/728) (mesma correção de G5) | aberta |
+| G5 | oportunidade | Snippet e guia: faltam `X-Title` e `X-OpenWebUI-Task: {{TASK}}` nos Headers; a dica usa `TASK_MODEL` (renomeado para System Model / `SYSTEM_MODEL` na v0.14.0, nome antigo ainda aceito); não diz para escolher "OpenAI-Compatible" no menu +. | frontend-dev | [#728](https://github.com/patrickbrandao/thinker/issues/728) | aberta |
+| G6 | quebra | Só com conexão Responses + `ENABLE_RESPONSES_API_STATEFUL=true`: a rodada de ferramenta seguinte manda `previous_response_id` e o Thinker responde 400 `M303` (`proxy.service.ts:641-646`). Sugestão: documentar no guia que a conexão deve ser Chat Completions, ou Responses sem esse modo. | frontend-dev | [#733](https://github.com/patrickbrandao/thinker/issues/733) | aberta |
 
 ## Histórico
 
 - 2026-11-03: esqueleto criado, sem pesquisa.
-- 2026-11-03: primeira revisão completa contra o fonte da tag `v0.13.0` (`routers/openai.py`, `utils/headers.py`, `env.py`, `config.py`, `main.py`, `utils/session_pool.py`) e os docs `open-webui/docs` @ 5b95953. Identificação confirmada, fontes semente corretas (acrescentado o repositório de docs). Aberta G1 (#385); G2 vinculada ao #318; G3 e G4 como oportunidade, sem issue. Pendente de checagem ao vivo: User-Agent real, valores de `{{TASK}}` e padrão da capacidade `usage`.
+- 2026-11-03: primeira revisão completa contra `v0.13.0` e docs @ 5b95953. Aberta G1 (#385); G2 vinculada ao #318; G3 e G4 como oportunidade.
+- 2026-12-09: revisão contra `v0.14.0` (f8e9e6c; releases v0.13.1 a v0.14.0) e docs @ ce4050a. Novos: placeholders `{{USER_IP}}`/`{{X_FORWARDED_FOR}}`, valores de `{{TASK}}` confirmados, campo Provider controlando o reenvio de raciocínio, `cache_control` em mensagens `tool`, prefixo estável para prompt cache, System Model (`SYSTEM_MODEL`), escolha Chat Completions/Responses ao criar conexão, `auth_type` `aws_sigv4`, padrão de `usage` confirmado desligado. G1 e G2 confirmadas resolvidas no código. Abertas G5 (#728, também cobre G4) e G6 (#733). `### Formato na rede` preenchido a partir do fonte (nível `doc`; harness sem endpoint para sonda).
