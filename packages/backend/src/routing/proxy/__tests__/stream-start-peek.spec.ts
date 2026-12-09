@@ -42,6 +42,18 @@ describe('peekStreamStart', () => {
     expect(result).toMatchObject({ ok: false, reason: 'upstream_error', status: 503 });
   });
 
+  it('fails the hop on an Anthropic error event after message_start and ping (#754)', async () => {
+    const result = await peekStreamStart(
+      streamOf([
+        'event: message_start\ndata: {"type":"message_start","message":{"id":"msg_1","usage":{"input_tokens":5}}}\n\n',
+        'event: ping\ndata: {"type":"ping"}\n\n',
+        'event: error\ndata: {"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}\n\n',
+      ]),
+      { warmupMs: 1000 },
+    );
+    expect(result).toMatchObject({ ok: false, reason: 'upstream_error' });
+  });
+
   it('replays keepalives and content byte for byte', async () => {
     const parts = [
       KEEPALIVE,

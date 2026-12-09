@@ -2519,7 +2519,9 @@ describe('Google Adapter', () => {
         const result = fromGoogleResponse(google, 'gemini-2.0-flash');
         const choices = result.choices as Array<{ message: Record<string, unknown> }>;
         const toolCalls = choices[0].message.tool_calls as Array<Record<string, unknown>>;
-        expect(toolCalls[0].id).toMatch(/^call_/);
+        expect(toolCalls[0].id).toMatch(/^call_[0-9a-f]{32}$/);
+        // Azure caps tool call ids at 40 characters.
+        expect(String(toolCalls[0].id).length).toBeLessThanOrEqual(40);
       });
 
       it('preserves distinct ids for multiple functionCall parts', () => {
@@ -2575,7 +2577,7 @@ describe('Google Adapter', () => {
         });
         const result = transformGoogleStreamChunk(chunk, 'gemini-2.0-flash');
         const data = JSON.parse(result!.split('\n\n')[0].replace('data: ', ''));
-        expect(data.choices[0].delta.tool_calls[0].id).toMatch(/^call_/);
+        expect(data.choices[0].delta.tool_calls[0].id).toMatch(/^call_[0-9a-f]{32}$/);
       });
 
       it('preserves distinct ids across multiple functionCall parts on stream', () => {

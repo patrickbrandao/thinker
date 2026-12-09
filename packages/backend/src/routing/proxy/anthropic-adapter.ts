@@ -3,6 +3,8 @@
  * Auto-injects cache_control breakpoints on system prompts and tool definitions
  * so Anthropic prompt caching works transparently through the proxy.
  */
+import { unmarkToolError } from './tool-error-marker';
+import { FALLBACK_ANTHROPIC_MAX_TOKENS } from './anthropic-max-tokens';
 import { randomUUID } from 'crypto';
 import type { StreamUsage } from './stream-writer';
 
@@ -273,12 +275,9 @@ function convertMessage(
     // Content parts map onto tool_result content blocks. Stringifying them
     // would hand the model the JSON wrapper instead of the tool output.
     const blocks = Array.isArray(msg.content) ? toContentBlocks(msg.content, true) : [];
+    const marked = typeof msg.content === 'string' ? unmarkToolError(msg.content) : null;
     const content =
-      blocks.length > 0
-        ? blocks
-        : typeof msg.content === 'string'
-          ? msg.content
-          : JSON.stringify(msg.content ?? '');
+      blocks.length > 0 ? blocks : marked ? marked.content : JSON.stringify(msg.content ?? '');
     return {
       role: 'user',
       content: [
@@ -286,6 +285,8 @@ function convertMessage(
           type: 'tool_result',
           tool_use_id: (msg.tool_call_id as string) || 'unknown',
           content,
+          // Restores the flag an Anthropic caller set (#752).
+          ...(marked?.isError ? { is_error: true } : {}),
         },
       ],
     };
@@ -480,6 +481,8 @@ export interface AnthropicRequestOptions {
   thinkingLookup?: ThinkingBlockLookup;
   /** Route context for replaying only compatible cached thinking blocks. */
   thinkingRouteContext?: ThinkingBlockRouteContext;
+  /** `max_tokens` to send when the caller sent none (see anthropic-max-tokens.ts). */
+  defaultMaxTokens?: number;
 }
 
 export function toAnthropicRequest(
@@ -506,7 +509,7 @@ export function toAnthropicRequest(
     .filter(Boolean);
   const result: Record<string, unknown> = {
     messages: converted,
-    max_tokens: resolveAnthropicMaxTokens(body),
+    max_tokens: resolveAnthropicMaxTokens(body, options?.defaultMaxTokens),
   };
   if (systemBlocks.length > 0) result.system = systemBlocks;
 
@@ -586,7 +589,7 @@ export function extractThinkingBlocksFromMessagesResponse(
  * what Anthropic would see natively, and Anthropic-only fields don't leak
  * through a chat-completions stencil. Mutations:
  *
- * - Default `max_tokens` to 4096 if unset.
+ * - Default `max_tokens` to the model's max output if unset (anthropic-max-tokens.ts).
  * - Inject the subscription-identity system block for OAuth tokens.
  * - Place a `cache_control` breakpoint on the last system block and last tool.
  * - Strip unsigned `thinking` blocks that are not replayable to Anthropic.
@@ -598,7 +601,7 @@ export function applyAnthropicMessagesMutations(
   options?: AnthropicRequestOptions,
 ): Record<string, unknown> {
   const result: Record<string, unknown> = { ...body };
-  result.max_tokens = resolveAnthropicMaxTokens(body);
+  result.max_tokens = resolveAnthropicMaxTokens(body, options?.defaultMaxTokens);
   delete result.max_completion_tokens;
   // Anthropic rejects structured-output schemas whose object nodes omit
   // `additionalProperties`; native Messages clients pass `output_config` straight
@@ -709,9 +712,12 @@ export function applyAnthropicMessagesMutations(
   return result;
 }
 
-function resolveAnthropicMaxTokens(body: Record<string, unknown>): number {
+function resolveAnthropicMaxTokens(
+  body: Record<string, unknown>,
+  defaultMaxTokens = FALLBACK_ANTHROPIC_MAX_TOKENS,
+): number {
   const value = body.max_tokens ?? body.max_completion_tokens;
-  return (value as number) || 4096;
+  return (value as number) || defaultMaxTokens;
 }
 
 /* ── Response conversion ── */

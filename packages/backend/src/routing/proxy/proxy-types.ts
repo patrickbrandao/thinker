@@ -173,6 +173,8 @@ export interface ForwardOptions {
   attempt?: ProviderAttemptRef;
   /** The route's param catalog and effort fit, for the per-route param fit (param-fit.ts). */
   paramFit?: { specs: readonly ProviderParamSpec[]; effortFit?: EffortFit };
+  /** The model's catalog max output, the default `max_tokens` for protocols that require one. */
+  modelMaxOutputTokens?: number;
   /** Outbound proxy scope of the connection serving this call. */
   egressScope?: OutboundScope | null;
 }

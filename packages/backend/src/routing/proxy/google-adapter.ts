@@ -547,7 +547,8 @@ export function fromGoogleResponse(
       // Prefer Google's own id so parallel tool calls can be correlated back
       // to their originating functionCall when building the next turn. Fall
       // back to a synthetic id only for older responses that don't set one.
-      const toolCallId = typeof fc.id === 'string' && fc.id ? fc.id : `call_${randomUUID()}`;
+      const toolCallId =
+        typeof fc.id === 'string' && fc.id ? fc.id : `call_${randomUUID().replace(/-/g, '')}`;
       const toolCall: Record<string, unknown> = {
         id: toolCallId,
         type: 'function',
@@ -713,7 +714,8 @@ export function transformGoogleStreamChunk(
     }
     if (part.functionCall) {
       const fc = part.functionCall as GeminiFunctionCall;
-      const toolCallId = typeof fc.id === 'string' && fc.id ? fc.id : `call_${randomUUID()}`;
+      const toolCallId =
+        typeof fc.id === 'string' && fc.id ? fc.id : `call_${randomUUID().replace(/-/g, '')}`;
       const toolCall: Record<string, unknown> = {
         index: state.toolCallCount++,
         id: toolCallId,
