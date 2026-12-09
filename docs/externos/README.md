@@ -140,6 +140,7 @@ Cada pesquisador atualiza a própria linha (data da revisão, lacunas abertas e 
 | `harness-chatwoot` | Harness | Chatwoot | `chatwoot` | [dossiê](harness/harness-chatwoot.md) | 2026-11-03 | 2 | pendente |
 | `harness-open-webui` | Harness | Open WebUI | `open-webui` | [dossiê](harness/harness-open-webui.md) | 2026-11-03 | 2 | pendente |
 | `harness-deepseek-harness` | Harness | DeepSeek Harness | `deepseek-harness` | [dossiê](harness/harness-deepseek-harness.md) | 2026-11-17 | 6 | doc |
+| `harness-nod` | Harness | Nod | — | [dossiê](harness/harness-nod.md) | 2026-12-08 | 5 | doc |
 | `harness-pi` | Harness | Agent Pi | `pi` | [dossiê](harness/harness-pi.md) | 2026-11-03 | 2 | pendente |
 | `harness-cline` | Harness | Cline | `cline` | [dossiê](harness/harness-cline.md) | 2026-11-03 | 2 | pendente |
 | `harness-copilot-cli` | Harness | Copilot CLI | `copilot-cli` | [dossiê](harness/harness-copilot-cli.md) | 2026-11-03 | 2 | pendente |
