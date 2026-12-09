@@ -105,6 +105,8 @@ interface Attempt {
   routing_reason?: string;
   /** Virtual model (ADR 0004) the request named; shared by every attempt. */
   virtual_model_name?: string;
+  /** Harness that owns the virtual model (the request's own harness). */
+  agent_name?: string;
   service_type?: string;
   session_key?: string;
   description?: string;
@@ -203,6 +205,7 @@ function buildAttempts(msg: any): Attempt[] {
       trace_id: att.trace_id ?? msg.trace_id,
       routing_tier: att.routing_tier ?? undefined,
       virtual_model_name: msg.virtual_model_name ?? undefined,
+      agent_name: msg.agent_name ?? undefined,
       routing_reason: att.routing_reason ?? undefined,
       service_type: att.service_type ?? msg.service_type,
       session_key: att.session_key ?? msg.session_key,
@@ -244,6 +247,7 @@ function buildAttempts(msg: any): Attempt[] {
       trace_id: msg.trace_id,
       routing_tier: msg.routing_tier,
       virtual_model_name: msg.virtual_model_name ?? undefined,
+      agent_name: msg.agent_name ?? undefined,
       routing_reason: msg.routing_reason,
       service_type: msg.service_type,
       session_key: msg.session_key,
@@ -340,22 +344,23 @@ function AttemptDetails({ att, attempts }: { att: Attempt; attempts: Attempt[] }
         <span className="inline-flex items-center gap-1.5">
           {providerIcon(att.provider, 14)}
           {att.provider ?? '-'}
+          {att.connection_label || att.connection_id ? (
+            <>
+              <span className="text-muted">{t('messages.drawer.viaConnection')}</span>
+              {att.connection_id ? (
+                <Link
+                  to={`/providers/connections/${encodeURIComponent(att.connection_id)}`}
+                  className="text-accent hover:underline"
+                >
+                  {att.connection_label ?? att.connection_id}
+                </Link>
+              ) : (
+                att.connection_label
+              )}
+            </>
+          ) : null}
         </span>
       </Kv>
-      {att.connection_label || att.connection_id ? (
-        <Kv label={t('messages.drawer.kv.connection')}>
-          {att.connection_id ? (
-            <Link
-              to={`/providers/connections/${encodeURIComponent(att.connection_id)}`}
-              className="text-accent hover:underline"
-            >
-              {att.connection_label ?? att.connection_id}
-            </Link>
-          ) : (
-            att.connection_label
-          )}
-        </Kv>
-      ) : null}
       {att.auth_type ? <Kv label={t('messages.drawer.kv.auth')}>{att.auth_type}</Kv> : null}
       <Kv label={t('messages.drawer.kv.model')}>{att.model ?? '-'}</Kv>
       {att.model_id && att.model_id !== att.model ? (
@@ -364,8 +369,20 @@ function AttemptDetails({ att, attempts }: { att: Attempt; attempts: Attempt[] }
       {att.trace_id ? <Kv label={t('messages.drawer.kv.traceId')}>{att.trace_id}</Kv> : null}
       {att.virtual_model_name ? (
         <Kv label={t('messages.drawer.kv.virtualModel')}>
-          <span className="tier-badge tier-badge--virtual badge is-accent">
-            {att.virtual_model_name}
+          <span className="inline-flex items-center gap-1.5">
+            <span className="tier-badge tier-badge--virtual badge is-accent">
+              {att.virtual_model_name}
+            </span>
+            {att.agent_name ? (
+              <Link
+                to={`/harnesses/${encodeURIComponent(att.agent_name)}/routing`}
+                className="inline-flex text-muted hover:text-accent"
+                title={t('messages.drawer.openHarness', { name: att.agent_name })}
+                aria-label={t('messages.drawer.openHarness', { name: att.agent_name })}
+              >
+                <ExternalLink size={13} aria-hidden="true" />
+              </Link>
+            ) : null}
           </span>
         </Kv>
       ) : null}
