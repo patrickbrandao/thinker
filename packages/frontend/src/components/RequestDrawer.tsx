@@ -33,7 +33,7 @@ import { EgressHops, EgressName } from './proxy/ProxyParts.js';
 import type { Egress, EgressHop } from '../services/api/proxies.js';
 import { useResource } from '../lib/use-resource.js';
 import { intlLocale, t } from '../i18n/index.js';
-import { usd } from '../services/formatters.js';
+import { formatDuration, formatTokensPerSecond, usd } from '../services/formatters.js';
 import { IconButton, Tabs, cx } from './ui.js';
 import { splitRequestLine } from '../services/request-line.js';
 
@@ -111,6 +111,9 @@ interface Attempt {
   session_key?: string;
   description?: string;
   duration_ms?: number;
+  /** Time to first token (#756); absent for a non-streamed answer. */
+  ttft_ms?: number;
+  tokens_per_second?: number;
   cost?: number;
   /** Priced from the base model's rate (#763). */
   cost_estimated?: boolean;
@@ -213,6 +216,8 @@ function buildAttempts(msg: any): Attempt[] {
       session_key: att.session_key ?? msg.session_key,
       description: att.description ?? msg.description,
       duration_ms: att.duration_ms ?? undefined,
+      ttft_ms: att.ttft_ms ?? undefined,
+      tokens_per_second: att.tokens_per_second ?? undefined,
       cost: att.cost_usd != null ? Number(att.cost_usd) : undefined,
       cost_estimated: att.cost_estimated === true,
       input_tokens: att.input_tokens ?? undefined,
@@ -256,6 +261,8 @@ function buildAttempts(msg: any): Attempt[] {
       session_key: msg.session_key,
       description: msg.description,
       duration_ms: msg.duration_ms,
+      ttft_ms: msg.ttft_ms ?? undefined,
+      tokens_per_second: msg.tokens_per_second ?? undefined,
       cost: msg.cost,
       cost_estimated: msg.cost_estimated === true,
       input_tokens: msg.input_tokens,
@@ -424,6 +431,14 @@ function AttemptDetails({ att, attempts }: { att: Attempt; attempts: Attempt[] }
       {att.duration_ms != null ? (
         // i18n-ignore
         <Kv label={t('messages.drawer.kv.duration')}>{att.duration_ms}ms</Kv>
+      ) : null}
+      {att.ttft_ms != null ? (
+        <Kv label={t('messages.drawer.kv.ttft')}>{formatDuration(att.ttft_ms)}</Kv>
+      ) : null}
+      {att.tokens_per_second != null ? (
+        <Kv label={t('messages.drawer.kv.tokensPerSecond')}>
+          {formatTokensPerSecond(att.tokens_per_second)}
+        </Kv>
       ) : null}
       {att.cost != null ? (
         <Kv label={t('messages.drawer.kv.cost')}>

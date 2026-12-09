@@ -22,6 +22,7 @@ import {
   sqlExcludeDirectRequests,
   sqlIsFailedStatus,
   sqlIsSuccessStatus,
+  sqlTokensPerSecond,
 } from './query-helpers';
 import type {
   MessageOriginFilter,
@@ -248,6 +249,8 @@ export class MessagesQueryService {
       .addSelect('at.cache_read_tokens', 'cache_read_tokens')
       .addSelect('at.cache_creation_tokens', 'cache_creation_tokens')
       .addSelect('at.duration_ms', 'duration_ms')
+      .addSelect('at.ttft_ms', 'ttft_ms')
+      .addSelect(sqlTokensPerSecond('at'), 'tokens_per_second')
       .addSelect('at.error_http_status', 'error_http_status');
 
     this.applyCursor(dataQb, params.cursor);
@@ -566,6 +569,9 @@ export class MessagesQueryService {
       // Latency, like tokens and cost, is attempt-derived. The parent value is
       // only needed for zero-attempt rejections.
       .addSelect('COALESCE(SUM(at.duration_ms), r.duration_ms)::int', 'duration_ms')
+      // TTFT and tokens/s describe the attempt that answered (#756).
+      .addSelect(picked('at.ttft_ms'), 'ttft_ms')
+      .addSelect(picked(sqlTokensPerSecond('at')), 'tokens_per_second')
       .addSelect(picked('at.routing_tier'), 'routing_tier')
       .addSelect(picked('at.routing_reason'), 'routing_reason')
       .addSelect(picked('at.specificity_category'), 'specificity_category')
@@ -645,6 +651,8 @@ export class MessagesQueryService {
       .addSelect('at.cache_read_tokens', 'cache_read_tokens')
       .addSelect('at.cache_creation_tokens', 'cache_creation_tokens')
       .addSelect('at.duration_ms', 'duration_ms')
+      .addSelect('at.ttft_ms', 'ttft_ms')
+      .addSelect(sqlTokensPerSecond('at'), 'tokens_per_second')
       .addSelect('NULL', 'api_mode')
       .addSelect(`substring(at.caller_attribution from '"clientIp":"([^"]+)"')`, 'client_ip')
       .addSelect('1', 'attempt_count')

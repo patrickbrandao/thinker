@@ -32,6 +32,8 @@ const COLUMNS: Array<[header: string, value: (row: Row) => unknown]> = [
   ['cache_write_tokens', (r) => r['cache_creation_tokens']],
   ['cost_usd', (r) => r['cost']],
   ['duration_ms', (r) => r['duration_ms']],
+  ['ttft_ms', (r) => r['ttft_ms']],
+  ['tokens_per_second', (r) => r['tokens_per_second']],
   ['attempts', (r) => r['attempt_count']],
   ['routing_tier', (r) => r['routing_tier']],
   ['routing_reason', (r) => r['routing_reason']],

@@ -72,6 +72,13 @@ export class AgentMessage {
   @Column('integer', { nullable: true })
   duration_ms!: number | null;
 
+  /**
+   * Time to first token (#756): ms from the provider request leaving Thinker
+   * to the first SSE data event of the answer. Null for a JSON answer.
+   */
+  @Column('integer', { nullable: true, default: null })
+  ttft_ms!: number | null;
+
   @Column('integer', { default: 0 })
   input_tokens!: number;
 

@@ -91,11 +91,20 @@ interface ForwardProviderOptions {
   hasNextRoute?: boolean;
   /** The connection's stream idle timeout override (tenant_providers). */
   streamIdleTimeoutMs?: number | null;
+  /** The connection's same-route retry mode override (tenant_providers). */
+  upstreamRetryMode?: string | null;
+  /** The connection's degenerate stream guard (#766). */
+  streamLoopGuard?: boolean;
   tenantProviderId?: string | null;
   startProviderAttempt?: StartProviderAttempt;
 }
 
 import { ProviderKeyService } from '../routing-core/provider-key.service';
+import { ProviderService } from '../routing-core/provider.service';
+import {
+  OAuthReconnectRequiredError,
+  isReconnectRequiredError,
+} from '../oauth/core/oauth-reconnect';
 import { CustomProvider } from '../../entities/custom-provider.entity';
 import { CustomProviderService } from '../custom-provider/custom-provider.service';
 import { resolveForwardEndpoint } from './forward-endpoint-resolver';
@@ -150,9 +159,12 @@ import {
 } from './upstream-error-classifier';
 import {
   parseUpstreamRetryPolicy,
+  planRetryWait,
+  resolveUpstreamRetryPolicy,
   waitUnlessAborted,
   type UpstreamRetryPolicy,
 } from './upstream-retry';
+import { InstanceSettingsService } from '../../instance-settings/instance-settings.service';
 import {
   buildEmptyResponseError,
   isEmptyResponseFallbackEnabled,
@@ -189,6 +201,7 @@ import type { ProxyApiMode } from './proxy-types';
 import { isRefreshableOAuthCredential, refreshRejectedOAuthCredential } from './oauth-credentials';
 import {
   buildCredentialFailureFallback,
+  buildCredentialFailureForward,
   presentCredentialFailure,
   resolveRouteCredentials,
   type RouteCredentialDeps,
@@ -284,6 +297,8 @@ export class ProxyFallbackService {
     @Optional() private readonly opencodeOauth?: OpencodeOauthService,
     @Optional() private readonly quotaSnapshots?: QuotaSnapshotService,
     @Optional() private readonly modelsDev?: ModelsDevSyncService,
+    @Optional() private readonly providerService?: ProviderService,
+    @Optional() private readonly instanceSettings?: InstanceSettingsService,
   ) {}
 
   /** The model's max output from the models.dev catalog, when known (#753). */
@@ -500,6 +515,8 @@ export class ProxyFallbackService {
         }),
         hasNextRoute: i < fallbackModels.length - 1,
         streamIdleTimeoutMs: credentials.streamIdleTimeoutMs,
+        upstreamRetryMode: credentials.upstreamRetryMode,
+        streamLoopGuard: credentials.streamLoopGuard,
       });
       // A custom provider's key pool may have rotated to another key.
       if (forward.servedByKey) {
@@ -576,14 +593,28 @@ export class ProxyFallbackService {
    */
   async tryForwardToProvider(opts: ForwardProviderOptions): Promise<ForwardResult> {
     let result = await this.tryKeyPool(opts);
-    // Read per request: cheap, and tests can vary the environment.
-    const policy = parseUpstreamRetryPolicy();
+    // Read per request: cheap (env + an in-memory setting), and tests can
+    // vary the environment.
+    const policy = resolveUpstreamRetryPolicy(
+      parseUpstreamRetryPolicy(),
+      this.instanceSettings?.upstreamRetry() ?? null,
+      opts.upstreamRetryMode,
+    );
+    // Nothing reaches the client before this returns: the hop is committed
+    // (and its first byte relayed) by the caller, so a repeat here never
+    // follows bytes already sent.
     for (let retry = 1; retry <= policy.retries; retry++) {
-      if (!(await this.shouldRetrySameRoute(result, opts, policy))) break;
+      const wait = await this.sameRouteRetryWait(result, opts, policy, retry);
+      if (!wait) break;
       this.logger.warn(
-        `Upstream retry ${retry}/${policy.retries}: provider=${opts.provider} model=${opts.model} status=${result.response.status}; same route in ${policy.delayMs}ms`,
+        `Upstream retry ${retry}/${policy.retries}: provider=${opts.provider} model=${opts.model} status=${result.response.status}; same route in ${wait.waitMs}ms (${wait.source})`,
       );
-      if (!(await waitUnlessAborted(policy.delayMs, opts.signal))) break;
+      if (!(await waitUnlessAborted(wait.waitMs, opts.signal))) break;
+      // The failed answer may have started a 429 cooldown for this route;
+      // the wait it asked for is over, so the repeat must reach the provider
+      // and, when it succeeds, leave the route usable. A repeat that fails
+      // again records its own cooldown.
+      this.clearRetriedRouteCooldowns(opts, result);
       await this.supersedeFailedAttempt(result);
       result = await this.tryKeyPool(opts);
     }
@@ -592,24 +623,69 @@ export class ProxyFallbackService {
 
   /**
    * Same-route retry of a transient upstream failure (report from NOC
-   * Norte, P4): only the configured statuses, never a context-window
-   * overflow (the same route refuses again), and in `last-route` mode only
-   * when no other route is left.
+   * Norte, P4; #764): only the configured statuses, never a context-window
+   * overflow (the same route refuses again) nor a route skipped locally, and
+   * in `last-route` mode only when no other route is left. Returns the wait
+   * before the repeat (the provider's Retry-After or reset within the cap,
+   * else backoff with jitter), or null to go on to the fallback.
    */
-  private async shouldRetrySameRoute(
+  private async sameRouteRetryWait(
     result: ForwardResult,
     opts: ForwardProviderOptions,
     policy: UpstreamRetryPolicy,
-  ): Promise<boolean> {
-    if (policy.mode === 'off' || result.response.ok) return false;
-    if (!policy.statuses.has(result.response.status)) return false;
-    if (policy.mode === 'last-route' && opts.hasNextRoute) return false;
-    if (opts.signal?.aborted) return false;
+    retry: number,
+  ): Promise<{ waitMs: number; source: string } | null> {
+    if (policy.mode === 'off' || result.response.ok) return null;
+    const status = result.response.status;
+    if (!policy.statuses.has(status)) return null;
+    if (policy.mode === 'last-route' && opts.hasNextRoute) return null;
+    if (opts.signal?.aborted) return null;
+    if (result.providerCallStarted === false) return null;
     const text = await result.response
       .clone()
       .text()
       .catch(() => '');
-    return !isContextLengthBody(text);
+    if (isContextLengthBody(text)) return null;
+    const quota =
+      status >= 400 && status < 500
+        ? parseQuotaSignal(
+            { provider: opts.provider, authType: opts.authType },
+            status,
+            result.response.headers,
+            text,
+          )
+        : null;
+    const plan = planRetryWait(
+      {
+        status,
+        headers: result.response.headers,
+        quotaExhausted: quota?.exhausted === true,
+        quotaResetMs: quota?.resetInMs,
+      },
+      retry,
+      policy,
+    );
+    if (!plan.retry) {
+      this.logger.debug(
+        `Upstream retry skipped: provider=${opts.provider} model=${opts.model} status=${status} (${plan.reason})`,
+      );
+      return null;
+    }
+    return plan;
+  }
+
+  /** Drop the cooldowns covering the route a same-route retry repeats. */
+  private clearRetriedRouteCooldowns(opts: ForwardProviderOptions, result: ForwardResult): void {
+    const keys = new Set(this.rateLimitCooldownKeys(opts));
+    if (result.servedByKey) {
+      for (const key of this.rateLimitCooldownKeys({
+        ...opts,
+        providerKeyLabel: result.servedByKey.keyLabel,
+      })) {
+        keys.add(key);
+      }
+    }
+    for (const key of keys) this.rateLimitCooldowns.delete(key);
   }
 
   /** One hop over the connection's key pool (see tryForwardToProvider). */
@@ -697,6 +773,37 @@ export class ProxyFallbackService {
     );
   }
 
+  /**
+   * The provider signed this subscription out outside the refresh lock (the
+   * Copilot token exchange): mark the connection (#757) and fail the hop as
+   * M102 so the chain moves on, without a provider call.
+   */
+  private async buildReconnectRequiredForward(
+    opts: ForwardProviderOptions,
+    err: OAuthReconnectRequiredError,
+  ): Promise<ForwardResult> {
+    if (opts.tenantId && opts.tenantProviderId && this.providerService) {
+      await this.providerService
+        .markReconnectRequired(opts.tenantId, opts.tenantProviderId, err.reason)
+        .catch((markErr) =>
+          this.logger.warn(`Could not mark ${opts.provider} reconnect required: ${markErr}`),
+        );
+    }
+    return buildCredentialFailureForward({
+      provider: opts.provider,
+      model: opts.model,
+      authType: opts.authType as AuthType | undefined,
+      tenantProviderId: opts.tenantProviderId ?? null,
+      keyLabel: opts.providerKeyLabel,
+      presentation: presentCredentialFailure(
+        'subscription_credentials_unusable',
+        opts.provider,
+        'the dashboard',
+      ),
+      startProviderAttempt: opts.startProviderAttempt,
+    });
+  }
+
   /** Close a provider attempt that a later key of the pool replaces. */
   private async supersedeFailedAttempt(forward: ForwardResult): Promise<void> {
     const errorBody = await forward.response.text().catch(() => '');
@@ -760,6 +867,7 @@ export class ProxyFallbackService {
       }
       const idle = validStreamIdleOverride(opts.streamIdleTimeoutMs);
       if (idle !== undefined) result.streamIdleTimeoutMs = idle;
+      if (opts.streamLoopGuard) result.streamLoopGuard = true;
       const buffered = await this.bufferNonStreamBody(result, opts);
       const peeked = await this.repairStream(await this.peekStreamBody(buffered, opts), opts);
       // A 200 turned into a failed hop must not keep its session pinned.
@@ -1418,10 +1526,15 @@ export class ProxyFallbackService {
     let effectiveKey = opts.apiKey;
     const urls = forwardUrlConnection(opts);
     if (provider.toLowerCase() === 'copilot') {
-      effectiveKey = await this.copilotToken.getCopilotToken(
-        opts.apiKey,
-        resolveProviderUrl(urls, 'token_exchange') ?? undefined,
-      );
+      try {
+        effectiveKey = await this.copilotToken.getCopilotToken(
+          opts.apiKey,
+          resolveProviderUrl(urls, 'token_exchange') ?? undefined,
+        );
+      } catch (err) {
+        if (!isReconnectRequiredError(err)) throw err;
+        return this.buildReconnectRequiredForward(opts, err);
+      }
     }
 
     // Custom providers store their endpoint on a DB row; fetch it so the shared

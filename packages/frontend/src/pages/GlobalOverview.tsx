@@ -63,6 +63,7 @@ import { rangeOptions } from '../services/use-overview-range.js';
 import { useSignal } from '../lib/signal.js';
 import { useResource } from '../lib/use-resource.js';
 import { t } from '../i18n/index.js';
+import { LatencyStatCells } from '../components/LatencyStatCells.js';
 import { ThemedIcon } from '../components/setup-ui.js';
 
 interface ProviderGroup {
@@ -697,12 +698,18 @@ export default function GlobalOverview() {
                     tip={t('overview.tips.modelSuccessRate')}
                   />
                 </th>
+                <th className="num">
+                  <HeadTip label={t('overview.latency.ttft')} tip={t('overview.latency.ttftTip')} />
+                </th>
+                <th className="num">
+                  <HeadTip label={t('overview.latency.tps')} tip={t('overview.latency.tpsTip')} />
+                </th>
               </tr>
             </thead>
             <tbody>
               {modelUsage === undefined ? (
                 <tr>
-                  <td colSpan={6} className="p-0">
+                  <td colSpan={8} className="p-0">
                     <PanelRowsSkeleton />
                   </td>
                 </tr>
@@ -753,12 +760,13 @@ export default function GlobalOverview() {
                     <td className="num">{formatCost(row.estimated_cost) ?? formatCost(0)}</td>
                     <td>{rel ? formatNumber(rel.attempts) : '—'}</td>
                     <td>{rate == null ? '—' : formatRate(rate)}</td>
+                    <LatencyStatCells stats={rel} />
                   </tr>
                 );
               })}
               {modelUsage?.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="py-6 text-center text-muted">
+                  <td colSpan={8} className="py-6 text-center text-muted">
                     {t('overview.modelUsage.empty')}
                   </td>
                 </tr>
@@ -859,6 +867,12 @@ export default function GlobalOverview() {
                     label={t('overview.successRate')}
                     tip={t('overview.tips.connectionSuccessRate')}
                   />
+                </th>
+                <th className="num">
+                  <HeadTip label={t('overview.latency.ttft')} tip={t('overview.latency.ttftTip')} />
+                </th>
+                <th className="num">
+                  <HeadTip label={t('overview.latency.tps')} tip={t('overview.latency.tpsTip')} />
                 </th>
               </tr>
             </thead>
@@ -971,12 +985,13 @@ export default function GlobalOverview() {
                         )}
                       </td>
                       <td>{rate == null ? '—' : formatRate(rate)}</td>
+                      <LatencyStatCells stats={rel} />
                     </tr>
                   );
                 })}
               {providerList.length === 0 ? (
                 <tr>
-                  <td colSpan={10} className="py-6 text-center text-muted">
+                  <td colSpan={12} className="py-6 text-center text-muted">
                     {t('overview.connections.empty')}
                   </td>
                 </tr>

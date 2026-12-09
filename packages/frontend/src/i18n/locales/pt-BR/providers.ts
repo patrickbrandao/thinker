@@ -15,6 +15,9 @@ const ptBR: Catalog<typeof en> = {
   },
   active: 'Ativa',
   inactive: 'Inativa',
+  reconnectRequired: 'Reconexão necessária',
+  reconnectRequiredHint:
+    'O provedor encerrou o login desta assinatura. O roteamento a ignora até você entrar de novo.',
   custom: 'Personalizado',
   connected: 'Conectado',
   connect: 'Conectar',
@@ -155,6 +158,12 @@ const ptBR: Catalog<typeof en> = {
     idleHint:
       'Pausa máxima permitida entre dois trechos de uma resposta em stream antes de a tentativa falhar. Vazio herda o timeout de requisição do servidor local e, depois, STREAM_IDLE_TIMEOUT_MS (180 s).',
     idleSaved: 'Timeout de inatividade do stream salvo',
+    upstreamRetry: 'Nova tentativa na mesma rota',
+    upstreamRetryHint:
+      'Substitui o comportamento da instância para esta conexão: fallback imediato ou esperar e repetir antes do fallback. Herdar segue Organização > Gateway.',
+    loopGuard: 'Cortar streams em laço',
+    loopGuardHint:
+      'Desligado por padrão. Ligado, uma resposta em stream que repete o mesmo trecho (32+ caracteres, 10+ vezes seguidas, 4000+ caracteres) é encerrada de forma limpa como parada por tamanho, e a linha do tempo da requisição registra o corte.',
     baseUrlSaved: 'URL base salva; os modelos estão sendo descobertos de novo.',
     credential: 'Credencial',
     credentialKeyHint:
@@ -171,6 +180,9 @@ const ptBR: Catalog<typeof en> = {
     revealingKey: 'Carregando chave...',
     revealKeyFailed: 'Não foi possível mostrar a chave',
     reauthenticate: 'Autenticar novamente',
+    reconnect: 'Reconectar',
+    reconnectRequiredBody:
+      'O provedor recusou o login desta assinatura ({{ reason }}). O roteamento a ignora e segue para o fallback até você entrar de novo; acesso dos harnesses, rotas e histórico continuam como estão.',
     reauthFailed: 'Não foi possível iniciar a autenticação',
     saveFailed: 'Não foi possível salvar',
     modelCount: (n: number) => (n === 1 ? `${n} modelo` : `${n} modelos`),

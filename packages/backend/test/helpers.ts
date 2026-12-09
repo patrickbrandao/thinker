@@ -49,6 +49,8 @@ import { PlaygroundColumn } from '../src/entities/playground-column.entity';
 import { ReasoningContentCacheEntry } from '../src/entities/reasoning-content-cache-entry.entity';
 import { AgentEnabledProvider } from '../src/entities/agent-enabled-provider.entity';
 import { BackfillState } from '../src/entities/backfill-state.entity';
+import { InstanceSetting } from '../src/entities/instance-setting.entity';
+import { InvalidKeyRequest } from '../src/entities/invalid-key-request.entity';
 import { CliAuthCode } from '../src/entities/cli-auth-code.entity';
 import {
   AgentTrigger,
@@ -112,6 +114,8 @@ const entities = [
   ReasoningContentCacheEntry,
   AgentEnabledProvider,
   BackfillState,
+  InstanceSetting,
+  InvalidKeyRequest,
   CliAuthCode,
   Trigger,
   AgentTrigger,

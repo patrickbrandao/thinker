@@ -22,6 +22,7 @@ import {
   parseOAuthTokenBlob,
   serializeOAuthTokenBlob,
   subscriptionCredentialLock,
+  OAuthReconnectRequiredError,
   type OAuthTokenBlob,
 } from '../core';
 
@@ -164,9 +165,9 @@ async function getConsoleJson<T>(target: ResolvedProviderUrl, accessToken: strin
  * The Console refused the refresh token (400 `invalid_grant`): the session
  * was revoked or expired and only a new device login recovers it.
  */
-export class OpencodeSignedOutError extends Error {
+export class OpencodeSignedOutError extends OAuthReconnectRequiredError {
   constructor() {
-    super('OpenCode Console session ended (invalid_grant); reconnect the login');
+    super('invalid_grant', 'OpenCode Console session ended (invalid_grant); reconnect the login');
     this.name = 'OpencodeSignedOutError';
   }
 }

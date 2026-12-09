@@ -14,7 +14,7 @@ import {
 import { AgentMessage } from '../../entities/agent-message.entity';
 import { ThinkerRequest } from '../../entities/request.entity';
 import { detectHarnessSession } from './harness-session';
-import type { RequestTimeline } from './request-timeline';
+import { attemptDurationMs, attemptTtftMs, type RequestTimeline } from './request-timeline';
 import {
   ModelPricingCacheService,
   type PricingEntry,
@@ -685,7 +685,8 @@ export class ProxyMessageRecorder implements OnModuleDestroy {
           ...egressColumns(attempt),
           ...servedColumns(attempt),
           ...paramFitColumns(attempt),
-          duration_ms: Math.max(0, (attempt.completedAtMs ?? Date.now()) - attempt.startedAtMs),
+          duration_ms: attemptDurationMs(attempt),
+          ttft_ms: attemptTtftMs(attempt),
         }
       : row;
     if (!attempt || !(await attempt.pendingWrite.catch(() => false))) {
@@ -861,7 +862,7 @@ export class ProxyMessageRecorder implements OnModuleDestroy {
               error_message: null,
               error_code: null,
               error_http_status: null,
-              duration_ms: Math.max(0, (attempt.completedAtMs ?? Date.now()) - attempt.startedAtMs),
+              duration_ms: attemptDurationMs(attempt),
             },
           )
           .catch((e) => this.logger.warn(`Failed to cancel Provider Attempt ${attempt.id}: ${e}`));
@@ -891,7 +892,7 @@ export class ProxyMessageRecorder implements OnModuleDestroy {
         error_message: errorMessage,
         error_code: extractThinkerErrorCode(errorMessage),
         error_http_status: status,
-        duration_ms: Math.max(0, (attempt.completedAtMs ?? Date.now()) - attempt.startedAtMs),
+        duration_ms: attemptDurationMs(attempt),
         ...classified,
         ...egressColumns(attempt),
         ...servedColumns(attempt),

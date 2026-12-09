@@ -347,6 +347,41 @@ describe('provider pages', () => {
     expect(mockNavigate).toHaveBeenCalledWith('/providers/connections/sub-old-claude');
   });
 
+  // #757: a subscription the provider signed out shows it on its row.
+  it('flags a subscription that needs reconnecting', async () => {
+    mockGetGlobalProviders.mockResolvedValue({
+      ...globalProvidersResponse,
+      providers: [
+        ...globalProvidersResponse.providers,
+        {
+          provider: 'anthropic',
+          auth_type: 'subscription',
+          connection_count: 1,
+          connections: [
+            {
+              ...connection('sub-dead-claude', 'Dead Claude'),
+              reconnect_required_at: '2026-12-09T00:00:00.000Z',
+              reconnect_reason: 'invalid_grant',
+            },
+          ],
+          total_models: 0,
+          consumption_tokens: 0,
+          consumption_messages: 0,
+          consumption_cost: 0,
+          last_used_at: null,
+          sparkline_7d: [],
+        },
+      ],
+    });
+
+    renderPage(<SubscriptionsBoth />);
+
+    await waitFor(() => expect(screen.getByText('Dead Claude')).toBeDefined());
+    const row = screen.getByText('Dead Claude').closest('tr')!;
+    expect(row.textContent).toContain('Reconnect required');
+    expect(row.textContent).not.toContain('Active');
+  });
+
   it('keeps a provider closed to new subscriptions out of the catalog until connected', async () => {
     renderPage(<SubscriptionsBoth />);
     // Anthropic has no connection in the fixture, so it only shows once the catalog renders.
@@ -418,9 +453,7 @@ describe('provider pages', () => {
     // than the generic picker list. Index 0 is the first supported provider
     // (OpenAI). Wait until the agents resource resolves so the button enables.
     await waitFor(() => {
-      expect(
-        (addCards()[0] as HTMLButtonElement).disabled,
-      ).toBe(false);
+      expect((addCards()[0] as HTMLButtonElement).disabled).toBe(false);
     });
 
     fireEvent.click(addCards()[0]!);
@@ -587,9 +620,7 @@ describe('provider pages', () => {
     renderPage(<ByokBoth />);
 
     await waitFor(() => {
-      expect(
-        (addCards()[0] as HTMLButtonElement).disabled,
-      ).toBe(false);
+      expect((addCards()[0] as HTMLButtonElement).disabled).toBe(false);
     });
     fireEvent.click(addCards()[0]!);
     await waitFor(() => {
@@ -621,9 +652,7 @@ describe('provider pages', () => {
     await waitFor(() => {
       expect(screen.getByText('Supported subscription providers')).toBeDefined();
       expect(screen.getByText('OpenAI')).toBeDefined();
-      expect(
-        (addCards()[0] as HTMLButtonElement).disabled,
-      ).toBe(true);
+      expect((addCards()[0] as HTMLButtonElement).disabled).toBe(true);
     });
   });
 
@@ -634,9 +663,7 @@ describe('provider pages', () => {
     renderPage(<ByokAdd />);
 
     await waitFor(() => {
-      expect(
-        (addCards()[0] as HTMLButtonElement).disabled,
-      ).toBe(false);
+      expect((addCards()[0] as HTMLButtonElement).disabled).toBe(false);
     });
     fireEvent.click(addCards()[0]!);
     await waitFor(() => {

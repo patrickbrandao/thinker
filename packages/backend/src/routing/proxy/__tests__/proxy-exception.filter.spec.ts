@@ -51,6 +51,24 @@ describe('ProxyExceptionFilter', () => {
     } as unknown as ProxyMessageRecorder);
   });
 
+  describe('invalid-key log (#769)', () => {
+    it('notes an unattributable rejection and leaves attributable ones to the harness', () => {
+      const noteRequest = jest.fn();
+      filter = new ProxyExceptionFilter(
+        config,
+        { recordThinkerBlockedRequest } as unknown as ProxyMessageRecorder,
+        { noteRequest } as never,
+      );
+      const unknown = createMockHost();
+      filter.catch(new UnauthorizedException('Invalid API key'), unknown.host);
+      expect(noteRequest).toHaveBeenCalledWith(unknown.req, 'M005');
+
+      noteRequest.mockClear();
+      filter.catch(new UnauthorizedException('API key expired'), createMockHost().host);
+      expect(noteRequest).not.toHaveBeenCalled();
+    });
+  });
+
   describe('auth errors (401) — chat client', () => {
     it('converts "Authorization header required" to friendly message', () => {
       const { host, res } = chatHost();

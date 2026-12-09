@@ -41,6 +41,7 @@ const ptBR: Catalog<typeof en> = {
     routeRestored: 'Rota de volta ao serviço',
     routeRetiring: 'Modelo de rota em aposentadoria',
     oauthRefreshFailed: 'Falha ao renovar OAuth',
+    oauthReconnectRequired: 'Assinatura precisa reconectar',
     triggerFailed: 'Falha na entrega de trigger',
     auditCreated: 'Auditoria: criação',
     auditUpdated: 'Auditoria: alteração',

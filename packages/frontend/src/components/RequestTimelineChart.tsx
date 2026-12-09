@@ -62,6 +62,8 @@ function eventDetail(e: RequestTimelineEvent): string {
   if (e.status != null) parts.push(`HTTP ${e.status}`);
   if (e.chunks != null)
     parts.push(t('messages.details.timeline.chunks', { chunks: e.chunks, bytes: e.bytes ?? 0 }));
+  if (e.period != null)
+    parts.push(t('messages.details.timeline.loop', { period: e.period, repeats: e.repeats ?? 0 }));
   return parts.join(' · ');
 }
 

@@ -62,6 +62,7 @@ import {
   unwrapCodeAssistStreamPayload,
 } from '../oauth/gemini/codeassist-envelope';
 import type { AttemptRecordingCapture } from './attempt-recording-capture';
+import { StreamLoopGuard, type LoopGuardProtocol } from './stream-loop-guard';
 
 const logger = new Logger('ProxyResponseHandler');
 
@@ -594,8 +595,35 @@ export async function handleStreamResponse(
     ? (chunk: string) => streamTransformer.transform(chunk)
     : (chunk: string) => chunk;
 
+  // Degenerate stream guard (#766), opt-in per connection.
+  const loopGuard = forward.streamLoopGuard ? createLoopGuard(apiMode, meta, forward) : null;
+  /** Feeds the guard an intermediate OpenAI chat chunk before its client conversion. */
+  const watch = (out: string | null): string | null => {
+    if (out && loopGuard) loopGuard.observeChatChunk(out);
+    return out;
+  };
+  /** Clean close of a translating relay: a `length` finish converted for the caller. */
+  const translatedCut = (convert: (chunk: string) => string | null) =>
+    loopGuard
+      ? {
+          loopGuard: {
+            guard: loopGuard,
+            termination: () =>
+              (convert(loopGuard.chatFinishChunk()) ?? '') +
+              (finalize ? (finalize() ?? '') : 'data: [DONE]\n\n'),
+          },
+        }
+      : {};
+  /** Clean close of a passthrough relay, built from the caller's own events. */
+  const passthroughCut = loopGuard
+    ? { loopGuard: { guard: loopGuard, termination: () => loopGuard.closeClientStream() } }
+    : {};
+
   if (apiMode === 'responses' && forward.isResponses) {
-    return pipeStream(forward.response.body!, res, undefined, undefined, onClient, relayOptions);
+    return pipeStream(forward.response.body!, res, undefined, undefined, onClient, {
+      ...relayOptions,
+      ...passthroughCut,
+    });
   }
 
   if (forward.isGoogle) {
@@ -603,6 +631,7 @@ export async function handleStreamResponse(
     const googleRelay = {
       ...relayOptions,
       partialUsage: () => parseUsageObject(googleStreamUsageSoFar(googleState)),
+      ...translatedCut(toClientChunk),
     };
     return pipeStream(
       forward.response.body!,
@@ -619,6 +648,7 @@ export async function handleStreamResponse(
             signatureCache.store(sessionKey, s.toolCallId, s.signature);
           }
         }
+        watch(out);
         return out ? toClientChunk(out) : null;
       },
       () => {
@@ -653,24 +683,21 @@ export async function handleStreamResponse(
     // transformer runs purely as a tap — thinking-block cache via callback
     // and OpenAI-shape usage parsed off its return value by pipePassthrough.
     if (apiMode === 'messages') {
-      return pipePassthrough(
-        forward.response.body!,
-        res,
-        anthropicTransformer,
-        onClient,
-        anthropicRelay,
-      );
+      return pipePassthrough(forward.response.body!, res, anthropicTransformer, onClient, {
+        ...anthropicRelay,
+        ...passthroughCut,
+      });
     }
     return pipeStream(
       forward.response.body!,
       res,
       (chunk) => {
-        const out = anthropicTransformer(chunk);
+        const out = watch(anthropicTransformer(chunk));
         return out ? toClientChunk(out) : null;
       },
       finalize,
       onClient,
-      anthropicRelay,
+      { ...anthropicRelay, ...translatedCut(toClientChunk) },
     );
   }
   // A native Responses upstream speaks the same Responses SSE the ChatGPT
@@ -682,13 +709,16 @@ export async function handleStreamResponse(
       forward.response.body!,
       res,
       (chunk) => {
-        const out = chatGptTransformer(chunk);
+        const out = watch(chatGptTransformer(chunk));
         if (!messagesTransformer) return out;
         return out ? toClientChunk(out) : null;
       },
       finalize,
       onClient,
-      relayOptions,
+      {
+        ...relayOptions,
+        ...translatedCut(messagesTransformer ? toClientChunk : (chunk) => chunk),
+      },
     );
   }
   const reasoningStreamFormat = getOpenAiReasoningStreamFormat(
@@ -711,18 +741,52 @@ export async function handleStreamResponse(
       forward.response.body!,
       res,
       (chunk) => {
-        const out = transformer(chunk);
+        const out = watch(transformer(chunk));
         return out ? toClientChunk(out) : null;
       },
       finalize,
       onClient,
-      relayOptions,
+      { ...relayOptions, ...translatedCut(toClientChunk) },
     );
   }
   if (apiMode === 'responses' || apiMode === 'messages') {
-    return pipeStream(forward.response.body!, res, toClientChunk, finalize, onClient, relayOptions);
+    return pipeStream(
+      forward.response.body!,
+      res,
+      (chunk) => {
+        watch(chunk);
+        return toClientChunk(chunk);
+      },
+      finalize,
+      onClient,
+      { ...relayOptions, ...translatedCut(toClientChunk) },
+    );
   }
-  return pipeStream(forward.response.body!, res, undefined, undefined, onClient, relayOptions);
+  return pipeStream(forward.response.body!, res, undefined, undefined, onClient, {
+    ...relayOptions,
+    ...passthroughCut,
+  });
+}
+
+function loopGuardProtocol(apiMode: ProxyApiMode): LoopGuardProtocol {
+  return apiMode === 'messages' ? 'messages' : apiMode === 'responses' ? 'responses' : 'chat';
+}
+
+/** One stream's loop guard; a cut lands on the served attempt's timeline (#766). */
+function createLoopGuard(
+  apiMode: ProxyApiMode,
+  meta: RoutingMeta,
+  forward: ForwardResult,
+): StreamLoopGuard {
+  return new StreamLoopGuard(loopGuardProtocol(apiMode), {}, (cut) => {
+    logger.warn(
+      `Stream loop cut: provider=${meta.provider} model=${meta.model} period=${cut.period} repeats=${cut.repeats}`,
+    );
+    const attempt = meta.attempt ?? forward.attempt;
+    if (!attempt) return;
+    const timing = (attempt.timing ??= { chunks: 0, bytes: 0 });
+    timing.loopCut = { atMs: cut.atMs, period: cut.period, repeats: cut.repeats };
+  });
 }
 
 function cacheReasoningContent(

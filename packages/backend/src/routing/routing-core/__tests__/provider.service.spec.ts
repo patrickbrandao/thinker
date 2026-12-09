@@ -1769,6 +1769,39 @@ describe('ProviderService — symmetric provider↔agent auto-connect', () => {
       expect(enabled.some((g) => g.agent === 'agent-2')).toBe(false);
     });
 
+    // #757: a new login (a new credential) ends "reconnect required".
+    it('clears the reconnect-required mark when a new credential is stored', async () => {
+      const { svc, providerRepo } = build(['agent-1'], []);
+      const row = {
+        id: 'p-dead',
+        provider: 'openai',
+        auth_type: 'subscription',
+        label: 'Work',
+        is_active: true,
+        reconnect_required_at: '2026-12-09T00:00:00.000Z',
+        reconnect_reason: 'invalid_grant',
+      };
+      providerRepo.find.mockResolvedValue([row]);
+
+      await svc.upsertProvider(
+        'agent-1',
+        'tenant-1',
+        'openai',
+        '{"t":"new","r":"new-r","e":1}',
+        'subscription',
+        undefined,
+        'Work',
+      );
+
+      expect(providerRepo.save).toHaveBeenCalledWith(
+        expect.objectContaining({
+          id: 'p-dead',
+          reconnect_required_at: null,
+          reconnect_reason: null,
+        }),
+      );
+    });
+
     it('does not re-enable when reconnecting the same key under a new label (sameKey path)', async () => {
       const enabled: Array<{ agent: string; provider: string }> = [];
       const { svc, providerRepo } = build(['agent-1', 'agent-2'], enabled);

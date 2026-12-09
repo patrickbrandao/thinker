@@ -136,7 +136,7 @@ describe('MessageTable', () => {
         />,
       );
       const headers = container.querySelectorAll('th');
-      expect(headers.length).toBe(12);
+      expect(headers.length).toBe(14);
       expect(headers[0]!.textContent).toContain('Status');
       expect(headers[1]!.textContent).toContain('Date');
       expect(headers[2]!.textContent).toBe('Client IP');
@@ -146,6 +146,8 @@ describe('MessageTable', () => {
       expect(headers[7]!.textContent).toContain('Total Tokens');
       expect(headers[10]!.textContent).toContain('Cache');
       expect(headers[11]!.textContent).toContain('Latency');
+      expect(headers[12]!.textContent).toContain('TTFT');
+      expect(headers[13]!.textContent).toContain('Tok/s');
       // Tooltips should be present for token columns
       const tooltips = container.querySelectorAll('[data-testid="info-tooltip"]');
       expect(tooltips.length).toBeGreaterThanOrEqual(3);

@@ -63,6 +63,8 @@ import {
   MINIMAX_API_KEY_REGION_VALIDATION_MESSAGE,
   isMinimaxRegion,
 } from '../oauth/minimax/minimax-oauth-helpers';
+import { isReconnectRequiredError } from '../oauth/core/oauth-reconnect';
+import { emitAlert } from '../../common/services/alert-sink';
 
 const MAX_LABEL_LENGTH = 50;
 const DEFAULT_LABEL = 'Default';
@@ -311,6 +313,7 @@ export class ProviderService {
     fn: (ops: {
       readFreshRaw: () => Promise<string | null>;
       writeRaw: (raw: string) => Promise<void>;
+      reconnectRequired: () => boolean;
     }) => Promise<T>,
   ): Promise<T> {
     // Trim before lowercasing to match normalizeLabel (which trims at store
@@ -319,7 +322,8 @@ export class ProviderService {
     // discarded (bricking it).
     const wantedLabel = (label ?? DEFAULT_LABEL).trim().toLowerCase();
     let didWrite = false;
-    const result = await this.providerRepo.manager.transaction(async (manager) => {
+    let lockedRowId = null as string | null;
+    const run = this.providerRepo.manager.transaction(async (manager) => {
       const repo = manager.getRepository(TenantProvider);
       await manager.query(`SET LOCAL lock_timeout = '${SUBSCRIPTION_LOCK_TIMEOUT}'`);
       await manager.query(
@@ -336,8 +340,10 @@ export class ProviderService {
           .andWhere(`tp.auth_type = 'subscription'`)
           .andWhere('LOWER(tp.label) = :label', { label: wantedLabel })
           .getOne()) ?? null;
+      lockedRowId = row?.id ?? null;
 
       return fn({
+        reconnectRequired: () => !!row?.reconnect_required_at,
         readFreshRaw: async () => {
           if (!row?.api_key_encrypted) return null;
           try {
@@ -381,11 +387,73 @@ export class ProviderService {
         },
       });
     });
+    let result: T;
+    try {
+      result = await run;
+    } catch (err) {
+      // The provider refused the refresh token for good (#757): the locked
+      // transaction rolled back, so the mark is its own write.
+      if (isReconnectRequiredError(err) && lockedRowId) {
+        await this.markReconnectRequired(tenantId, lockedRowId, err.reason).catch((markErr) =>
+          this.logger.warn(
+            `Could not mark ${provider}/${wantedLabel} reconnect required: ${markErr}`,
+          ),
+        );
+      }
+      throw err;
+    }
     // Post-commit: the rotated blob is durable, so busting the cache now
     // guarantees the next hop reads the new value and no reader can re-cache the
     // old one.
     if (didWrite) this.routingCache.invalidateTenant(tenantId);
     return result;
+  }
+
+  /**
+   * Mark a subscription "reconnect required" (#757): its refresh token was
+   * refused for good, so routing skips it until a new login replaces the
+   * credential. Only the first mark (across replicas) logs and emits
+   * `oauth.reconnect_required`; returns whether this call made it.
+   */
+  async markReconnectRequired(tenantId: string, rowId: string, reason: string): Promise<boolean> {
+    const rows = (await this.providerRepo.query(
+      `UPDATE "tenant_providers"
+          SET "reconnect_required_at" = NOW(), "reconnect_reason" = $3
+        WHERE "id" = $1 AND "tenant_id" = $2 AND "reconnect_required_at" IS NULL
+        RETURNING "provider", "label"`,
+      [rowId, tenantId, reason.slice(0, 64)],
+    )) as unknown;
+    // node-postgres answers an UPDATE … RETURNING as [rows, count].
+    const list = (Array.isArray(rows) && Array.isArray(rows[0]) ? rows[0] : rows) as Array<{
+      provider: string;
+      label: string;
+    }>;
+    const marked = Array.isArray(list) ? list[0] : undefined;
+    if (!marked) return false;
+    this.routingCache.invalidateTenant(tenantId);
+    this.logger.warn(
+      `Subscription ${marked.provider} "${marked.label}" needs reconnecting (${reason}); ` +
+        `it leaves rotation until a new login (tenant=${tenantId})`,
+    );
+    emitAlert({
+      tenantId,
+      level: 'error',
+      type: 'oauth.reconnect_required',
+      title: `Reconnect required: ${marked.provider} "${marked.label}"`,
+      message: `The ${marked.provider} subscription "${marked.label}" was signed out by the provider (${reason}). It is skipped by routing until you sign in again from its connection page.`,
+      entityType: 'connection',
+      entityId: rowId,
+      entityName: `${marked.provider} "${marked.label}"`,
+      metadata: { provider: marked.provider, label: marked.label, reason },
+      dedupeKey: `oauth.reconnect_required:${rowId}`,
+      dedupeWindowMs: 60_000,
+      vars: {
+        'connection.provider': marked.provider,
+        'connection.label': marked.label,
+        'connection.error': reason,
+      },
+    });
+    return true;
   }
 
   async upsertProvider(
@@ -458,6 +526,9 @@ export class ProviderService {
       if (apiKeyEncrypted !== null) {
         existing.api_key_encrypted = apiKeyEncrypted;
         existing.key_prefix = keyPrefix;
+        // A new login (or key) ends a "reconnect required" state (#757).
+        existing.reconnect_required_at = null;
+        existing.reconnect_reason = null;
       }
       existing.region = resolvedRegion;
       existing.is_active = true;
@@ -528,6 +599,9 @@ export class ProviderService {
       if (apiKeyEncrypted !== null) {
         existing.api_key_encrypted = apiKeyEncrypted;
         existing.key_prefix = keyPrefix;
+        // A new login (or key) ends a "reconnect required" state (#757).
+        existing.reconnect_required_at = null;
+        existing.reconnect_reason = null;
       }
       existing.region = resolvedRegion;
       existing.is_active = true;
@@ -714,6 +788,36 @@ export class ProviderService {
     });
     if (!row) throw new NotFoundException('Provider connection not found');
     row.stream_idle_timeout_ms = streamIdleTimeoutMs;
+    row.updated_at = new Date().toISOString();
+    await this.providerRepo.save(row);
+    return row;
+  }
+
+  async setStreamLoopGuard(
+    tenantId: string,
+    connectionId: string,
+    enabled: boolean,
+  ): Promise<TenantProvider> {
+    const row = await this.providerRepo.findOne({
+      where: { id: connectionId, tenant_id: tenantId },
+    });
+    if (!row) throw new NotFoundException('Provider connection not found');
+    row.stream_loop_guard = enabled;
+    row.updated_at = new Date().toISOString();
+    await this.providerRepo.save(row);
+    return row;
+  }
+
+  async setUpstreamRetryMode(
+    tenantId: string,
+    connectionId: string,
+    mode: string | null,
+  ): Promise<TenantProvider> {
+    const row = await this.providerRepo.findOne({
+      where: { id: connectionId, tenant_id: tenantId },
+    });
+    if (!row) throw new NotFoundException('Provider connection not found');
+    row.upstream_retry_mode = mode;
     row.updated_at = new Date().toISOString();
     await this.providerRepo.save(row);
     return row;

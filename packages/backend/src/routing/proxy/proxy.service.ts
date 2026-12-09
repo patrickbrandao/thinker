@@ -572,6 +572,8 @@ export class ProxyService {
         !!paramMergeContext &&
         this.effectiveFallbackRoutes(resolved).length > 0,
       streamIdleTimeoutMs: credentials.streamIdleTimeoutMs,
+      upstreamRetryMode: credentials.upstreamRetryMode,
+      streamLoopGuard: credentials.streamLoopGuard,
     });
     // A custom provider's key pool may have rotated to another key; stamp the
     // connection that actually served the call.

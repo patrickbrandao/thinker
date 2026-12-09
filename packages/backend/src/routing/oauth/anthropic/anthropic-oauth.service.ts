@@ -10,6 +10,7 @@ import {
   parseOAuthTokenBlob,
   serializeOAuthTokenBlob,
   subscriptionCredentialLock,
+  throwIfReconnectRequired,
   type OAuthTokenBlob,
 } from '../core';
 import { ANTHROPIC_OAUTH } from './anthropic-oauth.config';
@@ -243,6 +244,7 @@ export class AnthropicOauthService {
     if (!response.ok) {
       const text = await response.text();
       this.logger.error(`Anthropic token refresh failed: ${scrubSecrets(text)}`);
+      throwIfReconnectRequired('anthropic', response.status, text);
       throw new Error('Token refresh failed');
     }
     const data = (await response.json()) as AnthropicTokenResponse;

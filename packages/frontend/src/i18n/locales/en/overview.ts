@@ -82,6 +82,15 @@ export default {
   },
   totalAttempts: 'Total attempts',
   successRate: 'Success rate',
+  latency: {
+    ttft: 'TTFT p50',
+    tps: 'Tok/s p50',
+    ttftTip:
+      'Median time to first token of successful streamed attempts (hover a value for the mean).',
+    tpsTip:
+      'Median output tokens per second after the first token, over successful streamed attempts (hover a value for the mean).',
+    mean: 'Mean: {{ value }}',
+  },
   tips: {
     recoveredRequests: 'Successful requests that were recovered by fallback.',
     totalAttempts:

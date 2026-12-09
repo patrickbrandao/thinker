@@ -1,5 +1,6 @@
 import { ConfigService } from '@nestjs/config';
 import { MinimaxOauthService } from './minimax-oauth.service';
+import { OAuthReconnectRequiredError } from '../core/oauth-reconnect';
 import { ProviderService } from '../../routing-core/provider.service';
 import { mockSubscriptionCredentialLock } from '../__tests__/mock-subscription-lock';
 import { ModelDiscoveryService } from '../../../model-discovery/model-discovery.service';
@@ -335,8 +336,20 @@ describe('MinimaxOauthService', () => {
     });
 
     it('throws when the endpoint returns a non-2xx status', async () => {
-      fetchMock.mockResolvedValueOnce(mockResponse(400, {}));
+      fetchMock.mockResolvedValueOnce(mockResponse(503, {}));
       await expect(svc.refreshAccessToken('r')).rejects.toThrow('Token refresh failed');
+    });
+
+    it('a 4xx refusal is a lost session: reconnect required', async () => {
+      fetchMock.mockResolvedValueOnce(mockResponse(400, {}));
+      await expect(svc.refreshAccessToken('r')).rejects.toBeInstanceOf(OAuthReconnectRequiredError);
+    });
+
+    it('a 429 is not a lost session', async () => {
+      fetchMock.mockResolvedValueOnce(mockResponse(429, {}));
+      await expect(svc.refreshAccessToken('r')).rejects.not.toBeInstanceOf(
+        OAuthReconnectRequiredError,
+      );
     });
 
     it('throws when the refresh payload is incomplete', async () => {

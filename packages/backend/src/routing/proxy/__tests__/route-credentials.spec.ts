@@ -135,6 +135,29 @@ describe('route-credentials', () => {
       });
     });
 
+    // #757: out of rotation without a refresh or a provider call.
+    it('fails a reconnect-required subscription fast, without unwrapping it', async () => {
+      const blob = JSON.stringify({ t: 'access', r: 'refresh', e: Date.now() + 3_600_000 });
+      providerKeyService.selectProviderKey.mockResolvedValue({
+        apiKey: blob,
+        id: 'up-dead',
+        region: null,
+        label: 'Default',
+        priority: 0,
+        reconnectRequired: true,
+      });
+      const result = await resolveRouteCredentials(
+        { providerKeyService, oauth },
+        { agentId: 'a1', tenantId: 't1', provider: 'openai', authType: 'subscription' },
+      );
+      expect(result).toEqual({
+        ok: false,
+        reason: 'subscription_credentials_unusable',
+        tenantProviderId: 'up-dead',
+      });
+      expect(oauth.openaiOauth.unwrapToken).not.toHaveBeenCalled();
+    });
+
     it('returns subscription_credentials_unusable when OAuth unwrap fails on a blob', async () => {
       const blob = JSON.stringify({ t: 'access', r: 'refresh', e: 0 });
       providerKeyService.selectProviderKey.mockResolvedValue({
@@ -196,6 +219,8 @@ describe('route-credentials', () => {
         keyLabel: 'Work',
         streamWarmupMs: null,
         streamIdleTimeoutMs: null,
+        upstreamRetryMode: null,
+        streamLoopGuard: false,
       });
     });
 

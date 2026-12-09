@@ -18,6 +18,8 @@ import { CustomProvider } from '../entities/custom-provider.entity';
 import { SpecificityAssignment } from '../entities/specificity-assignment.entity';
 import { VirtualModel } from '../entities/virtual-model.entity';
 import { BackfillState } from '../entities/backfill-state.entity';
+import { InstanceSetting } from '../entities/instance-setting.entity';
+import { InvalidKeyRequest } from '../entities/invalid-key-request.entity';
 import { AgentModelParams } from '../entities/agent-model-params.entity';
 import { PlaygroundRun } from '../entities/playground-run.entity';
 import { PlaygroundColumn } from '../entities/playground-column.entity';
@@ -109,6 +111,10 @@ import { SystemOneDecisionSupport1806600000000 } from './migrations/180660000000
 import { ProviderQuotaSnapshots1806700000000 } from './migrations/1806700000000-ProviderQuotaSnapshots';
 import { CostEstimated1806800000000 } from './migrations/1806800000000-CostEstimated';
 import { LimitWarningThresholds1806800000001 } from './migrations/1806800000001-LimitWarningThresholds';
+import { AgentMessageTtft1806900000000 } from './migrations/1806900000000-AgentMessageTtft';
+import { InstanceSettingsAndInvalidKeyLog1806900000001 } from './migrations/1806900000001-InstanceSettingsAndInvalidKeyLog';
+import { ConnectionReconnectRequired1806900000002 } from './migrations/1806900000002-ConnectionReconnectRequired';
+import { StreamLoopGuard1806900000003 } from './migrations/1806900000003-StreamLoopGuard';
 import { InitialSchema1771464895790 } from './migrations/1771464895790-InitialSchema';
 import { HashApiKeys1771500000000 } from './migrations/1771500000000-HashApiKeys';
 import { ModelPricingImprovements1771600000000 } from './migrations/1771600000000-ModelPricingImprovements';
@@ -275,6 +281,8 @@ export const entities = [
   TopologyPosition,
   ProviderAttemptRecording,
   ProviderQuotaSnapshot,
+  InstanceSetting,
+  InvalidKeyRequest,
   IpPrefixList,
   AgentApiKeyIpPrefixList,
 ];
@@ -466,4 +474,8 @@ export const migrations = [
   ProviderQuotaSnapshots1806700000000,
   CostEstimated1806800000000,
   LimitWarningThresholds1806800000001,
+  AgentMessageTtft1806900000000,
+  InstanceSettingsAndInvalidKeyLog1806900000001,
+  ConnectionReconnectRequired1806900000002,
+  StreamLoopGuard1806900000003,
 ];

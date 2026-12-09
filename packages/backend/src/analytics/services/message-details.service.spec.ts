@@ -131,6 +131,8 @@ describe('MessageDetailsService', () => {
       cost_usd: 0.05,
       cost_estimated: false,
       duration_ms: 1200,
+      ttft_ms: null,
+      tokens_per_second: null,
       trace_id: 'trace-abc',
       routing_tier: 'standard',
       routing_reason: null,

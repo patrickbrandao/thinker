@@ -367,6 +367,11 @@ export interface ProviderReliabilityRow {
   attempts: number;
   failed: number;
   succeeded: number;
+  /** Successful attempts' latency (#756); null when none was measured. */
+  avg_ttft_ms?: number | null;
+  p50_ttft_ms?: number | null;
+  avg_tokens_per_second?: number | null;
+  p50_tokens_per_second?: number | null;
 }
 
 /** English definitions (the UI reads `ui.analytics.*`); kept for scripts and tests. */
@@ -441,6 +446,11 @@ export interface ModelReliabilityRow {
   attempts: number;
   failed: number;
   succeeded: number;
+  /** Successful attempts' latency (#756); null when none was measured. */
+  avg_ttft_ms?: number | null;
+  p50_ttft_ms?: number | null;
+  avg_tokens_per_second?: number | null;
+  p50_tokens_per_second?: number | null;
 }
 
 export function getPerModelReliability(

@@ -193,4 +193,30 @@ describe('RequestRecordingRetentionService', () => {
 
     expect(error).toHaveBeenCalledWith('Request recording retention failed: offline');
   });
+
+  it('purges invalid-key requests past their own retention in hours', async () => {
+    const settings = {
+      invalidKeyPolicy: () => ({ record: true, retentionHours: 6, maxRowsPerHour: 20 }),
+    };
+    service = new RequestRecordingRetentionService(
+      { createQueryRunner } as never,
+      { get } as never,
+      storage as never,
+      settings as never,
+    );
+    query.mockImplementation(async (sql: string) => {
+      if (sql.includes('pg_try_advisory_lock')) return [{ acquired: true }];
+      if (sql.includes('DELETE FROM invalid_key_requests')) return [[{ id: 'a' }, { id: 'b' }], 2];
+      return [];
+    });
+
+    await expect(service.deleteExpiredInvalidKeyRequests()).resolves.toBe(2);
+
+    const purge = query.mock.calls.find(([sql]) =>
+      String(sql).includes('DELETE FROM invalid_key_requests'),
+    );
+    expect(purge![0]).toContain("$1 * INTERVAL '1 hour'");
+    expect(purge![1]).toEqual([6]);
+    expect(query.mock.calls.some(([sql]) => String(sql).includes('pg_advisory_unlock'))).toBe(true);
+  });
 });

@@ -7,6 +7,7 @@ import type { CallerAttribution } from '../../routing/proxy/caller-classifier';
 import { isSuccessStatus, type RequestParamDefaults } from 'thinker-shared';
 import { ThinkerRequest } from '../../entities/request.entity';
 import type { RequestTimeline } from '../../routing/proxy/request-timeline';
+import { tokensPerSecond } from './query-helpers';
 import type { RecordingResponseBody } from '../../routing/proxy/attempt-recording.types';
 import { RequestRecordingStorageService } from '../../common/services/request-recording-storage.service';
 
@@ -33,6 +34,10 @@ export interface MessageDetailResponse {
     /** Part of the cost was priced from the base model's rate (#763). */
     cost_estimated: boolean;
     duration_ms: number | null;
+    /** Time to first token of the attempt shown (#756); null for a JSON answer. */
+    ttft_ms: number | null;
+    /** Output tokens per second after the first token (#756), derived. */
+    tokens_per_second: number | null;
     trace_id: string | null;
     routing_tier: string | null;
     routing_reason: string | null;
@@ -77,6 +82,8 @@ export interface MessageDetailResponse {
       error_class: string | null;
       error_http_status: number | null;
       duration_ms: number | null;
+      ttft_ms: number | null;
+      tokens_per_second: number | null;
       cost_usd: number | null;
       cost_estimated: boolean;
       input_tokens: number;
@@ -215,6 +222,10 @@ export class MessageDetailsService {
           ? attempts.some((attempt) => attempt.cost_estimated === true)
           : message!.cost_estimated === true,
         duration_ms: duration,
+        ttft_ms: message?.ttft_ms ?? null,
+        tokens_per_second: message
+          ? tokensPerSecond(message.output_tokens, message.duration_ms, message.ttft_ms)
+          : null,
         trace_id: request?.trace_id ?? message?.trace_id ?? null,
         routing_tier: message?.routing_tier ?? null,
         routing_reason: message?.routing_reason ?? null,
@@ -262,6 +273,12 @@ export class MessageDetailsService {
                 error_class: attempt.error_class,
                 error_http_status: attempt.error_http_status,
                 duration_ms: attempt.duration_ms,
+                ttft_ms: attempt.ttft_ms ?? null,
+                tokens_per_second: tokensPerSecond(
+                  attempt.output_tokens,
+                  attempt.duration_ms,
+                  attempt.ttft_ms,
+                ),
                 cost_usd: attempt.cost_usd,
                 cost_estimated: attempt.cost_estimated === true,
                 input_tokens: attempt.input_tokens,

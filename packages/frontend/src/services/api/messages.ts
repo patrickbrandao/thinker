@@ -21,6 +21,7 @@ export type RequestTimelineEventType =
   | 'provider_error'
   | 'first_chunk'
   | 'last_chunk'
+  | 'loop_cut'
   | 'response_started'
   | 'response_completed';
 
@@ -36,6 +37,9 @@ export interface RequestTimelineEvent {
   bytes?: number;
   /** `limit_restricted`: models a cost limit dropped from the chain. */
   models?: string[];
+  /** `loop_cut`: length of the repeated passage and how many times it repeated. */
+  period?: number;
+  repeats?: number;
 }
 
 export interface RequestTimeline {
@@ -71,6 +75,10 @@ export interface MessageDetailResponse {
     /** Priced from the base model's rate: the host had no price for it. */
     cost_estimated?: boolean;
     duration_ms: number | null;
+    /** Time to first token of the attempt shown; null for a non-streamed answer. */
+    ttft_ms?: number | null;
+    /** Output tokens per second after the first token. */
+    tokens_per_second?: number | null;
     trace_id: string | null;
     routing_tier: string | null;
     routing_reason: string | null;
@@ -133,6 +141,8 @@ export interface MessageDetailResponse {
       error_class: string | null;
       error_http_status: number | null;
       duration_ms: number | null;
+      ttft_ms?: number | null;
+      tokens_per_second?: number | null;
       cost_usd: number | null;
       cost_estimated?: boolean;
       input_tokens: number;

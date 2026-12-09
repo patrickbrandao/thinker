@@ -136,8 +136,19 @@ const providerDisplayName = (
   standardProviderName(providerId, subscription) ??
   providerId;
 
-const StatusBadge = ({ active }: { active: boolean }) =>
-  active ? (
+const StatusBadge = ({
+  active,
+  reconnectRequired,
+}: {
+  active: boolean;
+  /** Signed out by the provider: out of rotation until a new login (#757). */
+  reconnectRequired?: boolean;
+}) =>
+  active && reconnectRequired ? (
+    <Badge tone="danger" title={t('providers.reconnectRequiredHint')}>
+      {t('providers.reconnectRequired')}
+    </Badge>
+  ) : active ? (
     <Badge tone="ok">{t('providers.active')}</Badge>
   ) : (
     <Badge>{t('providers.inactive')}</Badge>
@@ -684,7 +695,10 @@ export default function ProviderConnectionsPage({
                       </td>
                       <td className="num">{row.connection.cached_model_count}</td>
                       <td>
-                        <StatusBadge active={row.connection.is_active} />
+                        <StatusBadge
+                          active={row.connection.is_active}
+                          reconnectRequired={!!row.connection.reconnect_required_at}
+                        />
                       </td>
                       <td className="row-actions">
                         <Button

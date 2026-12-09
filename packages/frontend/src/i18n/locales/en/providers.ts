@@ -13,6 +13,9 @@ export default {
   },
   active: 'Active',
   inactive: 'Inactive',
+  reconnectRequired: 'Reconnect required',
+  reconnectRequiredHint:
+    'The provider signed this subscription out. Routing skips it until you sign in again.',
   custom: 'Custom',
   connected: 'Connected',
   connect: 'Connect',
@@ -151,6 +154,12 @@ export default {
     idleHint:
       "Longest pause allowed between two chunks of a streaming response before the attempt fails. Empty inherits the local server's request timeout, then STREAM_IDLE_TIMEOUT_MS (180 s).",
     idleSaved: 'Stream idle timeout saved',
+    upstreamRetry: 'Same-route retry',
+    upstreamRetryHint:
+      'Override the instance behavior for this connection: fall back right away, or wait and repeat it before the fallback. Inherit follows Organization > Gateway.',
+    loopGuard: 'Cut looping streams',
+    loopGuardHint:
+      'Off by default. When on, a streaming answer that keeps repeating the same passage (32+ characters, 10+ times in a row, 4000+ characters) is ended cleanly as a length stop, and the request timeline records the cut.',
     baseUrlSaved: 'Base URL saved; models are being discovered again.',
     credential: 'Credential',
     credentialKeyHint:
@@ -167,6 +176,9 @@ export default {
     revealingKey: 'Loading key...',
     revealKeyFailed: 'Could not show the key',
     reauthenticate: 'Sign in again',
+    reconnect: 'Reconnect',
+    reconnectRequiredBody:
+      "The provider refused this subscription's login ({{ reason }}). Routing skips it and goes to the fallback until you sign in again; harness access, routes and history stay as they are.",
     reauthFailed: 'Could not start the sign-in',
     saveFailed: 'Failed to save',
     modelCount: (n: number) => `${n} models`,

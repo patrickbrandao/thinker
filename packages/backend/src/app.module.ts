@@ -19,6 +19,7 @@ import { SessionGuard } from './auth/session.guard';
 import { DatabaseModule } from './database/database.module';
 import { BackfillModule } from './database/backfills/backfill.module';
 import { QuotaModule } from './quota/quota.module';
+import { InstanceSettingsModule } from './instance-settings/instance-settings.module';
 import { AuthModule } from './auth/auth.module';
 import { HealthModule } from './health/health.module';
 import { AnalyticsModule } from './analytics/analytics.module';
@@ -103,6 +104,7 @@ const mcpImports = mcpAvailability().enabled ? [McpModule] : [];
     AlertsModule,
     BackfillModule,
     QuotaModule,
+    InstanceSettingsModule,
     ...mcpImports,
   ],
   providers: [

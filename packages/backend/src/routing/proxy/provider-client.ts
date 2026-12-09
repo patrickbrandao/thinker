@@ -132,6 +132,8 @@ export interface ForwardResult {
    * STREAM_IDLE_TIMEOUT_MS.
    */
   streamIdleTimeoutMs?: number;
+  /** End the stream cleanly once its text loops (#766, per connection). */
+  streamLoopGuard?: boolean;
   /** Tools and JSON mode of the Chat Completions body sent upstream (completion-repair.ts). */
   repairHints?: RepairHints;
   /**

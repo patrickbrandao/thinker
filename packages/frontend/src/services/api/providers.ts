@@ -10,11 +10,17 @@ export interface TenantProviderConnection {
   key_masked?: string | null;
   priority: number;
   connected_at: string;
+  /** Set when the provider signed this subscription out; a new login clears it (#757). */
+  reconnect_required_at?: string | null;
+  /** The provider's refusal code (`invalid_grant`, …). */
+  reconnect_reason?: string | null;
   models_fetched_at: string | null;
   cached_model_count: number;
   is_active: boolean;
   stream_warmup_ms?: number | null;
   stream_idle_timeout_ms?: number | null;
+  /** Degenerate stream (loop) guard (#766). */
+  stream_loop_guard?: boolean;
   region?: string | null;
   /** API-key connections: the connection's own base URL (null = official). */
   base_url?: string | null;

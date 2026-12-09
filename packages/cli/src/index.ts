@@ -166,7 +166,7 @@ Local servers and connection settings
   thinker provider local add --type ollama|lmstudio|llamacpp --name <n> [--host <h>] [--port <p>] [--scheme http|https]
       [--path-prefix <p>] [--alias <a>] [--request-timeout-ms <ms>] [--probe-timeout-ms <ms>] [--credential-stdin|--credential-env <e>] [--agent <name>]
     (probes the runtime's native API — models, context, capabilities — then registers it; remove with provider custom remove)
-  thinker connection set <connection-id> [--base-url <url>|default] [--stream-idle-ms <ms>|default] [--stream-warmup-ms <ms>|default]
+  thinker connection set <connection-id> [--base-url <url>|default] [--stream-idle-ms <ms>|default] [--stream-warmup-ms <ms>|default] [--loop-guard on|off]
 
 Body flags (create/update below): --data '<json>' | --data-file <path> | --data-stdin, then --set <path>=<value> (repeatable;
   dotted paths nest, values parse as JSON when they can). Typed flags fill the same fields; every API field is reachable.
