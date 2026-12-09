@@ -323,6 +323,12 @@ export default {
       'The {{ header }} header gives each chat its own Thinker session (prompt cache and routing momentum). Thinker also reads {{ chatId }} when Open WebUI runs with {{ env }}.',
     openWebUITask:
       'Tip: set a cheaper {{ task }} so titles, tags and follow-up suggestions do not use the chat model.',
+    nod: 'In Nod, open Settings > Models > Add connection > OpenAI-compatible and fill in these values. Nod lists {{ auto }} and your virtual models from {{ models }}; after changing models in Thinker, add the same address again to reload the list.',
+    nodEnv: 'On a source or self-host install, the same connection goes in the {{ file }} of Nod:',
+    nodDocker:
+      'When Nod runs in Docker and Thinker on the host, replace {{ localhost }} with {{ docker }}. Use the final address: Nod refuses redirects.',
+    nodLimits:
+      'Nod sends no session id, so all its conversations share one Thinker session. It also treats every model of this connection as text only (screenshots and images do not reach the model) and shows no price.',
     chatwoot:
       'In Chatwoot, open Super Admin > Settings > Captain and fill in these values. The endpoint has no {{ v1 }}: Chatwoot appends it, so an endpoint ending in {{ v1 }} calls {{ double }} and fails.',
     chatwootExtras:

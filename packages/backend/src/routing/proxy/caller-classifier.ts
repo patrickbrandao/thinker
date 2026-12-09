@@ -124,6 +124,10 @@ function detectSdk(
       return { sdk: `anthropic-${anthropic[1].toLowerCase()}`, sdkVersion: anthropic[2] };
     }
 
+    // Nod (n8n's personal agent) sends the bare product name, with no
+    // version, over the OpenAI SDK that pi-ai embeds (harness-nod G4).
+    if (ua === 'nod') return { sdk: 'nod' };
+
     const curl = ua.match(/^curl\/([\d.]+)/i);
     if (curl) return { sdk: 'curl', sdkVersion: curl[1] };
 

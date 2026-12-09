@@ -27,6 +27,7 @@ export const AGENT_PLATFORMS = [
   'nanobot',
   'craft',
   'claude-app',
+  'nod',
   'n8n',
   'zapier',
   'langflow',
@@ -77,6 +78,8 @@ export const PLATFORM_API_SURFACES: Readonly<Record<AgentPlatform, ApiSurface>> 
   nanobot: 'chat_completions',
   craft: 'chat_completions',
   'claude-app': 'messages',
+  // The OpenAI-compatible connection only speaks Chat Completions (streamed).
+  nod: 'chat_completions',
   // OpenAI Chat Model node 1.3 (new workflows) defaults to the Responses API;
   // nodes up to 1.2, or with "Use Responses API" off, send Chat Completions.
   n8n: 'responses',
@@ -107,6 +110,7 @@ export const PLATFORM_LABELS: Readonly<Record<AgentPlatform, string>> = {
   nanobot: 'Nanobot',
   craft: 'Craft Agent',
   'claude-app': 'Claude (APP)',
+  nod: 'Nod',
   n8n: 'n8n',
   zapier: 'Zapier',
   langflow: 'Langflow',
@@ -130,7 +134,7 @@ export const PLATFORM_LABELS: Readonly<Record<AgentPlatform, string>> = {
 // "Other" is offered only under App AI SDK; agents saved earlier with
 // another category and "other" keep working, they just are not offered.
 export const PLATFORMS_BY_CATEGORY: Readonly<Record<AgentCategory, readonly AgentPlatform[]>> = {
-  personal: ['openclaw', 'hermes', 'nanobot', 'craft', 'claude-app'],
+  personal: ['openclaw', 'hermes', 'nanobot', 'craft', 'claude-app', 'nod'],
   automation: ['n8n', 'zapier', 'langflow', 'chatwoot', 'open-webui'],
   app: ['openai-sdk', 'anthropic-sdk', 'vercel-ai-sdk', 'langchain', 'other'],
   coding: ['opencode', 'claude-code', 'codex', 'deepseek-harness', 'pi', 'cline', 'copilot-cli'],
@@ -142,6 +146,7 @@ export const PLATFORM_ICONS: Readonly<Partial<Record<AgentPlatform, string>>> = 
   nanobot: '/icons/nanobot.png',
   craft: '/icons/craft.png',
   'claude-app': '/icons/claude-app.svg',
+  nod: '/icons/nod.svg',
   n8n: '/icons/n8n.svg',
   zapier: '/icons/zapier.svg',
   langflow: '/icons/langflow.svg',

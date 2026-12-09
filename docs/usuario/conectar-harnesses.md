@@ -156,6 +156,31 @@ Todo modelo de endpoint personalizado entra no Craft com contexto de 131072 toke
 }
 ```
 
+## Nod
+
+O [Nod](https://github.com/n8n-io/nod), o agente pessoal da n8n, chega ao Thinker pela conexão **OpenAI-compatible** (Chat Completions, sempre em stream). No Nod, abra **Settings > Models > Add connection > OpenAI-compatible** e preencha:
+
+| Campo | Valor |
+|---|---|
+| Server address | `http://localhost:2099/v1` (com o Nod em Docker e o Thinker no host, `http://host.docker.internal:2099/v1`) |
+| API key | `thk_SUA_CHAVE` |
+
+O Nod lista `auto` e os modelos virtuais por `GET /v1/models`. Numa instalação pelo fonte ou self-host, a mesma conexão vai no `.env` do Nod:
+
+```sh
+LLM_PROVIDER=compatible
+OPENAI_COMPATIBLE_BASE_URL=http://localhost:2099/v1
+OPENAI_COMPATIBLE_API_KEY=thk_SUA_CHAVE
+LLM_MODEL=auto
+```
+
+Limites desta conexão, todos do lado do Nod:
+
+- **Endereço final.** O Nod recusa redirecionamentos; se um proxy reverso redireciona `http` para `https`, informe direto o endereço `https`.
+- **Sessão única.** O Nod não envia id de conversa, de tipo de requisição nem de canal. Chat, tarefas, agendamentos e trabalho de fundo aparecem todos na mesma sessão do Thinker.
+- **Só texto e sem preço.** O Nod trata todo modelo de um servidor OpenAI-compatible genérico como só texto (capturas de tela e imagens não chegam ao modelo) e mostra o uso como "No price". O custo real continua registrado no Thinker.
+- **Lista de modelos.** Depois de criar ou mudar modelos virtuais no Thinker, adicione o mesmo endereço de novo no Nod (ou use "Reload models") para recarregar a lista.
+
 ## Agent Pi
 
 O Pi lê os provedores de `~/.pi/agent/models.json` e não consulta `GET /v1/models`. Sem metadados, cada modelo fica com contexto de 128000, saída de 16384, só texto e sem raciocínio. O trecho do dashboard já declara `auto` e os modelos virtuais ativos:
@@ -378,6 +403,7 @@ O Thinker agrupa as requisições de uma conversa (cache de prompt, momentum de 
 - **Vercel AI SDK:** `headers: { "x-session-key": "..." }` em `createOpenAICompatible` (ou `createOpenAI`).
 - **Zapier:** em Webhooks, um cabeçalho `x-session-key` fixo por Zap.
 - **Langflow:** os componentes padrão não aceitam cabeçalhos customizados, então as chamadas ficam na sessão `default`.
+- **Nod:** a conexão OpenAI-compatible não manda id de sessão nem aceita cabeçalhos próprios, então todas as conversas ficam na sessão `default`.
 - **Cline:** o provedor OpenAI Compatible do Cline não manda id de sessão nem cabeçalhos por conversa. Dá para fixar `x-session-key` nos cabeçalhos do provedor, mas o valor vale para todas as conversas daquele perfil. Sem isso, as requisições do Cline ficam na sessão `default`.
 
 ## Embeddings, transcrição e contagem de tokens
@@ -403,7 +429,7 @@ Um [modelo virtual](provedores-e-roteamento.md#modelos-virtuais) é um nome que 
 | DeepSeek Harness | Uma entrada em `models` do plugin, nas duas rotas. |
 | Claude Desktop | Uma entrada em `inferenceModels`. |
 | Craft Agent | A lista de modelos da conexão. |
-| Open WebUI, Langflow | Aparecem sozinhos, porque vêm de `GET /v1/models`. |
+| Open WebUI, Langflow, Nod | Aparecem sozinhos, porque vêm de `GET /v1/models` (no Nod, depois de recarregar a lista). |
 | Chatwoot | O campo OpenAI Model do Captain. |
 | SDKs, LangChain, n8n, Zapier, cURL | O parâmetro `model` da chamada. |
 

@@ -141,6 +141,9 @@ describe('setup snippets', () => {
     expect(PLATFORM_SETUP_SNIPPETS['codex']('u/v1', 'k')).toContain('wire_api = "responses"');
     expect(PLATFORM_SETUP_SNIPPETS['n8n']('u/v1', 'k')).toContain('Base URL: u/v1');
     expect(PLATFORM_SETUP_SNIPPETS['n8n']('u/v1', 'k')).toContain('OpenAI Chat Model');
+    expect(PLATFORM_SETUP_SNIPPETS['nod']('u/v1', 'k')).toContain(
+      'OPENAI_COMPATIBLE_BASE_URL=u/v1\nOPENAI_COMPATIBLE_API_KEY=k',
+    );
     expect(Object.keys(PLATFORM_SETUP_SNIPPETS).sort()).toEqual([
       'chatwoot',
       'claude-app',
@@ -151,6 +154,7 @@ describe('setup snippets', () => {
       'langflow',
       'n8n',
       'nanobot',
+      'nod',
       'open-webui',
       'openclaw',
       'pi',

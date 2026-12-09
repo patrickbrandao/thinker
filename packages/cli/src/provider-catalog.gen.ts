@@ -252,6 +252,10 @@ export const PLATFORM_CATALOG: readonly PlatformCatalogEntry[] = [
     surface: 'messages',
   },
   {
+    id: 'nod',
+    surface: 'chat_completions',
+  },
+  {
     id: 'n8n',
     surface: 'responses',
   },
@@ -348,6 +352,7 @@ export const SETUP_TEMPLATES: Readonly<Record<string, string>> = {
   n8n: '# In n8n, add the built-in OpenAI Chat Model node to your AI Agent / Basic\n# LLM Chain. Create an OpenAI credential with:\n#   Base URL: {{ORIGIN}}/v1\n#   API Key:  {{API_KEY}}\n#   Model:    auto\n# n8n sends no session id: in the credential, use "Add Custom Header" with\n#   Name:  x-session-key\n#   Value: a name for this workflow (one credential per workflow keeps\n#          each workflow\'s requests together).\n# Node version 1.3 turns "Use Responses API" on by default and calls\n# /v1/responses. Turn it off when your providers have no Responses API: the\n# node then sends Chat Completions, which Thinker forwards without\n# translation. The built-in web_search, file_search and code_interpreter\n# tools only work on providers that serve Responses natively.',
   'open-webui':
     '# Open WebUI: Admin Settings > Connections > OpenAI API > Add Connection\n#   URL:       {{ORIGIN}}/v1\n#              (Open WebUI in Docker, Thinker on the host: host.docker.internal)\n#   API Key:   {{API_KEY}}\n#   Headers:   {"x-session-key": "{{CHAT_ID}}"}\n#   Model IDs: leave empty; Open WebUI lists auto and the virtual models\n#              from /v1/models.\n# Or by environment:\nOPENAI_API_BASE_URL={{ORIGIN}}/v1\nOPENAI_API_KEY={{API_KEY}}',
+  nod: "# Nod: Settings > Models > Add connection > OpenAI-compatible\n#   Server address: {{ORIGIN}}/v1\n#                   (Nod in Docker, Thinker on the host: host.docker.internal;\n#                   use the final address, Nod refuses redirects)\n#   API key:        {{API_KEY}}\n# Connect, then pick auto or a virtual model: Nod lists them from /v1/models.\n# Or in Nod's .env (source or self-host install):\nLLM_PROVIDER=compatible\nOPENAI_COMPATIBLE_BASE_URL={{ORIGIN}}/v1\nOPENAI_COMPATIBLE_API_KEY={{API_KEY}}\nLLM_MODEL=auto\n# Nod sends no session id: all its conversations share one Thinker session.\n# It treats every model of this connection as text only and without a price.",
   chatwoot:
     '# Chatwoot: Super Admin > Settings (App Configs) > Captain\n#   OpenAI API Key:      {{API_KEY}}\n#   OpenAI API Endpoint: {{ORIGIN}}\n#                        (no /v1: Chatwoot appends /v1 itself)\n#   OpenAI Model:        auto\n# Captain embeddings and audio transcription use the same endpoint and pass\n# through Thinker; set the Embedding Model to one your providers serve.',
   langflow:

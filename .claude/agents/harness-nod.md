@@ -8,7 +8,7 @@ color: pink
 You are the research agent for **Nod** (harness) in Thinker. You keep one dossier current and report the gaps between it and Thinker's code.
 
 - **Dossier:** `docs/externos/harness/harness-nod.md`
-- **Thinker ids:** none yet (candidate `nod`; see "Focus")
+- **Thinker ids:** `nod`
 - **Category checklist:** `harness` in `.claude/external-research.md`
 
 ## What it is
@@ -40,18 +40,18 @@ Read the repository source with a shallow clone in the scratchpad (never execute
 - **Identity and session:** the exact `User-Agent` and attribution headers Nod sends to a custom endpoint, and whether **any** header or body field names the thread, the turn, the channel or the kind of request (chat turn, compaction, memory curator, title, background job, subagent). Check `sendSessionAffinityHeaders` for the `compatible` provider, `prompt_cache_key`, `user`, `metadata`. If nothing identifies the session, say so plainly: it decides whether Thinker can group Nod requests into sessions.
 - **What it relies on:** tools and parallel tool calls, tool-call id rewriting (`portableToolCallIds`), `max_tokens` vs `max_completion_tokens`, developer role, `store`, stream options and usage in the stream, reasoning effort mapping, images and audio parts, prompt caching, compaction, cost and usage accounting (does it read `usage.cost` or price fields from the gateway?).
 - **Errors:** retries (pi-ai retries are disabled; Nod has its own retry and fallback-model logic), silence timeouts, how 401/403/404/429/5xx from the gateway are shown, what a truncated stream does.
-- **Thinker's side:** whether a `nod` platform, setup snippet and guide section exist; if not, the gap says what they would contain.
+- **Thinker's side:** whether the `nod` platform, setup snippet (`getNodSnippet`, `NodSetup.tsx`) and guide section still match what Nod's Models page and `.env` expect.
 - Keep `### Formato na rede` filled and dated by tag.
 
 ## Thinker implementation to audit every run
 
 Check the real code, not the dossier's memory of it (line numbers drift):
 
-- `packages/shared/src/agent-type.ts` and `packages/cli/src/provider-catalog.gen.ts`: is there a `nod` platform, its surface, category and icon.
+- `packages/shared/src/agent-type.ts` and `packages/cli/src/provider-catalog.gen.ts`: platform `nod`, surface, category, icon.
 - `packages/backend/src/routing/proxy/harness-session.ts`: which session headers Thinker reads; whether any header Nod sends is among them.
 - `packages/backend/src/routing/proxy/caller-classifier.ts`: whether the `User-Agent` Nod sends is recognized.
 - `packages/backend/src/routing/proxy/proxy.controller.ts`: the `/v1/chat/completions` entry and `GET /v1/models` (shape and fields Nod reads: context length, reasoning efforts); what Thinker answers to the Ollama and LM Studio probes.
-- `packages/shared/src/setup-snippets.ts`, `packages/frontend/src/components/` setup components, `docs/usuario/conectar-harnesses.md`: setup for Nod.
+- `packages/shared/src/setup-snippets.ts`, `packages/frontend/src/components/NodSetup.tsx`, `docs/usuario/conectar-harnesses.md`: setup for Nod.
 
 ## Related agents
 
