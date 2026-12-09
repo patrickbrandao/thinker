@@ -8,7 +8,7 @@ import {
   type MouseEvent,
 } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
-import { Ban, Sprout } from 'lucide-react';
+import { Ban, Download, Sprout } from 'lucide-react';
 import ErrorState from '../components/ErrorState.js';
 import MessageTable from '../components/MessageTable.js';
 import RequestDrawerStack from '../components/RequestDrawerStack.js';
@@ -27,6 +27,7 @@ import {
   getMessageCount,
   getMessages,
   getMessageFilterOptions,
+  getMessagesExportUrl,
   getRoutingStatus,
 } from '../services/api.js';
 import { useCursorPagination } from '../services/cursor-pagination.js';
@@ -775,10 +776,18 @@ export default function MessageLog() {
                 <p>{t('messages.log.waiting')}</p>
               </div>
             ) : null}
-            <div className="mb-2 flex items-center justify-end">
+            <div className="mb-2 flex items-center justify-end gap-3">
               <span className="text-xs text-muted">
                 {t('messages.log.total', { count: totalForPager })}
               </span>
+              <a
+                className="btn btn-ghost btn-sm message-log__export"
+                href={getMessagesExportUrl(messageFilters)}
+                download
+              >
+                <Download aria-hidden="true" className="size-4" />
+                {t('messages.log.exportCsv')}
+              </a>
             </div>
             <div className="table-wrap">
               <MessageTable

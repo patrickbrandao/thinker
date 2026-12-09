@@ -27,6 +27,7 @@ const ptBR: Catalog<typeof en> = {
     waiting:
       'Nenhuma requisição ainda. Elas aparecem segundos depois da sua primeira chamada a um LLM.',
     total: '{{ count }} no total',
+    exportCsv: 'Exportar CSV',
     inactive: 'inativa',
     authType: {
       subscription: 'Assinatura',

@@ -149,6 +149,8 @@ interface MessageQueryParams extends MessageFilterParams {
    * accounted for. See `sqlExcludeDirectRequests` in query-helpers.
    */
   exclude_direct?: boolean;
+  /** Also select the session and trace columns the CSV export writes. */
+  export_fields?: boolean;
 }
 
 interface ConnectionIdentity {
@@ -583,6 +585,11 @@ export class MessagesQueryService {
         'recovery_count',
       )
       .groupBy('r.id');
+    if (params.export_fields) {
+      qb.addSelect('r.session_id', 'session_id')
+        .addSelect('r.session_key', 'session_key')
+        .addSelect('r.trace_id', 'trace_id');
+    }
     if (params.cost_min !== undefined) {
       qb.having(`COALESCE(SUM(${safeCost}), 0) >= :requestCostMin`, {
         requestCostMin: params.cost_min,
@@ -644,6 +651,12 @@ export class MessagesQueryService {
         'CASE WHEN at.fallback_from_model IS NOT NULL THEN 1 ELSE 0 END',
         'recovery_count',
       );
+    if (params.export_fields) {
+      legacyDataQb
+        .addSelect('NULL', 'session_id')
+        .addSelect('at.session_key', 'session_key')
+        .addSelect('at.trace_id', 'trace_id');
+    }
     this.applyCursor(legacyDataQb, params.cursor);
 
     const readRows = async (runner?: QueryRunner) => {

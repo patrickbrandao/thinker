@@ -195,3 +195,23 @@ export class MessagesQueryDto {
   @Transform(({ value }) => value === true || value === 'true' || value === '1')
   exclude_playground?: boolean;
 }
+
+/** `GET /api/v1/messages/export`: the log's filters plus the export's own knobs. */
+export class MessagesExportQueryDto extends MessagesQueryDto {
+  /** Row ceiling for this export; never above the hard maximum (1,000,000). */
+  @IsOptional()
+  @IsNumber()
+  @Min(1)
+  @Max(1_000_000)
+  @Type(() => Number)
+  max_rows?: number;
+
+  /**
+   * Active organization for a plain download link (it cannot send the
+   * `X-Thinker-Organization` header); SessionGuard reads and checks it.
+   */
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  organization?: string;
+}

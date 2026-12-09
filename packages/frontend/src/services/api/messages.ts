@@ -1,5 +1,6 @@
 import type { Egress, EgressHop } from './proxies.js';
-import { fetchJson, fetchMutate, type FetchJsonOptions } from './core.js';
+import { BASE_URL, fetchJson, fetchMutate, type FetchJsonOptions } from './core.js';
+import { getActiveOrganizationId } from '../org-context.js';
 
 export interface AttemptRecording {
   request_body: Record<string, unknown>;
@@ -177,6 +178,22 @@ export interface MessageListParams extends Record<string, string | undefined> {
 
 export function getMessages(params: MessageListParams = {}, options?: FetchJsonOptions) {
   return fetchJson('/messages', params, options);
+}
+
+/**
+ * Download URL of the Requests log as CSV, with the log's current filters. A
+ * plain link cannot send `X-Thinker-Organization`, so the active organization
+ * travels as `?organization=` (the backend accepts it on this route only).
+ */
+export function getMessagesExportUrl(
+  params: Omit<MessageListParams, 'cursor' | 'limit' | 'include_total' | 'cache_total'> = {},
+): string {
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) if (value) query.set(key, value);
+  const orgId = getActiveOrganizationId();
+  if (orgId) query.set('organization', orgId);
+  const qs = query.toString();
+  return `${BASE_URL}/messages/export${qs ? `?${qs}` : ''}`;
 }
 
 /** The five latest requests for the Overview panel, without the log's count and filter facets. */
