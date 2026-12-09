@@ -4,8 +4,8 @@ categoria: harness
 entidade: Claude Code
 agente: harness-claude-code
 thinker_ids: [claude-code]
-revisado_em: 2026-11-03
-versao_observada: claude-code v2.1.318 (docs 2026-11-03)
+revisado_em: 2026-12-09
+versao_observada: claude-code v2.1.340 (next; latest 2.1.337, stable 2.1.332; docs 2026-12-09)
 ---
 
 # Claude Code (harness)
@@ -14,154 +14,201 @@ Especificação mantida pelo agente `harness-claude-code` conforme [`.claude/ext
 
 ## Resumo
 
-- Claude Code (CLI, extensão VS Code, SDK) fala **Anthropic Messages** (`POST /v1/messages?beta=true`) e é apontado para um gateway por `ANTHROPIC_BASE_URL` mais uma credencial (`ANTHROPIC_AUTH_TOKEN` ou `ANTHROPIC_API_KEY`). A Anthropic documenta um "guia de compatibilidade de gateway" que pede para repassar `anthropic-beta`/`anthropic-version` sem alterar e tratar listas de cabeçalhos e campos como abertas.
-- **Identificação de sessão:** toda requisição leva `x-claude-code-session-id` (desde 2.1.86). Subagentes acrescentam `x-claude-code-agent-id` e, se aninhados, `x-claude-code-parent-agent-id` (desde 2.1.139). **O Thinker não lê nenhum dos três** (lacuna G1).
-- Há ainda "cabeçalhos de dica" (`x-claude-code-request-class`, `-agent-type`, `-compaction`, `-context-compacted`, `-prev-tool-durations`, `-prompt-id`) que, atrás de URL base customizada, só saem com `CLAUDE_CODE_GATEWAY_HINT_HEADERS=1`.
-- O cliente se recupera sozinho de 400 por beta/campo rejeitado (context_management, effort, tool search, advisor, system mid-conversa, thinking), desde que o gateway devolva o corpo de erro do upstream sem reembrulhar.
-- Última versão vista: **v2.1.318** (2026-11-04, npm e GitHub). Cadência: várias versões por semana.
+- Claude Code (CLI, extensão VS Code, SDK) fala **Anthropic Messages** (`POST /v1/messages?beta=true`) e é apontado para um gateway por `ANTHROPIC_BASE_URL` mais uma credencial (`ANTHROPIC_AUTH_TOKEN` ou `ANTHROPIC_API_KEY`). O "guia de compatibilidade de gateway" pede repassar `anthropic-beta`/`anthropic-version` e campos do corpo sem alterar, tratando cabeçalhos e campos como listas abertas.
+- **Sessão:** toda requisição leva `x-claude-code-session-id`; subagentes acrescentam `x-claude-code-agent-id` e, aninhados, `x-claude-code-parent-agent-id`. O Thinker já lê os dois primeiros (G1 resolvida).
+- **Mudança que afeta o Thinker (2.1.323):** um id de modelo que o cliente não reconhece (como `auto` ou um modelo virtual) passou a ter janela assumida de **1M** em vez de 200K. Sessões roteadas para modelos menores só compactam quando o upstream recusa por tamanho, e o cliente só reconhece essa recusa por `Prompt is too long` ou `capability_rejected: prompt_too_long` (G6, G7).
+- Novo par beta+campo para o modo auto: `dangerous-tool-use-2026-09-03` + `safeguards` no pedido, `safeguard_results` na resposta (revisão do classificador no servidor).
+- Erros 400/422 que o cliente não reconhece agora disparam até duas retentativas (igual, depois sem thinking anterior) desde 2.1.334.
+- Última versão vista: **2.1.340** (dist-tag `next`, 2026-12-08); `latest` 2.1.337, `stable` 2.1.332. Cadência: várias versões por semana.
 
 ## Fontes da verdade
 
 | Fonte | Link | Última versão vista |
 |---|---|---|
-| Claude Code repository and CHANGELOG | <https://github.com/anthropics/claude-code> | v2.1.318 (CHANGELOG.md lido inteiro em 2026-11-03) |
-| LLM gateway configuration (hoje em code.claude.com) | <https://code.claude.com/docs/en/llm-gateway> | 2026-11-03 |
-| Gateway compatibility guide (fonte principal de cabeçalhos) | <https://code.claude.com/docs/en/llm-gateway-protocol.md> | 2026-11-03 |
-| Connect Claude Code to an LLM gateway | <https://code.claude.com/docs/en/llm-gateway-connect.md> | 2026-11-03 |
-| Model configuration | <https://code.claude.com/docs/en/model-config.md> | 2026-11-03 (primeiros 100 mil caracteres) |
-| Settings and environment variables | <https://docs.claude.com/en/docs/claude-code/settings> (redireciona para code.claude.com) | não relido em profundidade; variáveis conferidas pelo CHANGELOG |
-| npm @anthropic-ai/claude-code | <https://www.npmjs.com/package/@anthropic-ai/claude-code> | 2.1.318 (`npm view`, 2026-11-04T00:01Z) |
+| Claude Code repository and CHANGELOG | <https://github.com/anthropics/claude-code> | 2.1.340 (CHANGELOG.md de 2.1.319 a 2.1.340 filtrado por gateway, cabeçalhos, betas, modelos e erros em 2026-12-09) |
+| Gateway compatibility guide (fonte principal de cabeçalhos e betas) | <https://code.claude.com/docs/en/llm-gateway-protocol.md> | 2026-12-09 |
+| Connect Claude Code to an LLM gateway | <https://code.claude.com/docs/en/llm-gateway-connect.md> | 2026-12-09 |
+| LLM gateway (visão geral) | <https://code.claude.com/docs/en/llm-gateway> | 2026-12-09 |
+| Model configuration | <https://code.claude.com/docs/en/model-config.md> | 2026-12-09 |
+| Errors reference | <https://code.claude.com/docs/en/errors.md> | 2026-12-09 (seção "Prompt is too long") |
+| Settings and environment variables | <https://docs.claude.com/en/docs/claude-code/settings> (redireciona para code.claude.com) | não relido; variáveis conferidas pelo CHANGELOG e guias acima |
+| npm @anthropic-ai/claude-code | <https://www.npmjs.com/package/@anthropic-ai/claude-code> | 2.1.340 (`npm view`, 2026-12-09; dist-tags `stable` 2.1.332, `latest` 2.1.337, `next` 2.1.340) |
 
-O host `docs.claude.com` foi substituído por `code.claude.com`; atualizar os links nos snippets e na documentação do Thinker se houver. Não foi lido o código-fonte do cliente: o repositório público é só changelog, issues e plugins; a evidência é documentação oficial e CHANGELOG.
+O host `docs.claude.com` foi substituído por `code.claude.com`. O repositório público só tem changelog, issues e plugins; não há código-fonte do cliente para ler, então a evidência é documentação oficial e CHANGELOG.
 
 ## Contrato
 
 ### Configuração do gateway
 
-- Superfície: Anthropic Messages. Endpoints: `POST /v1/messages?beta=true` (casar pelo caminho, não pela URL completa) e `POST /v1/messages/count_tokens` (opcional; sem ele o cliente usa estimativa por caracteres e `/context` fica aproximado). Fonte: llm-gateway-protocol, "Optional endpoints".
-- Tráfego de partida que o gateway pode rejeitar sem quebrar nada: `HEAD /api/hello` (aquecimento de conexão; não enviado com proxy HTTP ou certificado de cliente).
-- Variáveis: `ANTHROPIC_BASE_URL` (sem `/v1`; o cliente acrescenta `/v1/messages`), `ANTHROPIC_AUTH_TOKEN` (vira `Authorization: Bearer`), `ANTHROPIC_API_KEY` (vira `x-api-key`), `apiKeyHelper` (script; envia nos dois cabeçalhos; cache de 5 min, `CLAUDE_CODE_API_KEY_HELPER_TTL_MS`). A variável de credencial tem precedência sobre login claude.ai. Só `ANTHROPIC_BASE_URL`, sem credencial, mantém o login salvo ativo e envia o flag OAuth no `anthropic-beta`.
-- Podem ficar em `~/.claude/settings.json` no bloco `env` (o valor do arquivo vence o do shell). `env` em `.claude/settings.json` de projeto só vale após o assistente de primeira execução e o prompt de confiança, então a credencial deve ficar em `~/.claude/settings.json`.
-- `ANTHROPIC_CUSTOM_HEADERS`: pares `Nome: Valor` por linha (`\n` no JSON).
-- `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` corta telemetria, atualização e outras chamadas fora do gateway. Algumas chamadas vão sempre direto a `api.anthropic.com` (verificação de modo rápido, verificação de domínio do WebFetch); não passam pelo gateway.
-- Desde 2.1.285 (changelog), sessões atrás de URL base customizada usam janela de 1M para modelos que a têm (Opus 4.7+, Sonnet 5+, Fable); `CLAUDE_CODE_AUTO_COMPACT_WINDOW` e `/autocompact` ajustam o ponto de compactação. Para um id que o cliente não reconhece (por exemplo `auto`), a janela assumida é 200K, ou 1M com sufixo `[1m]` (guia de compatibilidade) `(não confirmado em prática)`.
-- Desktop e Remote Control não usam esse caminho (o Desktop lê configuração própria; Remote Control fica indisponível com credencial de gateway).
+- Superfície: Anthropic Messages. Endpoints: `POST /v1/messages?beta=true` (casar pelo caminho) e `POST /v1/messages/count_tokens` (opcional; sem ele o cliente usa estimativa por caracteres e `/context` fica aproximado). Fonte: llm-gateway-protocol.
+- Tráfego de partida que pode falhar sem quebrar nada: `HEAD /api/hello` (aquecimento).
+- Variáveis: `ANTHROPIC_BASE_URL` (sem `/v1`), `ANTHROPIC_AUTH_TOKEN` (`Authorization: Bearer`), `ANTHROPIC_API_KEY` (`x-api-key`), `apiKeyHelper` (envia nos dois). A credencial tem precedência sobre login claude.ai. Só `ANTHROPIC_BASE_URL` sem credencial mantém o login e envia o flag OAuth no `anthropic-beta`.
+- Podem ficar em `~/.claude/settings.json` no bloco `env`. `env` de projeto só vale após o prompt de confiança.
+- `ANTHROPIC_CUSTOM_HEADERS`: pares `Nome: Valor` por linha (`\n` no JSON); um cabeçalho customizado com valor não vazio substitui o embutido de mesmo nome.
+- `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` corta telemetria e atualização. Com telemetria ou feature flags desligadas atrás de gateway, o modo auto (2.1.319+) não tem fallback para o classificador local: ações que precisam de revisão são perguntadas ou negadas (`CLAUDE_CODE_AUTO_MODE_SERVER=0` mantém o classificador local).
+- **Janela de contexto para id não reconhecido** (2.1.323+): assumida em **1M** (antes 200K). Ajustes, do model-config "Correct the window for a gateway or custom model ID":
+  - `CLAUDE_CODE_MAX_CONTEXT_TOKENS=<n>`: para id não reconhecido sem `[1m]`, vale sozinho e a compactação proativa passa a respeitar a janela declarada; para id que começa com `claude-` exige 2.1.324+.
+  - `CLAUDE_CODE_DISABLE_1M_CONTEXT=1`: volta a 200K para ids sem `[1m]` e para modelos 1M nativos.
+  - Sufixo `[1m]` no id: força 1M.
+  - `modelOverrides` / `modelPicker.behavesAs`: trata um alias do gateway como um modelo Claude conhecido.
+  - `CLAUDE_CODE_DISABLE_UNKNOWN_MODEL_WINDOW_ENFORCEMENT=1`: só compacta depois que o upstream recusar por tamanho com texto reconhecido.
+  - CHANGELOG 2.1.323 avisa: sessões em modelos de outros fornecedores com janela menor podem falhar a cada turno até `/clear` se a janela não for declarada.
+- Auto-compactação: nos modelos 1M atuais, ponto automático perto de 400K (2.1.333, em rollout; ativo com terceiros ou telemetria off). Para id não reconhecido, compacta na janela assumida.
+- Recuperação de 413 por limite de tamanho do gateway melhorada (2.1.331).
+- Desktop e Remote Control não usam esse caminho.
 
 ### Seleção de modelo
 
-- Ordem de precedência: `/model`, `--model`, `ANTHROPIC_MODEL`, chave `model` do settings, `ANTHROPIC_DEFAULT_MODEL` (model-config).
-- A chave `model` não é validada na inicialização; id inválido só falha na primeira requisição ("There's an issue with the selected model").
-- Aliases `opus`/`sonnet`/`haiku`/`fable` resolvem para ids da Anthropic (`claude-opus-4-8`, `claude-sonnet-5-5`, `claude-fable-5-1`...), remapeáveis por `ANTHROPIC_DEFAULT_{OPUS,SONNET,HAIKU,FABLE}_MODEL`. Há também `_MODEL_NAME`, `_DESCRIPTION` (rótulo no seletor). Os `_SUPPORTED_CAPABILITIES` **não** valem atrás de `ANTHROPIC_BASE_URL`.
-- Tarefas de fundo (título de sessão, classificadores etc.): modelo principal; só usam Haiku padrão se a credencial for uma chave de Console via `ANTHROPIC_API_KEY`/`apiKeyHelper` e `ANTHROPIC_AUTH_TOKEN` não estiver definido; `ANTHROPIC_DEFAULT_HAIKU_MODEL` fixa o modelo. `ANTHROPIC_SMALL_FAST_MODEL` aparece só em entradas antigas do changelog (2.1.x iniciais e correção de fallback) `(não confirmado se segue ativo)`.
-- Subagentes: herdam o modelo da sessão, salvo `model:` na definição do agente ou no spawn; `CLAUDE_CODE_SUBAGENT_MODEL` define o padrão, `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` (2.1.2xx) força todos. O subagente Explore herda o modelo quando o id é desconhecido (2.1.284).
-- Um agente customizado com `model: haiku` envia `claude-haiku-...` ao gateway (`(não confirmado)` se isso ocorre com `model: auto` na sessão).
-- Descoberta de modelos: opt-in com `CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY=1`. Faz `GET /v1/models?limit=1000` (timeout 3 s, ajustável por `CLAUDE_CODE_GATEWAY_MODEL_DISCOVERY_TIMEOUT_MS`; redirecionamento conta como falha), com `Authorization` e `x-api-key`. Lê `data[].id`, `display_name`, `description` e **só mantém ids que contêm `claude` ou `anthropic`** (sem diferenciar maiúsculas). Cache em `~/.claude/cache/gateway-models.json`. Não roda se `CLAUDE_CODE_USE_*` estiver definido nem sem `ANTHROPIC_BASE_URL`.
+- Precedência: `/model`, `--model`, `ANTHROPIC_MODEL`, `model` do settings, `ANTHROPIC_DEFAULT_MODEL`. A chave `model` não é validada na partida.
+- Aliases na API Anthropic (model-config, histórico de versões): `opus` → `claude-opus-5-5` (2.1.280), `sonnet` → `claude-sonnet-5-5` (2.1.284), `haiku` → `claude-haiku-5-5` (2.1.293), `fable` → `claude-fable-5-2` (2.1.321), `best` = `opus` (2.1.321). Atrás de `ANTHROPIC_BASE_URL` o cliente envia esses ids Anthropic. Remapeáveis por `ANTHROPIC_DEFAULT_{OPUS,SONNET,HAIKU,FABLE}_MODEL` (+ `_NAME`, `_DESCRIPTION`). `_SUPPORTED_CAPABILITIES` **não** vale atrás de `ANTHROPIC_BASE_URL`.
+- `ANTHROPIC_SMALL_FAST_MODEL` está **depreciado** em favor de `ANTHROPIC_DEFAULT_HAIKU_MODEL` (model-config).
+- Tarefas de fundo: modelo principal; Haiku padrão só com chave de Console em `ANTHROPIC_API_KEY`/`apiKeyHelper` e sem `ANTHROPIC_AUTH_TOKEN`.
+- Subagentes herdam o modelo, salvo `model:` na definição; `CLAUDE_CODE_SUBAGENT_MODEL` / `_FORCE`. Um agente com `model: haiku` envia `claude-haiku-5-5`.
+- Modo auto (permissões) recusa, atrás de gateway, modelo cujo nome contém "haiku" exceto `claude-haiku-5-5` (2.1.323).
+- Descoberta: opt-in `CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY=1`. `GET /v1/models?limit=1000`, timeout 3 s (`CLAUDE_CODE_GATEWAY_MODEL_DISCOVERY_TIMEOUT_MS`), redirecionamento = falha, `Authorization` e `x-api-key`. Lê `data[].id`, `display_name` (opcional; `null` tolerado desde 2.1.335), `description`; **só mantém ids com `claude` ou `anthropic`**. Cache em `~/.claude/cache/gateway-models.json`. `ANTHROPIC_CUSTOM_MODEL_OPTION` ou `modelPicker` acrescentam ids fora do filtro.
 
 ### Cabeçalhos e sessão
 
-Enviados em toda requisição (llm-gateway-protocol, "Request headers"; o gateway pode consumir, não precisa repassar, exceto os `anthropic-*`):
+Sempre enviados (llm-gateway-protocol, "Request headers"):
 
 | Cabeçalho | Quando / significado | Desde |
 |---|---|---|
-| `Authorization` / `x-api-key` | credencial do gateway, um ou os dois | sempre |
+| `Authorization` / `x-api-key` | credencial do gateway | sempre |
 | `anthropic-version` | `2023-06-01` | sempre |
-| `anthropic-beta` | lista separada por vírgulas; repassar verbatim, sem allowlist; inclui o valor OAuth quando a autenticação é login claude.ai | sempre |
-| `x-claude-code-session-id` | id único da sessão | 2.1.86 |
-| `x-claude-code-agent-id` | id do subagente emissor; só em requisições de agentes lançados na sessão; gerado novo a cada spawn; teammates de agent team reutilizam id estável por nome | 2.1.139 |
-| `x-claude-code-parent-agent-id` | agente que lançou o emissor; só em agentes aninhados | 2.1.139 |
+| `anthropic-beta` | lista por vírgulas; repassar verbatim, sem allowlist; inclui o flag OAuth com login claude.ai | sempre |
+| `x-claude-code-session-id` | id da sessão | 2.1.86 |
+| `x-claude-code-agent-id` | subagente emissor; novo a cada spawn; teammates reutilizam id estável | 2.1.139 |
+| `x-claude-code-parent-agent-id` | agente que lançou o emissor, só aninhados | 2.1.139 |
 
-`claude -p` executado dentro de uma sessão usa, por padrão, um id de sessão próprio (aninhado); `CLAUDE_CODE_DISABLE_NESTED_SESSION_ID=1` (2.1.317) volta ao id e transcrição da sessão pai. Fonte: CHANGELOG 2.1.317.
+`claude -p` dentro de uma sessão usa id próprio; `CLAUDE_CODE_DISABLE_NESTED_SESSION_ID=1` volta ao da sessão pai (2.1.317).
 
-Cabeçalhos de dica de gateway (2.1.273+; atrás de URL base customizada exigem `CLAUDE_CODE_GATEWAY_HINT_HEADERS=1`; `=0` desliga em todo lugar). Valores são ASCII imprimível, nunca conteúdo de prompt:
+Cabeçalhos de dica (2.1.273+; atrás de URL base customizada só com `CLAUDE_CODE_GATEWAY_HINT_HEADERS=1`; `=0` desliga em todo lugar; valores ASCII, nunca conteúdo):
 
-| Cabeçalho | Valores / formato |
+| Cabeçalho | Valores |
 |---|---|
-| `x-claude-code-request-class` | `main`, `subagent`, `workflow`, `compaction`, `auxiliary`; em toda requisição |
-| `x-claude-code-agent-type` | nome de agente embutido (`Explore`, `Plan`, `general-purpose`), `custom`, `teammate`, `fork`; só nos turnos do próprio subagente |
-| `x-claude-code-compaction` | `auto`, `manual`, `reactive`; só na requisição que resume a conversa |
-| `x-claude-code-context-compacted` | mesmos valores; uma vez, na primeira requisição principal após compactar (o prefixo anterior deixou de valer, útil para descartar cache) |
-| `x-claude-code-prev-tool-durations` | `Nome=ms;Nome=ms`, nomes em percent-encoding, até 32 entradas e 4 KB |
-| `x-claude-code-prompt-id` | UUID por prompt do usuário, compartilhado com os subagentes do prompt (2.1.283) |
+| `x-claude-code-request-class` | `main`, `subagent`, `workflow`, `compaction`, `auxiliary`; toda requisição |
+| `x-claude-code-agent-type` | `Explore`, `Plan`, `general-purpose`, `custom`, `teammate`, `fork`; só turnos do subagente |
+| `x-claude-code-compaction` | `auto`, `manual`, `reactive`; só no pedido de resumo |
+| `x-claude-code-context-compacted` | mesmos valores; uma vez, no primeiro pedido principal após compactar |
+| `x-claude-code-prev-tool-durations` | `Nome=ms;Nome=ms`, percent-encoding, até 32 entradas e 4 KB; ausente em compactação, side requests e primeiro pedido do prompt |
+| `x-claude-code-prompt-id` | UUID por prompt do usuário, compartilhado com os subagentes (2.1.283) |
+| `x-claude-code-managed-settings-checksum` | checksum das managed settings; só quando elas ligam as dicas (2.1.327) |
 
-Outros: o bloco de atribuição no `system` (versão do cliente e fingerprint) deve ser repassado como primeiro item do array `system`; a Anthropic o remove por posição. Atrás de URL base customizada ele é estável por conversa desde 2.1.181; `CLAUDE_CODE_ATTRIBUTION_HEADER=0` o omite. O `user-agent` do cliente segue o formato `claude-cli/<versão> (external, cli)`; `x-app` e cabeçalhos `x-stainless-*` também saem `(formato exato não confirmado nesta revisão)`.
+Bloco de atribuição no `system`: repassar o array inalterado, bloco em primeiro; estável por conversa atrás de URL base customizada desde 2.1.181; `CLAUDE_CODE_ATTRIBUTION_HEADER=0` o omite. `user-agent` `claude-cli/<versão> (external, cli)`; `x-app` e `x-stainless-*` também saem `(formato exato não confirmado)`.
 
 ### Outros endpoints
 
 | Endpoint | Observação |
 |---|---|
-| `POST /v1/messages/count_tokens` | opcional; ausência vira estimativa por caracteres |
+| `POST /v1/messages/count_tokens` | opcional; ausência vira estimativa. Sem resposta, antes travava `/context` por minutos (corrigido em 2.1.333) |
 | `GET /v1/models?limit=1000` | só com descoberta habilitada |
 | `HEAD /api/hello` | aquecimento, pode falhar |
-| `api.anthropic.com` direto | verificação de modo rápido (`CLAUDE_CODE_SKIP_FAST_MODE_NETWORK_ERRORS=1` etc.), WebFetch (`skipWebFetchPreflight`); fora do gateway |
+| `api.anthropic.com` direto | verificação de modo rápido, WebFetch; fora do gateway |
 
 ### Recursos usados
 
-Streaming SSE completo, na ordem, até `message_delta` e `message_stop` (corpo que termina limpo antes disso é tratado como conexão caída); `ping` de SSE mantém o cliente vivo durante raciocínio longo (watchdog de ociosidade, 300 s atrás de URL base customizada); `cache_control` em `system` e em `messages`, inclusive entradas `role: "system"` no meio da conversa (Opus 4.8+ e ids desconhecidos); TTL de 1 h com `extended-cache-ttl` no `anthropic-beta`; thinking `adaptive` (sem beta); `context_management` (beta + campo); `output_config` (effort, format, task_budget); campos de ferramenta beta (`strict`, `defer_loading`, blocos `tool_reference` da busca de ferramentas MCP, ligada por padrão atrás de URL base customizada); ferramenta advisor; imagens; subagentes e agent teams em paralelo; compactação.
+Streaming SSE completo até `message_stop`; `ping` mantém vivo (watchdog 300 s atrás de URL base; `CLAUDE_STREAM_IDLE_TIMEOUT_MS` passou a valer em gateways em 2.1.328); `cache_control` em `system` e `messages`, inclusive `role: "system"` mid-conversa; TTL 1 h com `extended-cache-ttl`; thinking `adaptive` (sem beta; ids desconhecidos recebem); `context_management`; `output_config` (effort, format, task_budget); **effort por turno**: em Opus 5.5, Sonnet 5.5, Haiku 5.5, Fable 5.1/5.2, um beta acompanha `output_config.effort` em entradas `role: "system"`, inclusive entradas com conteúdo vazio; campos beta de ferramenta (`strict`, `defer_loading`, `tool_reference`); advisor; **revisão no servidor do modo auto** (`dangerous-tool-use-2026-09-03` + `safeguards`, resposta `safeguard_results`; tool-use ids não podem ser reescritos); `metadata.user_id` pode conter `"fallback_check":1` em pedidos do classificador (não rejeitar); imagens; subagentes paralelos; compactação. Fine-grained tool streaming fica desligado atrás de URL base salvo `CLAUDE_CODE_ENABLE_FINE_GRAINED_TOOL_STREAMING=1`.
 
 ### Erros e retentativas
 
-- 400/422 por capacidade rejeitada é recuperado pelo cliente reenviando sem o item: `thinking.type`, `role: "system"` em `messages`, marcador `cache_control` nesses, assinatura de thinking ("bound to a different conversation"), advisor (2.1.280), `output_config.effort` (`effort-2025-11-24`, 2.1.310), `context_management` (2.1.304), beta nomeado (2.1.314), tool search (2.1.305). O reconhecimento é pelo **texto do erro do upstream**; reembrulhar o erro quebra a recuperação, a menos que a mensagem carregue `capability_rejected: <token>`.
-- `retry-after`: usar inteiro em segundos; valor acima de 60 interrompe as retentativas e mostra o erro. `x-should-retry` é lido. `anthropic-ratelimit-unified-*` é lido para exibir limites do plano.
-- 403 com corpo HTML de WAF costuma ser regra de XSS no corpo; erros de TLS pedem `NODE_EXTRA_CA_CERTS`.
-- `CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS=1` desliga betas pré-lançamento (context management, campos beta de ferramenta, output format, task budget, tool search) mas não effort, thinking adaptive nem system mid-conversa.
+- Recuperação por texto do erro do upstream (repassar corpo sem reembrulhar, ou incluir `capability_rejected: <token>` na mensagem): `thinking.type`, `role: "system"` em `messages`, `cache_control` nessas entradas, assinatura de thinking (`bound to a different conversation`), advisor (`Input tag '...'`), `output_config.effort` (`effort-2025-11-24`), `context_management` (`Extra inputs are not permitted`), beta nomeado (`Unexpected value(s)` ou `capability_rejected: beta_header:<valor>`), tool search, revisão do modo auto (400 que cita o beta ou `safeguards`).
+- **400/422 não reconhecido** (2.1.334+): se o pedido tinha thinking anterior, o cliente reenvia o mesmo corpo e, se falhar de novo, sem os blocos de thinking. `CLAUDE_CODE_DISABLE_REPLAYED_THINKING_PROBE=1` desliga. O gateway vê pedidos repetidos.
+- **Prompt longo demais**: reconhecido por `Prompt is too long` ou `capability_rejected: prompt_too_long` (desde 2.1.228); dispara compactação reativa. Texto reescrito para outra forma impede a recuperação (errors.md; model-config).
+- `auto_mode_gateway_check_retired` em `error.details.error_code` (ou na mensagem) num 400 faz o cliente pedir aprovação ao usuário; manter status e código se reescrever erros.
+- `max_tokens` acima do limite do gateway: retentativa automática no limite citado (removida em 2.1.329, restaurada em 2.1.330); `CLAUDE_CODE_MAX_OUTPUT_TOKENS` fixa.
+- `retry-after` inteiro em segundos; acima de 60 para as retentativas. `x-should-retry` lido. `anthropic-ratelimit-unified-*` lido. `CLAUDE_CODE_OVERLOADED_RETRY_MAX_DELAY_MS` aceita até 300000 (2.1.323).
+- Resposta comprimida cortada pelo proxy agora vira mensagem legível (2.1.331).
+- `CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS=1` desliga context management, campos beta de ferramenta, output format, task budget e tool search; não desliga effort, thinking adaptive, system mid-conversa nem a revisão do modo auto.
 
 ### Snippet de setup do Thinker
 
-Esperado hoje para um gateway Anthropic-format: `ANTHROPIC_BASE_URL` sem `/v1`, `ANTHROPIC_AUTH_TOKEN`, e `model` explícito. O snippet atual do Thinker (veja abaixo) está correto nesses pontos. Opcionais úteis: `CLAUDE_CODE_GATEWAY_HINT_HEADERS=1`, `CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY=1`, `ANTHROPIC_DEFAULT_{OPUS,SONNET,HAIKU}_MODEL`.
+Esperado: `ANTHROPIC_BASE_URL` sem `/v1`, `ANTHROPIC_AUTH_TOKEN`, `model` explícito e, desde 2.1.323, **`CLAUDE_CODE_MAX_CONTEXT_TOKENS`** com a menor janela atrás de `auto` (o Thinker já faz o equivalente para o Codex com `model_context_window`). Opcionais: `CLAUDE_CODE_GATEWAY_HINT_HEADERS=1`, `ANTHROPIC_DEFAULT_{OPUS,SONNET,HAIKU}_MODEL`.
 
 ### Formato na rede
 
-Pendente: estrutura de pedido e resposta ainda não pesquisada (regras em [`.claude/external-research.md`](../../../.claude/external-research.md#wire-format)). Até a revisão, use a seção canônica do protocolo base listada no [índice](../README.md#formato-na-rede) e trate qualquer diferença desta entidade como não verificada.
+Base: [Anthropic Messages](../api/api-anthropic.md#formato-na-rede). Variante harness: o que o Claude Code envia além do base e o que exige na resposta. Nenhuma sonda aplicável (o harness não é um endpoint) e nenhuma captura em `docs/externos/capturas/harness-claude-code/`.
+
+#### POST /v1/messages?beta=true (diferenças em relação a Anthropic Messages)
+
+| Item | Formato | Fonte | Ao vivo |
+|---|---|---|---|
+| Pedido | `system` sempre em array de blocos, primeiro bloco = atribuição (versão + fingerprint); `messages` pode conter `{role:"system", content:[...]}` no meio da conversa (Opus 4.8+, ids desconhecidos), inclusive entradas com conteúdo vazio que só carregam `output_config.effort` (Opus/Sonnet/Haiku 5.5, Fable 5.x); `thinking:{type:"adaptive"}` para ids desconhecidos; `context_management`, `output_config{effort,format,task_budget}`, `safeguards` (modo auto) e `metadata.user_id` (string JSON, pode ter `"fallback_check":1`); query `?beta=true` | doc llm-gateway-protocol (2026-12-09) | não verificado em produção |
+| Resposta | exige `safeguard_results` repassado quando pediu `safeguards`; tool-use ids inalterados | doc llm-gateway-protocol (2026-12-09) | não verificado em produção |
+| Uso | sem diferenças conhecidas | doc llm-gateway-protocol (2026-12-09) | não verificado em produção |
+| Stream | exige sequência completa até `message_delta` + `message_stop` (corpo que termina antes = conexão caída); tolera `ping`; watchdog de ociosidade 300 s; `content-type: text/event-stream` | doc llm-gateway-protocol (2026-12-09); CHANGELOG 2.1.328 | não verificado em produção |
+| Ferramentas | campos beta `strict`, `defer_loading`; blocos `tool_reference` (tool search); entrada do advisor em `tools` (`advisor_*`); fine-grained tool streaming off por padrão atrás de URL base | doc llm-gateway-protocol (2026-12-09) | não verificado em produção |
+| Raciocínio | blocos `thinking`/`redacted_thinking` com assinatura devolvidos inalterados; `system`, `tools` e mensagens anteriores não podem mudar (preserved thinking) | doc llm-gateway-protocol (2026-12-09) | não verificado em produção |
+| Erro | corpo do upstream sem reembrulhar, ou mensagem com `capability_rejected: <token>` (`prompt_too_long`, `thinking_signature`, `beta_header:<v>`); `error.details.error_code` (`auto_mode_gateway_check_retired`, `spend_limit_reached`); `retry-after` em segundos, `x-should-retry`, `anthropic-ratelimit-unified-*` | doc llm-gateway-protocol, errors.md (2026-12-09) | não verificado em produção |
+
+#### POST /v1/messages/count_tokens (diferenças em relação a Anthropic Messages)
+
+| Item | Formato | Fonte | Ao vivo |
+|---|---|---|---|
+| Pedido | corpo de Messages; opcional | doc llm-gateway-protocol (2026-12-09) | não verificado em produção |
+| Resposta | `{input_tokens}`; falha ou ausência vira estimativa local | doc llm-gateway-protocol (2026-12-09) | não verificado em produção |
+
+#### GET /v1/models?limit=1000 (descoberta opt-in)
+
+| Item | Formato | Fonte | Ao vivo |
+|---|---|---|---|
+| Resposta | lê `data[].id`, `display_name` (opcional, pode ser `null`), `description`; filtra ids sem `claude`/`anthropic`; redirecionamento = falha | doc llm-gateway-protocol (2026-12-09); CHANGELOG 2.1.335 | não verificado em produção |
 
 ## Como o Thinker implementa hoje
 
-Branch/commit lido: worktree `piloto` em `61b155e` (main), 2026-11-03.
+Commit lido: `main` em `ee8669e6` (tag mais recente `v0.50.7`), 2026-12-09.
 
-- Superfície: `claude-code` usa `messages` (`packages/shared/src/agent-type.ts:85`), rótulo "Claude Code" (`:111`).
-- Snippet de setup: `getClaudeCodeSettingsSnippet` gera `model: "auto"`, `ANTHROPIC_BASE_URL` (sem `/v1`, via `stripV1Suffix`) e `ANTHROPIC_AUTH_TOKEN` (`packages/shared/src/setup-snippets.ts:40-48`, mapeado em `:115`). Documentação do usuário: `docs/usuario/conectar-harnesses.md:18-34` (mesmo conteúdo, avisa que `/v1` não entra, que só uma credencial deve ser definida e que a janela assumida é 200k).
-- Rota: `GET /v1/models` (`proxy.controller.ts:176`), `POST /v1/messages` (`:262`), `chat/completions`, `responses`. **Não existe** `POST /v1/messages/count_tokens` (grep sem resultado em `packages/backend/src/routing`), então o Claude Code usa a estimativa por caracteres.
-- Sessão: lê somente `x-session-key` (`proxy.controller.ts:277` e `:899`), via `buildProxySessionScope` (`proxy-session-scope.ts:15-41`). Sem o cabeçalho a sessão é `'default'` e `providerCacheKey`/`momentumKey` ficam indefinidos (`:36`). O Claude Code não envia `x-session-key`; `x-claude-code-session-id`, `x-claude-code-agent-id`, `x-claude-code-parent-agent-id` e os cabeçalhos de dica não aparecem em nenhum lugar do código (grep em `packages/backend/src` e `packages/shared/src`). A nota anterior deste dossiê, que atribuía o cabeçalho de sessão do Claude Code ao Thinker, não se confirma na `main`.
-- Afinidade por sessão usada por provedores: `provider-hooks.ts:64-68` (`x-grok-conv-id`, `x-session-id` do OpenRouter, `x-opencode-session`), alimentada por `sessionKey`.
-- Atribuição do chamador: `classifyCaller` lê `user-agent` e `x-stainless-*` (`caller-classifier.ts:36-48`); não lê `x-app` nem `x-claude-code-*`.
-- Betas: o `anthropic-beta` do chamador é lido (`proxy.service.ts:485,524,563,642`) e mesclado com o do Thinker apenas quando o destino é `api.anthropic.com` (`anthropic-beta.ts:73-90`, `isAnthropicHost`; `provider-client.ts:138-140`; `extra-headers.ts`). Entrada saneada: tokens em minúsculas, máximo de 20 flags e 1024 bytes (`anthropic-beta.ts:30-45`).
-- Modelo: `model: "auto"` ou ausente é rota sintética; qualquer outro id é rota explícita, resolvida por `resolveExplicitModel`; se não resolver, a requisição segue como `explicit_model_unavailable` (`proxy.service.ts:800-830`). Um id da Anthropic enviado por um alias interno do Claude Code só funciona se o provedor correspondente estiver configurado.
-- `GET /v1/models` devolve formato OpenAI (`proxy.controller.ts:176-245`, `object: 'model'`) com `auto` e modelos virtuais; para a descoberta do Claude Code só entram ids com `claude` ou `anthropic` (então `auto` e a maioria dos ids Thinker são filtrados). Descoberta é opt-in do usuário e o snippet não a habilita.
-- Cliente espelhado pelo caminho de assinatura (outro agente): `CLAUDE_CODE_USER_AGENT = 'claude-cli/2.1.280 (external, sdk-cli)'` e flags `claude-code-20250219,oauth-2025-04-20,context-management-2025-06-27,effort-2025-11-24` em `packages/backend/src/common/constants/subscription-clients.ts:32-39` (atual: 2.1.318).
+- Superfície: `claude-code` → `messages` (`packages/shared/src/agent-type.ts:90`), rótulo "Claude Code" (`:119`), categoria `coding` (`:140`).
+- Snippet: `getClaudeCodeSettingsSnippet` gera `model: "auto"`, `ANTHROPIC_BASE_URL` (sem `/v1`) e `ANTHROPIC_AUTH_TOKEN`, sem janela de contexto (`packages/shared/src/setup-snippets.ts:133-142`, mapeado em `:553`). O snippet do Codex já fixa `model_context_window = SNIPPET_CONTEXT_WINDOW` (128000, `setup-snippets.ts:20`). Documentação do usuário: `docs/usuario/conectar-harnesses.md:18-36`; a linha 34 diz que o Claude Code "assume contexto de 200k" por um gateway, o que deixou de valer em 2.1.323.
+- Rotas: `GET /v1/models` (`proxy.controller.ts:318`), `POST /v1/messages/count_tokens` (`:503`), `POST /v1/messages` (`:661`).
+- `count_tokens`: repassado à Anthropic quando o modelo é Claude acessível pelo agente; para `auto`, virtuais e outros provedores, ou em erro, devolve `{input_tokens}` estimado por `estimateRequestTokens` (`proxy.controller.ts:503-557`, `context-window-fit.ts:52`). Entrou em `e52dfa9e` (#461).
+- `/v1/models`: com `anthropic-version` no pedido, responde formato Anthropic (`type`, `id`, `display_name`, `created_at`, `max_input_tokens`, `max_tokens`, `capabilities`, `has_more`) (`proxy.controller.ts:199-237,345-347`). `auto` e virtuais continuam filtrados pela descoberta do cliente (sem `claude` no id).
+- Sessão: `detectHarnessSession` lê `x-claude-code-session-id` e, com `x-claude-code-agent-id`, cria sessão filha `<sessão>:<agente>` (`packages/backend/src/routing/proxy/harness-session.ts:22-80`); usada em `proxy.controller.ts:680,1400`. `x-claude-code-parent-agent-id` não é lido (o aninhamento fica achatado sob a sessão principal). Live session identifica o cliente por esse cabeçalho (`live-session/live-wire.ts:48`).
+- Cabeçalhos de dica (`request-class`, `agent-type`, `compaction`, `context-compacted`, `prompt-id`, `prev-tool-durations`): não lidos em nenhum lugar (grep em `packages/backend/src`, `packages/shared/src`).
+- Betas: `anthropic-beta` do chamador mesclado só quando o destino é `api.anthropic.com` (`anthropic-beta.ts:70-110`, `provider-client.ts:172,976`); entrada saneada a 20 flags e 1024 bytes (`anthropic-beta.ts:34-63`). Se o Claude Code mandar mais de 20 flags, as excedentes são descartadas em silêncio `(não confirmado se acontece na prática)`.
+- Resposta Anthropic→Anthropic repassada sem conversão (preserva `safeguard_results` e blocos desconhecidos) (`proxy-response-handler.ts:796-802`).
+- Tradução Messages → Chat Completions: entradas `role: "system"` mid-conversa juntam-se ao system inicial; entradas vazias somem e o `output_config.effort` delas é ignorado (`anthropic-messages-adapter.ts:378-393`).
+- **Erros**: o Thinker sempre reembrulha o erro do provedor em `{type:"error", error:{message,type,param,code,status,source,provider,model}}` (`proxy-response-handler.ts:185-219,293-302`); a mensagem de 4xx JSON é mantida (normalizada, até 1000 caracteres, `proxy-error-sanitizer.ts:76-78,131-158`), mas `error.details` do upstream é descartado. Estouro de contexto é detectado (`upstream-error-classifier.ts:30-93`, `classifyProviderError` em `proxy-error-sanitizer.ts:198-228`) e marcado `code: "context_length_exceeded"`, sem `Prompt is too long` nem `capability_rejected: prompt_too_long` na mensagem.
+- Modelo: `auto`/ausente é rota sintética; outro id é rota explícita sem fallback (ver `proxy.service.claude-code-fallback.spec.ts` e `docs/usuario/conectar-harnesses.md:36`).
+- Cliente espelhado pelo caminho de assinatura (agente `sub-anthropic`): `CLAUDE_CODE_USER_AGENT = 'claude-cli/2.1.318 (external, sdk-cli)'` (`packages/backend/src/common/constants/subscription-clients.ts:52`); atual 2.1.337/2.1.340.
 
 Pontos no código:
 
 - `packages/shared/src/agent-type.ts`
-- `packages/backend/src/routing/proxy/proxy.controller.ts`
-- `packages/backend/src/routing/proxy/proxy-session-scope.ts`
-- `packages/backend/src/routing/proxy/provider-hooks.ts`
-- `packages/backend/src/routing/proxy/caller-classifier.ts`
-- `packages/backend/src/routing/proxy/anthropic-beta.ts`
-- `packages/backend/src/routing/proxy/proxy.service.ts`
-- `packages/backend/src/common/constants/subscription-clients.ts`
 - `packages/shared/src/setup-snippets.ts`
 - `docs/usuario/conectar-harnesses.md`
 - `packages/frontend/src/components/ClaudeCodeSetup.tsx`
+- `packages/backend/src/routing/proxy/proxy.controller.ts`
+- `packages/backend/src/routing/proxy/harness-session.ts`
+- `packages/backend/src/routing/proxy/passthrough.ts`
+- `packages/backend/src/routing/proxy/context-window-fit.ts`
+- `packages/backend/src/routing/proxy/anthropic-beta.ts`
+- `packages/backend/src/routing/proxy/provider-client.ts`
+- `packages/backend/src/routing/proxy/proxy-response-handler.ts`
+- `packages/backend/src/routing/proxy/proxy-error-sanitizer.ts`
+- `packages/backend/src/routing/proxy/upstream-error-classifier.ts`
+- `packages/backend/src/routing/proxy/anthropic-messages-adapter.ts`
+- `packages/backend/src/routing/proxy/caller-classifier.ts`
+- `packages/backend/src/live-session/live-wire.ts`
+- `packages/backend/src/common/constants/subscription-clients.ts`
 
-Arquivos que citam `claude-code`:
-
-- `packages/cli/src/agent-runtime.ts`
-- `packages/frontend/src/components/SetupStepAddProvider.tsx`
-- `packages/frontend/src/components/VirtualModelsHint.tsx`
-- `packages/frontend/src/pages/integrations/McpServer.tsx`
+Arquivos que citam `claude-code`: `packages/cli/src/agent-runtime.ts`, `packages/frontend/src/components/SetupStepAddProvider.tsx`, `packages/frontend/src/components/VirtualModelsHint.tsx`, `packages/frontend/src/pages/integrations/McpServer.tsx`, `packages/backend/src/routing/proxy/__tests__/proxy.service.claude-code-fallback.spec.ts`.
 
 ## Lacunas
 
 | ID | Severidade | Lacuna | Dono | Issue | Status |
 |---|---|---|---|---|---|
-| G1 | degradação | O Claude Code envia `x-claude-code-session-id` (2.1.86+), mas o Thinker só lê `x-session-key`; toda sessão vira `'default'`, sem momentum de roteamento, sem afinidade/cache por provedor e com log agrupado. Mudar `proxy.controller.ts:277,899` para cair em `x-claude-code-session-id`. | backend-dev | [#320](https://github.com/patrickbrandao/thinker/issues/320) | resolvida (sessão de prompt cache e momentum lida dos cabeçalhos do harness) |
-| G2 | oportunidade | Registrar `x-claude-code-agent-id`, `x-claude-code-parent-agent-id` e, com `CLAUDE_CODE_GATEWAY_HINT_HEADERS=1` no snippet, `x-claude-code-request-class`, `-agent-type`, `-prompt-id`, `-compaction`: atribuição de custo por subagente e por prompt, distinção de compactação e requisições auxiliares (hoje tratadas como chamadas comuns). | backend-dev | — | aberta |
-| G3 | oportunidade | Servir `POST /v1/messages/count_tokens` (hoje 404): `/context` do Claude Code mostraria contagens exatas em vez de estimativa. Pode devolver contagem aproximada local. | backend-dev | — | aberta |
-| G4 | oportunidade | Ajustar o snippet e `docs/usuario/conectar-harnesses.md`: mapear `ANTHROPIC_DEFAULT_{OPUS,SONNET,HAIKU}_MODEL` para `auto` (ou ids Thinker) para que agentes com `model: haiku`/`sonnet` e subagentes não enviem ids da Anthropic inexistentes (`explicit_model_unavailable`), e revisar a frase sobre janela de 200k (desde 2.1.285 o cliente usa 1M para modelos reconhecidos atrás de URL base customizada; `auto` não é reconhecido). `(não confirmado: depende de teste real)` | frontend-dev / backend-dev | — | aberta |
-| G5 | oportunidade | Responder `GET /v1/models` também em formato Anthropic (`display_name`, `description`) e/ou expor ids com `claude`/`anthropic` para a descoberta do `/model` picker (`CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY=1`); hoje o filtro do cliente descarta `auto`. | backend-dev | — | aberta |
+| G1 | degradação | Ler `x-claude-code-session-id` como chave de sessão. | backend-dev | [#320](https://github.com/patrickbrandao/thinker/issues/320) | resolvida (`harness-session.ts:22-80`, sessão filha por `x-claude-code-agent-id`) |
+| G2 | oportunidade | Registrar `x-claude-code-parent-agent-id` (hoje o aninhamento achata) e, com `CLAUDE_CODE_GATEWAY_HINT_HEADERS=1` no snippet, `x-claude-code-request-class`, `-agent-type`, `-prompt-id`, `-compaction`/`-context-compacted`: custo por prompt e subagente, distinção de compactação e requisições auxiliares, e descarte de afinidade de cache após compactar. | backend-dev | [#737](https://github.com/patrickbrandao/thinker/issues/737) | aberta |
+| G3 | oportunidade | Servir `POST /v1/messages/count_tokens`. | backend-dev | — | resolvida em `e52dfa9e` (#461; repasse à Anthropic ou estimativa) |
+| G4 | oportunidade | Snippet/docs: mapear `ANTHROPIC_DEFAULT_{OPUS,SONNET,HAIKU}_MODEL` para `auto` (ou ids Thinker) para que agentes com `model: haiku`/`sonnet` não enviem `claude-*-5-5` sem rota (rota explícita sem fallback). A parte da janela de 200K virou G6. `(não confirmado: depende de teste real)` | frontend-dev / backend-dev | — | aberta |
+| G5 | oportunidade | `/v1/models` em formato Anthropic para a descoberta. | backend-dev | — | resolvida em `e52dfa9e` (#461); resta que o filtro do cliente descarta `auto` e virtuais sem `claude` no nome (contornável com `ANTHROPIC_CUSTOM_MODEL_OPTION`/`modelPicker`, item de documentação) |
+| G6 | quebra | Desde 2.1.323 o Claude Code assume janela de **1M** para `auto` e modelos virtuais (antes 200K). Rotas do `auto` com janela menor estouram antes de qualquer compactação proativa; o CHANGELOG avisa que a sessão pode falhar a cada turno até `/clear`. O snippet (`setup-snippets.ts:133-142`) não declara janela e `docs/usuario/conectar-harnesses.md:34` ainda diz 200K. Correção: incluir `"CLAUDE_CODE_MAX_CONTEXT_TOKENS": "<SNIPPET_CONTEXT_WINDOW ou a menor janela do auto>"` no `env` do snippet (como já é feito com `model_context_window` no Codex) e corrigir a doc. | frontend-dev / backend-dev | [#738](https://github.com/patrickbrandao/thinker/issues/738) | aberta |
+| G7 | degradação | O Thinker reembrulha erros do provedor: (a) estouro de contexto vindo de provedor não Anthropic chega ao Claude Code com o texto do provedor (por exemplo `maximum context length`), que o cliente não reconhece, então não há compactação reativa; (b) `error.details.error_code` do upstream (`auto_mode_gateway_check_retired`, `spend_limit_reached`) é descartado. Correção: no modo `messages`, quando `classifyProviderError` der `context_length_exceeded`, prefixar a mensagem com `Prompt is too long` ou acrescentar `capability_rejected: prompt_too_long`; preservar `error.details` do corpo Anthropic (`proxy-response-handler.ts:185-219`, `proxy-error-sanitizer.ts:198-228`). | backend-dev | [#739](https://github.com/patrickbrandao/thinker/issues/739) | aberta |
 
-Observação transversal (agente `sub-anthropic`, não é lacuna deste dossiê): `CLAUDE_CODE_USER_AGENT` fixa `2.1.280` e a lista de betas do caminho de assinatura é estática, enquanto a versão atual é 2.1.318.
+Observações transversais (não são lacunas deste dossiê): `sub-anthropic`: `CLAUDE_CODE_USER_AGENT` fixa `2.1.318`, versão atual 2.1.337 (`latest`)/2.1.340 (`next`). `api-anthropic`: novo beta `dangerous-tool-use-2026-09-03` com campo `safeguards` e resposta `safeguard_results`; o limite de 20 flags de `anthropic-beta.ts` pode cortar flags se a lista do Claude Code crescer.
 
 ## Histórico
 
 - 2026-11-03: esqueleto criado, sem pesquisa.
-- 2026-11-03: primeira revisão completa (claude-code v2.1.318). Cabeçalhos de sessão/subagente/dicas documentados a partir do guia oficial de compatibilidade e do CHANGELOG; aberta G1 (#320); G2-G5 registradas como oportunidade. Correção do esqueleto: o Thinker não lê `x-claude-code-session-id`.
+- 2026-11-03: primeira revisão completa (claude-code v2.1.318). Cabeçalhos de sessão/subagente/dicas documentados; aberta G1 (#320); G2-G5 registradas como oportunidade.
+- 2026-12-09: revisão periódica (2.1.319 a 2.1.340). Janela assumida de 1M para id não reconhecido (2.1.323) e `CLAUDE_CODE_MAX_CONTEXT_TOKENS`; aliases em 5.5 e Fable 5.2; `ANTHROPIC_SMALL_FAST_MODEL` depreciado; par `dangerous-tool-use-2026-09-03`/`safeguards`/`safeguard_results`; effort por turno em entradas system; sonda de retentativa em 400 não reconhecido (2.1.334); `capability_rejected: prompt_too_long`; dica `x-claude-code-managed-settings-checksum`. G1, G3 e G5 marcadas resolvidas; abertas G6 (quebra, #738), G7 (degradação, #739) e issue para G2 (#737). Formato na rede escrito (nível `doc`).

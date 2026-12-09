@@ -4,8 +4,8 @@ categoria: api
 entidade: Requesty
 agente: api-requesty
 thinker_ids: [requesty]
-revisado_em: 2026-12-07
-versao_observada: docs.requesty.ai 2026-12-07 + OpenAPI de inferência e de gestão 2026-12-07 + catálogo ao vivo router.requesty.ai/v1/models 2026-12-07
+revisado_em: 2026-12-09
+versao_observada: docs.requesty.ai 2026-12-09 (changelog até 2026-12-07) + OpenAPI de inferência e de gestão 2026-12-09 + catálogo ao vivo router.requesty.ai/v1/models 2026-12-09
 ---
 
 # Requesty (acesso por API)
@@ -14,22 +14,24 @@ Especificação mantida pelo agente `api-requesty` conforme [`.claude/external-r
 
 ## Resumo
 
-Roteador compatível com OpenAI em `https://router.requesty.ai/v1` (Chat Completions, Responses e Anthropic Messages), com host UE `https://router.eu.requesty.ai/v1`. Ids `fornecedor/modelo`, nomes gerenciados sem fornecedor (listados em `GET /v1/models/managed`; o Requesty escolhe e faz failover) e `policy/<nome>`. O catálogo `GET /v1/models` é público sem chave (799 modelos de chat em 2026-12-07) e, com chave, mostra só os liberados para ela. Pré-pago em USD (402 com saldo zero), limite mensal por chave (412) e budgets por período; o limite de concorrência é derivado do saldo. A própria chave de inferência lê o seu gasto mensal e limite em `GET https://api-v2.requesty.ai/v1/manage/apikey/self`; saldo da organização e budgets exigem chave com permissão de gestão.
+Roteador compatível com OpenAI em `https://router.requesty.ai/v1` (Chat Completions, Responses, Anthropic Messages e decisões `/v1/systemone` e `/v1/decisions`), com host UE `https://router.eu.requesty.ai/v1`. Ids `fornecedor/modelo`, nomes gerenciados sem fornecedor (listados em `GET /v1/models/managed`; o Requesty escolhe e faz failover) e `policy/<nome>`. O catálogo `GET /v1/models` é público sem chave (800 modelos de chat em 2026-12-09) e, com chave, mostra só os liberados para ela. Pré-pago em USD (402 com saldo zero), limite mensal por chave (412) e budgets por período; o limite de concorrência é derivado do saldo. A própria chave de inferência lê o seu gasto mensal e limite em `GET https://api-v2.requesty.ai/v1/manage/apikey/self`; saldo da organização e budgets exigem chave com permissão de gestão.
 
 ## Fontes da verdade
 
 | Fonte | Link | Última versão vista |
 |---|---|---|
-| Docs (índice) | <https://docs.requesty.ai/llms.txt> | 2026-12-07 (160 páginas) |
+| Docs (índice) | <https://docs.requesty.ai/llms.txt> | 2026-12-09 (161 páginas) |
+| Changelog | <https://docs.requesty.ai/changelog.md> | 2026-12-09 (última entrada 2026-12-07) |
 | Quickstart | <https://docs.requesty.ai/quickstart.md> | 2026-12-07 |
+| Decisões | `/api-reference/endpoint/systemone-create.md` (OpenAPI embutida), `/api-reference/endpoint/decisions-create.md`, `/features/decisions.md` | 2026-12-09 |
 | OpenAPI de inferência | <https://docs.requesty.ai/api-reference/openapi.json> | 2026-12-07 (`info.version` 1.0.0) |
 | OpenAPI de gestão | <https://docs.requesty.ai/api-reference/requesty_management-openapi.json> | 2026-12-07 (`info.version` 1.0.0) |
-| Listagens de modelos | `/api-reference/endpoint/models-list.md`, `models-managed-list.md`, `models-decision-list.md`, `models-all-list.md` | 2026-12-07 |
-| Erros | <https://docs.requesty.ai/features/error-codes.md> | 2026-12-07 |
-| Cobrança, limites, budgets, concorrência, modelos gratuitos | `/features/billing.md`, `/features/api-limits.md`, `/features/budgets.md`, `/features/in-flight-rate-limits.md`, `/features/free-models.md` | 2026-12-07 |
+| Listagens de modelos | `/api-reference/endpoint/models-list.md`, `models-managed-list.md`, `models-decision-list.md`, `models-all-list.md` | 2026-12-09 |
+| Erros | <https://docs.requesty.ai/features/error-codes.md> | 2026-12-09 |
+| Cobrança, limites, budgets, concorrência, modelos gratuitos | `/features/billing.md`, `/features/api-limits.md`, `/features/budgets.md`, `/features/in-flight-rate-limits.md`, `/features/free-models.md` | 2026-12-09 (budgets, erros, gratuitos e concorrência sem mudança) |
 | API de gestão | `/api-reference/management-apis.md`, `/features/key-management-api.md`, `manage-apikey/manage-api-key-get.md`, `manage-org-get.md`, `manage-budget/*` | 2026-12-07 |
 | Streaming, reasoning, cache, UE | `/features/streaming.md`, `/features/reasoning.md`, `/features/auto-caching.md`, `/features/manual-caching.md`, `/features/eu-routing.md` | 2026-12-07 |
-| Catálogo público | <https://router.requesty.ai/v1/models> (+ `/managed`, `/decision`, `/all`) | 2026-12-07 (799 chat, 212 gerenciados, 13 decisão, 869 no total) |
+| Catálogo público | <https://router.requesty.ai/v1/models> (+ `/managed`, `/decision`, `/all`) | 2026-12-09 (800 chat, 212 gerenciados, 13 decisão, 871 no total) |
 | Terceiros (pista) | post DEV "Your API key can't see its own usage" (GoModel) citando `GET /v1/manage/apikey/self`: <https://dev.to/s-bandy/your-api-key-cant-see-its-own-usage-so-we-fixed-that-in-gomodel-13fd> | 2026-12-07 (não lido por inteiro) |
 
 Agente próprio: o Requesty não tem CLI/cliente oficial próprio com fonte pública; sem mapa de fontes.
@@ -41,7 +43,8 @@ Agente próprio: o Requesty não tem CLI/cliente oficial próprio com fonte púb
 - Global: `https://router.requesty.ai/v1`. UE (Frankfurt): `https://router.eu.requesty.ai/v1`; o host UE mantém na UE só o processamento do Requesty, e a inferência na UE exige sufixo de região no modelo (ex.: `@eu`). Fonte: `llms.txt`, `eu-routing.md` (2026-12-07).
 - Base Anthropic sem `/v1`: `https://router.requesty.ai` (ou `https://router.eu.requesty.ai`); o quickstart ainda cita `/anthropic/v1/messages` numa frase, em conflito com o resto das páginas (a canônica é `/v1/messages`; não confirmado se a outra rota existe).
 - Autenticação: `Authorization: Bearer <chave>`; `/v1/messages` e `/v1/responses` aceitam também `x-api-key`. Formato da chave não documentado (exemplos `sk-...`).
-- Rotas de inferência: `POST /v1/chat/completions`, `POST /v1/messages` (`anthropic-version` opcional, padrão `2023-06-01`), `POST /v1/responses`, `POST /v1/embeddings`, `/v1/images/generations`, `/v1/images/edits`, `/v1/audio/speech`, `/v1/audio/transcriptions`, decisões (`decisions-create`, `systemone-create`).
+- Rotas de inferência: `POST /v1/chat/completions`, `POST /v1/messages` (`anthropic-version` opcional, padrão `2023-06-01`), `POST /v1/responses`, `POST /v1/embeddings`, `/v1/images/generations`, `/v1/images/edits`, `/v1/audio/speech`, `/v1/audio/transcriptions`, decisões `POST /v1/systemone` (formato TypeSafe System One, sem stream) e `POST /v1/decisions` (formato OpenAI Decisions, imagens dentro de `state`). As duas rotas de decisão não estão no `openapi.json` agregado; cada página de endpoint traz a sua OpenAPI. Fonte: `systemone-create.md` (2026-12-09).
+- MCP Gateway: `https://router.requesty.ai/v1/mcp` e, desde 2026-12-04, perfis em `/v1/mcp/<perfil>` (changelog). Não usado pelo Thinker.
 - API de gestão: `https://api-v2.requesty.ai/v1/manage/*` (ver "Cotas, créditos e saldo").
 - Cabeçalhos opcionais de origem: `HTTP-Referer`, `X-Title`; `X-Requesty-*` vira metadado de análise.
 - Corpo opcional `"requesty": {"auto_cache": true|false}` (Chat e Responses); sem ele, o padrão depende do cliente identificado (Cline, Roo Code, Hermes, Pi etc. ligam cache por padrão).
@@ -49,9 +52,10 @@ Agente próprio: o Requesty não tem CLI/cliente oficial próprio com fonte púb
 
 ### Modelos
 
+- A doc agora instrui agentes, em todas as páginas, a preferir nomes gerenciados sem fornecedor (failover automático) e a obter ids de `/v1/models/managed` e `/v1/models` em vez de fixá-los (`llms.txt`, 2026-12-09).
 - `GET /v1/models` (alias de `/v1/models/chat`): chave opcional; sem chave, todos os modelos públicos; com chave, só os aprovados para a organização e a chave, incluindo aliases e políticas da organização; chave inválida dá 403. Só `api: "chat"`.
-- Outras listas: `/v1/models/managed` (212 políticas gerenciadas, ids sem fornecedor, ex.: `glm-5.4@eu`, `gpt-6.2-sol`), `/v1/models/decision` (13), `/embedding`, `/image`, `/transcription`, `/speech`, `/all` (869 de todas as modalidades).
-- Envelope `{"object":"list","data":[...]}`. Campos em chat (todos presentes em 799 modelos salvo indicação): `id`, `api`, `object`, `created`, `updated`, `owned_by`, `context_window`, `max_output_tokens`, `input_price`, `output_price`, `cached_price` (leitura; 754), `caching_price` (escrita; 438), `pricing[]` (faixas com `prompt_tokens_threshold`; `caching_5m_price`/`caching_1h_price` em alguns), `supports_caching`, `supports_vision`, `supports_vision_inline`, `supports_vision_url`, `supports_computer_use`, `supports_reasoning`, `reasoning.supported_efforts` (703), `supports_image_generation` (21 verdadeiros), `supports_tool_calling`, `supports_role_developer`, `supports_web_search`, `supports_system_mid_conversation`, `supports_output_json_object`, `supports_output_json_schema`, `supports_output_questions`, `supports_output_text`, `description`, `data_retention`, `data_retention_days`, `data_used_for_training`, `privacy_comments`, `geolocation`, `open_weights`, `model_lab`, `model_canonical_name`, `retires` (unix s; 199), `hugging_face_id`, `quantization`, `discount_percentage` (9).
+- Outras listas: `/v1/models/managed` (212 políticas gerenciadas, ids sem fornecedor, ex.: `glm-5.4@eu`, `gpt-6.2-sol`; mesmos campos da lista de chat, sem `reasoning` e `discount_percentage`), `/v1/models/decision` (13), `/embedding`, `/image`, `/transcription`, `/speech`, `/all` (871 de todas as modalidades).
+- Envelope `{"object":"list","data":[...]}`. Campos em chat (sem mudança entre 2026-12-07 e 2026-12-09; todos presentes em 800 modelos salvo indicação): `id`, `api`, `object`, `created`, `updated`, `owned_by`, `context_window`, `max_output_tokens`, `input_price`, `output_price`, `cached_price` (leitura; 754), `caching_price` (escrita; 438), `pricing[]` (faixas com `prompt_tokens_threshold`; `caching_5m_price`/`caching_1h_price` em alguns), `supports_caching`, `supports_vision`, `supports_vision_inline`, `supports_vision_url`, `supports_computer_use`, `supports_reasoning`, `reasoning.supported_efforts` (703), `supports_image_generation` (21 verdadeiros), `supports_tool_calling`, `supports_role_developer`, `supports_web_search`, `supports_system_mid_conversation`, `supports_output_json_object`, `supports_output_json_schema`, `supports_output_questions`, `supports_output_text`, `description`, `data_retention`, `data_retention_days`, `data_used_for_training`, `privacy_comments`, `geolocation`, `open_weights`, `model_lab`, `model_canonical_name`, `retires` (unix s; 199), `hugging_face_id`, `quantization`, `discount_percentage` (9).
 - Lista de decisão tem forma própria: `pricing` é objeto `{input, output}` (USD/token; `output` 0), sem `input_price` nem `context_window`. 12 dos 13 também aparecem em `/v1/models` como `api: "chat"`; `perplexity/pplx-decider-v1.1-27b` só na lista de decisão; `openai/gpt-6-luna` é híbrido.
 - Divergências OpenAPI × ao vivo: a OpenAPI fala em `supports_json_schema` e `retires_at` (ISO); o ao vivo tem `supports_output_json_schema` e `retires` (unix).
 - Ids: `fornecedor/modelo` (39 prefixos em `/v1/models`, incluindo `vertex`, `bedrock`, `azure`, `coding`, `typesafe`), sufixos de região `@eu`, `@us`, `@eu-central-1` e variante `:flex`. O id vai inteiro.
@@ -117,17 +121,17 @@ Não há endpoint documentado que devolva o saldo da organização à chave de i
 - Monitorável com a chave já guardada: gasto do mês e limite mensal da chave (`/v1/manage/apikey/self`), com % = `monthly_spend / monthly_limit` e reset no 1º dia do mês UTC. Polling barato (ex.: a cada 5-15 min, ou sob demanda ao abrir o painel); não consome saldo. Risco: é um terceiro host (`api-v2.requesty.ai`) de tráfego para o provedor configurado, dentro da regra de no-phone-home; a chave pode ter `completions` sem `manage`, mas `self` não exige `manage`.
 - Saldo da organização (`/v1/manage/org` → `balance`) só com chave de gestão: oferecer como campo opcional ("chave admin") ou tentar com a chave comum e tratar 401/403 como "indisponível".
 - Passivo: `usage.cost` de cada resposta já dá a contagem local exata de gasto (o Thinker já grava).
-- Por erro: 402 já esfria a rota; falta tratar 412 (G5). 429 de concorrência deve continuar com cooldown curto; 429 de modelo gratuito diário precisaria de cooldown longo, mas o corpo não é conhecido (precisa captura).
+- Por erro: 402 e 412 já esfriam a rota. 429 de concorrência deve continuar com cooldown curto; 429 de modelo gratuito diário precisaria de cooldown longo, mas o corpo não é conhecido (precisa captura).
 
 **O que o Thinker já faz hoje**:
 
-- 402 vira cota esgotada com cooldown de 1 h (máx. 24 h, ou `Retry-After`): `packages/backend/src/routing/proxy/proxy-fallback.service.ts:1069-1077` e constantes em `:205-213`.
+- Regra por provedor `requestyRule` (`packages/backend/src/routing/proxy/quota-reset.ts:563`, registrada em `:724`): qualquer 412 ou texto `monthly spend limit` esfria a conexão até o 1º dia do próximo mês UTC (G5, v0.48.5). Um 412 de budget de outro período cairia na mesma regra (status do bloqueio por budget não documentado).
+- 402 vira cota esgotada com cooldown de 1 h (máx. 24 h, ou `Retry-After`): `packages/backend/src/routing/proxy/proxy-fallback.service.ts`.
 - 429 sem `Retry-After` esfria 15 s (máx. 5 min): `proxy-fallback.service.ts:200-206`, `:1095-1100`.
-- `parseQuotaSignal` (`packages/backend/src/routing/proxy/quota-reset.ts:24`, `:120`) não reconhece nenhuma mensagem do Requesty; 412 não esfria a rota (G5).
 - Qualquer status ≥ 400 aciona fallback: `packages/backend/src/routing/proxy/fallback-status-codes.ts:2`.
-- Custo reportado por `usage.cost`: `packages/backend/src/routing/proxy/stream-writer.ts:160`, `:249`.
+- Custo reportado por `usage.cost`: `packages/backend/src/routing/proxy/stream-writer.ts:162`, `readReportedCostUsd` em `:260`.
 - Playground repassa só cabeçalhos `x-ratelimit-*`, `ratelimit-*` e `x-thinker-*`: `packages/backend/src/playground/playground-response-headers.ts:18`.
-- Nenhuma consulta de saldo/gasto do Requesty nem painel de saldo.
+- Consulta de gasto do mês × limite da chave em `GET https://api-v2.requesty.ai/v1/manage/apikey/self` com a chave da conexão (`requestyAdapter`, `packages/backend/src/quota/poll/documented-adapters.ts:469`; v0.50.0, G8). Saldo da organização (`/v1/manage/org`) não é lido (G9).
 
 ### Limites e erros (demais)
 
@@ -150,7 +154,7 @@ Não há endpoint documentado que devolva o saldo da organização à chave de i
 
 ### Formato na rede
 
-O Thinker usa só Chat Completions. Diferenças em relação à seção canônica do [api-openai](api-openai.md#formato-na-rede).
+O Thinker usa Chat Completions (proxy) e `POST /v1/systemone` (decisões). Diferenças em relação à seção canônica do [api-openai](api-openai.md#formato-na-rede) e ao formato System One descrito em [api-typesafe](api-typesafe.md#formato-na-rede).
 
 #### POST /v1/chat/completions (diferenças em relação a OpenAI Chat Completions)
 
@@ -164,6 +168,18 @@ O Thinker usa só Chat Completions. Diferenças em relação à seção canônic
 | Raciocínio | `reasoning_signature` (Anthropic signature, Gemini thought signature, OpenAI encrypted reasoning) deve voltar inalterado na mesma mensagem | doc `reasoning.md` (2026-12-07) | não verificado em produção |
 | Erro | `{"error":{"origin":"router"\|"provider","message"}}`, sem `type`/`code`; `x-request-id` segundo a doc; `Retry-After` recomendado em 429 | doc `error-codes.md` (2026-12-07) | sonda 2026-12-07: POST sem chave, corpo trivial → 401 `{"error":{"origin":"router","message":"Unauthorized"}}`, sem `x-request-id` nem cabeçalhos de limite |
 
+#### POST /v1/systemone (diferenças em relação a TypeSafe System One)
+
+| Item | Formato | Fonte | Ao vivo |
+|---|---|---|---|
+| Pedido | `{model, state, questions:{<id>:{type, instructions, criteria?}}, assets?}`; `model` obrigatório com prefixo de fornecedor (`typesafe/jev-1.13.0`, `cloudflare/clef`, `openai/gpt-6-luna`), lista em `/v1/models/decision`; `type` só `noul`/`choice`/`score` (sem `box`); imagens só em `assets` (`{type:"image", format, data_base64}` sem prefixo `data:`, ou `multipart/form-data` com parte `request` JSON e `part` por asset); imagem dentro de `state` é rejeitada (usar `/v1/decisions`); modelos `typesafe` rejeitam asset não citado em `state` | doc `systemone-create.md` com OpenAPI embutida (2026-12-09) | não verificado em produção |
+| Resposta | `{answers:{<id>:{type, noul? \| choice? \| score?, confidence?, probabilities?, legend?}}, id, model, provider, usage}`; `type` pode ser `refusal` (sem valor); `id` com prefixo `rqsty-dcsn-` + UUID; `model` sem fornecedor e `provider` separado; `probabilities` de `score` vem como objeto por índice ou lista `[{value, probability}]` conforme o modelo; `legend` só em alguns modelos | doc `systemone-create.md` (2026-12-09) | não verificado em produção |
+| Uso | `usage:{input_tokens, output_tokens}` (`output_tokens` 0 nos exemplos); sem `cost` | doc `systemone-create.md` (2026-12-09) | não verificado em produção |
+| Stream | n/a (sem stream) | doc `systemone-create.md` (2026-12-09) | não verificado em produção |
+| Ferramentas | n/a | | |
+| Raciocínio | n/a | | |
+| Erro | corpo do roteador `{"error":{"origin","message"}}`, não o do TypeSafe; status 400, 401, 402, 403 (chave inválida ou modelo fora da lista de acesso), 404, 413 (50 MB), 429 (`Retry-After`), 500, 502 | doc `systemone-create.md` (2026-12-09) | sonda 2026-12-09: POST sem chave, corpo trivial → 401 `{"error":{"origin":"router","message":"Unauthorized"}}`, cabeçalhos só `content-type`, `strict-transport-security`, `vary`, `x-content-type-options` |
+
 #### POST /v1/messages e POST /v1/responses
 
 Não usados pelo Thinker; não pesquisados em detalhe. OpenAPI simplificada (Messages com usage só `input_tokens`/`output_tokens`; Responses com `cost`).
@@ -175,9 +191,11 @@ Não usados pelo Thinker; não pesquisados em detalhe. OpenAPI simplificada (Mes
 - Id com barra preservado (`model-prefix.ts:26`); `reasoning_effort` repassado (`provider-client-converters.ts:145`); capacidade `stream` (`model-discovery/model-capabilities.ts:38`). `reasoning_signature` não é tratado em lugar nenhum (G1).
 - Checagem de modelo servido ligada por padrão para `requesty` (`completion-repair.ts:379`).
 - Usage: `usage.cost` vira o custo reportado (`stream-writer.ts:160`, `readReportedCostUsd` em `:249`); `prompt_tokens_details.caching_tokens` lido como escrita de cache (`stream-writer.ts:186`).
-- Descoberta: `GET {base}/models` com Bearer (`provider-model-fetcher.service.ts:1538`); `fetchRequestyModels` (`:2063`) busca também `/models/decision` e funde; `parseRequesty` (`:1326`) descarta `api` não chat/decisão, `supports_image_generation` e `retires` no passado, lê preços, faixa longa, cache e flags; `parseRequestyDecision` (`:1384`) lê `input_price`, que a lista de decisão não tem (G6); `HYBRID_REQUESTY_IDS = {openai/gpt-6-luna}` (`:2085`). Não lê `/v1/models/managed` (G7).
+- Descoberta: `GET {base}/models` com Bearer (`provider-model-fetcher.service.ts:1542`); `fetchRequestyModels` (`:2069`) busca também `/models/decision` e funde; `parseRequesty` (`:1327`) descarta `api` não chat/decisão, `supports_image_generation` e `retires` no passado, lê preços, faixa longa, cache e flags; `parseRequestyDecision` (`:1385`, preço em `:1406`) lê `input_price`, que a lista de decisão não tem (G6); `HYBRID_REQUESTY_IDS = {openai/gpt-6-luna}` (`:2091`). Não lê `/v1/models/managed` (G7).
 - Cota/erros: ver "O que o Thinker já faz hoje" em "Cotas, créditos e saldo".
-- Dashboard: tile em `packages/frontend/src/services/providers.ts:623`, link da chave em `services/provider-api-key-urls.ts:27`.
+- Decisões: entrada em `DECISION_PROVIDER_ENDPOINTS` (`packages/backend/src/routing/proxy/provider-endpoints.ts:952`) com base `https://router.requesty.ai`, `/v1/systemone`, `openaiHeaders`, formato `typesafe_systemone`, timeout 5 s; elegibilidade nativa em `packages/shared/src/decision-capabilities.ts:206`; perfil local `noul`/`choice`/`score`, imagens em `assets`, multipart e `refusal` (`packages/backend/src/routing/decisions/local-decision-profiles.ts:250`); normalização de `probabilities` em lista (`packages/backend/src/routing/decisions/decision-dialects/systemone.codec.ts:766`). Não usa `/v1/decisions`.
+- URL do provedor: `packages/shared/src/provider-urls.ts:285` (`apiKeyBasic`).
+- Dashboard: tile em `packages/frontend/src/services/providers.ts:648`, link da chave em `services/provider-api-key-urls.ts:27`.
 - Testes: `packages/backend/src/model-discovery/provider-model-fetcher.aggregators.spec.ts`, `packages/backend/src/routing/proxy/__tests__/aggregator-endpoints.spec.ts`.
 
 Pontos no código:
@@ -194,6 +212,11 @@ Pontos no código:
 - `packages/backend/src/playground/playground-response-headers.ts`
 - `packages/backend/src/model-discovery/provider-model-fetcher.service.ts`
 - `packages/frontend/src/services/providers.ts`
+- `packages/shared/src/provider-urls.ts`
+- `packages/shared/src/decision-capabilities.ts`
+- `packages/backend/src/routing/decisions/local-decision-profiles.ts`
+- `packages/backend/src/routing/decisions/decision-dialects/systemone.codec.ts`
+- `packages/backend/src/quota/poll/documented-adapters.ts`
 - Cota e cooldown (2026-12-07, `packages/backend/src/routing/proxy/quota-reset.ts`): 412 "monthly spend limit" esfria a conexão até o próximo mês UTC (G5 resolvida).
 - Consulta de cota (2026-12-07, `packages/backend/src/quota/poll/documented-adapters.ts`, [ADR 0017](../../adr/0017-consulta-de-cota-no-provedor.md)): `GET https://api-v2.requesty.ai/v1/manage/apikey/self`: gasto do mês contra o limite da chave (0 = sem limite). Sob demanda, a cada 10 min para conexões em uso e após erro de cota; `THINKER_QUOTA_POLLING=false` desliga.
 
@@ -206,12 +229,14 @@ Pontos no código:
 | G2 | oportunidade | `requesty.auto_cache` não é enviado; o cache de Anthropic depende do padrão do Requesty para o cliente. | `providers` | sem issue | aberta |
 | G3 | oportunidade | Host UE `https://router.eu.requesty.ai/v1` só pela URL base editável; não há seletor de região. | `frontend-dev` | sem issue | aberta |
 | G4 | oportunidade | Rota nativa `POST /v1/messages` não usada para harnesses Anthropic. | `providers` | sem issue | aberta |
-| G5 | degradação | 412 `Reached monthly spend limit for API key` não casa com `QUOTA_EXHAUSTED_RE` e não esfria a rota; o Thinker tenta o Requesty em todo pedido até virar o mês (`proxy-fallback.service.ts:1062`, `quota-reset.ts:24`). Sugestão: reconhecer a mensagem como cota esgotada com reset no próximo mês UTC. | `backend-dev` | [#613](https://github.com/patrickbrandao/thinker/issues/613) | aberta |
+| G5 | degradação | 412 `Reached monthly spend limit for API key` não casa com `QUOTA_EXHAUSTED_RE` e não esfria a rota; o Thinker tenta o Requesty em todo pedido até virar o mês (`proxy-fallback.service.ts:1062`, `quota-reset.ts:24`). Sugestão: reconhecer a mensagem como cota esgotada com reset no próximo mês UTC. | `backend-dev` | [#613](https://github.com/patrickbrandao/thinker/issues/613) | resolvida em e6e5667a (v0.48.5) |
 | G6 | degradação | `GET /v1/models/decision` traz preço em `pricing: {input, output}`; `parseRequestyDecision` lê `input_price` e perde o preço dos modelos só de decisão (ex.: `perplexity/pplx-decider-v1.1-27b`). | `providers` | [#622](https://github.com/patrickbrandao/thinker/issues/622) | aberta |
-| G7 | oportunidade | `GET /v1/models/managed` (212 políticas gerenciadas sem fornecedor, com failover do Requesty, recomendadas pela doc) não é descoberto. | `providers` | sem issue | aberta |
-| G8 | oportunidade | Monitorar gasto do mês × limite da chave via `GET https://api-v2.requesty.ai/v1/manage/apikey/self` (mesma chave), e saldo da organização via `GET /v1/manage/org` com chave de gestão opcional. | `backend-dev` / `frontend-dev` | sem issue (plano consolidado) | aberta |
+| G7 | oportunidade | `GET /v1/models/managed` (212 políticas gerenciadas sem fornecedor, com failover do Requesty, recomendadas pela doc, que desde 2026-12 instrui agentes a preferi-las) não é descoberto; a lista tem o mesmo formato da de chat. | `providers` | [#701](https://github.com/patrickbrandao/thinker/issues/701) | aberta |
+| G8 | oportunidade | Monitorar gasto do mês × limite da chave via `GET https://api-v2.requesty.ai/v1/manage/apikey/self` (mesma chave), e saldo da organização via `GET /v1/manage/org` com chave de gestão opcional. | `backend-dev` / `frontend-dev` | sem issue (plano consolidado) | resolvida em 8f032632 (v0.50.0) para `/apikey/self`; o saldo da organização segue em G9 |
+| G9 | oportunidade | Saldo da organização (`GET https://api-v2.requesty.ai/v1/manage/org` → `balance`) exige chave de gestão; o Thinker só lê o gasto da chave. Sugestão: campo opcional de chave de gestão na conexão, ou tentar com a chave comum e tratar 401/403 como indisponível. | `backend-dev` / `frontend-dev` | sem issue (baixo valor sem pedido do usuário) | aberta |
 
 ## Histórico
 
 - 2026-11-12: primeira revisão completa (docs, OpenAPI e catálogo ao vivo) junto com o cadastro do provedor (issue #132). Registradas G1 a G4.
 - 2026-12-07: revisão completa e rodada de cotas. Novos: 412 de limite mensal por chave, budgets por período, limite de concorrência por saldo × tier, limites dos modelos gratuitos, API de gestão em `api-v2.requesty.ai` (`/apikey/self`, `/org`, `/budget`), listas `/models/managed` e `/models/decision`, `reasoning_signature` na mensagem do assistente, cache manual com `cache_control`. Catálogo: 745 → 799 modelos de chat. "Formato na rede" escrito (doc+sonda). Registradas G5 (#613), G6 (#622), G7 e G8.
+- 2026-12-09: revisão periódica. Sem mudança de contrato de chat, erros, cotas ou campos do catálogo; catálogo 799 → 800 modelos de chat (novo `meta/muse-ember-1.1`), 871 no total. Changelog: transferência bancária (2026-12-07) e perfis MCP (2026-12-04), sem impacto. A doc passou a recomendar nomes gerenciados. Documentado o formato de `POST /v1/systemone`, que o Thinker já usa para decisões (sonda 401). G5 resolvida (v0.48.5), G8 resolvida para `/apikey/self` (v0.50.0), G7 com issue #701, nova G9.

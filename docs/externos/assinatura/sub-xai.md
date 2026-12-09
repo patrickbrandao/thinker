@@ -4,8 +4,8 @@ categoria: assinatura
 entidade: Grok subscription
 agente: sub-xai
 thinker_ids: [xai]
-revisado_em: 2026-12-07
-versao_observada: grok-build 1.0.45 (xai-org/grok-build, commit 2bdd1d6a); binário stable 1.0.104 (strings); docs.grok.com 2026-12-07
+revisado_em: 2026-12-09
+versao_observada: grok-build 1.0.45 (xai-org/grok-build, commit 2bdd1d6a); binário stable 1.0.106 (strings, diff contra 1.0.104); docs.grok.com 2026-12-09
 ---
 
 # Grok subscription (assinatura)
@@ -15,21 +15,21 @@ Especificação mantida pelo agente `sub-xai` conforme [`.claude/external-resear
 ## Resumo
 
 - A assinatura Grok (SuperGrok, SuperGrok Heavy, X Premium+; há também uso gratuito limitado do Grok Build) é usada pelo CLI oficial **Grok Build** (`grok`). Login OAuth em `auth.x.ai`; inferência no **proxy do CLI** `https://cli-chat-proxy.grok.com/v1` (Responses), não em `api.x.ai`.
-- O Thinker já segue o cliente oficial (endpoint `xai-subscription`, escopos, `referrer`, cabeçalhos), mas fixa a versão `1.0.45` enquanto o binário publicado está em **1.0.104** (G7).
-- Cota: paid users têm um **pool semanal compartilhado** entre todos os produtos Grok (Chat, Imagine, Voice, Build), mais créditos pré-pagos opcionais. O proxy expõe `GET /v1/billing?format=credits` com a **mesma credencial** de inferência: percentual usado, início/fim do período, saldo pré-pago. É o caminho recomendado para um medidor (G4).
-- Erros de cota: 402 (pool/créditos esgotados), 403 com `run out of credits` (legado), 429 com `subscription:free-usage-exhausted` (cota gratuita). O Thinker trata só o 402 como cota (G6, [#629](https://github.com/patrickbrandao/thinker/issues/629)).
+- O Thinker já segue o cliente oficial (endpoint `xai-subscription`, escopos, `referrer`, cabeçalhos), mas fixa a versão `1.0.45` enquanto o binário publicado está em **1.0.106** (G7).
+- Cota: paid users têm um **pool semanal compartilhado** entre todos os produtos Grok (Chat, Imagine, Voice, Build), mais créditos pré-pagos opcionais. O proxy expõe `GET /v1/billing?format=credits` com a **mesma credencial** de inferência: percentual usado, início/fim do período, saldo pré-pago. O Thinker já consulta essa rota (G4 resolvida, #671).
+- Erros de cota: 402 (pool/créditos esgotados), 403 com `run out of credits` (legado), 429 com `subscription:free-usage-exhausted` (cota gratuita). O Thinker trata os três como cota (G6 resolvida, #668).
 - Termos: a página de extra usage fala em pool para "eligible first-party usage only"; termos completos inacessíveis (403). Risco de ação sobre a conta ao rotear pelo gateway: desconhecido.
-- Confiança: alta para auth, endpoints, cabeçalhos e billing (código do cliente oficial e strings do 1.0.104); média para semântica de planos (FAQ oficial sem números); baixa para termos.
+- Confiança: alta para auth, endpoints, cabeçalhos e billing (código do cliente oficial e strings do 1.0.106); média para semântica de planos (FAQ oficial sem números); baixa para termos.
 
 ## Fontes da verdade
 
 | Fonte | Link | Última versão vista |
 |---|---|---|
-| Grok Build (código do cliente) | <https://github.com/xai-org/grok-build> | 1.0.45, commit 2bdd1d6a (2026-09-29); espelho sem tags; nenhum sync novo até 2026-12-07 |
-| Grok Build (binário publicado) | `https://x.ai/cli/stable`, `https://storage.googleapis.com/grok-build-public-artifacts/cli/` | 1.0.104 (2026-12-07), só `strings`, nunca executado |
-| Mapa do código-fonte | [`docs/externos/fontes/grok-cli.md`](../fontes/grok-cli.md) | 2026-12-07 |
-| Instalador | <https://x.ai/cli/install.sh> | 2026-12-07 |
-| Docs xAI (agora `docs.grok.com`; `docs.x.ai` redireciona 301) | <https://docs.grok.com/docs/models>, <https://docs.grok.com/docs/rate-limits> | 2026-12-07 |
+| Grok Build (código do cliente) | <https://github.com/xai-org/grok-build> | 1.0.45, commit 2bdd1d6a (2026-09-29); espelho sem tags; nenhum sync novo até 2026-12-09 |
+| Grok Build (binário publicado) | `https://x.ai/cli/stable`, `https://storage.googleapis.com/grok-build-public-artifacts/cli/` | 1.0.106 (2026-12-09, `grok-1.0.106-linux-x86_64`), só `strings` e diff contra 1.0.104, nunca executado |
+| Mapa do código-fonte | [`docs/externos/fontes/grok-cli.md`](../fontes/grok-cli.md) | 2026-12-07 (não revisto nesta rodada) |
+| Instalador | <https://x.ai/cli/install.sh> | 2026-12-09 (base `https://x.ai/cli`, fallback GCS, artefato `grok-<versão>-<plataforma>`) |
+| Docs xAI (agora `docs.grok.com`; `docs.x.ai` redireciona 301) | <https://docs.grok.com/docs/models>, <https://docs.grok.com/docs/rate-limits> | modelos 2026-12-09; rate-limits 2026-12-07 |
 | FAQ do consumidor (uso semanal, créditos) | <https://docs.grok.com/grok/faq> | 2026-12-07 |
 | Extra usage / pré-pago | <https://docs.grok.com/x-subscription/extra-usage> | 2026-12-07 |
 | Página do CLI | <https://x.ai/cli> | não lido (403) |
@@ -50,7 +50,7 @@ Especificação mantida pelo agente `sub-xai` conforme [`.claude/external-resear
 
 ### Autenticação
 
-Fonte: `xai-grok-login` em grok-build 1.0.45; escopos e device code também presentes no binário 1.0.104.
+Fonte: `xai-grok-login` em grok-build 1.0.45; escopos e device code também presentes no binário 1.0.106.
 
 - Emissor `https://auth.x.ai` (OIDC); `/oauth2/authorize`, `/oauth2/token`, `/oauth2/revoke`, `/oauth2/device/code`.
 - Client público `b1a00492-073a-47ea-816f-4c329264a828`, sem secret (`config.rs:380`). O client e o emissor também podem vir de `/v1/settings` (`oauth2_issuer`, `oauth2_client_id`).
@@ -83,14 +83,14 @@ Base em todas as chamadas ao proxy (`agent/config.rs:4736`, `cloud-config/src/se
 | `Authorization` | `Bearer <access_token>` | todas |
 | `X-XAI-Token-Auth` | `xai-grok-cli` | todas |
 | `x-authenticateresponse` | `authenticate-response` | inferência |
-| `x-grok-client-version` | versão do CLI (fonte 1.0.45; publicado 1.0.104) | todas |
+| `x-grok-client-version` | versão do CLI (fonte 1.0.45; publicado 1.0.106) | todas |
 | `x-grok-client-mode` | `interactive` ou `headless` | todas |
 | `x-grok-client-identifier` | `grok-shell` | inferência, settings |
 | `x-userid` | `userId` da conta (de `/v1/user` ou do token) | models, settings, billing |
 | `x-email` | e-mail da conta, quando conhecido | models, settings |
 | `User-Agent` | `grok-shell/<versão>` + origem e plataforma (`client.rs:457`) | inferência |
 
-Por pedido de inferência (`xai-grok-sampler/src/client.rs:54-90`): `x-grok-conv-id`, `x-grok-req-id`, `x-grok-model-override` (id do modelo), `x-grok-session-id`, `x-grok-agent-id`, opcionais `x-grok-turn-idx`, `x-grok-transient-retry`, `x-grok-deployment-id`, `x-grok-user-id`. Corpos >= 64 KiB podem ir comprimidos em zstd (`request_compression.rs:7`). Gate de versão mínima no servidor: não visto (os knobs `minimum_version` são de atualização local).
+Por pedido de inferência (`xai-grok-sampler/src/client.rs:54-90`): `x-grok-conv-id`, `x-grok-req-id`, `x-grok-model-override` (id do modelo), `x-grok-session-id`, `x-grok-agent-id`, opcionais `x-grok-turn-idx`, `x-grok-transient-retry`, `x-grok-deployment-id`, `x-grok-user-id`. Corpos >= 64 KiB podem ir comprimidos em zstd (`request_compression.rs:7`). Gate de versão mínima no servidor: não visto (os knobs `minimum_version` são de atualização local). O binário (1.0.104 e 1.0.106, sem diferença no conjunto) também contém `x-grok-client-surface`, `x-grok-conv-group-id`, `x-grok-experiments`, `x-grok-managed-gateway`, `x-grok-managed-config-nonce`, `x-grok-doom-loop-check`, `x-grok-exact-repetition-check`; em que pedidos vão e se são exigidos: `(não confirmado)`, ausentes do espelho 1.0.45.
 
 ### Clientes permitidos e termos
 
@@ -107,7 +107,7 @@ Fonte: `xai-grok-shell/src/sampling/error.rs`, `xai-grok-pager/src/app/error_dis
 - 429: rate limit do plano; com `subscription:free-usage-exhausted` no corpo é a cota gratuita esgotada (sem horário de reset). Pode trazer `retry-after`.
 - 503/529 e mensagens `overloaded`: capacidade, tratadas como transitórias.
 - Corpo de erro do proxy: plano, `{"error": "<msg>"}` ou `{"code": "<código>", "error": "<msg>"}` (`sampling-types/src/error.rs:717`, `:1172`). Respostas HTML do Cloudflare (52x) também ocorrem.
-- Modelos (docs.grok.com 2026-12-07): `grok-4.7`, `grok-4.6`, `grok-4.5` (500k), `grok-4.3` (1M), `grok-4.20-0309-*` (1M). `grok-build-0.1` não aparece mais na página de modelos da API. Na assinatura o proxy publica a lista do usuário em `/v1/models`; o binário 1.0.104 cita `grok-4.7-high-fast`.
+- Modelos (docs.grok.com 2026-12-07): `grok-4.7`, `grok-4.6`, `grok-4.5` (500k), `grok-4.3` (1M), `grok-4.20-0309-*` (1M). `grok-build-0.1` não aparece mais na página de modelos da API. Na assinatura o proxy publica a lista do usuário em `/v1/models`; o binário 1.0.106 cita `grok-4.7`, `grok-4.7-high-fast`, `grok-4.6`, `grok-4.5` e não contém mais a string `grok-build-0.1` (aposentadoria na assinatura `(não confirmado)`).
 
 ### Cotas, créditos e saldo
 
@@ -117,7 +117,7 @@ Fonte: `xai-grok-shell/src/sampling/error.rs`, `xai-grok-pager/src/app/error_dis
 
 | Endpoint | Campos (JSON, camelCase) | Fonte |
 |---|---|---|
-| `GET /v1/billing?format=credits` | `config.creditUsagePercent` (0 a 100, pool incluído), `config.currentPeriod{type,start,end}` (RFC 3339, UTC), `config.prepaidBalance.val`, `config.onDemandCap.val`, `config.onDemandUsed.val` (centavos de USD; `{}` = 0 por proto3), `config.isUnifiedBillingUser`, legados `monthlyLimit`, `used`, `billingPeriodStart/End`, `history[]{billingCycle{year,month}, includedUsed, onDemandUsed, totalUsed}` | `xai-grok-shell/src/extensions/billing.rs:12-125,180-270` (1.0.45); `creditUsagePercent`, `prepaidBalance`, `isUnifiedBillingUser` presentes no 1.0.104 |
+| `GET /v1/billing?format=credits` | `config.creditUsagePercent` (0 a 100, pool incluído), `config.currentPeriod{type,start,end}` (RFC 3339, UTC), `config.prepaidBalance.val`, `config.onDemandCap.val`, `config.onDemandUsed.val` (centavos de USD; `{}` = 0 por proto3), `config.isUnifiedBillingUser`, legados `monthlyLimit`, `used`, `billingPeriodStart/End`, `history[]{billingCycle{year,month}, includedUsed, onDemandUsed, totalUsed}` | `xai-grok-shell/src/extensions/billing.rs:12-125,180-270` (1.0.45); `creditUsagePercent`, `prepaidBalance`, `isUnifiedBillingUser` presentes no 1.0.106 |
 | `GET /v1/settings` | `subscription_tier`, `subscription_tier_display` (`SuperGrok Heavy`), `on_demand_enabled` (snake_case) | `xai-grok-config/src/remote_settings.rs:280,820-846` |
 | `GET /v1/user?include=subscription` | `subscriptionTier` (ausente sem assinatura ativa), `userId`, `teamId` | `agent/subscription_check.rs:77` |
 | `GET /v1/auto-topup-rule` | `rule{enabled, minBeforeHittingSl, topupAmount, maxAmountPerMonth}` | `extensions/billing.rs:107-125,275-330` |
@@ -134,12 +134,13 @@ Terceiros: CodexBar lê o mesmo `/v1/billing?format=credits` só com `Authorizat
 - Monitorar por **polling** de `GET /v1/billing?format=credits` com o token OAuth já guardado e os cabeçalhos de `GROK_CLI_HEADERS` (+ `x-userid` se o proxy exigir): mostrar `creditUsagePercent`, `currentPeriod.end` como reset e `prepaidBalance`; plano por `/v1/settings` (`subscription_tier_display`). Cadência sugerida: sob demanda ao abrir o painel e no máximo a cada 5 min; 30 s só perto de 99 %.
 - Ao receber 402 ou 403 `run out of credits`, esfriar a rota até `currentPeriod.end` (consulta única ao billing) em vez de 1 h fixa.
 - Somar `cost_in_usd_ticks` localmente como estimativa de consumo entre consultas.
-- Riscos: endpoints não documentados (podem mudar sem aviso; o espelho do código está 59 versões atrás do binário); consulta frequente identificada como `grok-shell` sem sessão do CLI; termos ("first-party usage only") não lidos. Sem custo de inferência.
+- Riscos: endpoints não documentados (podem mudar sem aviso; o espelho do código está 61 versões atrás do binário); consulta frequente identificada como `grok-shell` sem sessão do CLI; termos ("first-party usage only") não lidos. Sem custo de inferência.
 
 **6. O que o Thinker já faz.**
-- 402 vira cooldown de cota (1 h padrão, `retry-after` se houver; máx. definido em `QUOTA_COOLDOWN_MAX_MS`) (`packages/backend/src/routing/proxy/proxy-fallback.service.ts:1062-1101`, `:213`).
-- `parseQuotaSignal` não reconhece `subscription:free-usage-exhausted` nem `run out of credits` (`packages/backend/src/routing/proxy/quota-reset.ts:23-24`): 429 de cota gratuita recebe só o cooldown curto (15 s, `proxy-fallback.service.ts:205`) e 403 de créditos não esfria (G6).
-- Não lê `/v1/billing`, `/v1/settings`, `x-should-retry` nem `cost_in_usd_ticks`; não há painel de uso da assinatura Grok.
+- 402, 403 `run out of credits` e 429 `free-usage-exhausted` esfriam a conexão como cota (`xai_credits`, 1 h padrão) (`packages/backend/src/routing/proxy/quota-reset.ts:439-443`).
+- Polling de `/v1/billing?format=credits` (adaptador `xai:subscription`, intervalo mínimo 5 min, sem `x-userid`): janela semanal ou mensal com `creditUsagePercent` e `currentPeriod.end`, saldo pré-pago, gasto on-demand; leitura autoritativa libera o cooldown cedo quando a cota volta (`packages/backend/src/quota/poll/client-adapters.ts:1111-1178`, `quota-poller.service.ts:284`).
+- `usage.cost_in_usd_ticks` é lido pelo parser de uso (`packages/backend/src/routing/proxy/stream-writer.ts:264-266`).
+- Não lê `/v1/settings` (nome do plano), nem `x-should-retry`; o cooldown não se estende até `currentPeriod.end`.
 
 ### Formato na rede
 
@@ -162,8 +163,8 @@ Superfície da assinatura: `POST https://cli-chat-proxy.grok.com/v1/responses`. 
 - OAuth no navegador via popup (`RedirectPkceOauthBaseService`): client `b1a00492-...` (sobrescrevível por `XAI_OAUTH_CLIENT_ID`), endpoints `https://auth.x.ai/oauth2/{authorize,token,revoke}` (`packages/backend/src/routing/provider-urls/provider-url-constants.ts:18-22`), escopos completos do CLI, `referrer=grok-build`, redirect `http://127.0.0.1:56121/callback`, nonce, `Accept: application/json` (`packages/backend/src/routing/oauth/xai/xai-oauth.service.ts:8-35`).
 - Inferência da assinatura: `resolveSubscriptionEndpointKey('xai')` → `xai-subscription` (`packages/backend/src/routing/proxy/provider-hooks.ts:26`), base `https://cli-chat-proxy.grok.com`, caminho `/v1/responses`, formato `chatgpt`, stream Responses repassado, `max_output_tokens` e `prompt_cache_key` aceitos (`packages/backend/src/routing/proxy/provider-endpoints.ts:510-518`).
 - Cabeçalhos: `GROK_CLI_HEADERS` = `X-XAI-Token-Auth: xai-grok-cli`, `x-authenticateresponse`, `x-grok-client-version: 1.0.45`, `x-grok-client-mode: headless`, `x-grok-client-identifier: grok-shell`, `User-Agent: grok-shell/1.0.45` (`packages/backend/src/common/constants/subscription-clients.ts:37-50`). Extra `x-grok-conv-id` = chave de sessão (`provider-hooks.ts:100`). Não envia `x-grok-model-override`, `x-grok-req-id`, `x-grok-session-id`, `x-userid`.
-- Descoberta de modelos: `https://cli-chat-proxy.grok.com/v1/models` com os mesmos cabeçalhos (`packages/backend/src/model-discovery/provider-model-fetcher.service.ts:1583-1587`); fallback `grok-4.7`, `grok-4.6`, `grok-4.5`, `grok-build-0.1` (256k), contexto padrão 500k (`packages/shared/src/subscription/configs.ts:336-347`).
-- Cota: 402 esfria como cota esgotada; 429 sem sinal de cota esfria pelo `retry-after` ou 15 s (`packages/backend/src/routing/proxy/proxy-fallback.service.ts:205-213,1062-1101`; `quota-reset.ts:23-24`). Sem leitura de billing ou cabeçalhos do proxy.
+- Descoberta de modelos: `https://cli-chat-proxy.grok.com/v1/models` com os mesmos cabeçalhos (`packages/backend/src/model-discovery/provider-model-fetcher.service.ts`); fallback `grok-4.7`, `grok-4.6`, `grok-4.5`, `grok-build-0.1` (256k), contexto padrão 500k (`packages/shared/src/subscription/configs.ts:336-347`).
+- Cota: 402, 403 `run out of credits` e 429 `free-usage-exhausted` esfriam como cota esgotada (`packages/backend/src/routing/proxy/quota-reset.ts:439-443`, `:718`); 429 sem sinal de cota esfria pelo `retry-after` ou 15 s (`proxy-fallback.service.ts`). Billing consultado por polling (abaixo).
 - UI: `packages/frontend/src/components/OAuthDetailView.tsx`.
 
 Pontos no código:
@@ -183,7 +184,9 @@ Pontos no código:
 - `packages/backend/src/model-discovery/provider-model-fetcher.service.ts`
 - `packages/backend/src/model-discovery/model-discovery.service.ts`
 - `packages/frontend/src/components/OAuthDetailView.tsx`
-- Cota e cooldown (2026-12-07, `packages/backend/src/routing/proxy/quota-reset.ts`): 403 "run out of credits" e 429 `free-usage-exhausted` esfriam a conexão por 1 h (G6 resolvida); `currentPeriod.end` entra com o polling.
+- `packages/backend/src/quota/poll/client-adapters.ts`, `packages/backend/src/quota/poll/quota-poller.service.ts`
+- `packages/backend/src/routing/proxy/stream-writer.ts` (`cost_in_usd_ticks`)
+- Cota e cooldown (2026-12-07, `packages/backend/src/routing/proxy/quota-reset.ts`): 403 "run out of credits" e 429 `free-usage-exhausted` esfriam a conexão por 1 h (G6 resolvida); o polling libera o cooldown cedo, mas não o estende até `currentPeriod.end` (G8).
 - Leitura passiva de cota (2026-12-07, `packages/backend/src/quota/quota-header-reader.ts`): sem cabeçalho de cota. `usage.cost_in_usd_ticks` é lido pelo parser de uso, mas na assinatura o custo gravado segue a regra de assinatura. O retrato fica por conexão (`provider_quota_snapshots`, gravação a cada 30 s no máximo) e aparece no painel **Quota** do detalhe da conexão. Nenhuma chamada extra ao provedor.
 - Consulta de cota (2026-12-07, `packages/backend/src/quota/poll/client-adapters.ts`, [ADR 0017](../../adr/0017-consulta-de-cota-no-provedor.md)): `GET https://cli-chat-proxy.grok.com/v1/billing?format=credits` com os cabeçalhos do Grok CLI (sem `x-userid`, que o login não guarda). Rota não documentada, lida do cliente oficial: parser tolerante, formato de resposta ainda não capturado ao vivo. Sob demanda, periódica para conexões em uso e após erro de cota; `THINKER_QUOTA_POLLING=false` desliga. Nunca usa sonda de inferência.
 
@@ -195,15 +198,17 @@ Pontos no código:
 | G1 | quebra | Token da assinatura ia para `api.x.ai`; o cliente oficial usa `cli-chat-proxy.grok.com` com cabeçalhos próprios | providers | [#354](https://github.com/patrickbrandao/thinker/issues/354) | resolvida (endpoint `xai-subscription`) |
 | G2 | degradação | Faltavam escopos `conversations:*`, `workspaces:*` e `referrer=grok-build` | providers | [#355](https://github.com/patrickbrandao/thinker/issues/355) | resolvida |
 | G3 | degradação | Descoberta de modelos em `api.x.ai`; fallback desatualizado | providers | [#356](https://github.com/patrickbrandao/thinker/issues/356) | resolvida |
-| G4 | oportunidade | Medidor da assinatura: polling de `/v1/billing?format=credits` (`creditUsagePercent`, `currentPeriod.end`, `prepaidBalance`) e plano em `/v1/settings` (`subscription_tier_display`), mesma credencial OAuth | backend-dev, frontend-dev | — | aberta |
+| G4 | oportunidade | Medidor da assinatura: polling de `/v1/billing?format=credits` (`creditUsagePercent`, `currentPeriod.end`, `prepaidBalance`) e plano em `/v1/settings` (`subscription_tier_display`), mesma credencial OAuth | backend-dev, frontend-dev | — | resolvida em b58f9364 (#671); resta só o nome do plano via `/v1/settings`, menor |
 | G5 | oportunidade | Device code (`/oauth2/device/code`) funcionaria em Docker/SSH sem callback local | providers | — | aberta |
-| G6 | degradação | `subscription:free-usage-exhausted` (429) e `run out of credits` (403) não são cota em `quota-reset.ts`: cooldown de 15 s ou nenhum | providers | [#629](https://github.com/patrickbrandao/thinker/issues/629) | aberta |
-| G7 | oportunidade | `GROK_CLI_VERSION` fixo em 1.0.45; binário publicado é 1.0.104. Nenhum gate de versão visto, mas o espelho fica distante | providers | — | aberta |
-| G8 | oportunidade | Ao bater 402/403 de crédito, esfriar até `currentPeriod.end` do billing em vez de 1 h; somar `usage.cost_in_usd_ticks` como estimativa local; respeitar `x-should-retry` | backend-dev | — | aberta |
+| G6 | degradação | `subscription:free-usage-exhausted` (429) e `run out of credits` (403) não são cota em `quota-reset.ts`: cooldown de 15 s ou nenhum | providers | [#629](https://github.com/patrickbrandao/thinker/issues/629) | resolvida em e6e5667a (#668) |
+| G7 | oportunidade | `GROK_CLI_VERSION` fixo em 1.0.45; binário publicado é 1.0.106. Nenhum gate de versão visto, mas o espelho fica distante | providers | — | aberta |
+| G8 | oportunidade | Ao bater 402/403 de crédito, esfriar até `currentPeriod.end` do billing em vez de 1 h; respeitar `x-should-retry`. (Leitura de `cost_in_usd_ticks` e liberação antecipada do cooldown pelo polling já existem, #669/#671) | backend-dev | — | aberta (escopo reduzido) |
 | G9 | oportunidade | Cabeçalhos por pedido do CLI não enviados (`x-grok-model-override`, `x-grok-req-id`, `x-grok-session-id`, `x-userid`); necessidade não confirmada | providers | — | aberta |
+| G10 | oportunidade | Fallback de modelos inclui `grok-build-0.1` (256k), ausente da página de modelos e das strings do binário 1.0.106; só importa se `/v1/models` falhar. Trocar por `grok-4.7-high-fast` após confirmar na lista do usuário | providers | — | aberta (`não confirmado`) |
 
 ## Histórico
 
 - 2026-11-03: esqueleto criado, sem pesquisa.
 - 2026-11-03: primeira revisão completa. Fonte principal: código do Grok Build 1.0.45. Descoberto o proxy `cli-chat-proxy.grok.com`; G1 a G5 abertas.
 - 2026-12-07: revisão com foco em cotas. G1 a G3 marcadas resolvidas. Espelho do código sem mudanças (1.0.45); binário publicado em 1.0.104 inspecionado por strings. Documentados `/v1/billing?format=credits`, `/v1/settings`, `/v1/user`, `/v1/auto-topup-rule`, cabeçalhos de resposta e erros de cota. `docs.x.ai` agora redireciona para `docs.grok.com`. `Formato na rede` escrito (doc+sonda). Mapa `docs/externos/fontes/grok-cli.md` criado. Novas G6 ([#629](https://github.com/patrickbrandao/thinker/issues/629)) a G9.
+- 2026-12-09: revisão periódica. Espelho do código sem sync; binário 1.0.106 comparado por strings com 1.0.104: sem mudança em endpoints, cabeçalhos ou erros de cota. docs.grok.com sem modelo novo. G4 e G6 resolvidas (#671, #668); G8 reduzida; nova G10 (fallback `grok-build-0.1`).

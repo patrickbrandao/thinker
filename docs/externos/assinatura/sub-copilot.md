@@ -4,8 +4,8 @@ categoria: assinatura
 entidade: GitHub Copilot
 agente: sub-copilot
 thinker_ids: [copilot]
-revisado_em: 2026-12-07
-versao_observada: vscode 1.149.0 (extensions/copilot 0.77.0, commit fd90a6d); @github/copilot 1.0.122; docs 2026-12-07
+revisado_em: 2026-12-09
+versao_observada: vscode 1.150.0 (extensions/copilot 0.78.0, commit c1c08d4); @github/copilot 1.0.123; docs 2026-12-09
 ---
 
 # GitHub Copilot (assinatura)
@@ -15,26 +15,29 @@ Especificação mantida pelo agente `sub-copilot` conforme [`.claude/external-re
 ## Resumo
 
 - Cobrança por **créditos de IA** (1 crédito = US$ 0,01) desde 2026-06-01, calculados por tokens às tarifas de cada modelo. Premium requests e multiplicadores só valem para planos anuais Pro/Pro+ legados (tabela abaixo). O Thinker já converte `billing.token_prices` do `/models` em USD por token.
-- Cliente de referência: extensão Copilot Chat dentro de `microsoft/vscode` (`extensions/copilot` 0.77.0 no VS Code 1.149.0). O Thinker se identifica como `vscode/1.144.0` e `copilot-chat/0.72.0`; não há prova de que pares antigos sejam rejeitados (G12).
-- Cota legível sem gastar inferência: `GET https://api.github.com/copilot_internal/user` com o token OAuth do GitHub (o mesmo que o Thinker guarda) devolve `quota_snapshots` e `quota_reset_date`. Toda resposta de chat também traz `x-quota-snapshot-*` e, quando há limite de uso, `x-usage-ratelimit-session`/`-weekly`. Cada resposta traz o custo exato em `copilot_usage.total_nano_aiu`. Nada disso é lido hoje (G6, G10, G11).
-- Limites de sessão e semanal chegam como 429 com códigos `user_global_rate_limited` e `user_weekly_rate_limited` e `Retry-After` longo; o Thinker os trata como rate limit curto, com teto de 5 minutos (G8, [#663](https://github.com/patrickbrandao/thinker/issues/663)).
-- Modelos: Opus 4.8, Opus 5 e GPT-5.6 Terra saíram em 2026-11-16; Fable 5, Haiku 4.5, Gemini 3.8 Flash, Gemini 4 Argon, Grok 4.6 e Kimi K3 saem em 2026-12-14. O `knownModels` do Thinker tem cinco desses (G9, [#664](https://github.com/patrickbrandao/thinker/issues/664)).
+- Cliente de referência: extensão Copilot Chat dentro de `microsoft/vscode` (`extensions/copilot` 0.78.0 no VS Code 1.150.0, de 2026-12-09; 1.149.1 segue com 0.77.0). O Thinker se identifica como `vscode/1.144.0` e `copilot-chat/0.72.0`; não há prova de que pares antigos sejam rejeitados (G12, [#725](https://github.com/patrickbrandao/thinker/issues/725)).
+- Cota legível sem gastar inferência: `GET https://api.github.com/copilot_internal/user` com o token OAuth do GitHub (o mesmo que o Thinker guarda) devolve `quota_snapshots` e `quota_reset_date`. Toda resposta de chat também traz `x-quota-snapshot-*` e, quando há limite de uso, `x-usage-ratelimit-session`/`-weekly`. Cada resposta traz o custo exato em `copilot_usage.total_nano_aiu`. O Thinker já lê tudo isso desde 2026-12-07 (G6, G10, G11 resolvidas).
+- Limites de sessão e semanal chegam como 429 com códigos `user_global_rate_limited` e `user_weekly_rate_limited` e `Retry-After` longo; o Thinker os trata como janela esgotada, honrando o `Retry-After` (G8 resolvida, [#663](https://github.com/patrickbrandao/thinker/issues/663)).
+- Modelos: Opus 4.8, Opus 5 e GPT-5.6 Terra saíram em 2026-11-16; Fable 5, Haiku 4.5, Gemini 3.8 Flash, Gemini 4 Argon, Grok 4.6 e Kimi K3 saem em 2026-12-14. O `knownModels` do Thinker ainda tem quatro dos que saem em 2026-12-14 (G9, [#664](https://github.com/patrickbrandao/thinker/issues/664)).
+- O Thinker envia pedidos de decisão a `api.githubcopilot.com/v1/systemone` e `/v1/decisions`; nenhuma fonte do Copilot menciona essas rotas (G13, [#726](https://github.com/patrickbrandao/thinker/issues/726)).
 
 ## Fontes da verdade
 
 | Fonte | Link | Última versão vista |
 |---|---|---|
-| Mapa do código-fonte (`copilot`) | [`docs/externos/fontes/copilot.md`](../fontes/copilot.md) | vscode 1.149.0 / CLI 1.0.122 |
-| Copilot Chat (código atual, dentro do VS Code) | <https://github.com/microsoft/vscode/tree/1.149.0/extensions/copilot> | tag 1.149.0 (2026-12-02), commit `fd90a6deb021`, extensão 0.77.0 |
-| Copilot CLI (pacote npm, código fechado) | <https://www.npmjs.com/package/@github/copilot>, <https://github.com/github/copilot-cli> | 1.0.122 (2026-12-07), build `6b45437956f` |
-| Copilot plans | <https://github.com/features/copilot/plans> | 2026-12-07 |
-| Supported models | <https://docs.github.com/en/copilot/reference/ai-models/supported-models> | 2026-12-07 (página truncada; 100 mil caracteres iniciais) |
-| Models and pricing | <https://docs.github.com/en/copilot/reference/copilot-billing/models-and-pricing> | 2026-12-07 |
-| Multiplicadores legados (planos anuais) | <https://docs.github.com/en/copilot/reference/copilot-billing/request-based-billing-legacy/model-multipliers-for-annual-plans> | 2026-12-07 |
+| Mapa do código-fonte (`copilot`) | [`docs/externos/fontes/copilot.md`](../fontes/copilot.md) | vscode 1.149.0 / CLI 1.0.122 (não atualizado nesta rodada) |
+| Copilot Chat (código atual, dentro do VS Code) | <https://github.com/microsoft/vscode/tree/1.150.0/extensions/copilot> | tag 1.150.0 (2026-12-09), commit `c1c08d4bc39a`, extensão 0.78.0 |
+| Copilot CLI (pacote npm, código fechado) | <https://www.npmjs.com/package/@github/copilot>, <https://github.com/github/copilot-cli> | 1.0.123 (2026-12-08); pré-lançamento 1.0.124-3 (2026-12-09); notas sem mudança de backend |
+| Copilot plans | <https://github.com/features/copilot/plans> | 2026-12-09 |
+| Supported models | <https://docs.github.com/en/copilot/reference/ai-models/supported-models> | 2026-12-09 (página truncada; 100 mil caracteres iniciais) |
+| Models and pricing | <https://docs.github.com/en/copilot/reference/copilot-billing/models-and-pricing> | 2026-12-09 |
+| Multiplicadores legados (planos anuais) | <https://docs.github.com/en/copilot/reference/copilot-billing/request-based-billing-legacy/model-multipliers-for-annual-plans> | 2026-12-09 |
 | Premium requests (legado) | <https://docs.github.com/en/copilot/concepts/billing/copilot-requests> | 2026-12-07 |
 | Usage limits / rate limits | <https://docs.github.com/en/copilot/concepts/usage-limits>, <https://docs.github.com/en/copilot/concepts/rate-limits> | 2026-12-07 (não trazem números nem códigos) |
 | Copilot SDK: uso e cobrança | <https://docs.github.com/en/copilot/how-tos/copilot-sdk/features/usage-and-billing> | 2026-12-07 |
 | Changelog de modelos | <https://github.blog/changelog/2026-11-16-github-copilot-models-deprecated-on-november-16-2026/>, <https://github.blog/changelog/2026-11-13-upcoming-deprecation-of-selected-github-copilot-models-in-december/> | 2026-12-01 |
+| Changelog do GitHub (feed) | <https://github.blog/changelog/feed/> (redireciona para `blog.github.com`) | 2026-12-08 |
+| Tokens de usuário com expiração | <https://blog.github.com/changelog/2026-12-04-require-expiring-user-tokens-for-new-github-apps-and-oauth-apps-ga-ga/> | 2026-12-04 |
 | Anúncio de cobrança por uso | <https://github.blog/changelog/2026/04/27/github-copilot-is-moving-to-usage-based-billing/> | 2026-04-27 |
 | VS Code Copilot Chat (arquivado) | <https://github.com/microsoft/vscode-copilot-chat> | v0.43.0, arquivado em 2026-05-20; não usar |
 
@@ -42,7 +45,7 @@ Especificação mantida pelo agente `sub-copilot` conforme [`.claude/external-re
 
 ### Planos
 
-Fonte: página de planos, 2026-12-07.
+Fonte: página de planos, 2026-12-09 (sem mudança desde 2026-12-07).
 
 | Plano | Preço | Créditos base | "Flex" | Total/mês | Observações |
 |---|---|---|---|---|---|
@@ -57,7 +60,7 @@ Fonte: página de planos, 2026-12-07.
 - Sem crédito: esperar o ciclo mensal, definir orçamento adicional (pago) ou trocar de modelo. Business/Enterprise sem uso adicional permitido: o Copilot pausa até o próximo ciclo.
 - Promoção ativa: 30% de desconto em Copilot Fusion até 2026-12-31. Copilot Fusion é uma opção de modelo que escolhe e coordena modelos por tarefa (Standard, High, Max); disponível em github.com, Visual Studio e Mobile, não documentado para a API ([changelog 2026-11-17](https://github.blog/changelog/2026-11-17-github-copilot-fusion-updates-more-availability-benchmarks-and-models/)).
 
-### Modelos (docs, 2026-12-07)
+### Modelos (docs, 2026-12-09)
 
 - OpenAI: GPT-5.3-Codex, GPT-5.4 nano, GPT-5.6 Luna, GPT-5.6 Sol, GPT-6 Astra/Luna/Sol, GPT-6.1 Sol/Terra, GPT-6.2 Astra/Sol (novos em 2026-11-17).
 - Anthropic: Fable 5, 5.1, 5.2 (novo em 2026-11-09), Haiku 4.5, Haiku 5.5, Opus 4.8 (só anual), Opus 5.5, Sonnet 4.6, Sonnet 5, Sonnet 5.5.
@@ -65,13 +68,14 @@ Fonte: página de planos, 2026-12-07.
 - Microsoft: MAI-Code-1.1-Flash (sai em dezembro), MAI Code 2, MAI Code 2 Flash (2026-11-17). Moonshot: Kimi K3. xAI: Grok 4.5, 4.6, 4.7.
 - Aposentados em 2026-11-16: Claude Opus 4.8 (segue para anuais), Claude Opus 5 (fica só como fallback de recusa), GPT-5.6 Terra. Opus 4.8 (fast) saiu em 2026-11-30.
 - Aposentam em 2026-12-14: Claude Fable 5 (→ Fable 5.2), Claude Haiku 4.5 (→ Haiku 5.5; segue para anuais), Gemini 3.8 Flash (→ Gemini 4 Hydrogen), Gemini 4 Argon (→ Gemini 4 Carbon), Grok 4.6 (→ Grok 4.7), Kimi K3 (sem substituto anunciado).
+- A página de 2026-12-09 lista os mesmos modelos de 2026-12-07 e não traz datas de aposentadoria; as datas acima vêm dos changelogs.
 - gpt-4.1, gpt-4o, gpt-4o-mini, grok-code-fast-1 e gpt-5.2-codex não aparecem na página de modelos (não confirmado se ainda respondem). A resposta de `/models` da conta é a fonte autoritativa.
 
 Tarifas de exemplo, em créditos por 1M tokens (entrada / cache lido / cache escrito / saída): Opus 5.5 400/20/500/2000; Sonnet 5.5 200/10/250/1000; Haiku 5.5 10/1/12,5/50 (acima de 100k de entrada: 50/5/62,5/250); GPT-6.1 Sol e GPT-6.2 Sol 200/10/250/1000 (acima de 272k: 400/20/500/1500); Gemini 4 Carbon 400/20/–/2000; Grok 4.7 200/50/–/600 (acima de 200k: 400/100/–/1200); MAI Code 2 50/2,5/–/250 promocional até 2027-05-17, depois 100/5/–/500.
 
 ### Multiplicadores de premium requests (legado)
 
-Valem só para Pro/Pro+ em plano anual que ficou no modelo antigo após 2026-06-01: 300 (Pro) e 1.500 (Pro+) requisições/mês, excedente US$ 0,04, reset no dia 1 às 00:00:00 UTC. Usuários legados não recebem modelos novos. Auto tem 10% de desconto no multiplicador. Code review custa 13. ([multiplicadores](https://docs.github.com/en/copilot/reference/copilot-billing/request-based-billing-legacy/model-multipliers-for-annual-plans), [premium requests](https://docs.github.com/en/copilot/concepts/billing/copilot-requests), 2026-12-07)
+Valem só para Pro/Pro+ em plano anual que ficou no modelo antigo após 2026-06-01: 300 (Pro) e 1.500 (Pro+) requisições/mês, excedente US$ 0,04, reset no dia 1 às 00:00:00 UTC. Usuários legados não recebem modelos novos. Auto tem 10% de desconto no multiplicador. Code review custa 13. ([multiplicadores](https://docs.github.com/en/copilot/reference/copilot-billing/request-based-billing-legacy/model-multipliers-for-annual-plans), [premium requests](https://docs.github.com/en/copilot/concepts/billing/copilot-requests), 2026-12-09, sem mudança)
 
 | Modelo | Multiplicador |
 |---|---|
@@ -87,12 +91,13 @@ O `/models` ainda expõe `billing.multiplier` (o SDK o documenta em `models.list
 
 ### Autenticação
 
-- Duas etapas (`src/platform/authentication/node/copilotTokenManager.ts:261`, extensão 0.77.0):
+- Duas etapas (`src/platform/authentication/node/copilotTokenManager.ts:261`, extensão 0.78.0):
   1. token OAuth do GitHub de longa duração (no Thinker: device code, escopo `read:user`);
   2. `GET https://api.github.com/copilot_internal/v2/token` com `Authorization: token <oauth>` devolve o token do Copilot.
 - Resposta da troca (`TokenEnvelope`, `copilotToken.ts:348-360`): `token`, `expires_at` (unix s), `refresh_in` (s), `sku`, `individual`, `endpoints.api`, `limited_user_quotas`, `limited_user_reset_date`, `organization_list`, `enterprise_list`. 403 traz `error_details.notification_id` e `can_signup_for_limited`.
-- No login a extensão também chama `GET https://api.github.com/copilot_internal/user` (`copilotTokenManager.ts:341-354`, `X-GitHub-Api-Version: 2025-04-01`) e guarda `copilot_plan`, `quota_snapshots`, `quota_reset_date`, `token_based_billing` e `billable_owner` no token.
+- No login a extensão também chama `GET https://api.github.com/copilot_internal/user` (`copilotTokenManager.ts:341-354`, `X-GitHub-Api-Version: 2025-04-01`) e guarda `copilot_plan`, `quota_snapshots`, `quota_reset_date`, `token_based_billing`, `billable_owner` e, desde 0.78.0, `restricted_telemetry` (booleano) no token. Desde 0.78.0 uma resposta não-2xx dessa rota só gera aviso no log e o login segue sem os dados (`copilotTokenManager.ts:342-356`, tag 1.150.0).
 - `client_id`: a extensão usa a sessão GitHub do VS Code (escopo `user:email`, `src/platform/authentication/common/authentication.ts:25`); o Copilot CLI 1.0.122 usa device code com `client_id` `Ov23ctDVkRmgkPke0Mmm` (string em `runtime.node`). O `Iv1.b507a08c87ecfe98` do Thinker não é o de nenhum dos dois (não confirmado se GitHub restringe por `client_id`).
+- A partir de 2027-01-05, **novos** GitHub Apps e OAuth apps só emitem tokens de usuário que expiram em 8 h, com refresh token ([changelog 2026-12-04](https://blog.github.com/changelog/2026-12-04-require-expiring-user-tokens-for-new-github-apps-and-oauth-apps-ga-ga/)). Apps já registrados e tokens já emitidos não são afetados; o anúncio não fala de device flow. O `client_id` do Thinker é de um app existente, então nada muda por ora.
 
 ### Endpoints
 
@@ -108,12 +113,12 @@ Base `https://api.githubcopilot.com` (o cliente usa `endpoints.api` do token, es
 
 ### Identificação do cliente
 
-Cabeçalhos do Copilot Chat 0.77.0 (VS Code 1.149.0):
+Cabeçalhos do Copilot Chat 0.78.0 (VS Code 1.150.0; os arquivos abaixo não mudaram entre 1.149.0 e 1.150.0):
 
 | Cabeçalho | Valor | Fonte |
 |---|---|---|
-| `Editor-Version` | `vscode/<versão do VS Code>` (atual `vscode/1.149.0`) | `src/platform/env/common/envService.ts:149-154` |
-| `Editor-Plugin-Version` | `copilot-chat/<versão>` (atual `copilot-chat/0.77.0`) | idem |
+| `Editor-Version` | `vscode/<versão do VS Code>` (atual `vscode/1.150.0`) | `src/platform/env/common/envService.ts:149-154` |
+| `Editor-Plugin-Version` | `copilot-chat/<versão>` (atual `copilot-chat/0.78.0`) | idem |
 | `Copilot-Integration-Id` | `vscode-chat` na build da Microsoft; `code-oss` no código aberto | `src/platform/endpoint/common/licenseAgreement.ts:12` |
 | `User-Agent` | `GitHubCopilotChat/<versão>` | `src/platform/networking/node/nodeFetcher.ts:34` |
 | `X-GitHub-Api-Version` | `2026-01-09` no caminho HTTP; `2025-05-01` no WebSocket | `src/platform/networking/common/networking.ts:527`; `src/extension/prompt/node/chatMLFetcher.ts:1198` |
@@ -122,7 +127,7 @@ Cabeçalhos do Copilot Chat 0.77.0 (VS Code 1.149.0):
 | `X-Initiator` | `user` ou `agent` | `chatMLFetcher.ts:1527` |
 | `Copilot-Vision-Request` | `true` com `image_url` em modelo com visão | `chatMLFetcher.ts:1529-1531` |
 
-- Não há regra publicada de versão mínima para `Editor-Version`; rejeição de pares antigos não confirmada em fonte primária.
+- Não há regra publicada de versão mínima para `Editor-Version`; rejeição de pares antigos não confirmada em fonte primária. O par aceito com certeza é o atual (`vscode/1.150.0` + `copilot-chat/0.78.0`); a extensão sobe de versão a cada release mensal do VS Code.
 - O Copilot CLI se identifica com a integração `copilot-developer-cli` e usa `X-GitHub-Api-Version: 2026-09-21` no catálogo (strings em `runtime.node`); detalhes no dossiê `harness-copilot-cli`.
 
 ### Clientes permitidos e termos
@@ -177,20 +182,10 @@ Os códigos podem ter sufixo após `:` (ex.: `user_global_rate_limited:enterpris
 
 **Terceiros (pistas).** CodexBar ([doc](https://www.mintlify.com/steipete/codexbar/providers/copilot)), `opencode-quota`, `opencode-copilot-usage`, `opencode-quotas`, `vscode-copilot-insights` e o crate `burnrate` leem `copilot_internal/user` com o token OAuth; confirmados pelo código oficial acima.
 
-**Recomendação para o Thinker.**
+**Recomendação para o Thinker.** Implementada em 2026-12-07 (G6, G8, G10, G11): polling de `copilot_internal/user` com o token OAuth, leitura passiva de `x-quota-snapshot-*` e `x-usage-ratelimit-*`, custo exato por `copilot_usage.total_nano_aiu` e cooldown de janela para `user_weekly_rate_limited`/`user_global_rate_limited`. Pendente só a confirmação ao vivo do formato (captura).
+- Riscos: endpoint interno sem contrato (pode mudar campos; 0.78.0 acrescentou `restricted_telemetry`); polling agressivo pode parecer automação (o Thinker usa mínimo de 5 min); `percent_remaining` em Business/Enterprise reflete a política da organização.
 
-1. Medidor de uso por conexão Copilot: polling de `copilot_internal/user` com o token OAuth guardado (não o token do Copilot), a cada 5-15 min ou sob demanda ao abrir a conexão; exibir `percent_remaining`, `overage_count`/`overage_permitted` e `quota_reset_date` do snapshot `premium_interactions` (ou `chat` em Free) e o plano (`copilot_plan`). Mostrar `entitlement`/`remaining` só como número bruto até a unidade ser confirmada.
-2. Leitura passiva, sem chamada extra: guardar o último `x-quota-snapshot-*` e `x-usage-ratelimit-session/weekly` de cada resposta (são cabeçalhos HTTP, disponíveis já no início do stream) e usá-los para atualizar o medidor entre polls.
-3. Custo exato: ler `copilot_usage.total_nano_aiu` e gravar `total_nano_aiu / 1e9 × US$ 0,01` como custo da requisição, no lugar da estimativa por `token_prices` (G10).
-4. Cooldown: tratar 429 com `user_weekly_rate_limited`/`user_global_rate_limited` como janela esgotada honrando `Retry-After` até o teto de cota (G8). 402 já é tratado.
-- Riscos: endpoint interno sem contrato (pode mudar campos); polling agressivo pode parecer automação (manter intervalo longo); `percent_remaining` em Business/Enterprise reflete a política da organização.
-
-**O que o Thinker já faz.**
-
-- 402 vira cota esgotada com cooldown padrão de 1 h ou o `Retry-After` (teto 24 h) (`packages/backend/src/routing/proxy/proxy-fallback.service.ts:1069-1077`, `:1095-1100`); os códigos de cota do Copilot não estão em `QUOTA_EXHAUSTED_RE` (`packages/backend/src/routing/proxy/quota-reset.ts:22-23`), mas o status 402 cobre.
-- 429 sem sinal de cota: cooldown pelo `Retry-After` com teto de 5 min (`proxy-fallback.service.ts:205-206`, `:1121-1135`).
-- Nenhuma leitura de `copilot_internal/user`, `x-quota-snapshot-*`, `x-usage-ratelimit-*` ou `copilot_usage`. O único medidor de uso do painel é o do OpenCode Go (`packages/frontend/src/components/OpencodeGoUsageMeter.tsx`, usado em `ProviderDetailView.tsx:399`).
-- Custo: estimado por `token_prices` do `/models`; `usage.cost` descartado (`packages/backend/src/routing/proxy/proxy-message-recorder.ts:539-544`).
+**O que o Thinker já faz.** Ver "Como o Thinker implementa hoje" (itens de cota e custo).
 
 ### Formato na rede
 
@@ -200,8 +195,8 @@ Superfícies: Chat Completions, Responses e Messages, só diferenças em relaç�
 
 | Item | Formato | Fonte | Ao vivo |
 |---|---|---|---|
-| Pedido | Cabeçalhos obrigatórios de cliente (tabela "Identificação do cliente"); `Authorization: Bearer <token do Copilot>`. Sem `Authorization`, 400 `text/plain` antes de validar o corpo | sdk microsoft/vscode@1.149.0 `extensions/copilot/src/platform/networking/common/networking.ts` | sonda 2026-12-07: `POST` sem credencial, corpo trivial → 400 `text/plain` "bad request: missing required Authorization header", cabeçalhos `x-copilot-service-request-id`, `x-github-request-id`, `x-github-backend: Kubernetes` |
-| Resposta | campos extras opcionais `copilot_references`, `copilot_confirmation`, `copilot_errors` | sdk microsoft/vscode@1.149.0 `extensions/copilot/src/platform/networking/node/stream.ts:345-376` | não verificado em produção |
+| Pedido | Cabeçalhos obrigatórios de cliente (tabela "Identificação do cliente"); `Authorization: Bearer <token do Copilot>`. Sem `Authorization`, 400 `text/plain` antes de validar o corpo | sdk microsoft/vscode@1.150.0 `extensions/copilot/src/platform/networking/common/networking.ts` | sonda 2026-12-07: `POST` sem credencial, corpo trivial → 400 `text/plain` "bad request: missing required Authorization header", cabeçalhos `x-copilot-service-request-id`, `x-github-request-id`, `x-github-backend: Kubernetes` |
+| Resposta | campos extras opcionais `copilot_references`, `copilot_confirmation`, `copilot_errors` | sdk microsoft/vscode@1.150.0 `extensions/copilot/src/platform/networking/node/stream.ts:345-376` | não verificado em produção |
 | Uso | `usage` padrão mais `copilot_usage.total_nano_aiu`; no stream, `copilot_usage` vem no topo do chunk com `usage` | idem `stream.ts:355-369`; `openai.ts:85-88` | não verificado em produção |
 | Stream | `data:`-only SSE, `[DONE]` (sem diferenças conhecidas além do acima) | idem | não verificado em produção |
 | Ferramentas | Sem diferenças conhecidas | idem | não verificado em produção |
@@ -221,17 +216,26 @@ Superfícies: Chat Completions, Responses e Messages, só diferenças em relaç�
 
 Pendente: o Thinker não usa esta superfície (G5); não pesquisada nesta rodada.
 
+#### POST /v1/systemone e /v1/decisions
+
+Nenhuma fonte primária: o cliente oficial (`microsoft/vscode@1.150.0` `extensions/copilot`) e as docs de modelos (2026-12-09) não citam essas rotas nem modelos do tipo decisão. O Thinker as usa por suposição (G13). Ao vivo: não verificado em produção.
+
 ## Como o Thinker implementa hoje
 
+Revisto em 2026-12-09 (main `ee8669e6`).
+
 - Autenticação: device code com `client_id` `Iv1.b507a08c87ecfe98` e escopo `read:user` (`packages/backend/src/routing/oauth/copilot/copilot-device-auth.service.ts:4`, `:23-27`); URLs em `packages/backend/src/routing/provider-urls/provider-url-constants.ts:30-34`. O token OAuth do GitHub é a credencial guardada (`packages/backend/src/routing/oauth/copilot/copilot.controller.ts`).
-- Troca: `GET https://api.github.com/copilot_internal/v2/token` com `Authorization: token <oauth>`, cache até 2 min antes de `expires_at`; ignora `refresh_in`, `sku`, `endpoints` (`packages/backend/src/routing/proxy/copilot-token.service.ts:10`, `:37-90`). Usada no proxy (`packages/backend/src/routing/proxy/proxy-fallback.service.ts:1268-1275`).
+- Troca: `GET https://api.github.com/copilot_internal/v2/token` com `Authorization: token <oauth>`, cache até 2 min antes de `expires_at`; ignora `refresh_in`, `sku`, `endpoints` (`packages/backend/src/routing/proxy/copilot-token.service.ts:10`, `:37-90`). Usada no proxy (`packages/backend/src/routing/proxy/proxy-fallback.service.ts`).
 - Identificação: `COPILOT_EDITOR_VERSION = 'vscode/1.144.0'`, `COPILOT_PLUGIN_VERSION = 'copilot-chat/0.72.0'`, `COPILOT_USER_AGENT = 'GitHubCopilotChat/0.72.0'` (`packages/backend/src/common/constants/subscription-clients.ts:107-110`).
 - Endpoint `copilot` (`/chat/completions`): `Authorization`, `Content-Type`, `Editor-Version`, `Editor-Plugin-Version`, `Copilot-Integration-Id: vscode-chat`, `User-Agent`, `OpenAI-Intent: conversation-panel`, `X-GitHub-Api-Version: 2025-05-01` (`packages/backend/src/routing/proxy/provider-endpoints.ts:667-682`). Endpoint `copilot-responses` (`/responses`) envia só `Authorization`, `Content-Type`, `Editor-Version`, `Editor-Plugin-Version`, `Copilot-Integration-Id` (`provider-endpoints.ts:685-697`).
-- Cabeçalhos por pedido nos dois: `Copilot-Vision-Request` com imagem e `X-Initiator` (`packages/backend/src/routing/proxy/provider-client.ts:554-555`, `:1251-1268`).
-- Seleção de endpoint por `supported_endpoints` (`/chat/completions` ou `/responses`, `ws:/responses`); `/v1/messages` não reconhecido (`provider-client.ts:183-184`, `:772-855`).
-- Descoberta: `GET https://api.githubcopilot.com/models` com `Editor-Version`, `Editor-Plugin-Version`, `Copilot-Integration-Id` (sem `User-Agent`) (`packages/backend/src/model-discovery/provider-model-fetcher.service.ts:1695-1705`); `token_prices` em USD por token com crédito = US$ 0,01 (`:104`, `:1003-1040`), camada `long_context`, `supported_endpoints`, modelos `decision`; `capabilityReasoning`/`capabilityCode` fixos em `false` (`:1042-1099`).
-- Custo: preços do `/models` em cache; `usage.cost` descartado (`packages/backend/src/routing/proxy/proxy-message-recorder.ts:416-470`, `:515-544`). `copilot_usage` não é lido (`packages/backend/src/routing/proxy/stream-writer.ts:160`, `:250`).
-- Cota: 402 e 429 tratados pelo cooldown genérico (seção "Cotas, créditos e saldo").
+- Decisões: entrada `copilot` em `DECISION_PROVIDER_ENDPOINTS` manda para `https://api.githubcopilot.com/v1/systemone`, ou `/v1/decisions` com formato `openai_decisions` ou modelo `gpt-6-luna*`; cabeçalhos `Authorization: Bearer`, `Content-Type`, `User-Agent`, `Editor-Version`, `Editor-Plugin-Version`, sem `Copilot-Integration-Id` (`provider-endpoints.ts:1036-1055`, desde #590 de 2026-12-01). A descoberta marca modelo como decisão se `/models` anunciar `capabilities.type` `decision(s)` ou esses caminhos em `supported_endpoints` (`packages/backend/src/model-discovery/provider-model-fetcher.service.ts:1062-1076`). Sem fonte primária (G13).
+- Cabeçalhos por pedido nos dois endpoints de chat: `Copilot-Vision-Request` com imagem e `X-Initiator` (`packages/backend/src/routing/proxy/provider-client.ts`).
+- Seleção de endpoint por `supported_endpoints` (`/chat/completions` ou `/responses`, `ws:/responses`); `/v1/messages` não reconhecido (`provider-client.ts`).
+- Descoberta: `GET https://api.githubcopilot.com/models` com `Editor-Version`, `Editor-Plugin-Version`, `Copilot-Integration-Id` (sem `User-Agent`) (`provider-model-fetcher.service.ts:1695-1705`); `token_prices` em USD por token com crédito = US$ 0,01, camada `long_context`, `supported_endpoints`; `capabilityReasoning`/`capabilityCode` com padrão `false` (`:157-160`).
+- Custo: `copilot_usage.total_nano_aiu` (no topo do chunk ou dentro de `usage`) vira o custo gravado (`/1e9 × US$ 0,01`) (`packages/backend/src/routing/proxy/stream-writer.ts:279-285`, `packages/backend/src/routing/proxy/proxy-message-recorder.ts:44`, `:545`); sem ele, estimativa por `token_prices` do `/models` (`proxy-message-recorder.ts:421-445`).
+- Cooldown: `copilotRule` trata `user_weekly_rate_limited`/`user_global_rate_limited` como janela esgotada da conexão e os códigos de cobrança (`quota_exceeded`, `overage_limit_reached`, `additional_spend_limit_reached`, `billing_not_configured`, `free_quota_exceeded`) como cota esgotada, honrando `Retry-After` sem o teto de 5 min (`packages/backend/src/routing/proxy/quota-reset.ts:346-361`, `:711`).
+- Leitura passiva de cota: `x-quota-snapshot-*` e `x-usage-ratelimit-session`/`-weekly` de toda resposta (`packages/backend/src/quota/quota-header-reader.ts:364`), retrato por conexão no painel **Quota**.
+- Consulta de cota ([ADR 0017](../../adr/0017-consulta-de-cota-no-provedor.md)): `GET https://api.github.com/copilot_internal/user` com `Authorization: token <oauth>`, cabeçalhos de editor e `X-GitHub-Api-Version: 2025-04-01`, intervalo mínimo de 5 min, não autoritativo para soltar cooldown; usa `percent_remaining` (ou `remaining`/`entitlement`), `quota_reset_date_utc`/`quota_reset_date`, `copilot_plan`; ignora janelas ilimitadas (`packages/backend/src/quota/poll/client-adapters.ts:360-420`). `THINKER_QUOTA_POLLING=false` desliga.
 - `knownModels` (fallback sem descoberta): 15 IDs, entre eles `claude-haiku-4.5`, `gemini-4-argon`, `gemini-3.8-flash`, `kimi-k3` (saem em 2026-12-14), `gpt-4.1`, `gpt-4o`, `gpt-4o-mini`, `grok-code-fast-1`, `gpt-5.2-codex` (fora da página de modelos); faltam GPT-6.2, Fable 5.2, Haiku 5.5, Gemini 4 Carbon/Hydrogen/Neon, MAI Code 2 (`packages/shared/src/subscription/configs.ts:348-374`).
 - Outros: `max_completion_tokens` (`packages/backend/src/routing/proxy/provider-client-converters.ts`), raciocínio `reasoning_content`/`reasoning_text` (`packages/backend/src/routing/proxy/reasoning-format.ts`).
 
@@ -239,20 +243,16 @@ Pontos no código:
 
 - `packages/shared/src/subscription/configs.ts`
 - `packages/backend/src/common/constants/subscription-clients.ts`
-- `packages/backend/src/routing/proxy/provider-endpoints.ts`
+- `packages/backend/src/routing/proxy/provider-endpoints.ts` (chat, Responses e `DECISION_PROVIDER_ENDPOINTS`)
 - `packages/backend/src/routing/proxy/provider-client.ts`
 - `packages/backend/src/routing/proxy/copilot-token.service.ts`
-- `packages/backend/src/routing/proxy/proxy-fallback.service.ts` (cooldown de 402/429)
-- `packages/backend/src/routing/proxy/quota-reset.ts`
+- `packages/backend/src/routing/proxy/proxy-fallback.service.ts`, `quota-reset.ts` (cooldown)
 - `packages/backend/src/routing/proxy/proxy-message-recorder.ts`, `stream-writer.ts` (custo)
+- `packages/backend/src/quota/quota-header-reader.ts`, `packages/backend/src/quota/poll/client-adapters.ts` (cota)
 - `packages/backend/src/model-discovery/provider-model-fetcher.service.ts`
 - `packages/backend/src/routing/provider-urls/provider-url-constants.ts`
 - `packages/backend/src/routing/oauth/copilot/`
 - `packages/frontend/src/components/CopilotDeviceLogin.tsx`, `CopilotCliSetup.tsx`
-- Cota e cooldown (2026-12-07, `packages/backend/src/routing/proxy/quota-reset.ts`): 429 `user_weekly_rate_limited`/`user_global_rate_limited` e os 402 de cobrança esfriam a conexão; o `Retry-After` é respeitado sem o teto de 5 min (G8 resolvida).
-- Leitura passiva de cota (2026-12-07, `packages/backend/src/quota/quota-header-reader.ts`): lê `x-quota-snapshot-*` e `x-usage-ratelimit-session`/`-weekly` de toda resposta. O custo exato `copilot_usage.total_nano_aiu` (ao lado de `usage` ou dentro dele) vira o custo gravado da requisição (`/1e9 × US$ 0,01`), no lugar da estimativa por tokens (`stream-writer.ts`, `proxy-message-recorder.ts`). O retrato fica por conexão (`provider_quota_snapshots`, gravação a cada 30 s no máximo) e aparece no painel **Quota** do detalhe da conexão. Nenhuma chamada extra ao provedor.
-- Consulta de cota (2026-12-07, `packages/backend/src/quota/poll/client-adapters.ts`, [ADR 0017](../../adr/0017-consulta-de-cota-no-provedor.md)): `GET https://api.github.com/copilot_internal/user` com o token OAuth do GitHub (`Authorization: token`), identidade do editor e `X-GitHub-Api-Version: 2025-04-01`; `quota_snapshots` viram janelas com os ids de `x-quota-snapshot-*`. Não solta cooldown (os limites de sessão/semana só vêm em cabeçalho). Com URL de inferência sobrescrita não consulta. Rota não documentada, lida do cliente oficial: parser tolerante, formato de resposta ainda não capturado ao vivo. Sob demanda, periódica para conexões em uso e após erro de cota; `THINKER_QUOTA_POLLING=false` desliga. Nunca usa sonda de inferência.
-
 
 ## Lacunas
 
@@ -263,16 +263,18 @@ Pontos no código:
 | G3 | degradação | Faltavam `Copilot-Vision-Request`, `X-Initiator`, `OpenAI-Intent`, `X-GitHub-Api-Version`. | providers | [#334](https://github.com/patrickbrandao/thinker/issues/334) | resolvida (cabeçalhos enviados) |
 | G4 | oportunidade | O token traz `endpoints.api` (host por SKU) e `refresh_in`; o Thinker usa host fixo e só `expires_at`. Arquivos: `copilot-token.service.ts`, `provider-endpoints.ts:667-697`. | backend-dev | — | aberta |
 | G5 | oportunidade | `/v1/messages` em `supported_endpoints` permitiria raciocínio e cache nativos dos Claude; o resolvedor só reconhece Chat e Responses (`provider-client.ts:183-184`, `:772-855`). | providers | — | aberta |
-| G6 | oportunidade | Cota restante via `GET https://api.github.com/copilot_internal/user` (`quota_snapshots`, `percent_remaining`, `quota_reset_date`, `copilot_plan`) com o token OAuth já guardado; nenhum medidor para Copilot. Mudança: serviço de polling (5-15 min) e medidor no painel da conexão, como o do OpenCode Go. | backend-dev, frontend-dev | — | aberta |
+| G6 | oportunidade | Cota restante via `GET https://api.github.com/copilot_internal/user` (`quota_snapshots`, `percent_remaining`, `quota_reset_date`, `copilot_plan`) com o token OAuth já guardado; nenhum medidor para Copilot. Mudança: serviço de polling (5-15 min) e medidor no painel da conexão, como o do OpenCode Go. | backend-dev, frontend-dev | — | resolvida em #670/#671 (`quota/poll/client-adapters.ts`) |
 | G7 | oportunidade | `/models` entrega `capabilities` (visão, tools, `reasoning_effort`, limites), `billing.promo` e `auto_discount`; o parser fixa raciocínio e código como `false` (`provider-model-fetcher.service.ts:1093-1094`). | providers | — | aberta |
-| G8 | degradação | 429 com `user_weekly_rate_limited` ou `user_global_rate_limited` (limite semanal/sessão) e `Retry-After` de horas ou dias é tratado como rate limit comum, com cooldown de no máximo 5 min; a rota volta a falhar a cada 5 min. Mudança: reconhecer esses códigos (prefixo antes de `:`, em `error.code` ou `code`) em `quota-reset.ts` como janela esgotada, honrando `Retry-After` até o teto de cota; incluir também `quota_exceeded`, `overage_limit_reached`, `additional_spend_limit_reached`, `billing_not_configured`, `free_quota_exceeded` para o caso de virem fora de 402. Arquivos: `quota-reset.ts:22-23`, `:117-134`; `proxy-fallback.service.ts:1062-1100`. | backend-dev | [#663](https://github.com/patrickbrandao/thinker/issues/663) | aberta |
+| G8 | degradação | 429 com `user_weekly_rate_limited` ou `user_global_rate_limited` (limite semanal/sessão) e `Retry-After` de horas ou dias é tratado como rate limit comum, com cooldown de no máximo 5 min; a rota volta a falhar a cada 5 min. Mudança: reconhecer esses códigos (prefixo antes de `:`, em `error.code` ou `code`) em `quota-reset.ts` como janela esgotada, honrando `Retry-After` até o teto de cota; incluir também `quota_exceeded`, `overage_limit_reached`, `additional_spend_limit_reached`, `billing_not_configured`, `free_quota_exceeded` para o caso de virem fora de 402. Arquivos: `quota-reset.ts:22-23`, `:117-134`; `proxy-fallback.service.ts:1062-1100`. | backend-dev | [#663](https://github.com/patrickbrandao/thinker/issues/663) | resolvida em #668 (`quota-reset.ts` `copilotRule`) |
 | G9 | degradação | `knownModels` tem `claude-haiku-4.5`, `gemini-4-argon`, `gemini-3.8-flash`, `kimi-k3` (aposentam em 2026-12-14) e `gpt-4.1`, `gpt-4o`, `gpt-4o-mini`, `grok-code-fast-1`, `gpt-5.2-codex` (ausentes da página de modelos); faltam `gpt-6.2-sol`, `claude-fable-5.2`, `claude-haiku-5.5`, Gemini 4 Carbon/Hydrogen e MAI Code 2. Só afeta o fallback sem descoberta. Arquivo: `packages/shared/src/subscription/configs.ts:352-368`. | providers | [#664](https://github.com/patrickbrandao/thinker/issues/664) | aberta |
-| G10 | oportunidade | Cada resposta traz o custo exato em `copilot_usage.total_nano_aiu` (créditos = /1e9; US$ = créditos × 0,01); o Thinker estima por `token_prices` e não lê o campo. Arquivos: `stream-writer.ts:160`, `:250`; `proxy-message-recorder.ts:515-544`. | backend-dev | — | aberta |
-| G11 | oportunidade | Leitura passiva de `x-quota-snapshot-premium_models`/`-premium_interactions`/`-chat` e `x-usage-ratelimit-session`/`-weekly` (query-string `ent`, `ov`, `ovPerm`, `rem`, `rst`) em toda resposta; daria % restante e reset sem chamada extra. | backend-dev | — | aberta |
-| G12 | oportunidade | Identificação de novo defasada: oficial `vscode/1.149.0`, `copilot-chat/0.77.0`, `X-GitHub-Api-Version: 2026-01-09` (HTTP); o Thinker envia 1.144.0/0.72.0 e `2025-05-01`. `copilot-responses` e a descoberta de `/models` não enviam `User-Agent`, `OpenAI-Intent` nem `X-GitHub-Api-Version`. Rejeição de pares antigos não confirmada. Arquivos: `subscription-clients.ts:107-110`, `provider-endpoints.ts:685-697`, `provider-model-fetcher.service.ts:1695-1705`. | providers | — | aberta |
+| G10 | oportunidade | Cada resposta traz o custo exato em `copilot_usage.total_nano_aiu` (créditos = /1e9; US$ = créditos × 0,01); o Thinker estima por `token_prices` e não lê o campo. Arquivos: `stream-writer.ts:160`, `:250`; `proxy-message-recorder.ts:515-544`. | backend-dev | — | resolvida em #669 |
+| G11 | oportunidade | Leitura passiva de `x-quota-snapshot-premium_models`/`-premium_interactions`/`-chat` e `x-usage-ratelimit-session`/`-weekly` (query-string `ent`, `ov`, `ovPerm`, `rem`, `rst`) em toda resposta; daria % restante e reset sem chamada extra. | backend-dev | — | resolvida em #669 (`quota/quota-header-reader.ts`) |
+| G12 | oportunidade | Identificação de novo defasada: oficial `vscode/1.150.0`, `copilot-chat/0.78.0` (2026-12-09), `X-GitHub-Api-Version: 2026-01-09` (HTTP); o Thinker envia 1.144.0/0.72.0 e `2025-05-01`. `copilot-responses` e a descoberta de `/models` não enviam `User-Agent`, `OpenAI-Intent` nem `X-GitHub-Api-Version`. Rejeição de pares antigos não confirmada. Arquivos: `subscription-clients.ts:107-110`, `provider-endpoints.ts:685-697`, `provider-model-fetcher.service.ts:1695-1705`. | providers | [#725](https://github.com/patrickbrandao/thinker/issues/725) | aberta |
+| G13 | degradação | Rotas de decisões `/v1/systemone` e `/v1/decisions` em `api.githubcopilot.com` e a regra fixa `gpt-6-luna` → `/v1/decisions` não têm fonte primária (cliente oficial 0.78.0 e docs não as citam; GPT-6 Luna é modelo de chat). Cabeçalhos dessa entrada sem `Copilot-Integration-Id`. Mudança: usar só o que `/models` anunciar, tirar a regra por nome e alinhar cabeçalhos ao chat; confirmar com captura de `/models`. Arquivos: `provider-endpoints.ts:1036-1055`, `provider-model-fetcher.service.ts:1062-1076`. | providers | [#726](https://github.com/patrickbrandao/thinker/issues/726) | aberta |
 
 ## Histórico
 
 - 2026-11-03: esqueleto criado, sem pesquisa.
 - 2026-11-03: primeira revisão completa (Copilot Chat 0.72.0 em VS Code 1.144.0, CLI v1.0.105). Lacunas G1 a G7.
 - 2026-12-07: revisão completa e rodada de cotas. Fontes: `microsoft/vscode` 1.149.0 (`extensions/copilot` 0.77.0, commit `fd90a6d`), bundle e runtime nativo do `@github/copilot` 1.0.122 extraídos do pacote `@github/copilot-linux-x64`, docs de planos, modelos, tarifas, multiplicadores legados e SDK, changelogs até 2026-12-04. Sondas sem credencial em `api.github.com/copilot_internal/user` e `api.githubcopilot.com/chat/completions`. Novos: seção "Cotas, créditos e saldo", `### Formato na rede` (doc+sonda), mapa de fontes `copilot`, modelos aposentados em novembro e dezembro, tabela de multiplicadores legados. G1 a G3 confirmadas resolvidas; novas G8 a G12.
+- 2026-12-09: revisão de rotina. VS Code 1.150.0 (`extensions/copilot` 0.78.0, commit `c1c08d4`): rede, erros, cota e stream idênticos a 0.77.0; `copilot_internal/user` ganhou `restricted_telemetry` e falha tolerada. CLI 1.0.123 sem mudança de backend. Planos, modelos e multiplicadores sem mudança. Changelog: tokens expiráveis para novos apps a partir de 2027-01-05 (não afeta o Thinker). G6, G8, G10, G11 resolvidas (#668-#671); G12 com issue #725; nova G13 (#726).

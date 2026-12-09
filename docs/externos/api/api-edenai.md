@@ -4,8 +4,8 @@ categoria: api
 entidade: Eden AI
 agente: api-edenai
 thinker_ids: [edenai]
-revisado_em: 2026-12-07
-versao_observada: docs edenai.co/docs (v3) 2026-12-07 + OpenAPI v3 3.0.0 + catálogo ao vivo api.edenai.run/v3/models 2026-12-07
+revisado_em: 2026-12-09
+versao_observada: docs edenai.co/docs (v3) 2026-12-09 + OpenAPI v3 3.0.0 + catálogo ao vivo api.edenai.run/v3/models 2026-12-09
 ---
 
 # Eden AI (acesso por API)
@@ -14,26 +14,28 @@ Especificação mantida pelo agente `api-edenai` conforme [`.claude/external-res
 
 ## Resumo
 
-Gateway francês (UE) que revende mais de mil modelos de vários fornecedores com uma chave só. A API v3 é compatível com OpenAI em `https://api.edenai.run/v3` (Chat Completions e Responses) e aceita Anthropic Messages em `/v3/v1/messages`. Há um host UE (`https://api.eu.edenai.run`). O catálogo `GET /v3/models` é público e, **desde a revisão de 2026-12-07, devolve por padrão a visão agrupada** (um nome roteável sem fornecedor por modelo, 556 entradas); a lista plana `fornecedor/modelo` (1.328) exige `?view=endpoints` ou o cabeçalho `x-edenai-view: endpoints`. Cobrança pré-paga em créditos USD; cada resposta traz `cost` em USD no nível superior. Saldo só é legível com uma **chave de gestão** (`mgmt-eden-…`), não com a chave de inferência.
+Gateway francês (UE) que revende mais de mil modelos de vários fornecedores com uma chave só. A API v3 é compatível com OpenAI em `https://api.edenai.run/v3` (Chat Completions e Responses) e aceita Anthropic Messages em `/v3/v1/messages`. Há um host UE (`https://api.eu.edenai.run`). O catálogo `GET /v3/models` é público e, **desde a revisão de 2026-12-07, devolve por padrão a visão agrupada** (um nome roteável sem fornecedor por modelo, 554 entradas em 2026-12-09); a lista plana `fornecedor/modelo` (1.331) exige `?view=endpoints` ou o cabeçalho `x-edenai-view: endpoints`. Cobrança pré-paga em créditos USD; cada resposta traz `cost` em USD no nível superior. Saldo só é legível com uma **chave de gestão** (`mgmt-eden-…`), não com a chave de inferência.
 
 ## Fontes da verdade
 
 | Fonte | Link | Última versão vista |
 |---|---|---|
-| Docs v3 (Mintlify) | <https://www.edenai.co/docs> (`/docs/llms.txt`, `/docs/llms-full.txt`) | 2026-12-07 |
-| Chat Completions | <https://www.edenai.co/docs/v3/llms/chat-completions.md> | 2026-12-07 |
-| Listagem de modelos | <https://www.edenai.co/docs/v3/llms/listing-models.md> | 2026-12-07 (visão agrupada por padrão) |
-| Prompt caching | <https://www.edenai.co/docs/v3/llms/prompt-caching.md> | 2026-12-07 |
+| Docs v3 (Mintlify) | <https://www.edenai.co/docs> (`/docs/llms.txt`, `/docs/llms-full.txt`) | 2026-12-09 |
+| Chat Completions | <https://www.edenai.co/docs/v3/llms/chat-completions.md> | 2026-12-09 |
+| Listagem de modelos | <https://www.edenai.co/docs/v3/llms/listing-models.md> | 2026-12-09 (visão agrupada por padrão; objeto `reasoning` por modelo) |
+| Prompt caching | <https://www.edenai.co/docs/v3/llms/prompt-caching.md> | 2026-12-09 |
 | Créditos e auto-refill | <https://www.edenai.co/docs/v3/general/buying-credits.md> | 2026-12-07 |
-| Saldo via API | <https://www.edenai.co/docs/v3/general/credit-balance.md> | 2026-12-07 |
+| Saldo via API | <https://www.edenai.co/docs/v3/general/credit-balance.md> | 2026-12-09 |
 | Monitoramento de uso | <https://www.edenai.co/docs/v3/general/monitoring.md> | 2026-12-07 |
 | Chaves com orçamento | <https://www.edenai.co/docs/v3/general/custom-api-keys.md> | 2026-12-07 |
 | Guardrails (orçamento e limite por membro) | <https://www.edenai.co/docs/v3/organization/guardrails.md> | 2026-12-07 |
-| Rate limits | <https://www.edenai.co/docs/v3/overview/rate-limits.md> | 2026-12-07 |
-| Planos | <https://www.edenai.co/docs/v3/overview/plans-prices.md> | 2026-12-07 |
-| OpenAPI inferência | <https://api.edenai.run/v3/docs/openapi.json> | 2026-12-07 (`info.version` 3.0.0) |
+| Rate limits | <https://www.edenai.co/docs/v3/overview/rate-limits.md> | 2026-12-09 |
+| Planos | <https://www.edenai.co/docs/v3/overview/plans-prices.md> | 2026-12-09 |
+| OpenAPI inferência | <https://api.edenai.run/v3/docs/openapi.json> | 2026-12-09 (`info.version` 3.0.0, 48 rotas) |
+| Server tools e web search | <https://www.edenai.co/docs/v3/llms/server-tools.md>, <https://www.edenai.co/docs/v3/llms/web-search.md> | 2026-12-09 (nova fonte) |
+| Streaming | <https://www.edenai.co/docs/v3/llms/streaming.md> | 2026-12-09 |
 | OpenAPI gestão | <https://api.edenai.run/v2/info/splitted-schema/management_api/openapi.json> | 2026-12-07 |
-| Catálogo público | <https://api.edenai.run/v3/models> | 2026-12-07 (556 agrupados; 1.328 com `view=endpoints`) |
+| Catálogo público | <https://api.edenai.run/v3/models> | 2026-12-09 (554 agrupados; 1.331 com `view=endpoints`) |
 | ~~`/docs/api-reference/cost-monitoring/my-credits`~~ | página v2 esvaziada; hoje só remete a `/v3/manage/billing/` | removida 2026-12-07 |
 
 Agente próprio: nenhum (sem CLI ou extensão oficial com fonte pública; o Eden documenta apenas integrações com clientes de terceiros).
@@ -50,18 +52,21 @@ Agente próprio: nenhum (sem CLI ou extensão oficial com fonte pública; o Eden
 - `model` aceita: nome agrupado (`gpt-5.6-sol`, Eden escolhe o fornecedor), alias `~nome` (`~claude-sonnet-latest`), `fornecedor/modelo` (fixa o fornecedor), sufixo de região `@eu`/`@us`, e `policy/{nome}` (política de roteamento da conta). Fonte: `chat-completions.md`, `listing-models.md`, `routing-policies.md`.
 - Cabeçalhos opcionais: `x-edenai-metadata: enabled` (bloco `edenai_metadata` com fornecedor, tentativas e status, região, `is_byok`, tags; também em stream); `X-EdenAI-Tags: k=v,...` (tags de uso).
 - Fallback no corpo: `fallbacks: [...]`.
+- Métricas públicas anônimas de latência e uptime em `/v3/observatory/models` (`model-leaderboard.md`); não utilizáveis pelo Thinker em tempo de execução (fora da exceção da ADR 0003).
 
 ### Modelos
 
 - `GET /v3/models` é público ("the key is optional"); com chave, a visão agrupada acrescenta as `policy/*` da conta e modelos de implantações privadas.
-- **Visão agrupada (padrão)**: entrada por nome roteável, com `id`, `owned_by` (laboratório autor), `mode`, `endpoint_count`, `endpoints[]`, `context_length` (maior entre endpoints), `max_input_tokens`, `max_output_tokens` (menor), `capabilities` (união), `pricing` (tabela do endpoint mais barato, nomeado em `pricing_endpoint`), `regions`, `alias_of`. Sem `list_pricing`/`discount` no nível superior. A chamada é cobrada pelo fornecedor que atendeu. Sonda 2026-12-07: 556 entradas, nenhuma com `/`, 18 com `~`.
-- **Visão por endpoint** (`?view=endpoints` ou `x-edenai-view: endpoints`; `view` vence; valor desconhecido → 422): entrada por `fornecedor/modelo` com `model_name`, `owned_by` (vendedor), `capabilities`, `pricing`, `list_pricing`, `discount`, `discount_ends_at`, `regions`, `zero_data_retention`, `quantization`, `retirement_date`, `supported_parameters`, `alias_of`, `source`. Sonda 2026-12-07: 1.328 entradas.
+- **Visão agrupada (padrão)**: entrada por nome roteável, com `id`, `owned_by` (laboratório autor), `mode`, `endpoint_count`, `endpoints[]`, `context_length` (maior entre endpoints), `max_input_tokens`, `max_output_tokens` (menor), `capabilities` (união), `pricing` (tabela do endpoint mais barato, nomeado em `pricing_endpoint`), `regions`, `alias_of`, e campos do modelo em si: `description`, `created`, `hugging_face_id`, `open_weights`, `knowledge_cutoff`, `reasoning` (`null` quando os endpoints divergem). Sem `list_pricing`/`discount` no nível superior. A chamada é cobrada pelo fornecedor que atendeu. Sonda 2026-12-09: 554 entradas, nenhuma com `/`, 18 com `~`.
+- **Visão por endpoint** (`?view=endpoints` ou `x-edenai-view: endpoints`; `view` vence; valor desconhecido → 422): entrada por `fornecedor/modelo` com `model_name`, `owned_by` (vendedor), `capabilities`, `pricing`, `list_pricing`, `discount`, `discount_ends_at`, `regions`, `zero_data_retention`, `quantization`, `retirement_date`, `supported_parameters`, `alias_of`, `source`, `reasoning`. Sonda 2026-12-09: 1.331 entradas; 92 com `retirement_date`, 58 delas já vencidas e ainda listadas (ex.: modelos `mistral/*-latest` com data 2026-07-31); 810 com `supported_parameters` (ex.: `["temperature","top_p","max_tokens","stop","response_format"]`).
+- `reasoning` por modelo/endpoint: `{mandatory, supported_efforts[], default_effort, supports_max_tokens}` (sonda 2026-12-09: 743 endpoints preenchidos; ex.: `glm-5.4` com `["low","high","max"]`, padrão `max`, obrigatório). Fonte: `listing-models.md` (2026-12-09).
 - Filtros: `owned_by`, `capabilities`, `context`, `region`, `zero_data_retention`, `sort=price`, `q`.
 - `capabilities`: `input_modalities`, `output_modalities`, `supports_reasoning`, `supports_function_calling`, `supports_tool_choice`, `supports_prompt_caching`, `supports_response_schema`, `supports_parallel_function_calling`, `supports_native_streaming` etc.; pode ser `null`.
 
 ### Capacidades
 
 - Ferramentas: `tools`, `tool_choice` (`auto`, `required`, `none` ou nomeada).
+- Server tools: `{"type":"edenai:web_search", "parameters":{...}}` em `tools` funciona em Chat, Responses e Messages, com qualquer modelo; o Eden executa a busca (ou usa a do fornecedor) e devolve só a resposta final, sem laço de ferramenta no cliente. Busca também por `web_search_options` (Chat), `web_search` tool (Responses) ou `web_search_20250305` (Messages). Quando o Eden executa, o stream só começa com a resposta inteira pronta. Cobrança por busca (`search_context_cost_per_query`/`web_search_cost_per_call`). Fonte: `server-tools.md`, `web-search.md` (2026-12-09).
 - Raciocínio: `reasoning_effort`; `thinking: {type, budget_tokens}` só Claude (ignora `top_p`). Texto de raciocínio sai em `choices[].message.reasoning_content` (OpenAPI `ChatCompletionMessage`).
 - Cache de prompt: automático em OpenAI/DeepSeek; em Claude via Chat o Eden insere `cache_control` efêmero de 5 min se o cliente não mandar; repassa `prompt_cache_key`/`prompt_cache_retention`; roteamento preso ao fornecedor do cache por 10 min (`routing.sticky: false` desliga).
 - Cache de **resposta** (pedido idêntico devolve resultado anterior grátis) é ligado por padrão por projeto, mas a doc diz que é pouco útil para chat; o bloco `edenai_metadata` some quando a resposta vem desse cache. Fonte: `general/caching.md`.
@@ -76,6 +81,7 @@ Agente próprio: nenhum (sem CLI ou extensão oficial com fonte pública; o Eden
 ### Preços
 
 - USD por token com chaves do LiteLLM: `input_cost_per_token`, `output_cost_per_token`, `cache_read_input_token_cost`, `cache_creation_input_token_cost`, faixas `_above_200k_tokens`/`_above_272k_tokens`, variantes `_priority`, `_flex`, `_batches` (OpenAI, Anthropic, Mistral), `output_cost_per_reasoning_token`, `search_context_cost_per_query`.
+- Faixas de contexto longo vistas no catálogo (sonda 2026-12-09, visão por endpoint): `_above_100k_tokens` (Claude Haiku 5.5 em Anthropic/Vertex/Bedrock/Databricks), `_above_128k_tokens` (Grok 4.x, Seed 2.0), `_above_200k_tokens` (22), `_above_272k_tokens` (101); 22 entradas com `tiered_pricing: [{range:[ini,fim], input_cost_per_token, output_cost_per_token}]` (Qwen). Escrita de cache longa: `cache_creation_input_token_cost_above_1hr`, `_above_12hr`. Também `input_dbu_cost_per_token` (Databricks), custos por token de áudio e imagem.
 - Sem margem sobre o fornecedor; taxa de plataforma de 5,5% na compra de créditos (plano Self-serve). BYOK: tráfego precificado mas nunca cobrado pelo Eden.
 
 ### Limites e erros
@@ -127,11 +133,11 @@ Fontes: `credit-balance.md`, OpenAPI de gestão (`ManageBilling`, `ManageAutoRef
 **Terceiros.** Nenhuma ferramenta pública conhecida lê o saldo do Eden (busca 2026-12-07). LiteLLM/OmniRoute não têm leitor de saldo do Eden (não confirmado).
 
 **Recomendação para o Thinker.**
-- Sem credencial extra: (a) contagem local somando o `cost` de nível superior de cada resposta (exige G1), que é o valor exato debitado; (b) tratar 402 como saldo/orçamento esgotado (já faz) e 429 pelo `Retry-After` (já faz).
+- Sem credencial extra: (a) contagem local somando o `cost` de nível superior de cada resposta (já lido desde v0.49.0), que é o valor exato debitado; (b) tratar 402 como saldo/orçamento esgotado (já faz) e 429 pelo `Retry-After` (já faz).
 - Com credencial extra opcional: campo "chave de gestão (`mgmt-eden-…`, só `manage:read`)" na conexão e polling de `GET /v3/manage/billing/` a cada 5 a 15 min para exibir saldo disponível = `balance + credit_overdraft_limit` e alertar falha de auto-refill; `GET /v3/manage/keys/` para o orçamento restante da chave de inferência (casar pelo sufixo de `masked`) e o próximo reset (meia-noite Europe/Paris do período). Endpoint documentado, grátis, não conta como uso.
 - Riscos: guardar uma segunda credencial; uma chave `manage:read` lê dados da organização inteira (membros, chaves, faturas), mais poder que o necessário; 60 req/min compartilhados com outras automações da organização. O endpoint v2 legado não deve ser usado.
 
-**O que o Thinker já faz.** Qualquer 402 vira cooldown de cota (padrão 1 h, máximo 24 h, ou o `Retry-After`) em `packages/backend/src/routing/proxy/proxy-fallback.service.ts:1069-1077` e `:1095-1100` (constantes em `:206`, `:212`, `:213`); o corpo `Insufficient credits` não casa com `QUOTA_EXHAUSTED_RE` (`packages/backend/src/routing/proxy/quota-reset.ts:22-23`), mas o status 402 basta. 429 entra no cooldown curto pelo `retry-after` (máx. 5 min). Não há leitura de saldo, painel de saldo do provedor nem leitura do `cost` de nível superior (`stream-writer.ts:249`).
+**O que o Thinker já faz.** Qualquer 402 vira cooldown de cota (padrão 1 h, máximo 24 h, ou o `Retry-After`) em `packages/backend/src/routing/proxy/proxy-fallback.service.ts:1069-1077` e `:1095-1100` (constantes em `:206`, `:212`, `:213`); o corpo `Insufficient credits` não casa com `QUOTA_EXHAUSTED_RE` (`packages/backend/src/routing/proxy/quota-reset.ts:22-23`), mas o status 402 basta. 429 entra no cooldown curto pelo `retry-after` (máx. 5 min). O `cost` de nível superior já é lido como custo exato (v0.49.0); não há leitura de saldo nem adaptador do Eden no consultor de cota.
 
 ### Formato na rede
 
@@ -143,7 +149,7 @@ Fontes: `credit-balance.md`, OpenAPI de gestão (`ManageBilling`, `ManageAutoRef
 | Resposta | Extras no nível superior: `cost` (número USD), `provider` (string); `edenai_metadata` com o cabeçalho opt-in. Raciocínio em `message.reasoning_content`. `finish_reason` inclui `function_call`. | doc prompt-caching.md (2026-12-07); openapi api.edenai.run/v3 3.0.0 `ChatCompletionMessage` | não verificado em produção |
 | Uso | `prompt_tokens_details.cache_write_tokens` além de `cached_tokens`; `completion_tokens_details.reasoning_tokens`. | doc prompt-caching.md (2026-12-07) | não verificado em produção |
 | Stream | Igual ao base (`data:` + `[DONE]`); com `include_usage`, último chunk de usage traz cache e `cost` (posição exata no chunk não documentada). `edenai_metadata` também em stream. | doc streaming.md, prompt-caching.md, request-metadata.md (2026-12-07) | não verificado em produção |
-| Ferramentas | Sem diferenças conhecidas (`tool_calls` repassados do fornecedor; formato do id depende do fornecedor que atendeu). | openapi 3.0.0 `ChatCompletionMessage.tool_calls` | não verificado em produção |
+| Ferramentas | `tool_calls` repassados do fornecedor (formato do id depende de quem atendeu). Extra: tipo de ferramenta `edenai:web_search` (com `parameters`) e `web_search_options`, executados no servidor; a resposta traz só a resposta final, fontes em `message.annotations[]` `url_citation`, e `usage.server_tool_use.web_search_requests`. Ferramentas próprias e server tools convivem no mesmo pedido. | openapi 3.0.0 `ChatCompletionMessage.tool_calls`; doc server-tools.md, web-search.md (2026-12-09) | não verificado em produção |
 | Raciocínio | `reasoning_content` (string) na mensagem; deltas de raciocínio no stream (não confirmado); assinaturas Claude não documentadas. | openapi 3.0.0 | não verificado em produção |
 | Erro | Auth ausente/inválida e 429 usam `{"detail": ...}` (não o envelope OpenAI); 402 `{"error":"Insufficient credits"}`; demais `{"error":{message,type,param,code}}`. 429 com `Retry-After`. Sem `x-ratelimit-*`. Erro após 200 no stream: não documentado. | doc search.md/openai-sdk-python.md/buying-credits.md (2026-12-07) | sonda 2026-12-07: `POST /v3/chat/completions` sem auth, corpo trivial → 403 `{"detail":"Not authenticated"}`, `server: uvicorn`, sem cabeçalhos de rate limit |
 
@@ -151,7 +157,7 @@ Fontes: `credit-balance.md`, OpenAPI de gestão (`ManageBilling`, `ManageAutoRef
 
 | Item | Formato | Fonte | Ao vivo |
 |---|---|---|---|
-| Pedido/Resposta/Stream | Repasse nativo; `model` no formato Eden; `cost`/`provider` extras (não confirmado nesta superfície). | doc anthropic-messages (2026-11-12); openapi 3.0.0 `AnthropicUsage` | não verificado em produção |
+| Pedido/Resposta/Stream | Repasse nativo; `model` no formato Eden; `cost`/`provider` extras (não confirmado nesta superfície). Server tool `edenai:web_search` aparece como bloco `server_tool_use` + `web_search_tool_result`. | doc anthropic-messages (2026-11-12), server-tools.md (2026-12-09); openapi 3.0.0 `AnthropicUsage` | não verificado em produção |
 | Erro | Auth e 429 em `{"detail": ...}`; 402 saldo. | doc (2026-12-07) | não verificado em produção |
 
 O Thinker usa só `/v3/chat/completions`; Responses não pesquisado em detalhe.
@@ -162,9 +168,9 @@ O Thinker usa só `/v3/chat/completions`; Responses não pesquisado em detalhe.
 - Proxy: `EDEN_AI_BASE = https://api.edenai.run/v3` em `packages/backend/src/routing/proxy/provider-endpoints.ts:244`; endpoint em `:468` (formato `openai`, `/chat/completions`, Bearer, `stream_options.include_usage`). Host UE pela URL base editável.
 - Decisions (System One): `provider-endpoints.ts:1015` (`https://api.edenai.run` + `/v3/alpha/decisions`, `typesafe_systemone`, timeout 5 s); `packages/backend/src/routing/decisions/local-decision-profiles.ts:283`; `packages/shared/src/decision-capabilities.ts:267`.
 - Id com barra preservado (`packages/backend/src/routing/proxy/model-prefix.ts:37`); `reasoning_effort` repassado (`provider-client-converters.ts:144`); capacidade `stream` (`packages/backend/src/model-discovery/model-capabilities.ts:20`).
-- Custo: `readReportedCostUsd` em `packages/backend/src/routing/proxy/stream-writer.ts:249` só lê `usage.cost`/`usage.cost_details.upstream_inference_cost`; o `cost` de nível superior do Eden é ignorado (G1).
-- Cota: 402 → cooldown de cota 1 h; 429 → cooldown pelo `retry-after` (`proxy-fallback.service.ts:1062-1101`).
-- Descoberta: `GET ${EDEN_AI_BASE}/models` com Bearer, **sem `view`** (`packages/backend/src/model-discovery/provider-model-fetcher.service.ts:1533`); `parseEdenAi` em `:1248` assume a entrada plana: descarta saída não textual, lê `context_length`, preços base, cache, primeira faixa longa, `supports_function_calling`, `supports_reasoning`, `input_modalities`. Hoje recebe a visão agrupada (G5).
+- Custo: `parseUsageWithEnvelope` (`packages/backend/src/routing/proxy/stream-writer.ts:287`) lê o `cost` de nível superior como `reported_cost_usd`, em resposta única e no chunk final do stream (G1 resolvida em v0.49.0).
+- Cota: 402 → cooldown de cota 1 h no escopo da conexão inteira (`edenai` em `BALANCE_ACCOUNT_SCOPE`, `packages/backend/src/routing/proxy/quota-reset.ts:744`); 429 → cooldown pelo `retry-after` (`proxy-fallback.service.ts`). O consultor periódico de cota (`packages/backend/src/quota/poll/documented-adapters.ts`, v0.50.x) não tem adaptador do Eden, porque a chave de inferência não lê saldo (G6).
+- Descoberta: `GET ${EDEN_AI_BASE}/models` com Bearer, **sem `view`** (`packages/backend/src/model-discovery/provider-model-fetcher.service.ts:1533`); `parseEdenAi` em `:1249` assume a entrada plana: descarta saída não textual, lê `context_length`, preços base, cache, primeira faixa longa entre 200k e 272k (`EDEN_AI_LONG_CONTEXT_TIERS`, `:1238`), `supports_function_calling`, `supports_reasoning`, `input_modalities`. Ignora `reasoning`, `supported_parameters`, `retirement_date`, `tiered_pricing` e as faixas 100k/128k. Hoje recebe a visão agrupada (G5).
 - Dashboard: tile em `packages/frontend/src/services/providers.ts:301`, link da chave em `packages/frontend/src/services/provider-api-key-urls.ts:9`, subtítulos i18n em `packages/frontend/src/i18n/locales/*/providerSetup.ts`.
 - Testes: `packages/backend/src/model-discovery/provider-model-fetcher.aggregators.spec.ts`, `packages/backend/src/routing/proxy/__tests__/aggregator-endpoints.spec.ts`.
 
@@ -179,6 +185,8 @@ Pontos no código:
 - `packages/backend/src/routing/proxy/stream-writer.ts`
 - `packages/backend/src/routing/proxy/proxy-fallback.service.ts`
 - `packages/backend/src/routing/proxy/quota-reset.ts`
+- `packages/backend/src/quota/poll/documented-adapters.ts` (sem adaptador Eden)
+- `packages/backend/src/routing/proxy/model-list-facts.ts` (níveis de esforço expostos aos harnesses)
 - `packages/backend/src/routing/decisions/local-decision-profiles.ts`
 - `packages/backend/src/model-discovery/provider-model-fetcher.service.ts`
 - `packages/frontend/src/services/providers.ts`
@@ -188,14 +196,18 @@ Pontos no código:
 
 | ID | Severidade | Lacuna | Dono | Issue | Status |
 |---|---|---|---|---|---|
-| G1 | degradação | A doc confirma `cost` (USD debitado) no nível superior da resposta de chat e no chunk final de usage do stream; o Thinker só lê `usage.cost` (`stream-writer.ts:249`) e cai no preço do catálogo, errando com desconto, BYOK, cache de resposta e fornecedor real. Ler `cost` de nível superior para `edenai`. | `providers` | [#620](https://github.com/patrickbrandao/thinker/issues/620) | aberta |
+| G1 | degradação | A doc confirma `cost` (USD debitado) no nível superior da resposta de chat e no chunk final de usage do stream; o Thinker só lê `usage.cost` (`stream-writer.ts:249`) e cai no preço do catálogo, errando com desconto, BYOK, cache de resposta e fornecedor real. Ler `cost` de nível superior para `edenai`. | `providers` | [#620](https://github.com/patrickbrandao/thinker/issues/620) | resolvida em v0.49.0 (`536d6ffa`, `parseUsageWithEnvelope`) |
 | G2 | oportunidade | Host UE `https://api.eu.edenai.run` só pela URL base editável; não há seletor de região. | `frontend-dev` | sem issue | aberta |
-| G3 | oportunidade | Faixas `_priority`, `_flex`, `_batches` e `output_cost_per_reasoning_token` não são modeladas. | `providers` | sem issue | aberta |
+| G3 | oportunidade | Faixas `_priority`, `_flex`, `_batches`, `output_cost_per_reasoning_token` e escrita de cache `_above_1hr`/`_above_12hr` não são modeladas. | `providers` | sem issue | aberta |
 | G4 | oportunidade | A doc agora fixa o prefixo `sk-eden-` para inferência e `mgmt-eden-` para gestão; o cadastro poderia exigir `sk-eden-` (e recusar `mgmt-eden-` colada por engano). | `providers` | sem issue | aberta |
-| G5 | degradação | `GET /v3/models` passou a devolver a visão agrupada por padrão (nomes sem fornecedor, `pricing` do endpoint mais barato, `policy/*` sem preço); a descoberta (`provider-model-fetcher.service.ts:1533`) não pede `view=endpoints`, perde os ids `fornecedor/modelo` e subestima custo. Pedir `?view=endpoints` ou `x-edenai-view: endpoints`. | `providers` | [#618](https://github.com/patrickbrandao/thinker/issues/618) | aberta |
-| G6 | oportunidade | Saldo e orçamento da chave só via chave de gestão (`GET /v3/manage/billing/`, `/v3/manage/keys/`); o Thinker não tem campo para ela nem painel de saldo. Ver "Cotas, créditos e saldo". | `backend-dev` | sem issue (rodada de cotas) | aberta |
+| G5 | degradação | `GET /v3/models` passou a devolver a visão agrupada por padrão (nomes sem fornecedor, `pricing` do endpoint mais barato, `policy/*` sem preço); a descoberta (`provider-model-fetcher.service.ts:1533`) não pede `view=endpoints`, perde os ids `fornecedor/modelo` e subestima custo. Pedir `?view=endpoints` ou `x-edenai-view: endpoints`; aproveitar para descartar endpoints com `retirement_date` vencida (58 ainda listados em 2026-12-09). | `providers` | [#618](https://github.com/patrickbrandao/thinker/issues/618) | aberta |
+| G6 | oportunidade | Saldo e orçamento da chave só via chave de gestão (`GET /v3/manage/billing/`, `/v3/manage/keys/`); o Thinker não tem campo para ela nem painel de saldo. Ver "Cotas, créditos e saldo". | `backend-dev` | sem issue (rodada de cotas) | aberta (o consultor de cota da v0.50.x segue sem adaptador Eden) |
+| G7 | degradação | O catálogo traz faixas `_above_100k_tokens` (Claude Haiku 5.5) e `_above_128k_tokens` (Grok 4.x, Seed 2.0) e `tiered_pricing` por intervalo (Qwen); `EDEN_AI_LONG_CONTEXT_TIERS` (`provider-model-fetcher.service.ts:1238`) só conhece 200k/272k e ignora `tiered_pricing`. Estimativas de custo e roteamento erram nesses modelos (o custo real já vem de `cost`). Acrescentar 100k/128k e derivar a faixa de `tiered_pricing`. Depende de G5. | `providers` | [#697](https://github.com/patrickbrandao/thinker/issues/697) | aberta |
+| G8 | oportunidade | Objeto `reasoning` por modelo (`supported_efforts`, `default_effort`, `mandatory`) e `supported_parameters` por endpoint no catálogo; o Thinker só lê `supports_reasoning` e os níveis de esforço expostos aos harnesses (`model-list-facts.ts`) vêm de especificações estáticas. Usar os níveis do catálogo por modelo. | `providers` | [#698](https://github.com/patrickbrandao/thinker/issues/698) | aberta |
+| G9 | oportunidade | Server tools (`edenai:web_search`, `web_search_options`) dão busca na web a qualquer modelo; o Thinker não expõe nem documenta isso (repasse no Chat não verificado). | `providers` | sem issue | aberta |
 
 ## Histórico
 
 - 2026-11-12: primeira revisão completa (docs v3, OpenAPI e catálogo ao vivo) junto com o cadastro do provedor (issue #132). Registradas G1 a G4.
 - 2026-12-07: revisão completa + rodada de cotas. Catálogo mudou para visão agrupada por padrão (G5, #618); `cost` de nível superior confirmado na doc (G1 ganhou issue #620); prefixos `sk-eden-`/`mgmt-eden-` documentados (G4); nova subseção "Cotas, créditos e saldo" (management API, orçamento por chave com reset em Europe/Paris, guardrails); `### Formato na rede` escrito com sondas (G6). Página v2 `my-credits` removida das fontes.
+- 2026-12-09: revisão periódica. G1 resolvida em v0.49.0 (#620 fechada). Catálogo: 554/1.331 entradas, novo objeto `reasoning` por modelo, `supported_parameters`, 58 endpoints com `retirement_date` vencida ainda listados, faixas 100k/128k e `tiered_pricing`. Novas fontes server tools/web search. Novas G7 (#697), G8 (#698), G9.

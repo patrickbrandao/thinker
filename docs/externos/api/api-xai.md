@@ -4,8 +4,8 @@ categoria: api
 entidade: xAI
 agente: api-xai
 thinker_ids: [xai]
-revisado_em: 2026-12-07
-versao_observada: docs.grok.com 2026-12-07 (release notes até nov/2026); @grok/sdk 0.2.13
+revisado_em: 2026-12-09
+versao_observada: docs.grok.com 2026-12-09 (release notes até nov/2026, sem entrada de dezembro); @grok/sdk 0.2.13; xai-sdk 1.21.0
 ---
 
 # xAI (acesso por API)
@@ -20,10 +20,10 @@ API em `https://api.x.ai/v1` (global) ou `https://us.api.x.ai/v1` (região EUA, 
 
 | Fonte | Link | Última versão vista |
 |---|---|---|
-| Índice da doc (llms.txt, páginas em `.md`) | <https://docs.grok.com/llms.txt> | 2026-12-07 |
-| Models and pricing | <https://docs.grok.com/developers/models.md>, <https://docs.grok.com/developers/pricing.md> | 2026-12-07 |
-| Release notes | <https://docs.grok.com/developers/release-notes.md> | 2026-12-07 (até "November") |
-| Rate limits | <https://docs.grok.com/developers/rate-limits.md> | 2026-12-07 |
+| Índice da doc (llms.txt, páginas em `.md`) | <https://docs.grok.com/llms.txt> | 2026-12-09 |
+| Models and pricing | <https://docs.grok.com/developers/models.md>, <https://docs.grok.com/developers/pricing.md> | 2026-12-09 |
+| Release notes | <https://docs.grok.com/developers/release-notes.md> | 2026-12-09 (até "November"; nada novo em dezembro) |
+| Rate limits | <https://docs.grok.com/developers/rate-limits.md> | 2026-12-09 |
 | Debugging errors (códigos HTTP) | <https://docs.grok.com/developers/debugging.md> | 2026-12-07 |
 | Cost tracking (`cost_in_usd_ticks`) | <https://docs.grok.com/developers/cost-tracking.md> | 2026-12-07 |
 | Billing (console) | <https://docs.grok.com/console/billing.md>, <https://docs.grok.com/developers/faq/billing.md> | 2026-12-07 |
@@ -31,16 +31,16 @@ API em `https://api.x.ai/v1` (global) ou `https://us.api.x.ai/v1` (região EUA, 
 | REST: Responses | <https://docs.grok.com/developers/rest-api-reference/inference/responses.md> | 2026-12-07 |
 | REST: Models | <https://docs.grok.com/developers/rest-api-reference/inference/models.md> | 2026-12-07 |
 | REST: Account (`/v1/api-key`, tokenize) | <https://docs.grok.com/developers/rest-api-reference/inference/other.md> | 2026-12-07 |
-| REST: Legacy (`/v1/messages` deprecado) | <https://docs.grok.com/developers/rest-api-reference/inference/legacy.md> | 2026-12-07 |
+| REST: Legacy (`/v1/messages` deprecado) | <https://docs.grok.com/developers/rest-api-reference/inference/legacy.md> | 2026-12-09 |
 | Management API (auth, billing) | <https://docs.grok.com/developers/rest-api-reference/management/billing.md>, <https://docs.grok.com/developers/rest-api-reference/management/auth.md>, <https://docs.grok.com/developers/management-api-guide.md> | 2026-12-07 |
 | Streaming, function calling, tool call ids | <https://docs.grok.com/developers/model-capabilities/text/streaming.md>, <https://docs.grok.com/developers/tools/function-calling.md>, <https://docs.grok.com/developers/advanced-api-usage/troubleshooting-tool-call-ids.md> | 2026-12-07 |
 | Regional endpoints, priority | <https://docs.grok.com/developers/advanced-api-usage/regions.md>, <https://docs.grok.com/developers/advanced-api-usage/priority-processing.md> | 2026-12-07 |
 | SDK TypeScript oficial | npm `@grok/sdk` (repo `xai-org/xai-sdk-ts`) | 0.2.13 (2026-12-01) |
-| SDK Python oficial | <https://github.com/xai-org/xai-sdk-python> | v1.21.0 (não relido em detalhe) |
+| SDK Python oficial | <https://github.com/xai-org/xai-sdk-python> (PyPI `xai-sdk`) | 1.21.0 (2026-10-23; não relido em detalhe) |
 | Grok Build (cliente oficial, código aberto) | <https://github.com/xai-org/grok-build>; mapa e pesquisa ficam com `sub-xai` | main 2026-09-29 (só `api_key_probe.rs` lido) |
-| Status | <https://status.x.ai> (RSS `feed.xml`) | — |
+| Status | <https://status.x.ai> (RSS `feed.xml`) | 2026-12-09 (incidentes de 07/12 só em Grok Build/Grok Bot, nenhum na API) |
 
-Fontes mortas: `https://docs.x.ai/docs/...` (301 para `docs.grok.com`; vários caminhos antigos, como `key-information/consumption-and-rate-limits`, dão 404 no destino).
+Fontes mortas: `https://docs.x.ai/docs/...` (301 para `docs.grok.com/docs/...`, conferido 2026-12-09; vários caminhos antigos, como `key-information/consumption-and-rate-limits`, dão 404 no destino).
 
 Mapa de código-fonte: sem agente próprio para a API. O cliente oficial com código aberto (`grok-build`) pertence a `sub-xai`.
 
@@ -144,7 +144,7 @@ O corpo de erro do xAI tem `error` como **string**, não objeto OpenAI.
 - Com chave de management opcional (campo extra na conta, guardado cifrado): saldo pré-pago (`prepaid/balance` → `-total.val/100` USD), gasto do mês e limite (`invoice/preview`, `spending-limits`) e limites por modelo (`auth/teams/{id}/models`). Risco: chave de management dá poder de escrita (criar/apagar chaves, top-up); pedir chave com o menor escopo possível e só fazer GET; o `team_id` vem de `/v1/api-key`.
 - Rate limit: sem cabeçalhos, só inferência por 429 e contagem local de RPS/TPM contra a tabela por tier.
 
-**7. O que o Thinker já faz.** `packages/backend/src/routing/proxy/quota-reset.ts:23-24` não casa a mensagem de créditos do xAI; `packages/backend/src/routing/proxy/proxy-fallback.service.ts:1062-1079` só esfria rota em 429 ou cota reconhecida (402 incluso), então o 403 de créditos não esfria (G5) e a variante 429 recebe só o cooldown curto (`retry-after` ou padrão). Rotação de chave do pool em 401/403/429 (`proxy-fallback.service.ts:216`). Não há painel nem polling de saldo para nenhum provedor; `cost_in_usd_ticks` não é lido (G3).
+**7. O que o Thinker já faz.** 403/429 com "used all available credits", "run out of credits" ou "free-usage-exhausted" vira cota `xai_credits` no escopo da conexão (`packages/backend/src/routing/proxy/quota-reset.ts:439-444`, `:718`), resolvendo G5. `usage.cost_in_usd_ticks` é lido como custo exato (`packages/backend/src/routing/proxy/stream-writer.ts:264-275`) e prevalece sobre a estimativa local (`packages/backend/src/routing/proxy/proxy-message-recorder.ts:548-554`). Não há adaptador de polling para conexão `xai` por chave de API: `/v1/api-key` e a Management API não são consultados (`packages/backend/src/quota/poll/client-adapters.ts:1119-1125` cobre só a assinatura) (G8).
 
 ### Formato na rede
 
@@ -178,12 +178,12 @@ Base: [OpenAI Chat Completions e Responses](api-openai.md#formato-na-rede). Só 
 
 - Provider `xai`, prefixo `xai-`, tamanho mínimo 50, aliases OpenRouter `xai` e `x-ai` (`packages/shared/src/providers.ts:526-537`). Inferência de provider por `^grok-` (`packages/shared/src/provider-inference.ts:13`).
 - Endpoint `xai`: `https://api.x.ai`, formato `openai`, Bearer, `/v1/chat/completions`, `stream_options` de uso OpenAI (`packages/backend/src/routing/proxy/provider-endpoints.ts:496-502`). Endpoint `xai-responses`: mesma base, `/v1/responses`, formato `chatgpt` (`provider-endpoints.ts:503-508`). URLs editáveis por conta (permite `us.api.x.ai`), commit 1d01902d.
-- Seleção da Responses: `apiMode === 'responses'` ou modelo `^grok-.*multi-agent(-|$)` (`packages/backend/src/routing/proxy/provider-client.ts:756-771`, `packages/backend/src/common/constants/xai-models.ts:7`). Na Responses: `stream` do cliente, `max_output_tokens` mapeado, `prompt_cache_key` com hash; `reasoning` **não** mapeado (`provider-client.ts:1005-1031`).
+- Seleção da Responses: `apiMode === 'responses'` ou modelo `^grok-.*multi-agent(-|$)` (`packages/backend/src/routing/proxy/provider-client.ts:756-771`, `packages/backend/src/common/constants/xai-models.ts:7`). Na Responses: `stream` do cliente, `max_output_tokens` mapeado, `prompt_cache_key` com hash; `reasoning` **não** mapeado porque `mapReasoningEffort` exige endpoint OpenAI ou `acceptsReasoningSummary` (`provider-client.ts:1024-1031`).
 - `reasoning_effort` mantido no Chat (`REASONING_EFFORT_ENDPOINTS`, `provider-client-converters.ts:137-146`, `:506`); `service_tier` e `metadata` removidos para não-OpenAI (`OPENAI_ONLY_FIELDS`, `provider-client-converters.ts:125-135`). Política por modelo remove penalidades e `stop` em `grok-4.3+` e `grok-build` (`packages/backend/src/routing/proxy/param-policy.ts:135-136`, `:394-396`).
 - Cabeçalho `x-grok-conv-id` com a chave de sessão (`packages/backend/src/routing/proxy/provider-hooks.ts:100`).
 - Descoberta: `https://api.x.ai/v1/models`, `parseOpenAI` (só `id`), filtro `/imagine/i` (`packages/backend/src/model-discovery/provider-model-fetcher.service.ts:531`, `:1578-1582`); contexto e preço vêm de catálogos (models.dev/OpenRouter), não do `/models`.
-- Uso e custo: `outputTokens = usage.completion_tokens` (`packages/backend/src/routing/proxy/proxy-message-recorder.ts:526`, `:1284`), sem somar `reasoning_tokens` no xAI; `cost_in_usd_ticks` ignorado.
-- Cota: cooldown por 429/402/cota reconhecida (`packages/backend/src/routing/proxy/proxy-fallback.service.ts:1062-1101`, padrão de cota 1 h em `:213`); regex de cota sem o texto do xAI (`packages/backend/src/routing/proxy/quota-reset.ts:23-24`).
+- Uso e custo: `outputTokens = usage.completion_tokens` (`packages/backend/src/routing/proxy/proxy-message-recorder.ts:529`, `:1293`), sem somar `reasoning_tokens` no xAI (G6). `cost_in_usd_ticks` vira `reported_cost_usd` (`stream-writer.ts:264-266`, 1e10 ticks por USD) e define o custo gravado (`proxy-message-recorder.ts:548-554`).
+- Cota: regra própria `xaiRule` (`packages/backend/src/routing/proxy/quota-reset.ts:439-444`) classifica créditos esgotados como `xai_credits` e esfria a conexão (commit e6e5667a, #668).
 - `grok-build-0.1` ainda listado no catálogo da assinatura (`packages/shared/src/subscription/configs.ts:340-343`), escopo de `sub-xai`.
 
 Pontos no código:
@@ -200,13 +200,15 @@ Pontos no código:
 - `packages/backend/src/routing/proxy/quota-reset.ts`
 - `packages/backend/src/common/constants/xai-models.ts`
 - `packages/backend/src/model-discovery/provider-model-fetcher.service.ts`
+- `packages/backend/src/routing/proxy/stream-writer.ts`
+- `packages/backend/src/quota/poll/client-adapters.ts`
+- `packages/backend/src/quota/poll/documented-adapters.ts`
 - `packages/backend/src/model-discovery/known-model-prices.ts`
 - `packages/backend/src/database/models-dev-sync.service.ts`
 - `packages/frontend/src/services/provider-api-key-urls.ts`
 
 Código da assinatura (OAuth), tratado em `sub-xai`: `packages/backend/src/routing/oauth/xai/`, `packages/backend/src/routing/proxy/oauth-credentials.ts`, `packages/shared/src/subscription/configs.ts`.
-- Cota e cooldown (2026-12-07, `packages/backend/src/routing/proxy/quota-reset.ts`): 403/429 "used all available credits" esfria a conexão por 1 h (G5 resolvida).
-- Leitura passiva de cota (2026-12-07, `packages/backend/src/quota/quota-header-reader.ts`): sem cabeçalho de cota. `usage.cost_in_usd_ticks` (1e10 por USD) passa a ser lido como custo exato da requisição (`stream-writer.ts`). O retrato fica por conexão (`provider_quota_snapshots`, gravação a cada 30 s no máximo) e aparece no painel **Quota** do detalhe da conexão. Nenhuma chamada extra ao provedor.
+- Leitura passiva de cota (`packages/backend/src/quota/quota-header-reader.ts`): o xAI não manda cabeçalho de cota; o retrato da conexão (`provider_quota_snapshots`) só recebe o custo exato e o estado de cota esgotada. Nenhuma chamada extra ao provedor para chave de API.
 
 
 ## Lacunas
@@ -215,15 +217,16 @@ Código da assinatura (OAuth), tratado em `sub-xai`: `packages/backend/src/routi
 |---|---|---|---|---|---|
 | G1 | degradação | `presence_penalty`, `frequency_penalty` e `stop` repassados a modelos de raciocínio | providers | [#433](https://github.com/patrickbrandao/thinker/issues/433) | resolvida (política de parâmetros: `param-policy.ts:394`) |
 | G2 | degradação | `xai-responses` descarta o esforço de raciocínio do cliente; a doc confirma `reasoning.effort` (e `reasoning.summary` por compatibilidade). Sugestão: `acceptsReasoningSummary` (ou flag de esforço) em `xai-responses` (`provider-client.ts:1024-1027`, `provider-endpoints.ts:503-508`) | providers | [#638](https://github.com/patrickbrandao/thinker/issues/638) | aberta |
-| G3 | oportunidade | Faixa longa (>=200k) e `usage.cost_in_usd_ticks` (custo real, 1e10 ticks/USD) não usados; custo local subestima pedidos longos, região EUA (+10%) e prioridade | backend-dev | — | aberta |
+| G3 | oportunidade | Faixa longa (>=200k) e `usage.cost_in_usd_ticks` (custo real, 1e10 ticks/USD) não usados; custo local subestima pedidos longos, região EUA (+10%) e prioridade | backend-dev | — | resolvida em 536d6ffa (#669): `cost_in_usd_ticks` lido como custo exato (`stream-writer.ts:264-266`). Resta só a estimativa local sem faixa longa quando o campo falta (raro) |
 | G4 | oportunidade | `service_tier: "priority"` e `safety_identifier` não encaminhados; itens `reasoning.encrypted_content` do grok-4.7 não preservados entre turnos | providers | — | aberta |
-| G5 | degradação | 403 (ou 429) "used all available credits or reached its monthly spending limit" não é reconhecido como cota esgotada: o 403 não esfria a rota e o 429 recebe só o cooldown curto (`quota-reset.ts:23-24`, `proxy-fallback.service.ts:1062-1079`). Adicionar o texto ao regex | backend-dev | [#630](https://github.com/patrickbrandao/thinker/issues/630) | aberta |
+| G5 | degradação | 403 (ou 429) "used all available credits or reached its monthly spending limit" não era reconhecido como cota esgotada | backend-dev | [#630](https://github.com/patrickbrandao/thinker/issues/630) | resolvida em e6e5667a (#668): `xaiRule` em `quota-reset.ts:439-444` |
 | G6 | degradação | Chat Completions do xAI não inclui `reasoning_tokens` em `completion_tokens`; o Thinker registra só `completion_tokens` (`proxy-message-recorder.ts:526`, `:1284`) e subestima saída, custo e limites de token em grok-4.x | providers | [#634](https://github.com/patrickbrandao/thinker/issues/634) | aberta |
 | G7 | oportunidade | `GET /v1/models` agora traz `context_length`, preços (curta e longa), `long_context_threshold` e `capabilities.reasoning_effort`; `parseOpenAI` só lê `id` (`provider-model-fetcher.service.ts:1578-1582`) | providers | — | aberta |
-| G8 | oportunidade | Monitoramento: `GET /v1/api-key` (mesma chave; bloqueio de chave/time, `team_id`) e, com chave de management opcional, saldo pré-pago, fatura do mês, limite e limites por modelo; hoje nada é consultado | backend-dev | — (sem issue nesta rodada, ver plano consolidado) | aberta |
+| G8 | oportunidade | Monitoramento: `GET /v1/api-key` (mesma chave; bloqueio de chave/time, `team_id`) e, com chave de management opcional, saldo pré-pago, fatura do mês, limite e limites por modelo. O poller de cota (#670/#671) não tem adaptador para `xai` por chave de API (`client-adapters.ts:1119-1125` só assinatura; nada em `documented-adapters.ts`) | backend-dev | — (sem issue; candidata a adaptador em `documented-adapters.ts`) | aberta |
 
 ## Histórico
 
 - 2026-11-03: esqueleto criado, sem pesquisa.
 - 2026-11-04: primeira revisão completa (docs.x.ai). Catálogo grok-4.3 a 4.7, build-0.1; G1 (#433) a G4.
 - 2026-12-07: revisão completa e rodada de cotas. Doc migrou para docs.grok.com (llms.txt, páginas `.md`). `grok-build-0.1` fim de vida em 2026-11-19; `/v1/messages` deprecado; região EUA; `/v1/models` com metadados ricos; limites por tier e modelo; códigos HTTP e corpo `{code, error}` (sonda). Nova seção "Cotas, créditos e saldo" (`/v1/api-key`, Management API de billing). `Formato na rede` preenchido (doc+sonda). G1 resolvida; G2 com issue #638; novas G5 (#630), G6 (#634), G7, G8.
+- 2026-12-09: revisão periódica. Fonte sem mudanças desde 07/12 (release notes sem dezembro, catálogo, preços, limites, `/v1/messages` deprecado sem data, SDKs `@grok/sdk` 0.2.13 e `xai-sdk` 1.21.0 iguais). No código: G5 resolvida (e6e5667a, `xaiRule`), G3 resolvida (536d6ffa, `cost_in_usd_ticks`); G8 continua aberta (poller sem adaptador `xai` por chave). Abertas: G2 (#638), G4, G6 (#634), G7, G8.

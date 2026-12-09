@@ -4,8 +4,8 @@ categoria: api
 entidade: Moonshot (Kimi API)
 agente: api-moonshot
 thinker_ids: [moonshot]
-revisado_em: 2026-12-07
-versao_observada: docs platform.kimi.ai 2026-12-07 (kimi-k3.1-pro, kimi-k3; K2 em aposentadoria; Admin API 2026-10-20-beta)
+revisado_em: 2026-12-09
+versao_observada: docs platform.kimi.ai 2026-12-09 (kimi-k3.1-pro, kimi-k3; K2 em aposentadoria; Admin API 2026-10-20-beta)
 ---
 
 # Moonshot (Kimi API) (acesso por API)
@@ -18,22 +18,22 @@ Especificação mantida pelo agente `api-moonshot` conforme [`.claude/external-r
 - Linha atual: **K3** (`kimi-k3.1-pro`, `kimi-k3.1-pro-highspeed`, `kimi-k3`), 1M de contexto, thinking sempre ligado, `reasoning_effort` `low|high|max`. **K2** (`kimi-k2.6`, `kimi-k2.7-code`, `kimi-k2.7-code-highspeed`) só para contas anteriores a 2026-11-01, retirada prevista no fim de dezembro de 2026. `moonshot-v1-*` e `kimi-k2.5` aposentados em 2026-08 (404).
 - Cobrança **pré-paga em USD**, sem plano. Saldo consultável com a própria chave de inferência em `GET /v1/users/me/balance`. Limites de taxa por tier de recarga acumulada (Tier0 a Tier5).
 - Três protocolos: Chat Completions (o que o Thinker usa), Responses e Anthropic Messages.
-- Novas lacunas: `exceeded_current_quota_error` (saldo zerado, 429) é tratado como rate limit curto (G5); preços semeados com erro no cache do highspeed e sem K2 (G6).
+- Revisão 2026-12-09: nada mudou na fonte desde 2026-12-07 (changelog sem entradas de dezembro; só Hosted Agents e política de privacidade em novembro). No código, G5 (saldo zerado) e G8 (consulta de saldo) foram resolvidas; segue aberta G6 (preços semeados).
 
 ## Fontes da verdade
 
 | Fonte | Link | Última versão vista |
 |---|---|---|
-| Índice das docs | <https://platform.kimi.ai/docs/llms.txt> | 2026-12-07 |
+| Índice das docs | <https://platform.kimi.ai/docs/llms.txt> | 2026-12-09 |
 | Platform docs (overview) | <https://platform.kimi.ai/docs/overview> | 2026-12-07 |
 | Introdução (rate limits) | <https://platform.kimi.ai/docs/introduction.md> | 2026-12-07 |
 | Chat Completions (OpenAPI embutida) | <https://platform.kimi.ai/docs/api/chat.md> | 2026-12-07 |
 | Saldo | <https://platform.kimi.ai/docs/api/balance.md> | 2026-12-07 |
-| Pricing | <https://platform.kimi.ai/docs/pricing/chat> (tabelas só no HTML, não no `.md`) | 2026-12-07; tabelas lidas no HTML |
+| Pricing | <https://platform.kimi.ai/docs/pricing/chat> (tabelas só no HTML, não no `.md`) | 2026-12-09 (tabelas ainda vazias no fetch; valores do HTML lido em 2026-12-07, avisos de K2/batch/cache inalterados) |
 | Recarga e limites (tiers) | <https://platform.kimi.ai/docs/pricing/limits> (tabela só no HTML) | 2026-12-07; tabela lida no HTML |
 | Erros | <https://platform.kimi.ai/docs/api/errors.md> | 2026-12-07 |
-| Modelos | <https://platform.kimi.ai/docs/models.md>, <https://platform.kimi.ai/docs/api/list-models.md> | 2026-12-07 |
-| Changelog da plataforma | <https://platform.kimi.ai/docs/platform-changelog.md> | 2026-12-07 (último item: nov/2026) |
+| Modelos | <https://platform.kimi.ai/docs/models.md>, <https://platform.kimi.ai/docs/api/list-models.md> | 2026-12-09 |
+| Changelog da plataforma | <https://platform.kimi.ai/docs/platform-changelog.md> | 2026-12-09 (último item: nov/2026, só Hosted Agents e privacidade) |
 | Admin API (OpenAPI) | <https://platform.kimi.ai/docs/admin-api/openapi.yaml> | `2026-10-20-beta` |
 | Ajuda: saldo e uso | <https://www.kimi.com/help/kimi-api/api-balance-and-usage> | 2026-12-07 |
 | Terceiro: OpenUsage (leitor de saldo) | <https://github.com/janekbaraniewski/openusage> `internal/providers/moonshot/moonshot.go` | v0.26.3 (`887c087`) |
@@ -179,7 +179,7 @@ Limites de taxa por **recarga acumulada** (vouchers não contam), por usuário/o
 - Admin API: só para quem tiver chave admin; fora de escopo por exigir credencial extra.
 - Riscos: `/users/me` não documentado; regiões `.ai`/`.cn` com moeda diferente; saldo atrasa em relação ao consumo real (dados de cobrança em tempo real "podem atrasar").
 
-**7. O que o Thinker já faz.** Nada específico de Moonshot: não consulta saldo; `parseQuotaSignal` não reconhece `exceeded_current_quota_error` (`packages/backend/src/routing/proxy/quota-reset.ts:23-24`), então o 429 de saldo cai no cooldown curto de rate limit (`packages/backend/src/routing/proxy/proxy-fallback.service.ts:1062-1101`); `Retry-After` é respeitado nesse caminho. O playground repassa cabeçalhos `x-ratelimit-*` se existirem (`packages/backend/src/playground/playground-response-headers.ts:18`).
+**7. O que o Thinker já faz.** `moonshotRule` classifica `exceeded_current_quota_error` como cota esgotada da conexão (`packages/backend/src/routing/proxy/quota-reset.ts:372-377`), e `moonshot` está em `BALANCE_ACCOUNT_SCOPE` para 402 (`quota-reset.ts:737-739`). `moonshotAdapter` consulta `GET /v1/users/me/balance` com a chave de inferência e expõe total, dinheiro e voucher, em CNY no host `.cn` (`packages/backend/src/quota/poll/documented-adapters.ts:310-338`). Não lê `/v1/users/me`. TPD (`rate_limit_reached_error` diário) não tem regra própria: o texto da mensagem não é documentado, então só uma captura dirá se a regra genérica o pega. O playground repassa cabeçalhos `x-ratelimit-*` se existirem (`packages/backend/src/playground/playground-response-headers.ts:18`).
 
 ### Formato na rede
 
@@ -201,17 +201,18 @@ Pendente: o Thinker não usa essas superfícies para `moonshot`; diferenças em 
 
 ## Como o Thinker implementa hoje
 
-Estado conferido no código em 2026-12-07 (commit b357e722):
+Estado conferido no código em 2026-12-09 (commit ee8669e6):
 
 - Chat Completions em `https://api.moonshot.ai` + `/v1/chat/completions`, Bearer via `openaiHeaders`, `openaiStreamUsage` (`packages/backend/src/routing/proxy/provider-endpoints.ts:553-559`). Não usa `/responses` nem `/anthropic`.
 - Descoberta: `https://api.moonshot.ai/v1/models`, `bearerHeaders`, `parseOpenAI` genérico (`packages/backend/src/model-discovery/provider-model-fetcher.service.ts:1558-1562`); campos `context_length`/`supports_*` ignorados (G3).
 - Cadastro: id `moonshot`, alias `kimi`, prefixo OpenRouter `moonshotai`, chave `sk-`, mínimo 30 caracteres (`packages/shared/src/providers.ts:355-365`). Inferência por regex `^kimi-|^moonshot-|^k3(?:-|\.1-pro|$)` (`packages/shared/src/provider-inference.ts:20`). URL de chave `https://platform.moonshot.ai/` (`packages/frontend/src/services/provider-api-key-urls.ts:19`).
-- Cache: `prompt_cache_key` com hash enviado a `moonshot` (`packages/backend/src/routing/proxy/provider-client.ts:1105-1107`); não envia `prompt_cache_options`.
+- Cache: não envia `prompt_cache_options`.
 - Uso: `parseUsageObject` lê `prompt_tokens_details.cached_tokens` e `cache_write_tokens` (`packages/backend/src/routing/proxy/stream-writer.ts:157-189`).
 - Reasoning: `reasoning_content` preservado no endpoint nativo (`packages/backend/src/routing/proxy/reasoning-format.ts:106`).
 - Parâmetros: políticas `kimi-k3-fixed-params` (remove amostragem e `thinking`, mapeia esforço para `low|high|max`) e `kimi-k2-fixed-params` (remove amostragem, converte esforço em `thinking`, relaxa `tool_choice`) em `packages/backend/src/routing/proxy/param-policy.ts:127-131,332-375`. Esforço `none` vira `thinking.disabled` também em `kimi-k2.7-code`, que o rejeita (G7).
 - Preços semeados: `kimi-k3` 3/15/0,3; `kimi-k3.1-pro` 2/10/0,2; `kimi-k3.1-pro-highspeed` 4/20/**0,4** (doc: 0,20); sem `cacheWrite`, sem K2 (`packages/backend/src/model-prices/provider-price-seeds.ts:109-115`). `KNOWN_PRICES` ainda tem `moonshot-v1-` (aposentado) (`packages/backend/src/model-discovery/known-model-prices.ts:40`).
-- Cotas: sem consulta de saldo; `exceeded_current_quota_error` não reconhecido em `packages/backend/src/routing/proxy/quota-reset.ts:23-24` e cai no cooldown curto (`packages/backend/src/routing/proxy/proxy-fallback.service.ts:1062-1101`).
+- Cotas: 429 `exceeded_current_quota_error` esfria a conexão como cota esgotada (1 h padrão) via `moonshotRule` (`packages/backend/src/routing/proxy/quota-reset.ts:372-377`, e6e5667a). Saldo por `GET /v1/users/me/balance` sob demanda, a cada 10 min para conexões em uso e após erro de cota; `THINKER_QUOTA_POLLING=false` desliga (`packages/backend/src/quota/poll/documented-adapters.ts:310-338`, 8f032632, [ADR 0017](../../adr/0017-consulta-de-cota-no-provedor.md)).
+- Cache: `prompt_cache_key` com hash ainda enviado a `moonshot` (`packages/backend/src/routing/proxy/provider-client.ts:1105-1107`), parâmetro não documentado pela Moonshot.
 - O modo assinatura (`moonshot-subscription`, `api.kimi.com/coding`) pertence a `sub-moonshot`.
 
 Pontos no código:
@@ -236,8 +237,7 @@ Pontos no código:
 - `packages/frontend/src/components/ProviderIcon.tsx`
 - `packages/frontend/src/services/providers.ts`
 - `packages/frontend/src/services/provider-api-key-urls.ts`
-- Cota e cooldown (2026-12-07, `packages/backend/src/routing/proxy/quota-reset.ts`): 429 `exceeded_current_quota_error` (saldo zerado) esfria a conexão por 1 h (G5 resolvida).
-- Consulta de cota (2026-12-07, `packages/backend/src/quota/poll/documented-adapters.ts`, [ADR 0017](../../adr/0017-consulta-de-cota-no-provedor.md)): `GET /v1/users/me/balance`: saldo disponível, dinheiro e vouchers (CNY no host `.cn`, USD no internacional). Sob demanda, a cada 10 min para conexões em uso e após erro de cota; `THINKER_QUOTA_POLLING=false` desliga.
+- `packages/backend/src/quota/poll/documented-adapters.ts`
 
 
 ## Lacunas
@@ -248,10 +248,10 @@ Pontos no código:
 | G2 | degradação | Parâmetros fixos e controle de raciocínio por família sem tratamento. | providers | [#420](https://github.com/patrickbrandao/thinker/issues/420) | resolvida (param-policy.ts) |
 | G3 | oportunidade | Parser genérico ignora `context_length`, `supports_image_in`, `supports_video_in`, `supports_reasoning` de `/v1/models`. | backend-dev | — | aberta |
 | G4 | oportunidade | `prompt_cache_options.ttl` (5m/1h), endpoint `/anthropic/v1/messages`; URL de chave no domínio antigo `platform.moonshot.ai` (`provider-api-key-urls.ts:19`, trocar por `https://platform.kimi.ai/console/api-keys`). | providers | — | aberta |
-| G5 | degradação | 429 `exceeded_current_quota_error` (saldo zerado, só volta com recarga) não é reconhecido por `parseQuotaSignal` (`quota-reset.ts:23-24`) e recebe cooldown curto de rate limit, então a rota é retentada a cada poucos segundos. TPD (`rate_limit_reached_error` com "TPD") também só reseta no dia seguinte. Sugestão: incluir `exceeded_current_quota_error` em `QUOTA_EXHAUSTED_RE` e tratar TPD como esgotado. | backend-dev | [#639](https://github.com/patrickbrandao/thinker/issues/639) | aberta |
+| G5 | degradação | 429 `exceeded_current_quota_error` (saldo zerado, só volta com recarga) não é reconhecido por `parseQuotaSignal` (`quota-reset.ts:23-24`) e recebe cooldown curto de rate limit, então a rota é retentada a cada poucos segundos. TPD (`rate_limit_reached_error` com "TPD") também só reseta no dia seguinte. Sugestão: incluir `exceeded_current_quota_error` em `QUOTA_EXHAUSTED_RE` e tratar TPD como esgotado. | backend-dev | [#639](https://github.com/patrickbrandao/thinker/issues/639) | resolvida em e6e5667a (#668) para saldo; resíduo TPD sem regra própria, aguarda captura com o texto da mensagem |
 | G6 | degradação | Seed de `kimi-k3.1-pro-highspeed` com cache hit 0,40 (doc oficial: 0,20); sem `cacheWrite` (5m = input; 1h = 2x input) e sem K2 (`kimi-k2.6` 0,95/4/0,16, `kimi-k2.7-code` 0,95/4/0,19, `-highspeed` 1,90/8/0,38) em `provider-price-seeds.ts:109-115`. `moonshot-v1-` em `known-model-prices.ts:40` pode sair. | providers | [#642](https://github.com/patrickbrandao/thinker/issues/642) | aberta |
 | G7 | quebra | `kimi-k2-fixed-params` converte esforço `none` em `thinking.disabled` também para `kimi-k2.7-code(-highspeed)`, que só aceita `enabled` (`param-policy.ts:362-367`). | providers | — | descartada (série K2 indisponível para contas novas e retirada no fim de 2026-12; só contas antigas, com esforço `none`) |
-| G8 | oportunidade | Monitorar saldo via `GET /v1/users/me/balance` com a chave de inferência (USD, dinheiro/voucher) e, opcionalmente, tier via `/v1/users/me` (não documentado). | backend-dev, frontend-dev | — | aberta |
+| G8 | oportunidade | Monitorar saldo via `GET /v1/users/me/balance` com a chave de inferência (USD, dinheiro/voucher) e, opcionalmente, tier via `/v1/users/me` (não documentado). | backend-dev, frontend-dev | — | resolvida em 8f032632 (#670) para `/v1/users/me/balance`; `/v1/users/me` (tier) segue fora, por não ser documentado |
 
 Nota: a aposentadoria da K2 (fim de 2026-12) não exige mudança, pois a lista de modelos é dinâmica; usuários com rotas fixas em `kimi-k2.*` devem migrar.
 
@@ -260,3 +260,4 @@ Nota: a aposentadoria da K2 (fim de 2026-12) não exige mudança, pois a lista d
 - 2026-11-03: esqueleto criado, sem pesquisa.
 - 2026-11-04: primeira revisão completa. Docs migradas para `platform.kimi.ai`; linha K3 e aposentadoria da K2; G1-G4; issues #419-#420.
 - 2026-12-07: revisão completa + rodada de cotas. Preços e tiers lidos no HTML oficial (o `.md` vem com tabelas vazias); novo `kimi-k2.7-code-highspeed`; aposentadoria de `moonshot-v1-*`/`kimi-k2.5` (2026-08); débito 50/50 dinheiro/voucher; Admin API beta; Request Signature; seção `### Cotas, créditos e saldo`; `### Formato na rede` de Chat Completions (doc+sonda). G1/G2 resolvidas; G5-G8 novas.
+- 2026-12-09: revisão periódica. Fonte sem mudanças desde 2026-12-07 (changelog só com Hosted Agents/privacidade em nov/2026; modelos, preços e avisos de K2 iguais). G5 resolvida (e6e5667a, #668) e G8 resolvida (8f032632, #670); G6 segue aberta (#642).

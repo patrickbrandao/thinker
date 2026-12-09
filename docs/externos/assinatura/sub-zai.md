@@ -4,8 +4,8 @@ categoria: assinatura
 entidade: GLM Coding Plan
 agente: sub-zai
 thinker_ids: [zai]
-revisado_em: 2026-12-07
-versao_observada: docs.z.ai 2026-12-07 (GLM-5.4 no plano; créditos desde 30/07/2026); zai-coding-plugins@0446d0b; @z_ai/coding-helper 0.2.1
+revisado_em: 2026-12-09
+versao_observada: docs.z.ai 2026-12-09 (GLM-5.4 no plano; créditos desde 30/07/2026); zai-coding-plugins@0446d0b; @z_ai/coding-helper 0.2.1
 ---
 
 # GLM Coding Plan (assinatura)
@@ -24,19 +24,20 @@ Especificação mantida pelo agente `sub-zai` conforme [`.claude/external-resear
 
 | Fonte | Link | Última versão vista |
 |---|---|---|
-| GLM Coding Plan docs (visão geral, créditos, modelos) | <https://docs.z.ai/devpack/overview> | 2026-12-07 |
-| Team Plan (assentos, excedente) | <https://docs.z.ai/devpack/teamplan> | 2026-12-07 |
-| Quick Start / Tool Integration | <https://docs.z.ai/devpack/quick-start>, <https://docs.z.ai/devpack/tool/others> | 2026-12-07 |
-| Usage Policy e FAQ | <https://docs.z.ai/devpack/usage-policy>, <https://docs.z.ai/devpack/faq> | 2026-12-07 |
-| Gestão de chaves (16/10/2026) | <https://docs.z.ai/devpack/notice/api-key-management> | 2026-12-07 |
-| Aviso de créditos (30/07/2026) e migração legada (21/04/2026) | <https://docs.z.ai/devpack/notice/usage-revision>, <https://docs.z.ai/devpack/transition> | 2026-12-07 |
-| Como trocar de modelo (GLM-5.4, 1M, effort) | <https://docs.z.ai/devpack/latest-model> | 2026-12-07 |
-| Chat Completion (referência) e Thinking Mode | <https://docs.z.ai/api-reference/llm/chat-completion>, <https://docs.z.ai/guides/capabilities/thinking-mode>, <https://docs.z.ai/guides/tools/stream-tool> | 2026-12-07 |
-| Códigos de erro | <https://docs.z.ai/api-reference/api-code> | 2026-12-07 |
-| Índice da documentação | <https://docs.z.ai/llms.txt> | 2026-12-07 |
-| Plugins oficiais `zai-org/zai-coding-plugins` (`glm-plan-usage`: código do endpoint de cota) | <https://github.com/zai-org/zai-coding-plugins>, [mapa](../fontes/zai-coding-plugins.md) | commit `0446d0b` (2026-02-22) |
-| Helper oficial `@z_ai/coding-helper` | <https://www.npmjs.com/package/@z_ai/coding-helper>, [mapa](../fontes/zai-coding-plugins.md) | 0.2.1 (2026-11-23) |
+| GLM Coding Plan docs (visão geral, créditos, modelos) | <https://docs.z.ai/devpack/overview> | 2026-12-09 |
+| Team Plan (assentos, excedente) | <https://docs.z.ai/devpack/teamplan> | 2026-12-09 |
+| Quick Start / Tool Integration | <https://docs.z.ai/devpack/quick-start>, <https://docs.z.ai/devpack/tool/others> | 2026-12-09 |
+| Usage Policy e FAQ | <https://docs.z.ai/devpack/usage-policy>, <https://docs.z.ai/devpack/faq> | 2026-12-09 |
+| Gestão de chaves (16/10/2026) | <https://docs.z.ai/devpack/notice/api-key-management> | 2026-12-09 |
+| Aviso de créditos (30/07/2026) e migração legada (21/04/2026) | <https://docs.z.ai/devpack/notice/usage-revision>, <https://docs.z.ai/devpack/transition> | 2026-12-09 |
+| Como trocar de modelo (GLM-5.4, 1M, effort) | <https://docs.z.ai/devpack/latest-model> | 2026-12-09 |
+| Chat Completion (referência) e Thinking Mode | <https://docs.z.ai/api-reference/llm/chat-completion>, <https://docs.z.ai/guides/capabilities/thinking-mode>, <https://docs.z.ai/guides/tools/stream-tool> | 2026-12-09 |
+| Códigos de erro | <https://docs.z.ai/api-reference/api-code> | 2026-12-09 |
+| Índice da documentação | <https://docs.z.ai/llms.txt> | 2026-12-09 |
+| Plugins oficiais `zai-org/zai-coding-plugins` (`glm-plan-usage`: código do endpoint de cota) | <https://github.com/zai-org/zai-coding-plugins>, [mapa](../fontes/zai-coding-plugins.md) | commit `0446d0b` (2026-02-22; sem commits novos em 2026-12-09) |
+| Helper oficial `@z_ai/coding-helper` | <https://www.npmjs.com/package/@z_ai/coding-helper>, [mapa](../fontes/zai-coding-plugins.md) | 0.2.1 (2026-11-23; inalterado em 2026-12-09) |
 | Subscribe page | <https://z.ai/subscribe> | não lida (dinâmica; preços via `devpack/transition`) |
+| Notas de lançamento de modelos | <https://docs.z.ai/release-notes/new-released> | 2026-12-09 (última entrada: GLM-5.3-Flash, 2026-08-26; GLM-5.4 ainda sem entrada) |
 | Leitores de cota de terceiros (pistas): agent-deck, ClaudeBar, yapcap, opencode-mystatus, tingly-box | <https://github.com/asheshgoplani/agent-deck/blob/main/internal/quota/zai.go>, <https://github.com/tddworks/ClaudeBar/blob/main/docs/providers/zai/design.md>, <https://github.com/TopiCsarno/yapcap/tree/main/fixtures/zai> | 2026-12-07 (não oficiais) |
 | SDK comunitário `zai-rs` | <https://docs.rs/zai-rs/latest/zai_rs/usage/index.html> | 2026-11-03 (substituído pelo plugin oficial como fonte) |
 
@@ -79,7 +80,7 @@ Especificação mantida pelo agente `sub-zai` conforme [`.claude/external-resear
 
 - `https://api.z.ai/api/paas/v4` (API padrão) não consome o plano.
 - Modelos chamáveis: `glm-5.4`, `glm-5.3`, `glm-5.3-flash` (FAQ). Ids antigos (`glm-5.2`, `glm-5.1`, `glm-4.7`) eram redirecionados na revisão anterior (não reconfirmado).
-- Contexto: 1M para todos os ids conhecidos (helper `model-registry.js:22-32`). No Claude Code o sufixo `[1m]` ativa 1M; o helper usa janela de autocompactação de 512K para `glm-5.4` (`model-registry.js:38-41`). Saída máxima 128K (`max_tokens` ≤ 131072).
+- Contexto: 1M para todos os ids conhecidos (helper `model-registry.js:22-32`). No Claude Code o sufixo `[1m]` ativa 1M; a doc `latest-model` (2026-12-09) manda `CLAUDE_CODE_AUTO_COMPACT_WINDOW=1000000`, enquanto o helper 0.2.1 usa 512K para `glm-5.4` (`model-registry.js:38-41`). GLM-5.4 e GLM-5.3-Flash aceitam imagens (`latest-model`). Saída máxima 128K (`max_tokens` ≤ 131072).
 - Effort: só `low`/`high`/`max` em GLM-5.4/5.3/5.3-Flash; o backend converte minimal/light/low para low, medium/high para high, xhigh/max/ultra e desconhecidos para max; `thinking` desligado vira low (thinking não desliga nesses modelos). Padrão `max` (`latest-model`, referência de chat).
 - **Preserved Thinking**: no endpoint do Coding Plan vem ligado por padrão para todos os modelos; a partir do GLM-5.4 em todos os endpoints (`thinking.clear_thinking` padrão `false`). Exige devolver o `reasoning_content` histórico completo e na ordem (`thinking-mode`).
 
@@ -140,7 +141,7 @@ Corpo em Chat Completions: `{"error":{"code":"<string>","message":"..."}}`. Em S
 - Usar `nextResetTime` da janela esgotada para o cooldown (mais preciso que o texto de 1308/1310).
 - Riscos: endpoint não documentado (pode mudar sem aviso; o próprio `type` já mudou); tráfego de monitor vindo de um gateway pode pesar na detecção de "ferramenta não suportada" (não confirmado); não há evidência de que a consulta gaste créditos.
 
-**O que o Thinker já faz.** Cooldown até o reset lido do corpo dos erros 1113, 1308-1310, 1313, 1316-1321 (`packages/backend/src/routing/proxy/quota-reset.ts:32-49,99-105`), com teto de 24 h e 1 h sem reset (`packages/backend/src/routing/proxy/proxy-fallback.service.ts:207-213,1062-1100`). Não consulta o endpoint de cota nem lê cabeçalhos; não há medidor de plano. Assinaturas aparecem com custo US$ 0 na tabela de mensagens (`packages/frontend/src/components/message-table-cells.tsx:117`).
+**O que o Thinker já faz.** Cooldown da conexão até o reset lido do corpo dos erros 1113, 1308-1310, 1313, 1316-1321 (`packages/backend/src/routing/proxy/quota-reset.ts:673-690,732`; horário UTC+8 em `:175-179`). Consulta `GET /api/monitor/usage/quota/limit` (adaptador `zai:subscription`, `packages/backend/src/quota/poll/client-adapters.ts:768-861`), mostra as janelas no painel de cota e, por ser `authoritative`, libera cedo um cooldown da conexão quando a leitura mostra cota (`packages/backend/src/quota/poll/quota-poller.service.ts:284`). Assinaturas aparecem com custo US$ 0 na tabela de mensagens.
 
 ### Formato na rede
 
@@ -162,7 +163,7 @@ Corpo em Chat Completions: `{"error":{"code":"<string>","message":"..."}}`. Em S
 |---|---|---|---|
 | Pedido | `GET` sem corpo nem query; `Authorization: <chave>` (crua) | `zai-coding-plugins@0446d0b .../query-usage.mjs:111-124` | não verificado em produção |
 | Resposta | `{code, success, data:{level, limits:[{type, unit, number, usage, currentValue, remaining, percentage, nextResetTime}]}}` (ver "Cotas, créditos e saldo") | plugin `:87-109`; terceiros (não confirmado) | não verificado em produção |
-| Erro | HTTP 200 com `{code:<int>, msg, success:false}` | sonda | sonda 2026-12-07: GET sem credencial devolveu 200 `{"code":1001,"msg":"Authentication parameter not received...","success":false}` |
+| Erro | HTTP 200 com `{code:<int>, msg, success:false}` | sonda | sonda 2026-12-07 e 2026-12-09: GET sem credencial devolveu 200 `{"code":1001,"msg":"Authentication parameter not received...","success":false}`; cabeçalhos `x-log-id`, `ga-traceid`, cookie `acw_tc`, sem `retry-after` |
 
 Superfícies não usadas pelo Thinker, registradas pela sonda de 2026-12-07 (POST sem credencial): `/api/anthropic/v1/messages` devolve 401 `{"error":{"message":"...","type":"1001"}}` (código em `type`, sem `type:"error"` no topo, diferente do Anthropic Messages); `/api/v1/responses` devolve HTTP 200 com `{"code":1001,"msg":...,"success":false}`.
 
@@ -174,10 +175,11 @@ Superfícies não usadas pelo Thinker, registradas pela sonda de 2026-12-07 (POS
 - Encaminhamento: perfil `zai-subscription` com Bearer (`openaiHeaders`), caminho `/chat/completions`, formato `openai`, uso no stream: `packages/backend/src/routing/proxy/provider-endpoints.ts:235,601-607`; `zai` (API padrão) em `provider-endpoints.ts:594-600`. Mapeamento `zai` -> `zai-subscription`: `packages/backend/src/routing/proxy/provider-hooks.ts:25`. Região cn: `packages/backend/src/routing/proxy/forward-endpoint-resolver.ts:193-194`; prefixos `z-ai/` e `zai/` removidos: `forward-endpoint-resolver.ts:116-121`.
 - Descoberta: `zai-subscription` -> `GET {base}/models`: `packages/backend/src/model-discovery/provider-model-fetcher.service.ts:1632`, override cn em `:1780` e `:1817-1819`.
 - Raciocínio: regra `glm-5.3-reasoning` mapeia effort para low/high/max e remove `thinking: disabled`, só para `glm-5.3*`: `packages/backend/src/routing/proxy/param-policy.ts:137-138,403-418`. `zai`/`zai-subscription` ficam fora do cache de reposição de `reasoning_content`: `packages/backend/src/routing/proxy/reasoning-format.ts:54-59,98-129`, `reasoning-content-cache.ts:148-150`.
-- Cota: cooldown até o reset lido de `message` (`YYYY-MM-DD HH:MM:SS` assumido em UTC+8) para 1113, 1308-1310, 1313, 1316-1321: `packages/backend/src/routing/proxy/quota-reset.ts:32-49,99-105`; teto 24 h, 1 h sem reset, `retry-after` tem prioridade: `proxy-fallback.service.ts:207-213,1093-1100`. 1311 cai no cooldown curto de 15 s.
+- Cota: cooldown da conexão até o reset lido de `message` (`YYYY-MM-DD HH:MM:SS` assumido em UTC+8) para 1113, 1308-1310, 1313, 1316-1321: `packages/backend/src/routing/proxy/quota-reset.ts:175-179,673-690,732`; classificação aplicada em `proxy-fallback.service.ts:195,210`. 1311 não está na lista (cooldown curto).
+- Medidor de cota: adaptador `zai:subscription` (`packages/backend/src/quota/poll/client-adapters.ts:768-861`, `documented: false`, intervalo mínimo 5 min): chave crua e, se recusada, `Bearer`; janelas por `unit`/`number` (3 = horas, 6 = semanas, 5 = meses/MCP legado), fallback por `type`; `success:false` com HTTP 200 vira erro (códigos 1000-1004 = indisponível), sem guardar a mensagem; `level` vira o nome do plano.
 - Aviso de termos e de chave Standard no formulário: `packages/frontend/src/i18n/locales/en/providerSetup.ts:389` (pt-BR `:398`).
 - Inferência de provedor: `glm-*` -> `zai`: `packages/shared/src/provider-inference.ts:23`. Registro: `packages/shared/src/providers.ts:539`.
-- Sem cabeçalhos de identificação, sem medidor de cota, sem Anthropic Messages nem Responses.
+- Sem cabeçalhos de identificação, sem Anthropic Messages nem Responses.
 
 Pontos no código:
 
@@ -185,12 +187,10 @@ Pontos no código:
 - `packages/backend/src/routing/zai-region.ts`, `packages/backend/src/routing/subscription-region.ts`
 - `packages/backend/src/routing/proxy/provider-endpoints.ts`, `provider-hooks.ts`, `forward-endpoint-resolver.ts`
 - `packages/backend/src/routing/proxy/quota-reset.ts`, `proxy-fallback.service.ts`
+- `packages/backend/src/quota/poll/client-adapters.ts`, `quota-poller.service.ts` ([ADR 0017](../../adr/0017-consulta-de-cota-no-provedor.md))
 - `packages/backend/src/routing/proxy/param-policy.ts`, `reasoning-format.ts`, `reasoning-content-cache.ts`
 - `packages/backend/src/model-discovery/provider-model-fetcher.service.ts`, `model-discovery.service.ts`
 - `packages/frontend/src/i18n/locales/*/providerSetup.ts`
-- Cota e cooldown (2026-12-07, `packages/backend/src/routing/proxy/quota-reset.ts`): Os códigos de janela (1308, 1310, 1316-1321) esfriam a conexão inteira até o `next_flush_time`.
-- Consulta de cota (2026-12-07, `packages/backend/src/quota/poll/client-adapters.ts`, [ADR 0017](../../adr/0017-consulta-de-cota-no-provedor.md)): `GET /api/monitor/usage/quota/limit` no host da conexão (`api.z.ai` ou `open.bigmodel.cn`), com a chave crua e, se recusada, uma nova tentativa com `Bearer`. Rota não documentada, lida do cliente oficial: parser tolerante, formato de resposta ainda não capturado ao vivo. Sob demanda, periódica para conexões em uso e após erro de cota; `THINKER_QUOTA_POLLING=false` desliga. Nunca usa sonda de inferência.
-
 
 ## Lacunas
 
@@ -199,7 +199,7 @@ Pontos no código:
 | G1 | degradação | Lista de modelos e janela de contexto desatualizadas. | providers | [#345](https://github.com/patrickbrandao/thinker/issues/345) | resolvida (lista de modelos atualizada) |
 | G2 | degradação | 429 de cota caía no cooldown de 15 s. | backend-dev | [#346](https://github.com/patrickbrandao/thinker/issues/346) | resolvida (cooldown até o reset lido do corpo do erro) |
 | G3 | degradação | Sem aviso de chave Standard e de termos. | frontend-dev | [#347](https://github.com/patrickbrandao/thinker/issues/347) | resolvida (aviso de termos fixo no modal de conexão e na doc) |
-| G4 | oportunidade | Medidor de cota do plano: polling de `GET /api/monitor/usage/quota/limit` com a chave da conexão (`Authorization` crua, host por região), janelas por `unit`/`number`, `percentage` consumido e `nextResetTime` em ms; `success:false` com HTTP 200 é erro. Usar `nextResetTime` também no cooldown. Endpoint agora confirmado no código do plugin oficial; validar a forma atual com uma captura. Sem issue (plano de monitoramento). | backend-dev | — | aberta |
+| G4 | oportunidade | Medidor de cota do plano: polling de `GET /api/monitor/usage/quota/limit` com a chave da conexão (`Authorization` crua, host por região), janelas por `unit`/`number`, `percentage` consumido e `nextResetTime` em ms; `success:false` com HTTP 200 é erro. Usar `nextResetTime` também no cooldown. | backend-dev | — | resolvida em b58f9364 (adaptador `zai:subscription`; forma da resposta ainda sem captura) |
 | G5 | oportunidade | Usar `https://api.z.ai/api/anthropic` (Messages) para clientes Anthropic, preservando thinking e cache nativos. Atenção: o corpo de erro desse endpoint traz o código em `error.type`, que `quota-reset.ts` não lê. Sem issue. | providers | — | aberta |
 | G6 | degradação | O plano inclui `glm-5.4`, ausente de `knownModels` (fallback quando `/models` falha); a regra de effort só casa `glm-5.3`. | providers | [#606](https://github.com/patrickbrandao/thinker/issues/606) | aberta |
 | G7 | degradação | Preserved Thinking vem ligado por padrão no Coding Plan e exige o `reasoning_content` histórico; `zai-subscription` fica fora do cache de reposição de raciocínio, então clientes que descartam o campo perdem o efeito. | backend-dev | [#614](https://github.com/patrickbrandao/thinker/issues/614) | aberta |
@@ -209,3 +209,4 @@ Pontos no código:
 - 2026-11-03: esqueleto criado, sem pesquisa.
 - 2026-11-03: primeira revisão completa. Lacunas G1-G3 com issues #345-#347; G4 e G5 como oportunidades.
 - 2026-12-07: revisão completa e rodada de cotas. Novos: GLM-5.4 no plano (multiplicadores 4,6/1,1/16), promoção do Flash, assentos Team, Quota Reset Card, preços via aviso de migração, Preserved Thinking por padrão no Coding Plan. Endpoint de cota confirmado no código do plugin oficial `glm-plan-usage` (antes só fontes comunitárias), com forma por `unit`/`number` e `CREDIT_LIMIT`; sonda mostra erro com HTTP 200. Nova subseção "Cotas, créditos e saldo" e `### Formato na rede` preenchido (doc+sonda). Mapa de fontes em `docs/externos/fontes/zai-coding-plugins.md`. G1-G3 marcadas resolvidas (já fechadas); G6 (#606) e G7 (#614) abertas.
+- 2026-12-09: revisão periódica. Nenhuma mudança na fonte desde 2026-12-07 (docs, plugin `0446d0b`, helper 0.2.1); sonda do endpoint de cota repetida, mesmo resultado. `latest-model` agora indica janela de autocompactação de 1M no Claude Code. G4 marcada resolvida (medidor `zai:subscription`, b58f9364); G5-G7 seguem abertas.

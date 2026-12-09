@@ -4,8 +4,8 @@ categoria: api
 entidade: TypeSafe AI (System One)
 agente: api-typesafe
 thinker_ids: [typesafe]
-revisado_em: 2026-12-07
-versao_observada: OpenAPI 0.2.0 (api.typesafe.ai/openapi.json) + docs.typesafe.ai 2026-12-07 + typesafe-sdk 0.7.6 (PyPI) + @typesafe-ai/sdk 0.7.0 (npm)
+revisado_em: 2026-12-09
+versao_observada: OpenAPI 0.2.0 (api.typesafe.ai/openapi.json) + docs.typesafe.ai 2026-12-09 + typesafe-sdk 0.7.6 (PyPI) + @typesafe-ai/sdk 0.7.0 (npm)
 ---
 
 # TypeSafe AI (System One, acesso por API)
@@ -20,14 +20,14 @@ API de decisões estruturadas, não de chat: `POST https://api.typesafe.ai/v1/sy
 
 | Fonte | Link | Última versão vista |
 |---|---|---|
-| OpenAPI | <https://api.typesafe.ai/openapi.json> (Swagger em `/docs`, ReDoc em `/redoc`) | 0.2.0, 2026-12-07 |
-| Docs (índice) | <https://docs.typesafe.ai/llms.txt>, `llms-full.txt` | 2026-12-07 |
-| Modelos, contexto, limites de taxa, aliases | <https://docs.typesafe.ai/models.md> | 2026-12-07 |
+| OpenAPI | <https://api.typesafe.ai/openapi.json> (Swagger em `/docs`, ReDoc em `/redoc`) | 0.2.0, 2026-12-09 |
+| Docs (índice) | <https://docs.typesafe.ai/llms.txt>, `llms-full.txt` | 2026-12-09 |
+| Modelos, contexto, limites de taxa, aliases | <https://docs.typesafe.ai/models.md> | 2026-12-09 |
 | Regras de pedido e erros | <https://docs.typesafe.ai/api/errors.md> | 2026-12-07 |
-| Changelog do modelo | <https://docs.typesafe.ai/changelog.md> | Jev 1.14 (2026-10-14) |
+| Changelog do modelo | <https://docs.typesafe.ai/changelog.md> | Jev 1.14 (2026-10-14), sem entrada nova em 2026-12-09 |
 | Preços | <https://typesafe.ai/pricing> | 2026-12-07 |
-| SDK Python | PyPI `typesafe-sdk`, repo <https://github.com/typesafe-ai/typesafe-sdk-python> | 0.7.6 (2026-11-25) |
-| SDK JS/TS | npm `@typesafe-ai/sdk` | 0.7.0 (2026-10-14) |
+| SDK Python | PyPI `typesafe-sdk`, repo <https://github.com/typesafe-ai/typesafe-sdk-python> | 0.7.6 (2026-11-25), ainda a última em 2026-12-09 |
+| SDK JS/TS | npm `@typesafe-ai/sdk` | 0.7.0 (2026-10-14), ainda a última em 2026-12-09 |
 | Console (chaves, limites, playground) | <https://console.typesafe.ai> (`/keys`, `/rate-limits`) | atrás de login e Cloudflare; não lido |
 | Mapa de fontes | sem agente próprio (só SDKs e uma "Agent skill" em markdown) | n/a |
 
@@ -163,3 +163,4 @@ Pontos no código:
 
 - 2026-12-01: versão inicial do dossiê, fora do formato padrão (sem bookkeeping nem "Como o Thinker implementa hoje").
 - 2026-12-07: revisão completa no formato padrão (OpenAPI 0.2.0, docs, SDK Python 0.7.6 e JS 0.7.0, sondas sem credencial). Corrigido: `jev-preview` aponta para `jev-1.14.0`; `GET /v1/models` exige chave e lista só aliases; `score` tem 1 a 10 níveis; limites de taxa em tokens/s e req/s por organização. Nova seção "Cotas, créditos e saldo". Registradas G1 (#611), G2 e G3.
+- 2026-12-09: revisão periódica. Sem mudanças: OpenAPI 0.2.0 idêntica (só `/v1/models` e `/v1/systemone`), changelog ainda em Jev 1.14, models.md sem alteração, SDK Python 0.7.6 e JS 0.7.0 continuam os últimos. Código do Thinker sem mudança no caminho TypeSafe; G1 (#611) segue aberta (`decision-error-mapper.ts:102-107` ainda lê só `detail.code`; 403 sem rotação em `:287`).

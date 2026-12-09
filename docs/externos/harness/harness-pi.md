@@ -32,7 +32,7 @@ Especificação mantida pelo agente `harness-pi` conforme [`.claude/external-res
 | Docs no fonte (`packages/coding-agent/docs/models.md`, `models-configuration.md`, `settings.md`, `configuration.md`, `cli.md`) | repositório, tag `v1.8.0` | v1.8.0 |
 | Schema público do `models.json` | <https://pi.dev/schemas/models.schema.json> | sonda 2026-12-09: HTTP 200, 48683 bytes, idêntico byte a byte a `packages/coding-agent/schemas/models.schema.json` da `v1.8.0` (sha256 `efc75d98…`) |
 | Changelogs (`packages/ai/CHANGELOG.md`, `packages/coding-agent/CHANGELOG.md`) | repositório, tag `v1.8.0` | entradas de 1.5.1 a 1.8.0 |
-| Releases | <https://github.com/earendil-works/pi/releases> | v1.8.0 (2026-12-03); antes: v1.7.0 (11-27), v1.6.1 (11-25), v1.6.0 (11-20), v1.5.2 (11-10), v1.5.1 (11-09), v1.5.0 (11-02) |
+| Releases | <https://github.com/earendil-works/pi/releases> | v1.8.0 (2026-12-03), ainda a última em 2026-12-09 (`main` em `31e801b`, seção `Unreleased` só com campos `rank`/`label` de modelo e mudanças de codemode/llama.cpp, nada de rede); antes: v1.7.0 (11-27), v1.6.1 (11-25), v1.6.0 (11-20), v1.5.2 (11-10), v1.5.1 (11-09), v1.5.0 (11-02) |
 | Registro npm | <https://registry.npmjs.org/@earendil-works%2Fpi-coding-agent> | `latest` = 1.8.0 (sonda 2026-12-09) |
 | SDK `openai` JS que o `pi-ai` embute | <https://github.com/openai/openai-node> | `v7.59.0` (`src/client.ts`, `src/internal/detect-platform.ts`); a `v1.5.0` do Pi fixava 7.19.0 |
 | Site e catálogo de modelos | <https://pi.dev>, <https://pi.dev/models> | não lido (dados vistos só pelo fonte) |
@@ -278,14 +278,16 @@ Variante de harness: o que o Pi manda além do protocolo base e o que exige da r
 
 ## Como o Thinker implementa hoje
 
-Estado do commit `532a060e`. Durante esta revisão a árvore de trabalho tinha uma mudança em andamento em `packages/shared/src/setup-snippets.ts` e `packages/frontend/src/components/PiSetup.tsx` (tipo `SnippetModelDetail` com `contextWindow`, `maxOutputTokens`, `efforts`, `imageInput`); as linhas abaixo são as do commit.
+Estado do commit `ee8669e6` (guia **Detalhada** da aba Conexão, #680).
 
 Plataforma: `pi` em `AGENT_PLATFORMS` (`packages/shared/src/agent-type.ts:40`), superfície `chat_completions` (`:96`), nome `Agent Pi` (`:123`), categoria `coding` (`:140`), ícone `/icons/pi.svg` (`:159`).
 
 Setup:
-- `getPiModelsSnippet` (`packages/shared/src/setup-snippets.ts:198-227`): provedor `thinker`, `api: "openai-completions"`, `compat: { sendSessionAffinityHeaders: true }` (`:212`) e, para `auto` e cada virtual, `contextWindow: 128000`, `maxTokens: 16384` (`SNIPPET_CONTEXT_WINDOW`/`SNIPPET_MAX_TOKENS`, `:20-21`), `input: ["text","image"]`, `reasoning: false` (`:219`). Sem `thinkingLevelMap`, sem `supportsDeveloperRole`.
-- `getPiSnippet` (`:229-235`, registrado em `:426`) para a CLI; `PiSetup.tsx` no painel (chamado em `packages/frontend/src/components/SetupStepAddProvider.tsx:130`), com os textos `harnesses.guides.pi` e `piReasoning` (`packages/frontend/src/i18n/locales/en/harnesses.ts:306-307`), que mandam ligar `reasoning` à mão.
-- Guia: seção "Agent Pi" de `docs/usuario/conectar-harnesses.md:184-206`.
+- `getPiModelsSnippet` (`packages/shared/src/setup-snippets.ts:284-320`): `$schema` público, provedor `thinker`, `api: "openai-completions"`.
+  - Trecho **simples** (sem detalhes): `compat: { sendSessionAffinityHeaders: true }`; para `auto` e cada virtual, `contextWindow: 128000`, `maxTokens: 16384` (`SNIPPET_CONTEXT_WINDOW`/`SNIPPET_MAX_TOKENS`, `:20-21`), `input: ["text","image"]`, `reasoning: false` (`:306-315`).
+  - Trecho **detalhado** (com `SnippetModelDetail`): `compat` com `supportsDeveloperRole: false` (`:302`) e cada modelo por `piDetailedModel` (`:261-277`): `contextWindow`/`maxTokens` do modelo, `input` pelas modalidades, `reasoning` = a lista de esforços tem algo além de `none`, e `thinkingLevelMap` com `off` = `"none"` ou `null`, `null` para `minimal`..`high` ausentes, e `"xhigh"`/`"max"` quando presentes. Bate com a regra de "Snippet de setup do Thinker".
+- `getPiSnippet` (`:322-328`, registrado em `:558`) para a CLI; `PiSetup.tsx` no painel (chamado com `modelDetails` em `packages/frontend/src/components/SetupStepAddProvider.tsx:137`), textos `harnesses.guides.pi` e `piReasoning` (`packages/frontend/src/i18n/locales/en/harnesses.ts:315-316`).
+- Guia: seção "Agent Pi" de `docs/usuario/conectar-harnesses.md:213`.
 
 Sessão do chamador: `detectHarnessSession` lê, nesta ordem, entre outros, `session-id`, `session_id`, `x-session-id` e `x-session-affinity` (`packages/backend/src/routing/proxy/harness-session.ts:22-37`); `x-client-request-id` só ao lado de `originator` (`:72`). Usado em `proxy.controller.ts:694,1414`. Os três cabeçalhos do Pi trazem o mesmo id, então `session_id` vence sem efeito.
 
@@ -296,7 +298,7 @@ Corpo:
 - `role: "developer"`: tratado como sistema nos adaptadores Anthropic, Google, ChatGPT, Kiro e Responses (`anthropic-adapter.ts:192`, `google-adapter.ts:418`, `chatgpt-adapter.ts:75`, `kiro-adapter.ts:435`, `responses-adapter.ts:131`). Para provedores OpenAI-compatíveis não encontrei troca para `system` (grep em `packages/backend/src/routing/proxy`, sem teste) (não confirmado).
 - `prompt_cache_key`: o do chamador é mantido; sem ele o Thinker gera o seu a partir da sessão (`provider-client.ts:329-332`).
 
-Classificação do chamador (`packages/backend/src/routing/proxy/caller-classifier.ts:93-142`): reconhece `OpenAI/...`, `Anthropic/...`, `nod` (`:129`), curl e outros; não reconhece `pi/<versão> (...)`. O Pi cai na detecção por Stainless (`stainless-js`, `:144-151`).
+Classificação do chamador (`packages/backend/src/routing/proxy/caller-classifier.ts:93-151`): reconhece `OpenAI/...`, `Anthropic/...`, `nod` (`:129`), curl e outros; não reconhece `pi/<versão> (...)`. O Pi cai na detecção por Stainless (`stainless-js`, `:144-151`).
 
 Pontos no código:
 
@@ -328,3 +330,4 @@ Pontos no código:
 - 2026-11-03: esqueleto criado, sem pesquisa.
 - 2026-11-03: primeira revisão completa contra a tag `v1.5.0` de `earendil-works/pi` (clone raso): cabeçalhos em `openai-completions.ts`, `identity.ts`, retry, docs de `models.json`. Semente `badlogic/pi-mono` substituída (repositório movido). G1 registrada em comentário no #318 (mesma causa); G2 aberta como [#390](https://github.com/patrickbrandao/thinker/issues/390); G3 e G4 como oportunidade, sem issue.
 - 2026-12-09: revisão contra a tag `v1.8.0` (commit `867444a`), com diff contra a `v1.5.0`. Schema público sondado e idêntico ao da tag. Documentados o schema completo de um modelo, os sete níveis de pensamento, a regra do `thinkingLevelMap` (`null` esconde, `xhigh`/`max` só com string) e o `reasoning_effort` por nível. Corrigido: para URL desconhecido o prompt de sistema vai como `system` desde a v1.6.0 (a revisão anterior registrava `developer`, verdadeiro só até a v1.5.2 e só com `reasoning: true`); `"tools": []` deixou de ser enviado na v1.5.1; caminho `~/.pi/agent` confirmado em `configuration.md`. `### Formato na rede` preenchido (nível `doc`). G5 aberta como [#680](https://github.com/patrickbrandao/thinker/issues/680). G1 e G2 já estavam resolvidas no código.
+- 2026-12-09 (revisão periódica): nenhum lançamento após a `v1.8.0`; o `Unreleased` do `main` (`31e801b`) não muda nada na rede. "Como o Thinker implementa hoje" atualizado para o commit `ee8669e6`, que entregou a guia Detalhada (G5 resolvida, #680 fechada). G3 e G4 seguem abertas como oportunidade, sem issue.

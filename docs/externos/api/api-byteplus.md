@@ -4,8 +4,8 @@ categoria: api
 entidade: BytePlus ModelArk
 agente: api-byteplus
 thinker_ids: [byteplus]
-revisado_em: 2026-12-07
-versao_observada: docs ModelArk 2026-12-07 (markdown de docs.byteplus.com/docs/en/modelark/*.md; arkcli 1.0.77, repo byteplus-sdk/ark-cli@de66129)
+revisado_em: 2026-12-09
+versao_observada: docs ModelArk 2026-12-09 (markdown de docs.byteplus.com/docs/en/modelark/*.md; arkcli 1.0.77, repo byteplus-sdk/ark-cli@de66129)
 ---
 
 # BytePlus ModelArk (acesso por API)
@@ -18,25 +18,26 @@ Especificação mantida pelo agente `api-byteplus` conforme [`.claude/external-r
 - **O Thinker não tem provedor para essa API.** O id `byteplus` cobre só o Coding Plan. G1 (#397) foi fechada como não planejada pelo mantenedor em 2026-11-05.
 - Novidades desde 2026-11-04: existe `GET /api/v3/models` na API de dados (com contexto, saída máxima, `effort`, `status: Retiring`); `reasoning_effort` (`none`..`max`) convive com `thinking.type`; preços e limites RPM/TPM por modelo agora são legíveis (as docs têm versão `.md`); modelos `dola-seed-2-1-turbo-260628`, `deepseek-v4-1-flash-*`, `glm-5-4-261123`, `glm-5-3-flash-260828`.
 - Cotas: cobrança por saldo da conta (consumo pós-faturado a cada ~5 min; conta em débito por 2 h é suspensa). **Nenhum saldo ou cota é consultável com a API key**: saldo, cota gratuita e faturas ficam no plano de controle (AK/SK ou SSO). Nenhum cabeçalho `x-ratelimit-*` documentado nem visto em sonda.
-- Confiança: alta para endpoints, erros e preços (docs `.md` lidas em 2026-12-07 e sondas sem credencial); média para o formato de stream (sem captura).
+- Confiança: alta para endpoints, erros e preços (docs `.md` lidas em 2026-12-07 e reconferidas em 2026-12-09: modelos de texto, preços e códigos de erro iguais; sondas sem credencial); média para o formato de stream (sem captura).
+- Desde 2026-12-07 o Thinker classifica os erros de cota/saldo do ModelArk no id `byteplus` (`byteplusRule`, commit `e6e5667a`), o que cobre a parte de erros da G3 para o Coding Plan.
 
 ## Fontes da verdade
 
 | Fonte | Link | Última versão vista |
 |---|---|---|
-| Índice LLM das docs ModelArk (lista todas as páginas `.md`) | <https://docs.byteplus.com/docs/en/modelark/llms.txt> | 2026-12-07 |
-| Base URL e autenticação | <https://docs.byteplus.com/docs/en/modelark/base-url-and-authentication.md> | 2026-12-07 |
-| Chat API | <https://docs.byteplus.com/docs/en/modelark/chat-api.md> | 2026-12-07 |
-| Messages API (estilo Anthropic) | <https://docs.byteplus.com/docs/en/modelark/messages-api.md> | 2026-12-07 |
+| Índice LLM das docs ModelArk (lista todas as páginas `.md`) | <https://docs.byteplus.com/docs/en/modelark/llms.txt> | 2026-12-09 (sem mudança nas tabelas de texto) |
+| Base URL e autenticação | <https://docs.byteplus.com/docs/en/modelark/base-url-and-authentication.md> | 2026-12-09 (sem mudança nas tabelas de texto) |
+| Chat API | <https://docs.byteplus.com/docs/en/modelark/chat-api.md> | 2026-12-09 (sem mudança nas tabelas de texto) |
+| Messages API (estilo Anthropic) | <https://docs.byteplus.com/docs/en/modelark/messages-api.md> | 2026-12-09 (sem mudança nas tabelas de texto) |
 | Count tokens (Messages) | <https://docs.byteplus.com/docs/en/modelark/messages-count-tokens-api.md> | 2026-12-07 |
 | Responses API | <https://docs.byteplus.com/en/docs/modelark/create-model-responses-api> | 2026-11-04 (não relida) |
-| Models API (`GET /api/v3/models`) | <https://docs.byteplus.com/docs/en/modelark/models-api.md> | 2026-12-07 |
-| Catálogo de modelos (contexto, RPM, TPM) | <https://docs.byteplus.com/docs/en/modelark/model-list.md> | 2026-12-07 |
-| Pricing | <https://docs.byteplus.com/docs/en/modelark/model-pricing.md> | 2026-12-07 |
+| Models API (`GET /api/v3/models`) | <https://docs.byteplus.com/docs/en/modelark/models-api.md> | 2026-12-09 (sem mudança nas tabelas de texto) |
+| Catálogo de modelos (contexto, RPM, TPM) | <https://docs.byteplus.com/docs/en/modelark/model-list.md> | 2026-12-09 (sem mudança nas tabelas de texto) |
+| Pricing | <https://docs.byteplus.com/docs/en/modelark/model-pricing.md> | 2026-12-09 (sem mudança nas tabelas de texto) |
 | Ciclo de cobrança | <https://docs.byteplus.com/docs/en/modelark/model-service-pricing.md> | 2026-12-07 |
 | Cota gratuita de inferência | <https://docs.byteplus.com/docs/en/modelark/free-inference-quota.md> | 2026-12-07 |
 | Model Activation (limites por conta) | <https://docs.byteplus.com/docs/en/modelark/1159200.md> | 2026-12-07 |
-| Códigos de erro | <https://docs.byteplus.com/docs/en/modelark/error-codes.md> | 2026-12-07 |
+| Códigos de erro | <https://docs.byteplus.com/docs/en/modelark/error-codes.md> | 2026-12-09 (sem mudança nas tabelas de texto) |
 | API keys (formato novo desde 2026-09-17) | <https://docs.byteplus.com/docs/en/modelark/api-key.md> | 2026-12-07 |
 | Ark CLI: usage / billing / doctor | <https://docs.byteplus.com/docs/en/modelark/usage-and-diagnostics.md>, <https://docs.byteplus.com/docs/en/modelark/ark-cli.md> | 2026-12-07 (arkcli 1.0.77) |
 | Ark CLI skills (fonte pública; o binário Go é fechado) | <https://github.com/byteplus-sdk/ark-cli> | `de66129` (2026-12-03) |
@@ -150,7 +151,7 @@ Nenhum desses é documentado como gratuito ou limitado em frequência; são leit
 
 **Recomendação para o Thinker.** Com a credencial que um provedor ModelArk pago guardaria (a API key), **não dá para ler saldo nem cota**: a doc e o Ark CLI dizem que a API key serve só para inferência. Monitorar exigiria guardar AK/SK de IAM (com política de leitura de billing) e assinar requisições OpenAPI, o que é uma credencial muito mais poderosa e um fluxo novo; não recomendado. Dá para fazer só por erros e contagem local: tratar 403 `AccountOverdueError`/`ServiceOverdue` e 429 `QuotaExceeded` ("free trial") / `SetLimitExceeded` como cota esgotada (cooldown longo, mensagem clara ao usuário); tratar os 429 de RPM/TPM como rate limit curto; e mostrar os RPM/TPM publicados por modelo como contexto. Tudo isso depende de existir o provedor (G1, não planejado). Risco: as mensagens de `QuotaExceeded` distinguem casos só pelo texto.
 
-**O que o Thinker faz hoje.** Nada específico da API paga, porque não há provedor. O tratamento genérico que valeria: `parseQuotaSignal` só reconhece padrões de outros provedores (`packages/backend/src/routing/proxy/quota-reset.ts:23-24`, `:117`); `recordRateLimitCooldown` só entra em cooldown longo para 402 ou corpo reconhecido, e trata qualquer outro 429 como rate limit curto (15 s sem `retry-after`) (`packages/backend/src/routing/proxy/proxy-fallback.service.ts:205`, `:213`, `:1062-1078`, `:1095-1100`). Assim, `AccountOverdueError` (403) não gera cooldown e `QuotaExceeded`/`SetLimitExceeded` (429) seriam retentados a cada 15 s. 401 vai para `CredentialRejectionCooldown` (5 min) (`packages/backend/src/routing/proxy/credential-rejection-cooldown.ts:2`). Sem painel de saldo para BytePlus.
+**O que o Thinker faz hoje.** Não há provedor para a API paga, mas o id `byteplus` (Coding Plan) já tem regra própria em `byteplusRule` (`packages/backend/src/routing/proxy/quota-reset.ts:481-491`, registrada em `:720`): 403 `AccountOverdueError`/`OperationDenied.ServiceOverdue` → cooldown da conexão sem reset; 429 `SetLimitExceeded` → cooldown do modelo; 429 `QuotaExceeded` → cooldown da conexão até o `reset_time` lido em horário da China (`untilChinaTime`, `:176`), exceto a mensagem de fila cheia ("request has exceeded the quota"), que volta a ser rate limit curto. Os 429 de RPM/TPM continuam no caminho genérico de rate limit curto. 401 vai para `CredentialRejectionCooldown` (5 min) (`packages/backend/src/routing/proxy/credential-rejection-cooldown.ts:2`). Sem painel de saldo (nenhum endpoint de saldo aceita a API key).
 
 ### Formato na rede
 
@@ -191,13 +192,13 @@ Nenhum desses é documentado como gratuito ou limitado em frequência; são leit
 
 ## Como o Thinker implementa hoje
 
-Estado conferido no código em 2026-12-07 (commit `b357e722`):
+Estado conferido no código em 2026-12-09 (commit `ee8669e6`):
 
 - Não existe provedor para a API paga `/api/v3` nem para `/api/compatible/v1/messages`. O id `byteplus` aponta para o Coding Plan: `BYTEPLUS_CODING_BASE = https://ark.ap-southeast.bytepluses.com/api/coding` (`packages/backend/src/routing/proxy/provider-endpoints.ts:228`), Chat em `/v3/chat/completions` (`:374-380`) e variante `byteplus-anthropic` em `/v1/messages` (`:381-387`).
 - Registro: aliases `byteplus-plan`, `byteplus plan`, `modelark`, `modelark-coding-plan`, placeholder "ModelArk Coding Plan API key", sem prefixo, `minKeyLength: 10` (`packages/shared/src/providers.ts:143-153`). O novo formato de chave (2026-09-17) não quebra isso.
-- Descoberta: `GET https://ark.ap-southeast.bytepluses.com/api/coding/v3/models` (`packages/backend/src/model-discovery/provider-model-fetcher.service.ts:83`, parser `:409`, config `:1498-1501`; filtro de mídia `:533`); `knownModels` só como fallback (`packages/shared/src/subscription/configs.ts:50`).
+- Descoberta: `GET https://ark.ap-southeast.bytepluses.com/api/coding/v3/models` (`packages/backend/src/model-discovery/provider-model-fetcher.service.ts:84`, parser `:409`, config `:1499`; filtro de mídia `:534`); `knownModels` só como fallback (`packages/shared/src/subscription/configs.ts:50`).
 - Link de chave: console ap-southeast-1 (`packages/frontend/src/services/provider-api-key-urls.ts:45`). Hook `byteplus` → `byteplus-anthropic` (`packages/backend/src/routing/proxy/provider-hooks.ts:20`); BytePlus fora dos betas Anthropic (`packages/backend/src/routing/proxy/anthropic-beta.ts:98`).
-- Cotas: nenhum tratamento dos códigos ModelArk; ver "Cotas, créditos e saldo" acima (`quota-reset.ts:23`, `proxy-fallback.service.ts:1062-1100`).
+- Cotas: `byteplusRule` classifica `AccountOverdueError`, `ServiceOverdue`, `SetLimitExceeded` e `QuotaExceeded` (`packages/backend/src/routing/proxy/quota-reset.ts:481-491`); ver "Cotas, créditos e saldo" acima.
 
 Pontos no código:
 
@@ -224,7 +225,7 @@ Arquivos que citam `byteplus`:
 |---|---|---|---|---|---|
 | G1 | oportunidade | Não há provedor para a API paga do ModelArk (`/api/v3`, chave `ARK_API_KEY`; Messages em `/api/compatible/v1/messages`). Hoje há `GET /api/v3/models` com contexto e saída por modelo, o que simplifica a descoberta. Falta base, caminhos, tradução de `thinking`/`reasoning_effort`, endpoint id `ep-...` e erros (ver G3). | providers | [#397](https://github.com/patrickbrandao/thinker/issues/397) | fechada: não planejada por ora (decisão do mantenedor, 2026-11-05) |
 | G2 | oportunidade | Sem preços/contexto da API paga em `known-model-prices.ts`. Os dados agora são legíveis em model-pricing.md e model-list.md (ver Contrato). Depende de G1. | providers | (ver #397) | fechada: não planejada por ora (decisão do mantenedor, 2026-11-05) |
-| G3 | oportunidade | Cotas e saldo da API paga: saldo e cota gratuita só pelo plano de controle (AK/SK), nunca pela API key; dá para inferir por erros: 403 `AccountOverdueError`/`OperationDenied.ServiceOverdue` (saldo) e 429 `QuotaExceeded` "free trial"/`SetLimitExceeded` (cota sem reset) como esgotamento em `quota-reset.ts`, os 429 de RPM/TPM como limite curto. Depende de G1. | backend-dev | (sem issue: oportunidade de monitoramento, rodada 2026-12-07) | aberta (bloqueada por G1) |
+| G3 | oportunidade | Cotas e saldo da API paga: saldo e cota gratuita só pelo plano de controle (AK/SK), nunca pela API key; dá para inferir por erros: 403 `AccountOverdueError`/`OperationDenied.ServiceOverdue` (saldo) e 429 `QuotaExceeded` "free trial"/`SetLimitExceeded` (cota sem reset) como esgotamento em `quota-reset.ts`, os 429 de RPM/TPM como limite curto. A classificação de erros foi feita para o id `byteplus` em `e6e5667a` (`byteplusRule`). Resta, quando houver provedor pago: a cota gratuita esgotada (`QuotaExceeded` "free trial") é por modelo e sem reset, mas a regra atual a trata como da conexão (`quota-reset.ts:486-489`); a leitura de saldo continua impossível com a API key. Depende de G1. | backend-dev | (sem issue: oportunidade de monitoramento) | aberta (bloqueada por G1; erros resolvidos para o Coding Plan em `e6e5667a`) |
 
 Relação com `sub-byteplus`: lista do Coding Plan e o `QuotaExceeded` de janela 5 h/semana/mês com `reset_time` são daquele dossiê.
 
@@ -233,3 +234,4 @@ Relação com `sub-byteplus`: lista do Coding Plan e o `QuotaExceeded` de janela
 - 2026-11-03: esqueleto criado, sem pesquisa.
 - 2026-11-04: primeira revisão completa. Contrato escrito a partir das docs ModelArk (Context7); confirmado que o Thinker só cobre o Coding Plan; aberta a G1 (#397). Preços e limites de contexto por modelo ficaram sem confirmação.
 - 2026-12-07: revisão com as docs em markdown (`.md` por página). Corrigido o caminho da Messages (`/api/compatible/v1/messages`); adicionados `GET /api/v3/models`, `reasoning_effort`, `encrypted_content`, `chunk_include_usage`, modelos novos com contexto/RPM/TPM e preços. Tabela de erros refeita (403 `AccountOverdueError`, 429 `SetLimitExceeded`, `RequestBurstTooFast`, `InflightBatchsizeExceeded`). Nova seção "Cotas, créditos e saldo" (saldo só via plano de controle, Ark CLI `QueryBalanceAcct`/`ListModelChargeItems`). `Formato na rede` escrito com sondas sem credencial. Aberta G3 (oportunidade, sem issue).
+- 2026-12-09: revisão periódica. Docs `.md` relidas (lista de modelos de texto, preços, códigos de erro, Models API): sem mudanças desde 2026-12-07. Código: `byteplusRule` (`e6e5667a`) passou a classificar os erros de saldo/cota do ModelArk no id `byteplus`; G3 atualizada (resta escopo por modelo da cota gratuita, dependente de G1). Nenhuma issue nova.

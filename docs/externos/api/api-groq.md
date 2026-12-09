@@ -4,8 +4,8 @@ categoria: api
 entidade: Groq
 agente: api-groq
 thinker_ids: [groq]
-revisado_em: 2026-12-07
-versao_observada: docs 2026-12-07 (changelog até 2026-09-21; groq-typescript v1.6.0)
+revisado_em: 2026-12-09
+versao_observada: docs 2026-12-09 (changelog até 2026-09-21; groq-typescript v1.6.0, groq-python v1.7.0)
 ---
 
 # Groq (acesso por API)
@@ -14,24 +14,26 @@ Especificação mantida pelo agente `api-groq` conforme [`.claude/external-resea
 
 ## Resumo
 
-API compatível com OpenAI (Chat Completions e Responses) em `https://api.groq.com/openai/v1`, chave `gsk_...` em `Authorization: Bearer`. Catálogo self-serve enxuto: gpt-oss 120b/20b/safeguard e Qwen 3.8 27B; os Llama 3.x e MiniMax/Muse ficaram só para Enterprise. Preços dos gpt-oss subiram (cerca de 2x) desde 2026-11-04. Cobrança pós-paga (fatura mensal com limiares progressivos); não há endpoint de saldo ou uso por API key, só cabeçalhos `x-ratelimit-*` em toda resposta. Três lacunas de degradação abertas (preços, 429 diário, spend limit).
+API compatível com OpenAI (Chat Completions e Responses) em `https://api.groq.com/openai/v1`, chave `gsk_...` em `Authorization: Bearer`. Catálogo self-serve enxuto: gpt-oss 120b/20b/safeguard e Qwen 3.8 27B; os Llama 3.x e MiniMax/Muse ficaram só para Enterprise. Preços dos gpt-oss subiram (cerca de 2x) desde 2026-11-04. Cobrança pós-paga (fatura mensal com limiares progressivos); não há endpoint de saldo ou uso por API key, só cabeçalhos `x-ratelimit-*` em toda resposta. Uma lacuna de degradação aberta (preços semeados antigos, G4); 429 diário, spend limit e leitura passiva dos `x-ratelimit-*` já estão no Thinker.
 
 ## Fontes da verdade
 
 | Fonte | Link | Última versão vista |
 |---|---|---|
-| Docs (aceitam sufixo `.md`) | <https://console.groq.com/docs/overview> | 2026-12-07 |
+| Docs (aceitam sufixo `.md`) | <https://console.groq.com/docs/overview> | 2026-12-09 |
 | Compatibilidade OpenAI | <https://console.groq.com/docs/openai> | 2026-12-07 |
-| Models (+ páginas `/docs/model/<id>` com preço de cache) | <https://console.groq.com/docs/models> | 2026-12-07 |
-| Deprecations | <https://console.groq.com/docs/deprecations> | 2026-12-07 (última entrada 2026-09-21) |
+| Models (+ páginas `/docs/model/<id>` com preço de cache) | <https://console.groq.com/docs/models> | 2026-12-09 |
+| Deprecations | <https://console.groq.com/docs/deprecations> | 2026-12-09 (última entrada 2026-09-21) |
 | Rate limits (abas Free / Developer) | <https://console.groq.com/docs/rate-limits> | 2026-12-07 |
 | Errors | <https://console.groq.com/docs/errors> | 2026-12-07 |
 | Spend limits | <https://console.groq.com/docs/spend-limits> | 2026-12-07 |
 | Billing FAQs | <https://console.groq.com/docs/billing-faqs> | 2026-12-07 |
 | Prompt caching | <https://console.groq.com/docs/prompt-caching> | 2026-12-07 |
 | API reference | <https://console.groq.com/docs/api-reference> | 2026-12-07 |
-| Changelog | <https://console.groq.com/docs/changelog> | 2026-12-07 (última entrada 2026-09-21) |
-| SDK TypeScript | <https://github.com/groq/groq-typescript> | v1.6.0 (`6de8d02`) |
+| Changelog | <https://console.groq.com/docs/changelog> | 2026-12-09 (última entrada 2026-09-21) |
+| SDK TypeScript | <https://github.com/groq/groq-typescript> | v1.6.0 (`6de8d02`; última release em 2026-12-09) |
+| SDK Python | <https://github.com/groq/groq-python> | v1.7.0 (última release em 2026-12-09) |
+| Repositório do changelog (RSS) | <https://github.com/groq/groq-changelog> | commit de 2026-11-16 (entradas até 2026-09-21) |
 | Pricing | <https://groq.com/pricing> | 2026-12-07 (página institucional sem valores; preços vêm das páginas de modelo) |
 
 Sem agente/CLI próprio com fonte pública: não há mapa em `docs/externos/fontes/`.
@@ -144,7 +146,9 @@ Pendente: o Thinker não roteia Responses para o Groq; só se sabe que aceita te
 - Ids com `/` não são cortados (`packages/backend/src/routing/proxy/model-prefix.ts:33`).
 - Chave: prefixo `gsk_`, mínimo 50, `openRouterPrefixes: []` (`packages/shared/src/providers.ts:216-233`).
 - Preços semeados (valores de 2026-11-04, sem `cacheRead`): 120b 0,15/0,60; 20b e safeguard 0,075/0,30; Qwen 3.8 0,80/4,00 (`packages/backend/src/model-prices/provider-price-seeds.ts:102-108`); models.dev como outra fonte (`packages/backend/src/database/models-dev-sync.service.ts:46`).
-- Cotas: nenhum cabeçalho `x-ratelimit-*` do Groq é lido no proxy; só o playground repassa `x-ratelimit-*` ao navegador (`packages/backend/src/playground/playground-response-headers.ts:18`). Status >= 400 dispara fallback (`packages/backend/src/routing/proxy/fallback-status-codes.ts:1-3`). 429 esfria a rota pelo `retry-after` com teto de 5 min (`packages/backend/src/routing/proxy/proxy-fallback.service.ts:200-213`, `:1082-1102`); cota esgotada (teto 24 h) só se `parseQuotaSignal` reconhecer o corpo, e nenhum padrão do Groq é reconhecido (`packages/backend/src/routing/proxy/quota-reset.ts:23-24`, `:117-134`). 400 `blocked_api_access` não esfria (`proxy-fallback.service.ts:1062-1079`).
+- Cotas e cooldown: `groqRule` classifica 400 `blocked_api_access` como `groq_spend_limit` (escopo conexão, até o dia 1 UTC) e 429 com "per day"/`(RPD)`/`(TPD)` como `groq_daily` (escopo modelo, reset por "try again in" ou `x-ratelimit-reset-requests`) (`packages/backend/src/routing/proxy/quota-reset.ts:494-509`, `:721`; desde v0.48.5). Outros 429 seguem o cooldown curto pelo `retry-after` (`packages/backend/src/routing/proxy/proxy-fallback.service.ts`).
+- Leitura passiva: `x-ratelimit-*` de toda resposta, balde de requisições rotulado diário e de tokens por minuto (`packages/backend/src/quota/quota-header-reader.ts:249`; desde v0.49.0); retrato por conexão em `provider_quota_snapshots`, painel **Quota** da conexão. Sem consulta ativa: o Groq não tem endpoint de saldo, e o poller não tem adaptador para ele (`packages/backend/src/quota/poll/`).
+- `max_completion_tokens` do `/models` continua ignorado por `parseGroq` (`packages/backend/src/model-discovery/provider-model-fetcher.service.ts:662-677`).
 - Decisions: Groq marcado sem API nativa (`packages/shared/src/decision-capabilities.ts:418-423`).
 
 Pontos no código:
@@ -165,8 +169,8 @@ Pontos no código:
 - `packages/backend/src/database/models-dev-sync.service.ts`
 - `packages/frontend/src/components/ProviderIcon.tsx`
 - `packages/frontend/src/services/provider-api-key-urls.ts`
-- Cota e cooldown (2026-12-07, `packages/backend/src/routing/proxy/quota-reset.ts`): 429 com "per day"/RPD/TPD esfria o modelo até "try again in" ou `x-ratelimit-reset-requests`; 400 `blocked_api_access` esfria a conexão até o dia 1 (G5 e G6 resolvidas).
-- Leitura passiva de cota (2026-12-07, `packages/backend/src/quota/quota-header-reader.ts`): lê os baldes `x-ratelimit-*` de toda resposta (requisições por dia, tokens por minuto). O retrato fica por conexão (`provider_quota_snapshots`, gravação a cada 30 s no máximo) e aparece no painel **Quota** do detalhe da conexão. Nenhuma chamada extra ao provedor.
+- `packages/backend/src/quota/quota-header-reader.ts`
+- `packages/backend/src/quota/poll/` (sem adaptador Groq)
 
 
 ## Lacunas
@@ -177,12 +181,13 @@ Pontos no código:
 | G2 | degradação | contexto e saída máxima do `/models` não são lidos | providers | [#414](https://github.com/patrickbrandao/thinker/issues/414) | resolvida (contexto lido; `max_completion_tokens` ainda ignorado) |
 | G3 | degradação | sem preços Groq; custo dependia do models.dev | providers | [#415](https://github.com/patrickbrandao/thinker/issues/415) | resolvida (provider-price-seeds.ts) |
 | G4 | degradação | Preços subiram em 2026-12 (120b 0,33/0,71; 20b e safeguard 0,17/0,36) e há preço de cache (0,17; 0,09); seeds têm os valores antigos sem `cacheRead` (`provider-price-seeds.ts:102-108`). Atualizar e incluir `cacheRead` | providers | [#603](https://github.com/patrickbrandao/thinker/issues/603) | aberta |
-| G5 | degradação | 429 por janela diária (RPD/TPD) do Free é tratado como burst: cooldown limitado a 5 min. Reconhecer `rate_limit_exceeded` + "per day" em `quota-reset.ts` e usar `retry-after`/"try again in" com teto de 24 h (confirmar corpo com captura) | backend-dev | [#612](https://github.com/patrickbrandao/thinker/issues/612) | aberta |
-| G6 | degradação | Spend limit (400 `blocked_api_access`) não esfria a rota: cada pedido tenta o Groq até o dia 1. Incluir em `QUOTA_EXHAUSTED_RE` | backend-dev | [#615](https://github.com/patrickbrandao/thinker/issues/615) | aberta |
-| G7 | oportunidade | Ler passivamente `x-ratelimit-{limit,remaining,reset}-{requests,tokens}` (RPD e TPM) por chave e modelo e mostrar restante/reset no dashboard; nenhum endpoint de saldo existe | backend-dev, frontend-dev | sem issue (plano consolidado de cotas) | aberta |
+| G5 | degradação | 429 por janela diária (RPD/TPD) do Free é tratado como burst: cooldown limitado a 5 min. Reconhecer `rate_limit_exceeded` + "per day" em `quota-reset.ts` e usar `retry-after`/"try again in" com teto de 24 h (confirmar corpo com captura) | backend-dev | [#612](https://github.com/patrickbrandao/thinker/issues/612) | resolvida em v0.48.5 (`groqRule`, quota-reset.ts:494) |
+| G6 | degradação | Spend limit (400 `blocked_api_access`) não esfria a rota: cada pedido tenta o Groq até o dia 1. Incluir em `QUOTA_EXHAUSTED_RE` | backend-dev | [#615](https://github.com/patrickbrandao/thinker/issues/615) | resolvida em v0.48.5 (`groqRule`, quota-reset.ts:495) |
+| G7 | oportunidade | Ler passivamente `x-ratelimit-{limit,remaining,reset}-{requests,tokens}` (RPD e TPM) por chave e modelo e mostrar restante/reset no dashboard; nenhum endpoint de saldo existe | backend-dev, frontend-dev | sem issue (plano consolidado de cotas) | resolvida em v0.49.0 (quota-header-reader.ts:249) |
 
 ## Histórico
 
 - 2026-11-03: esqueleto criado, sem pesquisa.
 - 2026-11-04: primeira revisão completa (docs Groq); contrato preenchido; lacunas G1-G3 abertas (#413-#415).
 - 2026-12-07: revisão completa + rodada de cotas. Preços dos gpt-oss subiram e ganharam preço de cache; Llama 3.x agora só Enterprise; limites Free e Developer por modelo separados; nova seção "Cotas, créditos e saldo" (sem endpoint de saldo; cabeçalhos RPD/TPM; spend limit `blocked_api_access`); "Formato na rede" preenchido a partir do SDK v1.6.0 e sonda 401. G1-G3 resolvidas; G4-G6 abertas (#603, #612, #615); G7 oportunidade.
+- 2026-12-09: revisão periódica. Nenhuma mudança na fonte desde 2026-12-07 (changelog, deprecations, modelos, preços e SDKs iguais). G5 e G6 marcadas resolvidas (v0.48.5), G7 resolvida (v0.49.0); "Como o Thinker implementa hoje" reescrito. G4 (#603) segue aberta.

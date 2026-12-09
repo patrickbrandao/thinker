@@ -1,6 +1,6 @@
 # Recursos do LiteLLM Proxy que o Thinker não tem
 
-Revisão: LiteLLM `aa7917a3d2` (2026-11-05). Escala de **valor** (alto/médio/baixo) para um gateway de uso pessoal/pequeno time, hospedado por conta própria, com harnesses de agentes de código; **esforço** P (até ~1 dia), M (alguns dias), G (semanas ou mudança de arquitetura).
+Revisão: LiteLLM `5ef2d361` (2026-12-09; ranking base revisado em `aa7917a3d2`, 2026-11-05; ver "Novidades desde 2026-11-05" no fim). Escala de **valor** (alto/médio/baixo) para um gateway de uso pessoal/pequeno time, hospedado por conta própria, com harnesses de agentes de código; **esforço** P (até ~1 dia), M (alguns dias), G (semanas ou mudança de arquitetura).
 
 ## Critérios usados
 
@@ -298,6 +298,60 @@ Revisão: LiteLLM `aa7917a3d2` (2026-11-05). Escala de **valor** (alto/médio/ba
 - **Esforço:** M (export/import de provedores sem segredo, harnesses, virtuais, regras).
 - **Encaixe:** ok; segredos ficam fora do arquivo (referência a variável de ambiente).
 - **Onde ficaria:** `packages/cli/` (`thinker config export|apply`) sobre os serviços existentes.
+
+---
+
+## Novidades desde 2026-11-05 (revisão `5ef2d361`, 2026-12-09)
+
+Comparação por árvore entre `aa7917a3` e `5ef2d361` (o clone raso mantém os dois commits, sem histórico intermediário; sem notas de release). O diff é enorme (~14,7 mil arquivos), em boa parte reorganização (`litellm/cost/`, `litellm/deploy/` com Helm/Terraform, Rust no caminho quente: `proxy/rust_forward/`, `hooks/*_native.py`). Itens novos relevantes para o Thinker, com a mesma escala de valor/esforço. Conferi no código do Thinker por busca textual; "não achei" não é prova de ausência.
+
+| # | Recurso novo | Valor | Esforço | ADR |
+|---|---|---|---|---|
+| N1 | Alerta de cache de prompt quebrado | médio | M | ok |
+| N2 | Mensalidade de assinatura ao lado do gasto medido | médio | P | ok |
+| N3 | Roteador "switchyard" (classificador LLM de tarefa/decisão) | médio | G | ok (conexão configurada) |
+| N4 | Análise de falhas por status, chave e modelo | baixo/médio | P | ok |
+| N5 | Alertas de validade de chave e resumo de orçamento | médio | P | ok |
+| N6 | Avaliação sombra (shadow eval) de roteadores | baixo | G | ok |
+| N7 | Exportação CSV de relatórios | médio | P | ok |
+| N8 | Cancelar trabalho quando o cliente desconecta | baixo | P | ok |
+
+### N1. Alerta de cache de prompt quebrado
+- **O que é:** `integrations/prompt_cache_alerts/detector.py` abre um alerta consultivo por deployment quando 3 requisições seguidas num prefixo que o provedor já provou ser cacheável não reportam leitura nem escrita de cache; sequências em Redis com script Lua, silêncio de 1 dia. Complementa `hooks/prompt_cache_prediction.py` e `integrations/prefix_block_hashes.py`.
+- **Valor:** médio. Cache de prompt é a maior economia em harnesses de código; regressão silenciosa (prefixo instável, mudança de cabeçalho) custa caro. O Thinker já guarda tokens de cache por mensagem (`common/utils/cost-calculator.ts`), faltando a detecção.
+- **Esforço:** M (sequência em memória/PostgreSQL por conexão e modelo, evento de gatilho).
+- **Encaixe:** ok; sem chamada de saída.
+- **Onde ficaria:** `routing/proxy/proxy-message-recorder.ts` + evento novo em `triggers/`.
+
+### N2. Mensalidade de assinatura ao lado do gasto medido
+- **O que é:** `management_endpoints/subscription_accounts.py`: o operador informa a taxa recorrente da conta de assinatura; a página Usage mostra o fixo junto do gasto medido.
+- **Valor:** médio. Casa com o foco do Thinker em assinaturas (custo real vs equivalente em API). Não achei campo de mensalidade no Thinker (só cálculo de custo por token).
+- **Esforço:** P (coluna na conexão, soma no painel de custos em `analytics/`).
+- **Encaixe:** ok.
+
+### N3. Roteador switchyard
+- **O que é:** `router_strategy/switchyard_router/` (config, tradução de pedido): classificadores `llm` e `decision` (limiar, janela de turnos recentes, saída JSON schema) escolhem o modelo; núcleo em Rust (`switchyard_rust`). Soma-se a `adaptive_router/`, `quality_router/`, `auto_router/` do item 26.
+- **Valor:** médio; o Thinker já tem `scoring/` heurístico, o diferencial é classificar com um modelo barato. **Esforço:** G. **Encaixe:** ok se o classificador usar uma conexão cadastrada. **Onde:** `scoring/` e `routing/resolve/`.
+
+### N4. Análise de falhas
+- **O que é:** `management_endpoints/request_error_endpoints.py` (`GET /gateway/errors/activity`): taxa de falha no tempo, por status HTTP e por chave/equipe/modelo.
+- **Valor:** baixo/médio. O Thinker tem `analytics/services/error-breakdown.service.ts`; verificar se cobre série temporal e recorte por conexão antes de implementar. **Esforço:** P.
+
+### N5. Alertas de validade de chave e resumo de orçamento
+- **O que é:** `common_utils/key_expiry_alert_manager.py`, `key_expiry_alerts.py`, `integrations/SlackAlerting/budget_digest.py`, `budget_email.py`, `auth/budget_refusal_alert.py`: avisa antes de a chave expirar e envia resumo periódico/recusa por orçamento.
+- **Valor:** médio, depende do item 6 (validade de chave `thk_`). **Esforço:** P. **Encaixe:** ok, via gatilhos (`triggers/`). 
+
+### N6. Avaliação sombra
+- **O que é:** `integrations/shadow_eval_logger.py`: amostra requisições, duplica em modelos candidatos, julga às cegas e grava veredito por braço. **Valor:** baixo (gasta tokens; útil só para calibrar roteamento). **Esforço:** G.
+
+### N7. Exportação CSV
+- **O que é:** `proxy/common_utils/csv_export.py`; reforça o item 8 (não achei exportação CSV no Thinker). **Esforço:** P.
+
+### N8. Cancelar ao desconectar o cliente
+- **O que é:** `common_utils/client_disconnect.py` (decorator que cancela o handler e o trabalho de banco quando o chamador desiste, status 499). Vale conferir se o proxy do Thinker aborta a chamada ao provedor em stream quando o harness fecha (`routing/proxy/stream-writer.ts`). **Esforço:** P.
+
+### Sem interesse direto (registrados)
+Plano de controle multi-dataplane (`proxy/control_plane/`, com auditoria OCSF/Splunk/Sentinel/S3), clientes/apps/hierarquia de orçamento (`customer_*`, `management_v1/apps.py`), SCIM, LDAP sync, DPoP, `rust_forward/`, billing de realtime/fal, ~70 guardrails de terceiros, integração Lens: voltados a operação multiempresa, fora do escopo de mantenedor único (item 36 e 18). Novos CLIs de perfil (`client/cli/commands/antigravity_*`, `codex_catalog_source.py`) mostram que o LiteLLM agora configura harnesses (Codex, Antigravity, Cursor CLI) como o Thinker faz nas abas de harness.
 
 ---
 

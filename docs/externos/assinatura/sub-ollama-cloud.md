@@ -4,8 +4,8 @@ categoria: assinatura
 entidade: Ollama Cloud
 agente: sub-ollama-cloud
 thinker_ids: [ollama-cloud]
-revisado_em: 2026-12-07
-versao_observada: docs 2026-12-07; ollama v0.40.21 (e0e73013)
+revisado_em: 2026-12-09
+versao_observada: docs 2026-12-09; ollama v0.40.21 (e0e73013), v0.40.22-rc1
 ---
 
 # Ollama Cloud (assinatura)
@@ -18,14 +18,14 @@ Especificação mantida pelo agente `sub-ollama-cloud` conforme [`.claude/extern
 - Três superfícies de inferência: nativa (`/api/chat`), OpenAI (`/v1/...`) e Anthropic (`/v1/messages`). O Thinker usa Chat Completions em `/v1/chat/completions` e lista modelos em `/api/tags` (público, sem chave).
 - Planos: Pay as you go (US$ 0), Pro (US$ 20/mês, US$ 60 em créditos), Max (US$ 100/mês, US$ 300), Team, Enterprise. Limite por **créditos em USD** com reset mensal, mais **concorrência** (3 ou 10). Planos antigos Pro/Max ainda têm janelas de sessão e semana.
 - **Novo:** existem endpoints oficiais e documentados de saldo (`GET /api/balance`) e de uso (`GET /api/usage`), autenticados com a mesma chave de API, limite de 10 req/min por usuário. É o melhor caminho de monitoramento de cota entre os provedores de assinatura.
-- Lacunas abertas: G3 (Messages nativo), G4 (concorrência), G5 (custo DeepSeek em horário de pico, #651), G6/G7 (monitorar saldo e uso), G8 (cooldown de cota é por modelo, a cota é da conta), G9 (structured outputs).
+- Lacunas abertas: G3 (Messages nativo), G4 (concorrência), G5 (custo DeepSeek em horário de pico, #651), G7 (reconciliar uso), G9 (structured outputs). G6 e G8 resolvidas (consulta de `/api/balance` e cooldown na conexão inteira).
 - Confiança: alta em saldo/uso (OpenAPI no repositório + sonda), média-alta no contrato de inferência (docs + código do servidor local, que compartilha os conversores), baixa nos textos de erro de cota (fixtures de teste e um caso relatado pelo mantenedor, sem captura).
 
 ## Fontes da verdade
 
 | Fonte | Link | Última versão vista |
 |---|---|---|
-| Ollama Cloud docs | <https://docs.ollama.com/cloud> | 2026-12-07 |
+| Ollama Cloud docs | <https://docs.ollama.com/cloud> | 2026-12-09 |
 | Uso, saldo e planos | <https://docs.ollama.com/cloud/usage> | 2026-12-07 (repo `docs/cloud/usage.mdx`) |
 | `GET /api/balance` | <https://docs.ollama.com/api/balance> | 2026-12-07 (repo `docs/api/balance.mdx`, commit f8646015 de 2026-10-07) |
 | `GET /api/usage` | <https://docs.ollama.com/api/cloud-usage> | 2026-12-07 (repo `docs/api/cloud-usage.mdx`, commit 2476d5ea de 2026-10-16) |
@@ -36,16 +36,16 @@ Especificação mantida pelo agente `sub-ollama-cloud` conforme [`.claude/extern
 | Compatibilidade OpenAI | <https://docs.ollama.com/api/openai-compatibility> | 2026-12-07 (repo) |
 | Compatibilidade Anthropic | <https://docs.ollama.com/api/anthropic-compatibility> | 2026-11-03 |
 | Erros | <https://docs.ollama.com/api/errors> | 2026-12-07 (repo) |
-| Pricing (planos e preço por token) | <https://ollama.com/pricing> | 2026-12-07 |
-| Catálogo cloud | `GET https://ollama.com/api/tags` | sonda 2026-12-07 (27 modelos) |
-| Repositório e releases | <https://github.com/ollama/ollama> | v0.40.21 (2026-12-04); v0.40.22-rc0 |
+| Pricing (planos e preço por token) | <https://ollama.com/pricing> | 2026-12-09 |
+| Catálogo cloud | `GET https://ollama.com/api/tags` | sonda 2026-12-09 (27 modelos, igual a 12-07) |
+| Repositório e releases | <https://github.com/ollama/ollama> | v0.40.21 (2026-12-04); v0.40.22-rc1 (2026-12-05, sem mudança para o cloud); nenhum commit em `docs/` desde 2026-12-06 |
 | Mapa do código-fonte | [fontes/ollama.md](../fontes/ollama.md) | v0.40.21 |
 
 ## Contrato
 
 ### Planos
 
-Fonte: <https://ollama.com/pricing> (2026-12-07).
+Fonte: <https://ollama.com/pricing> (2026-12-09, sem mudança desde 2026-12-07).
 
 | Plano | Preço | Concorrência | Créditos incluídos |
 |---|---|---|---|
@@ -63,7 +63,7 @@ Fonte: <https://ollama.com/pricing> (2026-12-07).
 
 ### Preços por token
 
-Fonte: <https://ollama.com/pricing> (2026-12-07), US$ por 1M tokens. Colunas: entrada, entrada em cache, saída. Seleção:
+Fonte: <https://ollama.com/pricing> (2026-12-09), US$ por 1M tokens. Colunas: entrada, entrada em cache, saída. Seleção:
 
 | Modelo | Entrada | Cache | Saída |
 |---|---|---|---|
@@ -167,9 +167,9 @@ Nenhuma mensagem traz o horário de reset; ele só sai de `/api/balance` (`perio
 
 **7. O que o Thinker já faz.**
 
-- `parseQuotaSignal` reconhece `reached your (monthly|weekly|session) usage limit` e `balance is empty` como cota esgotada (`packages/backend/src/routing/proxy/quota-reset.ts:23`); 402 sem padrão conhecido também vira cota esgotada (`packages/backend/src/routing/proxy/proxy-fallback.service.ts:1077`). Cooldown: `Retry-After` se houver, senão 1 h, teto 24 h (`proxy-fallback.service.ts:212`, `:1096`).
-- A chave do cooldown inclui o modelo (`proxy-fallback.service.ts:1138`), então um limite da conta esfria só o modelo que falhou (G8).
-- Não consulta `/api/balance` nem `/api/usage`; não há painel de cota para Ollama Cloud (G6, G7).
+- Regra própria `ollamaCloudRule` (`packages/backend/src/routing/proxy/quota-reset.ts:693`): `reached your (monthly|weekly|session) usage limit`, `usage credit balance is empty` e `auto reload payment failed` esfriam a **conexão inteira**; `not included in your free usage` esfria só o modelo (G8 resolvida em e6e5667a, #668).
+- Consulta `GET /api/balance` com a chave da conexão (`packages/backend/src/quota/poll/documented-adapters.ts:92`): incluído como janela `month` com `period.until`, sessão/semana legadas em %, saldo comprado; intervalo mínimo de 1 min; leitura autoritativa libera cooldowns quando há saldo (`packages/backend/src/quota/poll/quota-poller.service.ts:291`). G6 resolvida em 8f032632 (#670).
+- Não consulta `/api/usage` (G7).
 
 ### Formato na rede
 
@@ -204,7 +204,7 @@ Superfície usada pelo Thinker: `/v1/chat/completions`. O serviço cloud não pu
 - Preço, capacidades e contexto: models.dev `ollama-cloud` é autoritativo para preço e capacidades (`packages/backend/src/database/models-dev-sync.service.ts:49`), com remoção de tag `:preview`/ano (`:565`); `maxContextWindow: 128000` é o fallback (`configs.ts:234`).
 - Parâmetros removidos: `user`, `n`, `logit_bias`, `logprobs`, `top_logprobs`, `tool_choice` (`packages/backend/src/routing/proxy/param-policy.ts:304`); `thinking` removido (`packages/backend/src/routing/proxy/provider-client-converters.ts:152`, `:162`). `response_format` segue no pedido.
 - Modelo sem prefixo de fornecedor preservado (`packages/backend/src/routing/proxy/model-prefix.ts:43`).
-- Cota: ver item 7 de "Cotas, créditos e saldo" (`quota-reset.ts:23`, `proxy-fallback.service.ts:1077`, `:1138`).
+- Cota: ver item 7 de "Cotas, créditos e saldo" (`quota-reset.ts:693`, `documented-adapters.ts:92`).
 
 Pontos no código:
 
@@ -217,6 +217,8 @@ Pontos no código:
 - `packages/backend/src/model-discovery/provider-model-fetcher.service.ts`
 - `packages/backend/src/database/models-dev-sync.service.ts`
 - `packages/backend/src/model-prices/provider-price-seeds.ts`
+- `packages/backend/src/quota/poll/documented-adapters.ts`
+- `packages/backend/src/quota/poll/quota-poller.service.ts`
 
 Outros arquivos que citam `ollama-cloud`: `packages/backend/src/model-discovery/model-capabilities.ts`, `packages/backend/src/routing/proxy/provider-client-converters.ts`, `packages/backend/src/routing/proxy/model-prefix.ts`, `packages/backend/src/routing/decisions/local-decision-profiles.ts`, `packages/shared/src/decision-capabilities.ts`, `packages/shared/src/provider-urls.ts`, `packages/shared/src/providers.ts`, `packages/frontend/src/components/ProviderIcon.tsx`, `packages/frontend/src/services/playground-store.ts`, `packages/cli/src/provider-catalog.gen.ts`.
 - Cota e cooldown (2026-12-07, `packages/backend/src/routing/proxy/quota-reset.ts`): Os erros de limite e de saldo esfriam a conexão inteira (G8 resolvida).
@@ -232,12 +234,13 @@ Outros arquivos que citam `ollama-cloud`: `packages/backend/src/model-discovery/
 | G3 | oportunidade | `/v1/messages` nativo permitiria passthrough Anthropic sem conversão; exige `anthropic-version` e Bearer. | providers | — | aberta |
 | G4 | oportunidade | Concorrência 3 (Pay as you go/Pro) ou 10 (Max/Team) com fila finita; limitar paralelismo por conexão evitaria rejeições. Código da rejeição desconhecido. | backend-dev | — | aberta |
 | G5 | degradação | Pricing cobra DeepSeek (`deepseek-v4-pro`, `deepseek-v4.1-flash`) em dobro das 12:00 às 18:00 UTC em dias úteis; models.dev só traz a tarifa fora de pico e sem `tiers`, então o Thinker subestima o custo em 50% no pico. O Thinker já entende faixas de horário (`models-dev-sync.service.ts:86`). | providers | [#651](https://github.com/patrickbrandao/thinker/issues/651) | aberta |
-| G6 | oportunidade | `GET /api/balance` (mesma chave, 10/min) dá créditos incluídos/comprados, período e janelas legadas com `resets_at`; o Thinker não consulta e usa cooldown fixo de 1 h no limite mensal. Usar para painel de cota e para cooldown até `period.until`/`resets_at`. | backend-dev | — | aberta |
+| G6 | oportunidade | `GET /api/balance` (mesma chave, 10/min) dá créditos incluídos/comprados, período e janelas legadas com `resets_at`; o Thinker não consulta e usa cooldown fixo de 1 h no limite mensal. Usar para painel de cota e para cooldown até `period.until`/`resets_at`. | backend-dev | — | resolvida em 8f032632 (#670, `documented-adapters.ts:92`) |
 | G7 | oportunidade | `GET /api/usage?group_by=model` permite reconciliar custo estimado com o cobrado. | backend-dev | — | aberta |
-| G8 | oportunidade | Limites de sessão/semana/mês e saldo zerado são da conta, mas o cooldown é por modelo (`proxy-fallback.service.ts:1138`): cada outro modelo da mesma conexão falha uma vez antes de esfriar. Para Ollama Cloud, esfriar a conexão inteira nesses textos (exceto `not included in your free usage`, que é por modelo). | backend-dev | — | aberta |
+| G8 | oportunidade | Limites de sessão/semana/mês e saldo zerado são da conta, mas o cooldown é por modelo (`proxy-fallback.service.ts:1138`): cada outro modelo da mesma conexão falha uma vez antes de esfriar. Para Ollama Cloud, esfriar a conexão inteira nesses textos (exceto `not included in your free usage`, que é por modelo). | backend-dev | — | resolvida em e6e5667a (#668, `quota-reset.ts:693`) |
 | G9 | oportunidade | Doc diz que modelos cloud não suportam structured outputs; `response_format` segue no pedido. Se é rejeitado (400) ou ignorado `(não confirmado)`; se rejeitado, vira degradação. | providers | — | aberta |
 
 ## Histórico
 
 - 2026-11-03: primeira revisão completa (docs oficiais, pricing, releases até v0.40.14). G1 a G4 registradas; issue #338 aberta para G1.
 - 2026-12-07: revisão com foco em cotas (releases até v0.40.21, clone em `tmp/fontes/ollama`). Achados: endpoints `/api/balance` e `/api/usage` (documentados desde 2026-10, ausentes na revisão anterior), textos de erro 402/429, preço por token no pricing, `/api/tags` público, catálogo com 27 modelos. `### Formato na rede` escrito (doc + sonda). G1 e G2 marcadas resolvidas; G5 a G9 novas (issue #651 para G5). Mapa de fontes `ollama` criado.
+- 2026-12-09: revisão periódica (corte 2026-12-07). Fonte sem mudanças: pricing, docs cloud e catálogo (`/api/tags`, 27 modelos) iguais; v0.40.22-rc1 sem efeito no cloud. Código do Thinker: G6 resolvida (#670, consulta de `/api/balance`) e G8 resolvida (#668, cooldown na conexão). Abertas: G3, G4, G5 (#651), G7, G9.

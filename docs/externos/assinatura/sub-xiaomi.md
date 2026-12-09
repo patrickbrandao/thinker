@@ -4,8 +4,8 @@ categoria: assinatura
 entidade: Xiaomi MiMo Token Plan
 agente: sub-xiaomi
 thinker_ids: [xiaomi]
-revisado_em: 2026-12-07
-versao_observada: docs mimo.mi.com 2026-12-07 (V2.6; Token Plan Individual e Team; API "Query Token Plan Credits" de 2026-11-03); MiMo Code v0.1.18
+revisado_em: 2026-12-09
+versao_observada: docs mimo.mi.com 2026-12-09 (V2.6; Token Plan Individual e Team; API "Query Token Plan Credits" de 2026-11-03); MiMo Code v0.1.18
 ---
 
 # Xiaomi MiMo Token Plan (assinatura)
@@ -17,27 +17,27 @@ Especificação mantida pelo agente `sub-xiaomi` conforme [`.claude/external-res
 - Assinatura em **Credits** com quatro níveis (Lite, Standard, Pro, Max), edição **Individual** (chave `tp-...`) e **Team** (chave `ttp-...`, cota por assento). A chave só vale com a base URL do plano (`token-plan-<cn|sgp|ams>.xiaomimimo.com`) e não se mistura com a chave pay-as-you-go (`sk-...`).
 - Protocolos no plano: Chat Completions (`/v1`), Anthropic Messages (`/anthropic`) e Responses (`/v1/responses`, agora documentado no acesso rápido do plano). O Thinker usa só Chat Completions.
 - **Novo:** `mimo-v2.6-pro-ultraspeed` entrou nos planos Pro e Max (10x os Credits do Pro); o filtro exato do Thinker o esconde (G9, [#627](https://github.com/patrickbrandao/thinker/issues/627)).
-- **Novo (cotas):** existe um endpoint oficial, com a mesma chave `tp-`, para ler o saldo do plano: `GET <base>/v1/platform/token_plan` (doc de 2026-11-03; a rota responde nos três clusters). Devolve Credits totais, usados, restantes e o fim do período em UTC.
-- **Novo (erro):** a cota esgotada vem como 429 com corpo `{"error":{"code":"429","type":"limitation","message":"quota exhausted"}}` (cliente oficial MiMo Code). O Thinker trata isso como rate limit de 15 s (G7, [#625](https://github.com/patrickbrandao/thinker/issues/625)).
+- Cotas: endpoint oficial com a chave `tp-` (`GET <base>/v1/platform/token_plan`) devolve Credits totais, usados, restantes e o fim do período em UTC; o Thinker já o consulta (G8 resolvida).
+- Erro: cota esgotada vem como 429 `{"error":{"code":"429","type":"limitation","message":"quota exhausted"}}`; o Thinker já a reconhece como cota da conexão (G7 resolvida).
 - Termos: uso só em ferramentas de programação; scripts e backends de aplicativo podem levar a bloqueio da chave (aviso já exibido pelo Thinker).
 
 ## Fontes da verdade
 
 | Fonte | Link | Última versão vista |
 |---|---|---|
-| Plataforma MiMo (SPA; console do plano em `/#/console/plan-manage`) | <https://platform.xiaomimimo.com> | 2026-12-07 |
-| Token Plan Individual (planos, Credits, termos, base URLs) | <https://mimo.mi.com/docs/en-US/tokenplan/Token%20Plan/subscription> | doc lida 2026-12-07 (sem data na página) |
+| Plataforma MiMo (SPA; console do plano em `/#/console/plan-manage`) | <https://platform.xiaomimimo.com> | 2026-12-09 |
+| Token Plan Individual (planos, Credits, termos, base URLs) | <https://mimo.mi.com/docs/en-US/tokenplan/Token%20Plan/subscription> | doc lida 2026-12-09 (sem data na página; sem mudanças) |
 | Token Plan: acesso rápido (chaves `tp-`/`ttp-`, curl de Chat, Responses e Anthropic) | <https://mimo.mi.com/docs/en-US/tokenplan/Token%20Plan/quick-access> | doc lida 2026-12-07 |
-| API "Query Token Plan Credits" | <https://mimo.mi.com/docs/en-US/api/asset/credits-get> (e `zh-CN`) | Update Time 2026-11-03 |
+| API "Query Token Plan Credits" | <https://mimo.mi.com/docs/en-US/api/asset/credits-get> (e `zh-CN`) | Update Time 2026-11-03 (relida 2026-12-09, sem mudanças) |
 | API de finanças pay-as-you-go (`balance-get`, `consumption-get`, `daily-bill-get`; exigem chave `sk-`, escopo de `api-xiaomi`) | <https://mimo.mi.com/docs/en-US/api/asset/balance-get> | Update Time 2026-11-03 |
 | FAQ do Token Plan: uso e cota, validade, Team | <https://mimo.mi.com/docs/en-US/quick-start/faq/token-plan/Usage&Quota> (e `Validity&Expiry`, `Team-Benefits`) | doc lida 2026-12-07 |
 | Visão geral de ferramentas e guia do Claude Code | <https://mimo.mi.com/docs/en-US/tokenplan/integration/tools-overview>, `.../claudecode` | 2026-09-21 |
-| Modelos e limites de taxa | <https://mimo.mi.com/docs/en-US/quick-start/summary/model>, <https://mimo.mi.com/docs/en-US/api/guidance/rate-limit> | doc lida 2026-12-07 |
-| Depreciação de modelos | <https://mimo.mi.com/docs/en-US/updates/deprecate> | última entrada 2026-10-21 |
-| Notas de modelos | <https://mimo.mi.com/docs/en-US/updates/model> | última entrada 2026-09-22 (V2.6) |
+| Modelos e limites de taxa | <https://mimo.mi.com/docs/en-US/quick-start/summary/model>, <https://mimo.mi.com/docs/en-US/api/guidance/rate-limit> | doc lida 2026-12-09 |
+| Depreciação de modelos | <https://mimo.mi.com/docs/en-US/updates/deprecate> | última entrada 2026-10-21 (conferido 2026-12-09) |
+| Notas de modelos | <https://mimo.mi.com/docs/en-US/updates/model> | última entrada 2026-09-22 (V2.6; conferido 2026-12-09) |
 | Referência Chat Completions e Anthropic Messages | <https://mimo.mi.com/docs/en-US/api/chat/openai-api-post>, `.../anthropic-api-post` | Update Time 2026-10-20 |
 | Códigos de erro | <https://mimo.mi.com/docs/en-US/api/guidance/error-codes> | doc lida 2026-12-07 |
-| Cliente oficial MiMo Code (TypeScript, MIT; derivado do OpenCode) | <https://github.com/XiaomiMiMo/MiMo-Code>; mapa: [fontes/mimo-code.md](../fontes/mimo-code.md) | v0.1.18 (`c76be68`, 2026-11-27) |
+| Cliente oficial MiMo Code (TypeScript, MIT; derivado do OpenCode) | <https://github.com/XiaomiMiMo/MiMo-Code>; mapa: [fontes/mimo-code.md](../fontes/mimo-code.md) | v0.1.18 (`c76be68`, 2026-11-27; ainda a última em 2026-12-09) |
 | Termos de serviço (`/docs/terms/user-agreement`) | <https://mimo.mi.com/docs/terms/user-agreement> | não lido |
 
 Obs.: a documentação não tem versão; a referência é o "Update Time" de cada página, quando existe.
@@ -94,7 +94,7 @@ Fonte: página de modelos e limites de taxa, lidas em 2026-12-07.
 | `mimo-v2.5-asr` | 8K | 2K | 100 / 10K | Fala para texto |
 | `mimo-v2.5-tts`, `-voiceclone`, `-voicedesign` | 8K | 8K | 100 / 10M | Grátis por tempo limitado |
 
-- Aposentados: `mimo-v2.5-pro` e `mimo-v2.5` em 2026-10-21 10:00 (UTC+8); `mimo-v2-*` em 2026-06-30. Nenhuma depreciação nova até 2026-12-07.
+- Aposentados: `mimo-v2.5-pro` e `mimo-v2.5` em 2026-10-21 10:00 (UTC+8); `mimo-v2-*` em 2026-06-30. Nenhuma depreciação nova até 2026-12-09.
 
 ### Parâmetros e capacidades (V2.6)
 
@@ -161,11 +161,11 @@ Fontes: códigos de erro (2026-12-07); MiMo Code v0.1.18.
 4. **Erros de cota.** Cota esgotada: 429 com `error.type:"limitation"` e `error.message:"quota exhausted"` (tabela acima). Rate limit: 429 com outro corpo (formato não documentado). O 429 de cota não traz o horário de reset; ele é `period.end_at` do endpoint `token_plan`. 402 só no pay-as-you-go. Avisos por SMS e e-mail em 50%, 90% e 100%.
 5. **Terceiros.** OmniRoute contava tokens locais contra um teto fixo de 4,1 bi (unidade errada, sem leitura real; [OmniRoute#15753](https://github.com/diegosouzapw/OmniRoute/issues/15753)); outro pedido usava o cookie do console ([OmniRoute#14834](https://github.com/diegosouzapw/OmniRoute/issues/14834)); pedido aberto no repositório oficial por um endpoint com chave ([MiMo-Code#2495](https://github.com/XiaomiMiMo/MiMo-Code/issues/2495), de 2026-09-22, ainda aberto, anterior à doc de 2026-11-03). O próprio MiMo Code v0.1.18 não lê nem exibe a cota.
 6. **Recomendação para o Thinker.**
-   - Polling de `GET <base do cluster>/v1/platform/token_plan` com a chave `tp-` já guardada: mostrar Credits usados e restantes, % e `period.end_at` como data de reset (G8). Mesmo host da inferência; não é phone-home.
-   - Leitura passiva de erro: reconhecer o 429 `quota exhausted` como cota esgotada (G7, [#625](https://github.com/patrickbrandao/thinker/issues/625)); se houver leitura recente do endpoint, usar `period.end_at` como fim do cooldown.
+   - Polling de `GET <base do cluster>/v1/platform/token_plan` com a chave `tp-` já guardada: Credits usados e restantes, % e `period.end_at` como reset (G8, feito). Mesmo host da inferência; não é phone-home.
+   - Leitura passiva de erro: 429 `quota exhausted` como cota esgotada (G7, feito); usar `period.end_at` da última leitura como fim do cooldown.
    - Contagem local em Credits (coeficientes por modelo, 0,8x na madrugada) só como estimativa entre leituras (G6); não substitui o endpoint.
    - Riscos: endpoint novo, documentado com um único host e sem erros; chave Team não confirmada; a fórmula de `total_credits` muda com compensações.
-7. **O que o Thinker faz hoje.** Só reage a erro: `parseQuotaSignal` (`packages/backend/src/routing/proxy/quota-reset.ts:23-24`, `:117`) não reconhece o corpo do MiMo, então o 429 de cota vira cooldown de rate limit de 15 s (`packages/backend/src/routing/proxy/proxy-fallback.service.ts:205`, `:1062-1080`), ou o valor de `Retry-After` se vier. Não há leitura de cabeçalho de cota, polling de saldo nem painel de uso do plano para `xiaomi`; o custo da assinatura é tratado como zero.
+7. **O que o Thinker faz hoje.** `xiaomiRule` (`packages/backend/src/routing/proxy/quota-reset.ts:401-407`) classifica o 429 `quota exhausted`/`limitation` como `mimo_quota_exhausted` com escopo de conexão; `mimoTokenPlanAdapter` (`packages/backend/src/quota/poll/documented-adapters.ts:197-234`) lê `/v1/platform/token_plan` no host regional da inferência e mostra uma janela `period` em Credits com `resetsAt` = `period.end_at` (datas sem fuso lidas como UTC em `quota-poll.types.ts:89-100`). Custo da assinatura continua zero.
 
 ### Formato na rede
 
@@ -212,7 +212,7 @@ O plano serve três protocolos base. Diferenças abaixo; o resto segue as seçõ
 
 ## Como o Thinker implementa hoje
 
-Conferido em `main` (`b357e722`) em 2026-12-07.
+Conferido em `main` (`ee8669e6`) em 2026-12-09.
 
 - **Autenticação:** chave colada (`subscriptionAuthMode: 'token'`, `subscriptionTokenPrefix: 'tp-'`) em `packages/shared/src/subscription/configs.ts:145-157`; o dashboard aceita também `ttp-` e exige no mínimo 10 caracteres (`packages/frontend/src/services/provider-utils.ts:44`, `:47-49`, `:54`).
 - **Envio:** `Authorization: Bearer <chave>` (`packages/backend/src/routing/proxy/provider-endpoints.ts:128`), formato OpenAI, caminho Chat Completions, `stream_options` de uso (`:126`); entrada `xiaomi-subscription` em `:546-552`, base padrão `cn` (`:233`). Nunca usa `/anthropic` nem `/responses` do plano.
@@ -222,7 +222,7 @@ Conferido em `main` (`b357e722`) em 2026-12-07.
 - **Lista curada:** `knownModels: ['mimo-v2.6-pro', 'mimo-v2.6-flash']`, match exato (`configs.ts:151-152`), contexto 1048576; subtítulo "MiMo V2.6 Pro, V2.6 Flash" (`packages/frontend/src/services/providers.ts:465`). O ultraspeed fica de fora (G9).
 - **Termos:** aviso fixo no modal de conexão (`providers.ts:460-462`, texto em `packages/frontend/src/i18n/locales/pt-BR/providerSetup.ts:396`); decisões vetadas para a assinatura (`packages/shared/src/decision-capabilities.ts:575-581`).
 - **Raciocínio:** família `mimo` tratada como modelo com `reasoning_content` (`packages/backend/src/routing/proxy/reasoning-format.ts:61`).
-- **Cota:** só reação a erro, sem reconhecer o corpo `quota exhausted` do MiMo (`quota-reset.ts:23-24`, `:117`; `proxy-fallback.service.ts:205-213`, `:1062-1080`); sem polling de saldo nem painel.
+- **Cota:** 429 `quota exhausted` ou `type:"limitation"` vira sinal `mimo_quota_exhausted`, escopo conexão (`packages/backend/src/routing/proxy/quota-reset.ts:401-407`, registrado em `:715`). Polling de `GET <origem da inferência>/v1/platform/token_plan` com Bearer (`packages/backend/src/quota/poll/documented-adapters.ts:197-234`, intervalo mínimo 1 min, `authoritative`), janela `Plan credits` em `credits` com `resetsAt` de `period.end_at` e `plan` de `plan_code`; painel de cota na página da conexão. Chaves Team `ttp-` passam pelo mesmo adaptador (aceitação pelo endpoint não confirmada).
 - **Links:** `https://platform.xiaomimimo.com/token-plan` e `/console/api-keys` (`packages/frontend/src/services/provider-api-key-urls.ts:30`, `:54`).
 - **Preço:** custo da assinatura tratado como zero; sem contabilidade em Credits.
 
@@ -250,8 +250,8 @@ Pontos no código:
 - `packages/frontend/src/services/provider-api-key-urls.ts`
 - `packages/frontend/src/i18n/locales/*/providerSetup.ts`
 - `packages/frontend/src/components/ProviderIcon.tsx`
-- Cota e cooldown (2026-12-07, `packages/backend/src/routing/proxy/quota-reset.ts`): 429 `limitation`/"quota exhausted" é cota esgotada e esfria a conexão por 1 h (G7 resolvida); `period.end_at` entra com o polling.
-- Consulta de cota (2026-12-07, `packages/backend/src/quota/poll/documented-adapters.ts`, [ADR 0017](../../adr/0017-consulta-de-cota-no-provedor.md)): `GET /v1/platform/token_plan` no host regional de inferência da chave: créditos do plano, uso e fim do período. Sob demanda, a cada 10 min para conexões em uso e após erro de cota; `THINKER_QUOTA_POLLING=false` desliga.
+- `packages/backend/src/quota/poll/documented-adapters.ts` (`mimoTokenPlanAdapter`; [ADR 0017](../../adr/0017-consulta-de-cota-no-provedor.md): sob demanda, periódico e após erro de cota; `THINKER_QUOTA_POLLING=false` desliga)
+- `packages/backend/src/quota/poll/quota-poll.types.ts` (`instantOf`, datas UTC sem fuso)
 
 
 ## Lacunas
@@ -264,12 +264,13 @@ Pontos no código:
 | G4 | degradação | Sem aviso dos termos (uso só em ferramentas de programação). | frontend-dev | [#364](https://github.com/patrickbrandao/thinker/issues/364) | resolvida (aviso de termos fixo no modal de conexão e na doc) |
 | G5 | oportunidade | O plano serve Anthropic Messages (`/anthropic/v1/messages`) e Responses (`/v1/responses`, agora documentado no acesso rápido e com rota confirmada por sonda); o Thinker só usa Chat Completions. Messages preservaria `thinking` e `cache_read_input_tokens` nativos para clientes Anthropic. Atenção: o erro do `/anthropic` vem no formato OpenAI. | providers | — | aberta |
 | G6 | oportunidade | Uso em Credits (coeficientes por modelo, 0,8x na madrugada de Pequim) não é estimado; útil só como estimativa entre leituras de G8. | backend-dev | — | aberta |
-| G7 | degradação | 429 de cota esgotada (`{"error":{"code":"429","type":"limitation","message":"quota exhausted"}}`, MiMo Code v0.1.18 `session/retry.ts:405-408`) não é reconhecido por `parseQuotaSignal` (`quota-reset.ts:23-24`, `:117`); a rota recebe cooldown de rate limit de 15 s (`proxy-fallback.service.ts:205`, `:1062-1080`) e é tentada de novo por dias. Ajuste: sinal por `type:"limitation"` + `quota exhausted`. | backend-dev | [#625](https://github.com/patrickbrandao/thinker/issues/625) | aberta |
-| G8 | oportunidade | Endpoint oficial `GET <base>/v1/platform/token_plan` com a chave `tp-` devolve Credits totais, usados, restantes e `period.end_at`. O Thinker não lê; poderia mostrar saldo e % do plano e usar `period.end_at` como fim do cooldown de G7. | backend-dev, frontend-dev | — | aberta |
+| G7 | degradação | 429 de cota esgotada (`{"error":{"code":"429","type":"limitation","message":"quota exhausted"}}`, MiMo Code v0.1.18 `session/retry.ts:405-408`) não é reconhecido por `parseQuotaSignal` (`quota-reset.ts:23-24`, `:117`); a rota recebe cooldown de rate limit de 15 s (`proxy-fallback.service.ts:205`, `:1062-1080`) e é tentada de novo por dias. Ajuste: sinal por `type:"limitation"` + `quota exhausted`. | backend-dev | [#625](https://github.com/patrickbrandao/thinker/issues/625) | resolvida em e6e5667a (#668) |
+| G8 | oportunidade | Endpoint oficial `GET <base>/v1/platform/token_plan` com a chave `tp-` devolve Credits totais, usados, restantes e `period.end_at`. O Thinker não lê; poderia mostrar saldo e % do plano e usar `period.end_at` como fim do cooldown de G7. | backend-dev, frontend-dev | — | resolvida em 8f032632 (#670) |
 | G9 | degradação | `mimo-v2.6-pro-ultraspeed` agora faz parte de Pro e Max, mas `knownModels` com match exato (`configs.ts:151-152`) o esconde; subtítulo em `providers.ts:465`. | providers | [#627](https://github.com/patrickbrandao/thinker/issues/627) | aberta |
 | G10 | oportunidade | Login pelo navegador como o do MiMo Code (`platform.xiaomimimo.com/authorize` com troca x25519, devolve chave e cluster) evitaria colar chave e escolher região. Cliente `kn=mimocode`: usar por um gateway pode não ser aceito (não confirmado). | providers | — | aberta |
 
 ## Histórico
 
+- 2026-12-09: revisão periódica. Fontes sem mudanças desde 2026-12-07 (planos, coeficientes, modelos, depreciação, `credits-get`, MiMo Code v0.1.18 segue a última). No código: G7 resolvida (`xiaomiRule`, e6e5667a) e G8 resolvida (`mimoTokenPlanAdapter`, 8f032632); G9 (#627) continua aberta.
 - 2026-12-07: revisão completa com foco em cotas. Novos: endpoint oficial `GET /v1/platform/token_plan` (doc 2026-11-03; sondas nos três clusters), corpo do 429 `quota exhausted` (MiMo Code v0.1.18), `mimo-v2.6-pro-ultraspeed` nos planos Pro e Max com coeficientes 25/3000/6000, Responses API documentada no plano, erros 421/441 como HTTP 400, erro do `/anthropic` em formato OpenAI. Cliente oficial MiMo Code adicionado às fontes, com mapa em `docs/externos/fontes/mimo-code.md`. `### Formato na rede` preenchido (doc+sonda). Novas lacunas G7 (#625), G8, G9 (#627), G10.
 - 2026-11-03: primeira revisão completa. Documentação lida em `mimo.mi.com` (planos Individual e Team, FAQ, modelos, depreciação, referências OpenAI e Anthropic, erros). Descobertas: aposentadoria de V2.5 em 2026-10-21 e modelos V2.6 (G1, G2), chave Team `ttp-` (G3), cláusula de uso apenas em ferramentas de programação (G4).

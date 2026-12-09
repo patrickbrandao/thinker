@@ -75,76 +75,76 @@ Cada pesquisador atualiza a própria linha (data da revisão, lacunas abertas e 
 
 | Agente | Categoria | Entidade | IDs no Thinker | Dossiê | Revisado em | Lacunas abertas | Formato na rede |
 |---|---|---|---|---|---|---|---|
-| `api-anthropic` | API | Anthropic | `anthropic` | [dossiê](api/api-anthropic.md) | 2026-12-07 | 4 | doc+sonda |
-| `api-atlascloud` | API | Atlas Cloud | `atlascloud` | [dossiê](api/api-atlascloud.md) | 2026-12-07 | 6 | doc+sonda |
-| `api-bedrock` | API | AWS Bedrock | `bedrock` | [dossiê](api/api-bedrock.md) | 2026-12-07 | 6 | doc+sonda |
-| `api-vertex` | API | Google Vertex AI | `vertex` | [dossiê](api/api-vertex.md) | 2026-12-07 | 7 | doc+sonda |
-| `api-byteplus` | API | BytePlus ModelArk | `byteplus` | [dossiê](api/api-byteplus.md) | 2026-12-07 | 1 | doc+sonda |
-| `api-cerebras` | API | Cerebras | `cerebras` | [dossiê](api/api-cerebras.md) | 2026-12-07 | 4 | doc+sonda |
-| `api-deepseek` | API | DeepSeek | `deepseek` | [dossiê](api/api-deepseek.md) | 2026-12-07 | 4 | doc+sonda |
-| `api-edenai` | API | Eden AI | `edenai` | [dossiê](api/api-edenai.md) | 2026-12-07 | 6 | doc+sonda |
-| `api-fireworks` | API | Fireworks AI | `fireworks` | [dossiê](api/api-fireworks.md) | 2026-12-07 | 8 | doc+sonda |
-| `api-groq` | API | Groq | `groq` | [dossiê](api/api-groq.md) | 2026-12-07 | 4 | doc+sonda |
-| `api-huggingface` | API | Hugging Face Inference Providers | `huggingface` | [dossiê](api/api-huggingface.md) | 2026-12-07 | 10 | doc+sonda |
-| `api-kilo` | API | Kilo Gateway | `kilo` | [dossiê](api/api-kilo.md) | 2026-12-07 | 6 | doc+sonda |
-| `api-gemini` | API | Google Gemini API | `gemini`, `google` | [dossiê](api/api-gemini.md) | 2026-12-07 | 10 | doc+sonda |
-| `api-minimax` | API | MiniMax | `minimax` | [dossiê](api/api-minimax.md) | 2026-12-07 | 7 | doc+sonda |
-| `api-meta` | API | Meta (Muse Spark) | `meta` | [dossiê](api/api-meta.md) | 2026-12-07 | 5 | doc+sonda |
-| `api-xiaomi` | API | Xiaomi MiMo | `xiaomi` | [dossiê](api/api-xiaomi.md) | 2026-12-07 | 7 | doc+sonda |
-| `api-mistral` | API | Mistral | `mistral` | [dossiê](api/api-mistral.md) | 2026-12-07 | 4 | doc+sonda |
-| `api-moonshot` | API | Moonshot (Kimi API) | `moonshot` | [dossiê](api/api-moonshot.md) | 2026-12-07 | 5 | doc+sonda |
-| `api-nous` | API | NousResearch API | `nous` | [dossiê](api/api-nous.md) | 2026-12-07 | 5 | doc+sonda |
-| `api-nvidia` | API | NVIDIA NIM | `nvidia` | [dossiê](api/api-nvidia.md) | 2026-12-07 | 2 | doc+sonda |
-| `api-openai` | API | OpenAI | `openai` | [dossiê](api/api-openai.md) | 2026-12-07 | 7 | doc+sonda |
-| `api-pioneer` | API | Pioneer | `pioneer` | [dossiê](api/api-pioneer.md) | 2026-12-07 | 5 | doc+sonda |
-| `api-opencode` | API | OpenCode (API: paid and free models) | `opencode` | [dossiê](api/api-opencode.md) | 2026-12-07 | 7 | doc+sonda |
-| `api-openrouter` | API | OpenRouter | `openrouter` | [dossiê](api/api-openrouter.md) | 2026-12-07 | 8 | doc+sonda |
-| `api-requesty` | API | Requesty | `requesty` | [dossiê](api/api-requesty.md) | 2026-12-07 | 8 | doc+sonda |
-| `api-xai` | API | xAI | `xai` | [dossiê](api/api-xai.md) | 2026-12-07 | 7 | doc+sonda |
-| `api-typesafe` | API | TypeSafe AI (System One) | `typesafe` | [dossiê](api/api-typesafe.md) | 2026-12-07 | 3 | doc+sonda |
-| `api-zai` | API | Z.ai | `zai` | [dossiê](api/api-zai.md) | 2026-12-07 | 4 | doc+sonda |
-| `api-qwen` | API | Alibaba Cloud (Qwen / Model Studio) | `qwen` | [dossiê](api/api-qwen.md) | 2026-12-07 | 9 | doc+sonda |
-| `sub-anthropic` | Assinatura | Claude Max / Pro | `anthropic` | [dossiê](assinatura/sub-anthropic.md) | 2026-12-07 | 6 | doc+sonda |
-| `sub-byteplus` | Assinatura | BytePlus ModelArk Coding Plan | `byteplus` | [dossiê](assinatura/sub-byteplus.md) | 2026-12-07 | 5 | doc+sonda |
-| `sub-openai` | Assinatura | ChatGPT Plus / Pro / Team (Codex) | `openai` | [dossiê](assinatura/sub-openai.md) | 2026-12-07 | 3 | doc+sonda |
-| `sub-minimax` | Assinatura | MiniMax M Plan | `minimax` | [dossiê](assinatura/sub-minimax.md) | 2026-12-07 | 5 | doc+sonda |
-| `sub-mistral` | Assinatura | Mistral Vibe | `mistral` | [dossiê](assinatura/sub-mistral.md) | 2026-12-07 | 4 | doc+sonda |
-| `sub-xiaomi` | Assinatura | Xiaomi MiMo Token Plan | `xiaomi` | [dossiê](assinatura/sub-xiaomi.md) | 2026-12-07 | 6 | doc+sonda |
-| `sub-qwen` | Assinatura | Qwen Token Plan | `qwen` | [dossiê](assinatura/sub-qwen.md) | 2026-12-07 | 6 | doc+sonda |
-| `sub-moonshot` | Assinatura | Kimi Coding Plan | `moonshot` | [dossiê](assinatura/sub-moonshot.md) | 2026-12-07 | 4 | doc+sonda |
-| `sub-nous` | Assinatura | NousResearch subscription | `nous` | [dossiê](assinatura/sub-nous.md) | 2026-12-07 | 5 | doc+sonda |
-| `sub-ollama-cloud` | Assinatura | Ollama Cloud | `ollama-cloud` | [dossiê](assinatura/sub-ollama-cloud.md) | 2026-12-07 | 7 | doc+sonda |
-| `sub-kiro` | Assinatura | Kiro | `kiro` | [dossiê](assinatura/sub-kiro.md) | 2026-12-07 | 6 | doc+sonda |
-| `sub-zai` | Assinatura | GLM Coding Plan | `zai` | [dossiê](assinatura/sub-zai.md) | 2026-12-07 | 4 | doc+sonda |
-| `sub-opencode-go` | Assinatura | OpenCode Go | `opencode-go` | [dossiê](assinatura/sub-opencode-go.md) | 2026-12-07 | 8 | doc+sonda |
-| `sub-opencode` | Assinatura | OpenCode Console | `opencode` | [dossiê](assinatura/sub-opencode.md) | 2026-12-07 | 5 | doc |
-| `sub-gemini` | Assinatura | Sign in with Google (Gemini Code Assist) | `gemini` | [dossiê](assinatura/sub-gemini.md) | 2026-12-07 | 4 | doc+sonda |
-| `sub-xai` | Assinatura | Grok subscription | `xai` | [dossiê](assinatura/sub-xai.md) | 2026-12-07 | 6 | doc+sonda |
-| `sub-copilot` | Assinatura | GitHub Copilot | `copilot` | [dossiê](assinatura/sub-copilot.md) | 2026-12-07 | 9 | doc+sonda |
-| `sub-commandcode` | Assinatura | Command Code | `commandcode` | [dossiê](assinatura/sub-commandcode.md) | 2026-12-07 | 6 | doc+sonda |
-| `sub-cline-pass` | Assinatura | ClinePass | `cline-pass` | [dossiê](assinatura/sub-cline-pass.md) | 2026-12-07 | 8 | doc+sonda |
-| `local-lmstudio` | Local | LM Studio | `lmstudio` | [dossiê](local/local-lmstudio.md) | 2026-11-03 | 3 | pendente |
-| `local-ollama` | Local | Ollama | `ollama` | [dossiê](local/local-ollama.md) | 2026-11-04 | 1 | pendente |
-| `local-llamacpp` | Local | llama.cpp (llama-server) | `llamacpp` | [dossiê](local/local-llamacpp.md) | 2026-11-04 | 3 | pendente |
-| `harness-claude-code` | Harness | Claude Code | `claude-code` | [dossiê](harness/harness-claude-code.md) | 2026-11-03 | 4 | pendente |
-| `harness-opencode` | Harness | OpenCode | `opencode` | [dossiê](harness/harness-opencode.md) | 2026-12-08 | 6 | doc |
-| `harness-codex` | Harness | Codex CLI | `codex` | [dossiê](harness/harness-codex.md) | 2026-11-03 | 3 | pendente |
-| `harness-openclaw` | Harness | OpenClaw | `openclaw` | [dossiê](harness/harness-openclaw.md) | 2026-12-08 | 3 | doc |
-| `harness-hermes` | Harness | Hermes Agent | `hermes` | [dossiê](harness/harness-hermes.md) | 2026-11-06 | 1 | pendente |
-| `harness-nanobot` | Harness | Nanobot | `nanobot` | [dossiê](harness/harness-nanobot.md) | 2026-11-03 | 2 | pendente |
-| `harness-craft` | Harness | Craft Agent | `craft` | [dossiê](harness/harness-craft.md) | 2026-11-03 | 3 | pendente |
-| `harness-claude-app` | Harness | Claude (desktop app) | `claude-app` | [dossiê](harness/harness-claude-app.md) | 2026-11-03 | 3 | pendente |
-| `harness-n8n` | Harness | n8n | `n8n` | [dossiê](harness/harness-n8n.md) | 2026-11-03 | 2 | pendente |
-| `harness-zapier` | Harness | Zapier | `zapier` | [dossiê](harness/harness-zapier.md) | 2026-11-03 | 1 | pendente |
-| `harness-langflow` | Harness | Langflow | `langflow` | [dossiê](harness/harness-langflow.md) | 2026-11-03 | 3 | pendente |
-| `harness-chatwoot` | Harness | Chatwoot | `chatwoot` | [dossiê](harness/harness-chatwoot.md) | 2026-11-03 | 2 | pendente |
-| `harness-open-webui` | Harness | Open WebUI | `open-webui` | [dossiê](harness/harness-open-webui.md) | 2026-11-03 | 2 | pendente |
-| `harness-deepseek-harness` | Harness | DeepSeek Harness | `deepseek-harness` | [dossiê](harness/harness-deepseek-harness.md) | 2026-11-17 | 6 | doc |
-| `harness-nod` | Harness | Nod | `nod` | [dossiê](harness/harness-nod.md) | 2026-12-08 | 3 | doc |
+| `api-anthropic` | API | Anthropic | `anthropic` | [dossiê](api/api-anthropic.md) | 2026-12-09 | 2 | doc+sonda |
+| `api-atlascloud` | API | Atlas Cloud | `atlascloud` | [dossiê](api/api-atlascloud.md) | 2026-12-09 | 5 | doc+sonda |
+| `api-bedrock` | API | AWS Bedrock | `bedrock` | [dossiê](api/api-bedrock.md) | 2026-12-09 | 7 | doc+sonda |
+| `api-vertex` | API | Google Vertex AI | `vertex` | [dossiê](api/api-vertex.md) | 2026-12-09 | 7 | doc+sonda |
+| `api-byteplus` | API | BytePlus ModelArk | `byteplus` | [dossiê](api/api-byteplus.md) | 2026-12-09 | 1 | doc+sonda |
+| `api-cerebras` | API | Cerebras | `cerebras` | [dossiê](api/api-cerebras.md) | 2026-12-09 | 2 | doc+sonda |
+| `api-deepseek` | API | DeepSeek | `deepseek` | [dossiê](api/api-deepseek.md) | 2026-12-09 | 2 | doc+sonda |
+| `api-edenai` | API | Eden AI | `edenai` | [dossiê](api/api-edenai.md) | 2026-12-09 | 8 | doc+sonda |
+| `api-fireworks` | API | Fireworks AI | `fireworks` | [dossiê](api/api-fireworks.md) | 2026-12-09 | 7 | doc+sonda |
+| `api-groq` | API | Groq | `groq` | [dossiê](api/api-groq.md) | 2026-12-09 | 1 | doc+sonda |
+| `api-huggingface` | API | Hugging Face Inference Providers | `huggingface` | [dossiê](api/api-huggingface.md) | 2026-12-09 | 9 | doc+sonda |
+| `api-kilo` | API | Kilo Gateway | `kilo` | [dossiê](api/api-kilo.md) | 2026-12-09 | 6 | doc+sonda |
+| `api-gemini` | API | Google Gemini API | `gemini`, `google` | [dossiê](api/api-gemini.md) | 2026-12-09 | 9 | doc+sonda |
+| `api-minimax` | API | MiniMax | `minimax` | [dossiê](api/api-minimax.md) | 2026-12-09 | 4 | doc+sonda |
+| `api-meta` | API | Meta (Muse Spark) | `meta` | [dossiê](api/api-meta.md) | 2026-12-09 | 5 | doc+sonda |
+| `api-xiaomi` | API | Xiaomi MiMo | `xiaomi` | [dossiê](api/api-xiaomi.md) | 2026-12-09 | 6 | doc+sonda |
+| `api-mistral` | API | Mistral | `mistral` | [dossiê](api/api-mistral.md) | 2026-12-09 | 2 | doc+sonda |
+| `api-moonshot` | API | Moonshot (Kimi API) | `moonshot` | [dossiê](api/api-moonshot.md) | 2026-12-09 | 3 | doc+sonda |
+| `api-nous` | API | NousResearch API | `nous` | [dossiê](api/api-nous.md) | 2026-12-09 | 4 | doc+sonda |
+| `api-nvidia` | API | NVIDIA NIM | `nvidia` | [dossiê](api/api-nvidia.md) | 2026-12-09 | 2 | doc+sonda |
+| `api-openai` | API | OpenAI | `openai` | [dossiê](api/api-openai.md) | 2026-12-09 | 7 | doc+sonda |
+| `api-pioneer` | API | Pioneer | `pioneer` | [dossiê](api/api-pioneer.md) | 2026-12-09 | 4 | doc+sonda |
+| `api-opencode` | API | OpenCode (API: paid and free models) | `opencode` | [dossiê](api/api-opencode.md) | 2026-12-09 | 6 | doc+sonda |
+| `api-openrouter` | API | OpenRouter | `openrouter` | [dossiê](api/api-openrouter.md) | 2026-12-09 | 5 | doc+sonda |
+| `api-requesty` | API | Requesty | `requesty` | [dossiê](api/api-requesty.md) | 2026-12-09 | 7 | doc+sonda |
+| `api-xai` | API | xAI | `xai` | [dossiê](api/api-xai.md) | 2026-12-09 | 5 | doc+sonda |
+| `api-typesafe` | API | TypeSafe AI (System One) | `typesafe` | [dossiê](api/api-typesafe.md) | 2026-12-09 | 3 | doc+sonda |
+| `api-zai` | API | Z.ai | `zai` | [dossiê](api/api-zai.md) | 2026-12-09 | 4 | doc+sonda |
+| `api-qwen` | API | Alibaba Cloud (Qwen / Model Studio) | `qwen` | [dossiê](api/api-qwen.md) | 2026-12-09 | 7 | doc+sonda |
+| `sub-anthropic` | Assinatura | Claude Max / Pro | `anthropic` | [dossiê](assinatura/sub-anthropic.md) | 2026-12-09 | 5 | doc+sonda |
+| `sub-byteplus` | Assinatura | BytePlus ModelArk Coding Plan | `byteplus` | [dossiê](assinatura/sub-byteplus.md) | 2026-12-09 | 5 | doc+sonda |
+| `sub-openai` | Assinatura | ChatGPT Plus / Pro / Team (Codex) | `openai` | [dossiê](assinatura/sub-openai.md) | 2026-12-09 | 3 | doc+sonda |
+| `sub-minimax` | Assinatura | MiniMax M Plan | `minimax` | [dossiê](assinatura/sub-minimax.md) | 2026-12-09 | 3 | doc+sonda |
+| `sub-mistral` | Assinatura | Mistral Vibe | `mistral` | [dossiê](assinatura/sub-mistral.md) | 2026-12-09 | 5 | doc+sonda |
+| `sub-xiaomi` | Assinatura | Xiaomi MiMo Token Plan | `xiaomi` | [dossiê](assinatura/sub-xiaomi.md) | 2026-12-09 | 4 | doc+sonda |
+| `sub-qwen` | Assinatura | Qwen Token Plan | `qwen` | [dossiê](assinatura/sub-qwen.md) | 2026-12-09 | 6 | doc+sonda |
+| `sub-moonshot` | Assinatura | Kimi Coding Plan | `moonshot` | [dossiê](assinatura/sub-moonshot.md) | 2026-12-09 | 3 | doc+sonda |
+| `sub-nous` | Assinatura | NousResearch subscription | `nous` | [dossiê](assinatura/sub-nous.md) | 2026-12-09 | 4 | doc+sonda |
+| `sub-ollama-cloud` | Assinatura | Ollama Cloud | `ollama-cloud` | [dossiê](assinatura/sub-ollama-cloud.md) | 2026-12-09 | 5 | doc+sonda |
+| `sub-kiro` | Assinatura | Kiro | `kiro` | [dossiê](assinatura/sub-kiro.md) | 2026-12-09 | 4 | doc+sonda |
+| `sub-zai` | Assinatura | GLM Coding Plan | `zai` | [dossiê](assinatura/sub-zai.md) | 2026-12-09 | 3 | doc+sonda |
+| `sub-opencode-go` | Assinatura | OpenCode Go | `opencode-go` | [dossiê](assinatura/sub-opencode-go.md) | 2026-12-09 | 5 | doc+sonda |
+| `sub-opencode` | Assinatura | OpenCode Console | `opencode` | [dossiê](assinatura/sub-opencode.md) | 2026-12-09 | 4 | doc |
+| `sub-gemini` | Assinatura | Sign in with Google (Gemini Code Assist) | `gemini` | [dossiê](assinatura/sub-gemini.md) | 2026-12-09 | 2 | doc+sonda |
+| `sub-xai` | Assinatura | Grok subscription | `xai` | [dossiê](assinatura/sub-xai.md) | 2026-12-09 | 5 | doc+sonda |
+| `sub-copilot` | Assinatura | GitHub Copilot | `copilot` | [dossiê](assinatura/sub-copilot.md) | 2026-12-09 | 6 | doc+sonda |
+| `sub-commandcode` | Assinatura | Command Code | `commandcode` | [dossiê](assinatura/sub-commandcode.md) | 2026-12-09 | 4 | doc+sonda |
+| `sub-cline-pass` | Assinatura | ClinePass | `cline-pass` | [dossiê](assinatura/sub-cline-pass.md) | 2026-12-09 | 7 | doc+sonda |
+| `local-lmstudio` | Local | LM Studio | `lmstudio` | [dossiê](local/local-lmstudio.md) | 2026-12-09 | 5 | doc |
+| `local-ollama` | Local | Ollama | `ollama` | [dossiê](local/local-ollama.md) | 2026-12-09 | 3 | doc |
+| `local-llamacpp` | Local | llama.cpp (llama-server) | `llamacpp` | [dossiê](local/local-llamacpp.md) | 2026-12-09 | 6 | doc |
+| `harness-claude-code` | Harness | Claude Code | `claude-code` | [dossiê](harness/harness-claude-code.md) | 2026-12-09 | 4 | doc |
+| `harness-opencode` | Harness | OpenCode | `opencode` | [dossiê](harness/harness-opencode.md) | 2026-12-09 | 8 | doc |
+| `harness-codex` | Harness | Codex CLI | `codex` | [dossiê](harness/harness-codex.md) | 2026-12-09 | 6 | doc |
+| `harness-openclaw` | Harness | OpenClaw | `openclaw` | [dossiê](harness/harness-openclaw.md) | 2026-12-09 | 3 | doc |
+| `harness-hermes` | Harness | Hermes Agent | `hermes` | [dossiê](harness/harness-hermes.md) | 2026-12-09 | 3 | doc |
+| `harness-nanobot` | Harness | Nanobot | `nanobot` | [dossiê](harness/harness-nanobot.md) | 2026-12-09 | 2 | doc |
+| `harness-craft` | Harness | Craft Agent | `craft` | [dossiê](harness/harness-craft.md) | 2026-12-09 | 3 | doc |
+| `harness-claude-app` | Harness | Claude (desktop app) | `claude-app` | [dossiê](harness/harness-claude-app.md) | 2026-12-09 | 4 | doc |
+| `harness-n8n` | Harness | n8n | `n8n` | [dossiê](harness/harness-n8n.md) | 2026-12-09 | 3 | doc |
+| `harness-zapier` | Harness | Zapier | `zapier` | [dossiê](harness/harness-zapier.md) | 2026-12-09 | 2 | doc |
+| `harness-langflow` | Harness | Langflow | `langflow` | [dossiê](harness/harness-langflow.md) | 2026-12-09 | 3 | doc |
+| `harness-chatwoot` | Harness | Chatwoot | `chatwoot` | [dossiê](harness/harness-chatwoot.md) | 2026-12-09 | 3 | doc |
+| `harness-open-webui` | Harness | Open WebUI | `open-webui` | [dossiê](harness/harness-open-webui.md) | 2026-12-09 | 4 | doc |
+| `harness-deepseek-harness` | Harness | DeepSeek Harness | `deepseek-harness` | [dossiê](harness/harness-deepseek-harness.md) | 2026-12-09 | 7 | doc |
+| `harness-nod` | Harness | Nod | `nod` | [dossiê](harness/harness-nod.md) | 2026-12-09 | 3 | doc |
 | `harness-pi` | Harness | Agent Pi | `pi` | [dossiê](harness/harness-pi.md) | 2026-12-09 | 2 | doc |
-| `harness-cline` | Harness | Cline | `cline` | [dossiê](harness/harness-cline.md) | 2026-11-03 | 2 | pendente |
-| `harness-copilot-cli` | Harness | Copilot CLI | `copilot-cli` | [dossiê](harness/harness-copilot-cli.md) | 2026-11-03 | 2 | pendente |
-| `harness-openai-sdk` | Harness | OpenAI SDK | `openai-sdk` | [dossiê](harness/harness-openai-sdk.md) | 2026-11-03 | 4 | pendente |
-| `harness-anthropic-sdk` | Harness | Anthropic SDK | `anthropic-sdk` | [dossiê](harness/harness-anthropic-sdk.md) | 2026-11-03 | 3 | pendente |
-| `harness-vercel-ai-sdk` | Harness | Vercel AI SDK | `vercel-ai-sdk` | [dossiê](harness/harness-vercel-ai-sdk.md) | 2026-11-03 | 2 | pendente |
-| `harness-langchain` | Harness | LangChain | `langchain` | [dossiê](harness/harness-langchain.md) | 2026-11-03 | 3 | pendente |
+| `harness-cline` | Harness | Cline | `cline` | [dossiê](harness/harness-cline.md) | 2026-12-09 | 2 | doc |
+| `harness-copilot-cli` | Harness | Copilot CLI | `copilot-cli` | [dossiê](harness/harness-copilot-cli.md) | 2026-12-09 | 4 | doc |
+| `harness-openai-sdk` | Harness | OpenAI SDK | `openai-sdk` | [dossiê](harness/harness-openai-sdk.md) | 2026-12-09 | 4 | doc |
+| `harness-anthropic-sdk` | Harness | Anthropic SDK | `anthropic-sdk` | [dossiê](harness/harness-anthropic-sdk.md) | 2026-12-09 | 4 | doc |
+| `harness-vercel-ai-sdk` | Harness | Vercel AI SDK | `vercel-ai-sdk` | [dossiê](harness/harness-vercel-ai-sdk.md) | 2026-12-09 | 3 | doc |
+| `harness-langchain` | Harness | LangChain | `langchain` | [dossiê](harness/harness-langchain.md) | 2026-12-09 | 5 | doc |

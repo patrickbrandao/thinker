@@ -4,8 +4,8 @@ categoria: api
 entidade: DeepSeek
 agente: api-deepseek
 thinker_ids: [deepseek]
-revisado_em: 2026-12-07
-versao_observada: docs 2026-12-07 (changelog até 2026-11-13; DeepSeek-V4.1-Flash-1017 e DeepSeek-V4-Pro-0813)
+revisado_em: 2026-12-09
+versao_observada: docs 2026-12-09 (changelog até 2026-11-13; DeepSeek-V4.1-Flash-1017 e DeepSeek-V4-Pro-0813)
 ---
 
 # DeepSeek (acesso por API)
@@ -24,15 +24,15 @@ Especificação mantida pelo agente `api-deepseek` conforme [`.claude/external-r
 
 | Fonte | Link | Última versão vista |
 |---|---|---|
-| API docs (Quick Start) | <https://api-docs.deepseek.com/> | 2026-12-07 |
-| Models and pricing | <https://api-docs.deepseek.com/quick_start/pricing> | 2026-12-07 (V4.1-Flash-1017, V4-Pro-0813; tarifas iguais às de 2026-11-04) |
+| API docs (Quick Start) | <https://api-docs.deepseek.com/> | 2026-12-09 |
+| Models and pricing | <https://api-docs.deepseek.com/quick_start/pricing> | 2026-12-09 (V4.1-Flash-1017, V4-Pro-0813; tarifas iguais às de 2026-11-04) |
 | Anthropic-compatible API | <https://api-docs.deepseek.com/guides/anthropic_api> | 2026-12-07 |
-| News / change log | <https://api-docs.deepseek.com/updates> | entrada de 2026-11-13 |
+| News / change log | <https://api-docs.deepseek.com/updates> | entrada de 2026-11-13 (sem entrada nova em 2026-12-09) |
 | News 2026-11-13 (suíte de APIs de aplicação) | <https://api-docs.deepseek.com/news/news261113/> | 2026-12-07 |
 | Chat Completions (referência) | <https://api-docs.deepseek.com/api/create-chat-completion> | 2026-12-07 |
 | List Models (referência) | <https://api-docs.deepseek.com/api/list-models> | 2026-12-07 |
 | Get User Balance (referência) | <https://api-docs.deepseek.com/api/get-user-balance> | 2026-12-07 |
-| Thinking mode | <https://api-docs.deepseek.com/guides/thinking_mode> | 2026-12-07 |
+| Thinking mode | <https://api-docs.deepseek.com/guides/thinking_mode> | 2026-12-09 |
 | Error codes | <https://api-docs.deepseek.com/quick_start/error_codes> | 2026-12-07 |
 | Rate limit & isolation | <https://api-docs.deepseek.com/quick_start/rate_limit> | 2026-12-07 |
 | Integração Codex (Responses) | <https://api-docs.deepseek.com/quick_start/agent_integrations/codex/> | 2026-12-07 |
@@ -80,7 +80,7 @@ Mapeamento de nomes na API Anthropic: `claude-opus*` vira `deepseek-v4-pro` (cob
 Thinking:
 
 - Ligado por padrão, esforço `high`. Chat Completions: `thinking: {"type": "enabled"|"disabled"}` (tem precedência) ou `reasoning_effort` `none`, `low`, `high`, `max`. Mapeamento: `minimal`→`low`; `medium` e `xhigh`→`high`; `ultra`→`max`.
-- API Anthropic: `thinking` `enabled`/`disabled` (`adaptive` vira `enabled`, `budget_tokens` ignorado) e `output_config.effort`.
+- API Anthropic: `thinking` `enabled`/`disabled` (`adaptive` vira `enabled`, `budget_tokens` ignorado) e `output_config.effort`. A página thinking_mode (2026-12-09) cita também `reasoning: {effort: none|low|high|max}` no formato Anthropic, com `none` desligando o thinking; a página anthropic_api não lista esse campo (não confirmado; preferir `thinking` + `output_config.effort`).
 - Saída em `message.reasoning_content` (`delta.reasoning_content` em stream), no mesmo nível de `content`. Na entrada, a mensagem `assistant` aceita `reasoning_content` (marcado beta na referência).
 - Com `tools` na requisição, o `reasoning_content` de **todos** os turnos anteriores (inclusive turnos sem chamada) deve voltar, senão 400. Sem `tools`, é ignorado e não entra no contexto.
 - Em thinking: `temperature`, `presence_penalty`, `frequency_penalty` sem efeito (sem erro; as penalidades estão deprecadas em qualquer modo). `top_p`: Flash aplica só em thinking, piso 0,95; Pro ignora em thinking. `tool_choice` `required` ou nomeado retorna 400.
@@ -140,7 +140,7 @@ USD por 1M tokens (pricing, 2026-12-07; sem mudança desde 2026-11-04). Fora de 
 4. **Erros**: saldo zerado = HTTP 402, mensagem `Insufficient Balance`; relatos de terceiros mostram o corpo `{"error":{"message":"Insufficient Balance","type":"unknown_error","param":null,"code":"invalid_request_error"}}` (não confirmado). Concorrência = 429 `Rate Limit Reached`, sem horário de reset (libera quando uma requisição termina). Não existe "janela esgotada".
 5. **Terceiros**: `ai-usagebar` 0.5.1 (`src/deepseek/fetch.rs`) chama `GET /user/balance` com Bearer e `Accept: application/json`, timeout de 10 s, cache com TTL configurável, e exibe `total_balance`/`currency`/`is_available`; crates `just-deepseek` e `clauth` modelam o mesmo corpo. Um projeto no Hugging Face usa `/v1/user/balance` (variante não documentada, não confirmado).
 6. **Recomendação para o Thinker**: polling de `GET /user/balance` com a chave já guardada (por exemplo a cada 5-15 min e logo após um 402), mostrando `total_balance` + moeda e um alerta quando `is_available` for `false`; usar `is_available: true` depois de um 402 para encerrar o cooldown de saldo antes de 1 h. Somar mais de uma moeda não faz sentido: exibir por moeda. Riscos: baixo (endpoint documentado, mesma chave, sem custo aparente); saldo é por conta, então várias chaves da mesma conta mostram o mesmo número.
-7. **O que o Thinker faz hoje**: 402 de qualquer provedor vira cooldown de cota esgotada (`proxy-fallback.service.ts:1069-1077`), 1 h por padrão (`QUOTA_COOLDOWN_DEFAULT_MS`, l.213; máx. 24 h l.212; ou `retry-after` se vier, l.1096-1100). A chave do cooldown é agente + provedor + chave + **modelo** (l.1138-1152), então um 402 no Flash não resfria o Pro da mesma conta. O texto `Insufficient Balance` não está no regex genérico (`quota-reset.ts:23-24`), mas o status 402 cobre. 429 sem `retry-after` resfria 15 s (l.205). Não há consulta de saldo nem painel de saldo para nenhum provedor de API.
+7. **O que o Thinker faz hoje**: 402 do `deepseek` vira `payment_required` com escopo de **conexão** (Flash e Pro da mesma chave esfriam juntos; `quota-reset.ts:736-745`, `:832-836`), 1 h por padrão ou até o `retry-after`. O saldo é consultado por `deepseekAdapter` (`quota/poll/documented-adapters.ts:260-282`) e aparece no painel Quota da conexão. Ver "Como o Thinker implementa hoje".
 
 ### Formato na rede
 
@@ -187,13 +187,14 @@ Legenda de `Fonte` e `Ao vivo`: [índice](../README.md#formato-na-rede). Docs li
 ## Como o Thinker implementa hoje
 
 - Endpoint `deepseek`: base `https://api.deepseek.com`, headers OpenAI (Bearer), caminho OpenAI (`/chat/completions`), formato `openai`, `openaiStreamUsage` (`packages/backend/src/routing/proxy/provider-endpoints.ts:367-373`). Só Chat Completions; `/anthropic` e `/responses` não são usados.
-- Listagem: `https://api.deepseek.com/models`, Bearer, parser OpenAI genérico (`packages/backend/src/model-discovery/provider-model-fetcher.service.ts:1493-1497`); os metadados extras (`context_window`, `max_output_tokens`, `input_modalities`, `effort`) não são lidos.
+- Listagem: `https://api.deepseek.com/models`, Bearer, parser OpenAI genérico (`packages/backend/src/model-discovery/provider-model-fetcher.service.ts:1494-1498`); os metadados extras (`context_window`, `max_output_tokens`, `input_modalities`, `effort`) não são lidos.
 - Cadastro: id `deepseek`, prefixo `sk-`, mínimo 30 caracteres (`packages/shared/src/providers.ts:179-188`). Inferência de provedor por `^deepseek-` (`packages/shared/src/provider-inference.ts:12`).
 - `reasoning_effort` repassado (`packages/backend/src/routing/proxy/provider-client-converters.ts:142-147`); o endpoint `deepseek` é sempre dialeto `reasoning_content` (`packages/backend/src/routing/proxy/reasoning-format.ts:105`); cache de `reasoning_content` para replay em turnos com ferramentas (`packages/backend/src/routing/proxy/reasoning-content-cache.ts:40-76`).
-- Preço: seed pico/fora de pico com janelas `01:00-04:00`, `06:00-10:00` UTC, dias 1-5 (`packages/backend/src/database/models-dev-sync.service.ts:178-180`); cartões Flash (l.190-195) e Pro (l.198-203) iguais à tabela oficial; ids Flash (l.206-210); stub de catálogo `deepseek-flash` (l.213, l.364-367); aplicação do seed e cache write a preço de entrada (l.766-781). Feriados chineses não são modelados (cobram como pico; diferença pequena e previsível).
+- Preço: seed pico/fora de pico com janelas `01:00-04:00`, `06:00-10:00` UTC, dias 1-5 (`packages/backend/src/database/models-dev-sync.service.ts:178-180`); cartões Flash (l.190-195) e Pro (l.198-203) iguais à tabela oficial de 2026-12-09; ids Flash (l.206-210); stub de catálogo `deepseek-flash` (l.213, l.364-367); aplicação do seed (l.767-782). Feriados chineses não são modelados (cobram como pico; diferença pequena e previsível).
 - Keep-alive: comentários SSE (`:`) são descartados (`packages/backend/src/routing/proxy/stream-writer.ts:300`, `packages/backend/src/routing/proxy/upstream-error-classifier.ts:232`); linhas vazias antes de JSON não stream são toleradas por `JSON.parse`.
-- Erros: 401 marca a credencial como rejeitada (`packages/backend/src/routing/proxy/proxy-fallback.service.ts:716-718`); 402 vira cooldown de cota de 1 h por agente+chave+modelo (l.1069-1077, l.1096-1100, l.1138-1152; constantes l.205, l.212-213); 429 sem `retry-after` resfria 15 s.
-- Saldo: nenhuma consulta a `/user/balance`, nenhum painel.
+- Erros: 401 marca a credencial como rejeitada (`packages/backend/src/routing/proxy/proxy-fallback.service.ts`); 402 é classificado como `payment_required` com escopo **conexão** para `deepseek` (`packages/backend/src/routing/proxy/quota-reset.ts:736-745`, `:832-836`), cooldown de 1 h por padrão; 429 sem `retry-after` resfria 15 s.
+- Saldo: adaptador `deepseekAdapter` (`packages/backend/src/quota/poll/documented-adapters.ts:260-282`) chama `GET <origem>/user/balance` com Bearer, lê `total_balance`, `granted_balance` (granted), `topped_up_balance` (prepaid) por moeda e `is_available`; intervalo mínimo 1 min, autoritativo. Sob demanda, a cada 10 min para conexões em uso e após erro de cota ([ADR 0017](../../adr/0017-consulta-de-cota-no-provedor.md)); `THINKER_QUOTA_POLLING=false` desliga.
+- Setup do DeepSeek Harness com config detalhada (limites, modalidades, esforço) desde 0.50.7 (`packages/frontend/src/components/DeepSeekHarnessSetup.tsx`); escopo de `harness-deepseek-harness`.
 
 Pontos no código:
 
@@ -216,9 +217,7 @@ Pontos no código:
 - `packages/frontend/src/pages/Welcome.tsx`
 - `packages/frontend/src/services/providers.ts`
 - `packages/frontend/src/services/provider-api-key-urls.ts`
-- Cota e cooldown (2026-12-07, `packages/backend/src/routing/proxy/quota-reset.ts`): O 402 esfria a conexão inteira (antes só o modelo) (G5 resolvida).
-- Consulta de cota (2026-12-07, `packages/backend/src/quota/poll/documented-adapters.ts`, [ADR 0017](../../adr/0017-consulta-de-cota-no-provedor.md)): `GET /user/balance`: saldo por moeda (total, concedido, recarregado) e `is_available`. Sob demanda, a cada 10 min para conexões em uso e após erro de cota; `THINKER_QUOTA_POLLING=false` desliga.
-
+- `packages/backend/src/quota/poll/documented-adapters.ts`
 
 ## Lacunas
 
@@ -227,9 +226,9 @@ Pontos no código:
 | G1 | degradação | O seed cobrava `deepseek-v4-pro` com a tarifa Flash desde 2026-09-14; a tabela oficial segue com tarifa Pro. | providers | [#396](https://github.com/patrickbrandao/thinker/issues/396) | resolvida (corte removido; cartão Pro em `models-dev-sync.service.ts:198-203`) |
 | G2 | oportunidade | `/anthropic/v1/messages` e `/responses` existem; o Thinker só usa Chat Completions. Rotear Claude Code por `/anthropic` evitaria tradução e preservaria blocos thinking. Ganho incerto. | providers | — | aberta |
 | G3 | oportunidade | Confirmar que comentários `: keep-alive` e linhas vazias são tolerados e que 402 é tratado como saldo, não chave. | backend-dev | — | resolvida (código: `stream-writer.ts:300` ignora `:`; 402 vira cooldown de cota desde 325e47e0). Falta só captura ao vivo |
-| G4 | oportunidade | Saldo consultável por `GET /user/balance` com a mesma chave (`is_available`, `balance_infos[]` em CNY/USD); o Thinker não consulta nem exibe saldo, e após um 402 espera 1 h fixa mesmo se o usuário recarregar. Sugestão: polling leve do saldo por conexão `deepseek`, alerta com `is_available:false` e liberação antecipada do cooldown. Sem issue (rodada de cotas consolidada). | backend-dev, frontend-dev | — | aberta |
-| G5 | oportunidade | O cooldown de 402 é por modelo (`proxy-fallback.service.ts:1138-1152`), mas o saldo é da conta: Flash e Pro na mesma chave descobrem o 402 cada um (uma requisição perdida por modelo/agente por hora, sem custo). Poderia resfriar a conexão toda em 402. Sem issue (impacto mínimo). | backend-dev | — | aberta |
-| G6 | oportunidade | `GET /models` traz `context_window`, `max_output_tokens`, `input_modalities` e `effort.supported_levels`; o parser genérico os ignora (`provider-model-fetcher.service.ts:1493-1497`). Poderia alimentar capacidades sem depender do models.dev. Sem issue. | providers | — | aberta |
+| G4 | oportunidade | Saldo consultável por `GET /user/balance` com a mesma chave (`is_available`, `balance_infos[]` em CNY/USD); o Thinker não consulta nem exibe saldo, e após um 402 espera 1 h fixa mesmo se o usuário recarregar. Sugestão: polling leve do saldo por conexão `deepseek`, alerta com `is_available:false` e liberação antecipada do cooldown. | backend-dev, frontend-dev | — | resolvida em 8f032632 (#670: `deepseekAdapter` em `documented-adapters.ts:260-282`) |
+| G5 | oportunidade | O cooldown de 402 é por modelo (`proxy-fallback.service.ts:1138-1152`), mas o saldo é da conta: Flash e Pro na mesma chave descobrem o 402 cada um (uma requisição perdida por modelo/agente por hora, sem custo). Poderia resfriar a conexão toda em 402. | backend-dev | — | resolvida em e6e5667a (#668: `BALANCE_ACCOUNT_SCOPE` em `quota-reset.ts:736-745`) |
+| G6 | oportunidade | `GET /models` traz `context_window`, `max_output_tokens`, `input_modalities` e `effort.supported_levels`; o parser genérico os ignora (`provider-model-fetcher.service.ts:1493-1497`). Poderia alimentar capacidades sem depender do models.dev (o Groq já tem parser próprio, `parseGroq` em `provider-model-fetcher.service.ts:666-678`, que serve de modelo). Sem issue. | providers | — | aberta |
 
 Relacionados fora do escopo: `harness-deepseek-harness` (issues #381 e #382).
 
@@ -238,3 +237,4 @@ Relacionados fora do escopo: `harness-deepseek-harness` (issues #381 e #382).
 - 2026-11-03: esqueleto criado, sem pesquisa.
 - 2026-11-04: primeira revisão completa (docs até o changelog de 2026-10-17). Contrato preenchido; G1 aberta como #396; G2 e G3 registradas.
 - 2026-12-07: revisão completa (changelog até 2026-11-13). Novos: suíte de APIs de aplicação (ferramentas server-side, arquivos, `safety_check`, OCR/ASR/TTS), busca server-side sem cobrança à parte desde 2026-11-18, erros 408/413/504, `finish_reason` `insufficient_system_resource`/`aborted`, `/models` com metadados, caminhos `/anthropic/v1/messages` e `/responses`. Preços inalterados. Nova subseção "Cotas, créditos e saldo" (`GET /user/balance`, 402). `### Formato na rede` preenchido com sondas sem credencial em `/chat/completions`, `/anthropic/v1/messages`, `/responses`, `/models` e `/user/balance`. G1 e G3 marcadas resolvidas; G4-G6 abertas (oportunidade, sem issue).
+- 2026-12-09: revisão periódica (corte 2026-12-07). Fonte sem mudanças: changelog ainda em 2026-11-13, modelos, tarifas pico/fora de pico e regras de `reasoning_content` iguais. Registrada a menção a `reasoning.effort` no formato Anthropic (thinking_mode, não confirmado). Código: G4 resolvida (consulta de saldo, #670) e G5 resolvida (402 com escopo de conexão, #668); "Como o Thinker implementa hoje" e linhas atualizadas. Abertas: G2, G6.
