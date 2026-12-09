@@ -187,6 +187,25 @@ describe('applyParamPolicy (lot G)', () => {
     expect(g25.generationConfig).toEqual({ thinkingConfig: { thinkingBudget: 0 } });
   });
 
+  it('keeps the Gemini 2.5 thinking budget within half the output cap (#770)', () => {
+    const fit = (model: string, maxOutputTokens: number | undefined) => {
+      const body: Record<string, unknown> = {
+        generationConfig: maxOutputTokens === undefined ? {} : { maxOutputTokens },
+      };
+      applyParamPolicy(body, {
+        endpointKey: 'google',
+        format: 'google',
+        model,
+        source: { reasoning_effort: 'high' },
+      });
+      return (body.generationConfig as Record<string, unknown>).thinkingConfig;
+    };
+    expect(fit('gemini-2.5-flash', 500)).toEqual({ thinkingBudget: 250 });
+    expect(fit('gemini-2.5-pro', 100)).toEqual({ thinkingBudget: 128 });
+    expect(fit('gemini-2.5-flash', 100_000)).toEqual({ thinkingBudget: 24576 });
+    expect(fit('gemini-2.5-flash', undefined)).toEqual({ thinkingBudget: 24576 });
+  });
+
   it('turns Anthropic thinking into OpenRouter reasoning', () => {
     const body: Record<string, unknown> = { thinking: { type: 'enabled', budget_tokens: 4096 } };
     applyParamPolicy(body, {
