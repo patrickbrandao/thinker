@@ -1,3 +1,5 @@
+import { isRequestRefusal } from './request-refusal';
+import { ModelsDevSyncService } from '../../database/models-dev-sync.service';
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import { runWithOutboundScope } from '../../common/outbound/outbound-proxy';
 import { ProxyEgressService } from '../../proxy-servers/proxy-egress.service';
@@ -281,7 +283,20 @@ export class ProxyFallbackService {
     @Optional() private readonly egress?: ProxyEgressService,
     @Optional() private readonly opencodeOauth?: OpencodeOauthService,
     @Optional() private readonly quotaSnapshots?: QuotaSnapshotService,
+    @Optional() private readonly modelsDev?: ModelsDevSyncService,
   ) {}
+
+  /** The model's max output from the models.dev catalog, when known (#753). */
+  private modelMaxOutputTokens(provider: string, model: string): number | undefined {
+    if (!this.modelsDev) return undefined;
+    const bare = model.includes('/') ? model.slice(model.indexOf('/') + 1) : model;
+    const entry =
+      this.modelsDev.lookupModel(provider, model) ??
+      this.modelsDev.lookupModel(provider, bare) ??
+      this.modelsDev.lookupModelAcrossProviders(bare);
+    const max = entry?.maxOutputTokens;
+    return typeof max === 'number' && max > 0 ? max : undefined;
+  }
 
   /**
    * Per-attempt merge: look up the user's saved params for this
@@ -617,6 +632,13 @@ export class ProxyFallbackService {
         : forward;
       if (isLast || forward.response.ok || !KEY_POOL_ROTATE_STATUSES.has(forward.response.status)) {
         return result;
+      }
+      if (forward.response.status === 403) {
+        const body = await forward.response
+          .clone()
+          .text()
+          .catch(() => '');
+        if (isRequestRefusal(403, body)) return result;
       }
       await this.supersedeFailedAttempt(forward);
       this.logger.warn(
@@ -1512,6 +1534,7 @@ export class ProxyFallbackService {
         opencodeCaller: opts.opencodeCaller,
         providerResource,
         paramFit: { specs: fitSpecs, effortFit: opts.paramMergeContext?.effortFit },
+        modelMaxOutputTokens: this.modelMaxOutputTokens(provider, opts.model),
         oauthToken:
           authType === 'subscription' &&
           !!opts.rawApiKey &&

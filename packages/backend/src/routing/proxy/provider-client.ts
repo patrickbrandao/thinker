@@ -1,3 +1,4 @@
+import { defaultAnthropicMaxTokens } from './anthropic-max-tokens';
 import { isSharedFreeKey } from '../../common/constants/subscription-clients';
 import { applyOpencodeCallerHeaders } from './opencode-free-caller';
 import { createHash } from 'crypto';
@@ -532,6 +533,7 @@ export class ProviderClient {
       oauthToken: opts.oauthToken,
       sessionKey: opts.sessionKey,
       providerCacheKey: opts.providerCacheKey,
+      modelMaxOutputTokens: opts.modelMaxOutputTokens,
     });
     const policyApplied = applyParamPolicy(requestBody, {
       endpointKey,
@@ -875,6 +877,7 @@ export class ProviderClient {
     oauthToken?: boolean;
     sessionKey?: string;
     providerCacheKey?: string;
+    modelMaxOutputTokens?: number;
   }): BuiltProviderRequest {
     const { endpoint, endpointKey, bareModel, apiKey, authType, body, chatBody, stream } = ctx;
     // Native matching targets read `body` directly. Cross-protocol targets
@@ -915,6 +918,7 @@ export class ProviderClient {
     if (endpoint.format === 'anthropic') {
       const injectSubscriptionIdentity =
         authType === 'subscription' && !endpoint.skipSubscriptionIdentity;
+      const defaultMaxTokens = defaultAnthropicMaxTokens(ctx.modelMaxOutputTokens, stream);
       const thinkingRouteContext = ctx.thinkingRouteContext ?? {
         provider: ctx.provider,
         authType,
@@ -934,11 +938,13 @@ export class ProviderClient {
               injectSubscriptionIdentity,
               thinkingLookup: ctx.thinkingLookup,
               thinkingRouteContext,
+              defaultMaxTokens,
             })
           : toAnthropicRequest(requestSource, bareModel, {
               injectSubscriptionIdentity,
               thinkingLookup: ctx.thinkingLookup,
               thinkingRouteContext,
+              defaultMaxTokens,
             });
       // The MiniMax subscription speaks Messages; its effort knob is
       // `output_config.effort` (#195). An explicit output_config wins.

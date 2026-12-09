@@ -4,6 +4,7 @@
  * format used by Thinker's routing pipeline. Mirrors `responses-adapter.ts`
  * for the OpenAI Responses API.
  */
+import { markToolError } from './tool-error-marker';
 import { randomUUID } from 'crypto';
 import { resolveToolCallIndex } from 'thinker-shared';
 
@@ -266,7 +267,9 @@ function buildUserMessages(content: unknown, pendingToolImages: JsonRecord[]): O
       messages.push({
         role: 'tool',
         tool_call_id: typeof block.tool_use_id === 'string' ? block.tool_use_id : 'unknown',
-        content: toolContent,
+        // Chat completions has no error flag on a tool message: the marker
+        // keeps the failure visible to the model (#752).
+        content: block.is_error === true ? markToolError(toolContent) : toolContent,
       });
       pendingToolImages.push(...imageParts);
     } else if (block.type === 'text' && typeof block.text === 'string') {
