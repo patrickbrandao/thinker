@@ -157,12 +157,13 @@ export const PLATFORM_ICONS: Readonly<Partial<Record<AgentPlatform, string>>> = 
   codex: '/icons/codex.svg',
   'deepseek-harness': '/icons/providers/deepseek.svg',
   pi: '/icons/pi.svg',
-  cline: '/icons/providers/cline-pass.png',
+  cline: '/icons/cline.svg',
   'copilot-cli': '/icons/copilot.svg',
   'openai-sdk': '/icons/providers/openai.svg',
   'anthropic-sdk': '/icons/providers/anthropic.svg',
   'vercel-ai-sdk': '/icons/vercel-ai-sdk.svg',
   langchain: '/icons/langchain.svg',
+  curl: '/icons/curl.svg',
   other: '/icons/other.svg',
 };
 
@@ -173,6 +174,8 @@ export const PLATFORM_ICONS: Readonly<Partial<Record<AgentPlatform, string>>> = 
 export const DARK_ICON_VARIANTS: Readonly<Record<string, string>> = {
   '/icons/copilot.svg': '/icons/copilot-dark.svg',
   '/icons/open-webui.svg': '/icons/open-webui-dark.svg',
+  '/icons/cline.svg': '/icons/cline-dark.svg',
+  '/icons/curl.svg': '/icons/curl-dark.svg',
 };
 
 export function platformIcon(
