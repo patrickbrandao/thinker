@@ -144,7 +144,7 @@ export const PLATFORM_ICONS: Readonly<Partial<Record<AgentPlatform, string>>> = 
   openclaw: '/icons/openclaw.svg',
   hermes: '/icons/hermes.svg',
   nanobot: '/icons/nanobot.svg',
-  craft: '/icons/craft.png',
+  craft: '/icons/craft.svg',
   'claude-app': '/icons/claude-app.svg',
   nod: '/icons/nod.svg',
   n8n: '/icons/n8n.svg',
