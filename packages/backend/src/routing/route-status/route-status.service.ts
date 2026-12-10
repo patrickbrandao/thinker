@@ -10,7 +10,6 @@ import {
 } from 'thinker-shared';
 import { VirtualModel } from '../../entities/virtual-model.entity';
 import { TierAssignment } from '../../entities/tier-assignment.entity';
-import { SpecificityAssignment } from '../../entities/specificity-assignment.entity';
 import { ModelDiscoveryService } from '../../model-discovery/model-discovery.service';
 import { ProviderKeyService } from '../routing-core/provider-key.service';
 import { RoutingCacheService } from '../routing-core/routing-cache.service';
@@ -21,7 +20,7 @@ type ChainRow = Pick<VirtualModel, 'override_route' | 'fallback_routes'> & { upd
 
 /**
  * Route status (active, active_oos, disabled, disabled_oos) of the routes of
- * an agent's chains: virtual models, tiers and specificity categories. Only
+ * an agent's chains: virtual models and the Default tier. Only
  * the administrator's choice is stored (`disabled` on the route); whether the
  * provider still offers the model is read from the catalog on every call, so
  * a route goes back to service as soon as its model is listed again.
@@ -33,8 +32,6 @@ export class RouteStatusService {
     private readonly virtualRepo: Repository<VirtualModel>,
     @InjectRepository(TierAssignment)
     private readonly tierRepo: Repository<TierAssignment>,
-    @InjectRepository(SpecificityAssignment)
-    private readonly specificityRepo: Repository<SpecificityAssignment>,
     private readonly discoveryService: ModelDiscoveryService,
     private readonly providerKeyService: ProviderKeyService,
     private readonly routingCache: RoutingCacheService,
@@ -114,15 +111,8 @@ export class RouteStatusService {
       if (!row) throw new NotFoundException('Virtual model not found');
       return { row, save: () => this.virtualRepo.save(row) };
     }
-    if (chain === 'tier') {
-      const row = await this.tierRepo.findOne({ where: { agent_id: agentId, tier: key } });
-      if (!row) throw new NotFoundException('Tier not found');
-      return { row, save: () => this.tierRepo.save(row) };
-    }
-    const row = await this.specificityRepo.findOne({
-      where: { agent_id: agentId, category: key },
-    });
-    if (!row) throw new NotFoundException('Specificity category not found');
-    return { row, save: () => this.specificityRepo.save(row) };
+    const row = await this.tierRepo.findOne({ where: { agent_id: agentId, tier: key } });
+    if (!row) throw new NotFoundException('Tier not found');
+    return { row, save: () => this.tierRepo.save(row) };
   }
 }

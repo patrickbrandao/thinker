@@ -63,9 +63,9 @@ beforeAll(async () => {
   );
   await ds.query(
     `INSERT INTO agents
-       (id, name, display_name, description, is_active, complexity_routing_enabled,
+       (id, name, display_name, description, is_active,
         tenant_id, created_at, updated_at)
-     VALUES ($1, $2, $3, $4, true, true, $5, $6, $6)`,
+     VALUES ($1, $2, $3, $4, true, $5, $6, $6)`,
     [
       ATTACKER_AGENT_ID,
       'attacker-agent',

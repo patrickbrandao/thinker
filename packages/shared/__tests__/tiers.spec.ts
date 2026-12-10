@@ -1,42 +1,18 @@
-import { TIERS, TIER_LABELS, TIER_DESCRIPTIONS, Tier } from '../src/tiers';
+import { TIER_SLOTS, TIER_LABELS, TIER_DESCRIPTIONS, ALL_TIERS } from '../src/tiers';
 
-describe('TIERS', () => {
-  it('contains exactly four tier values', () => {
-    expect(TIERS).toEqual(['simple', 'standard', 'complex', 'reasoning']);
+describe('TIER_SLOTS', () => {
+  it('has only the Default tier', () => {
+    expect(TIER_SLOTS).toEqual(['default']);
   });
 
-  it('has exactly four entries', () => {
-    expect(TIERS).toHaveLength(4);
-  });
-});
-
-describe('TIER_LABELS', () => {
-  it('maps every tier to a capitalized label', () => {
-    expect(TIER_LABELS.simple).toBe('Simple');
-    expect(TIER_LABELS.standard).toBe('Standard');
-    expect(TIER_LABELS.complex).toBe('Complex');
-    expect(TIER_LABELS.reasoning).toBe('Reasoning');
-  });
-
-  it('has an entry for every tier', () => {
-    for (const tier of TIERS) {
-      expect(TIER_LABELS[tier]).toBeDefined();
-    }
+  it('has a label and a description', () => {
+    expect(TIER_LABELS.default).toBe('Default');
+    expect(TIER_DESCRIPTIONS.default.length).toBeGreaterThan(0);
   });
 });
 
-describe('TIER_DESCRIPTIONS', () => {
-  it('has a non-empty description for every tier', () => {
-    for (const tier of TIERS) {
-      expect(TIER_DESCRIPTIONS[tier]).toBeDefined();
-      expect(TIER_DESCRIPTIONS[tier].length).toBeGreaterThan(0);
-    }
-  });
-});
-
-describe('Tier type', () => {
-  it('accepts valid tier values', () => {
-    const validTiers: Tier[] = ['simple', 'standard', 'complex', 'reasoning'];
-    expect(validTiers).toHaveLength(4);
+describe('ALL_TIERS', () => {
+  it('lists the message tier values', () => {
+    expect(ALL_TIERS).toEqual(['default', 'direct', 'playground']);
   });
 });

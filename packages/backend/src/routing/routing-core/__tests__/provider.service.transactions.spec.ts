@@ -10,7 +10,6 @@
 import { ProviderService } from '../provider.service';
 import { TenantProvider } from '../../../entities/tenant-provider.entity';
 import { TierAssignment } from '../../../entities/tier-assignment.entity';
-import { SpecificityAssignment } from '../../../entities/specificity-assignment.entity';
 import { Agent } from '../../../entities/agent.entity';
 import { AgentEnabledProvider } from '../../../entities/agent-enabled-provider.entity';
 import type { EntityManager, Repository } from 'typeorm';
@@ -68,7 +67,6 @@ describe('ProviderService — transaction manager threading', () => {
     svc = new ProviderService(
       providerRepo as unknown as Repository<TenantProvider>,
       makeRepo() as unknown as Repository<TierAssignment>,
-      makeRepo() as unknown as Repository<SpecificityAssignment>,
       makeRepo() as unknown as Repository<Agent>,
       { getByModel: jest.fn() } as unknown as ModelPricingCacheService,
       {
@@ -263,7 +261,6 @@ describe('ProviderService — transaction manager threading', () => {
     const svcWithoutAccess = new ProviderService(
       providerRepo as unknown as Repository<TenantProvider>,
       makeRepo() as unknown as Repository<TierAssignment>,
-      makeRepo() as unknown as Repository<SpecificityAssignment>,
       makeRepo() as unknown as Repository<Agent>,
       { getByModel: jest.fn() } as unknown as ModelPricingCacheService,
       {

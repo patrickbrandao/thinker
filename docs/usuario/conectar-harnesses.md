@@ -168,7 +168,7 @@ model:
   default: auto
 ```
 
-A entrada nomeada em `providers:` é a única que aceita `session_affinity_header`. Com ele o Hermes manda o id da conversa em `x-session-key` e o Thinker agrupa cada conversa (cache de prompt e momentum de roteamento); sem ele tudo cai na sessão `default`.
+A entrada nomeada em `providers:` é a única que aceita `session_affinity_header`. Com ele o Hermes manda o id da conversa em `x-session-key` e o Thinker agrupa cada conversa (cache de prompt); sem ele tudo cai na sessão `default`.
 
 Nanobot também fala Chat Completions; o assistente do dashboard gera o trecho certo.
 
@@ -445,7 +445,7 @@ const { text } = await generateText({ model: thinker("auto"), prompt: "Olá" });
 
 ### Sessão
 
-O Thinker agrupa as requisições de uma conversa (cache de prompt, momentum de roteamento e o menu Sessões) pelo cabeçalho de sessão que o harness manda. Claude Code, Codex, OpenCode, DeepSeek Harness (rota nativa), Agent Pi (com `compat.sendSessionAffinityHeaders: true`) e Open WebUI (com `ENABLE_FORWARD_USER_INFO_HEADERS=true`) mandam o próprio cabeçalho, e o Thinker o lê sem configuração. Os demais não mandam nada; para eles, envie `x-session-key` com um valor por conversa:
+O Thinker agrupa as requisições de uma conversa (cache de prompt e o menu Sessões) pelo cabeçalho de sessão que o harness manda. Claude Code, Codex, OpenCode, DeepSeek Harness (rota nativa), Agent Pi (com `compat.sendSessionAffinityHeaders: true`) e Open WebUI (com `ENABLE_FORWARD_USER_INFO_HEADERS=true`) mandam o próprio cabeçalho, e o Thinker o lê sem configuração. Os demais não mandam nada; para eles, envie `x-session-key` com um valor por conversa:
 
 - **Open WebUI:** nos Headers da conexão, `{"x-session-key": "{{CHAT_ID}}"}` (acima), sem expor dados do usuário.
 - **LangChain:** `default_headers={"x-session-key": "<id da conversa>"}` no `ChatOpenAI` (Python) ou `configuration: { defaultHeaders: { "x-session-key": "..." } }` (JS).
@@ -519,7 +519,7 @@ Em **Configurações** de cada harness, a opção **Listagem de modelos** decide
 | Opção | O que aparece |
 |---|---|
 | **Fechada** | Só `auto` e os virtuais ativos. |
-| **Restrita** | `auto`, os virtuais ativos e os modelos reais ligados a eles por roteamento e fallback: os tiers que o `auto` alcança (só o Default com o roteamento por complexidade desligado; senão todos os slots e as atribuições de especificidade) e as rotas de cada virtual, incluindo a cadeia do Default quando ele continua no Default. |
+| **Restrita** | `auto`, os virtuais ativos e os modelos reais ligados a eles por roteamento e fallback: a cadeia do Default, que o `auto` usa, e as rotas de cada virtual, incluindo a cadeia do Default quando ele continua no Default. |
 | **Aberta** (padrão) | Todos os modelos disponíveis. |
 
 A aba **Modelos** do harness, ao lado de **Roteamento**, mostra essa mesma lista, na mesma ordem e já com a listagem e o sombreamento aplicados, em uma tabela com tipo (auto, virtual ou modelo), provedor, janela de contexto, preço de entrada e saída por milhão de tokens e detalhes: para um virtual, o modelo principal, os fallbacks, se continua no `auto` e se responde por stream; para um modelo real, as capacidades. Os preços de `auto` e dos virtuais aparecem como "Varia", porque dependem do modelo que atender. Pela API do dashboard, a lista sai em `GET /api/v1/routing/:agente/model-list`.

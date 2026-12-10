@@ -63,8 +63,6 @@ describe('MessageDetailsService', () => {
     request_headers: null,
     request_params: null,
     caller_attribution: null,
-    specificity_category: null,
-    specificity_miscategorized: false,
   };
 
   beforeEach(async () => {
@@ -136,8 +134,6 @@ describe('MessageDetailsService', () => {
       trace_id: 'trace-abc',
       routing_tier: 'standard',
       routing_reason: null,
-      specificity_category: null,
-      specificity_miscategorized: false,
       auth_type: 'api_key',
       provider_key_label: null,
       tenant_provider_id: null,

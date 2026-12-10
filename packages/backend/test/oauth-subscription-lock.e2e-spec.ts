@@ -21,7 +21,6 @@ import { DataSource } from 'typeorm';
 import { ProviderService } from '../src/routing/routing-core/provider.service';
 import { TenantProvider } from '../src/entities/tenant-provider.entity';
 import { TierAssignment } from '../src/entities/tier-assignment.entity';
-import { SpecificityAssignment } from '../src/entities/specificity-assignment.entity';
 import { Agent } from '../src/entities/agent.entity';
 import { AgentEnabledProvider } from '../src/entities/agent-enabled-provider.entity';
 import type { RoutingCacheService } from '../src/routing/routing-core/routing-cache.service';
@@ -54,7 +53,6 @@ describe('withSubscriptionCredentialLock — real Postgres (e2e)', () => {
     return new ProviderService(
       dataSource.getRepository(TenantProvider),
       dataSource.getRepository(TierAssignment),
-      dataSource.getRepository(SpecificityAssignment),
       dataSource.getRepository(Agent),
       { getByModel: jest.fn() } as unknown as ModelPricingCacheService,
       routingCache,

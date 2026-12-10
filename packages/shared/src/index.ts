@@ -36,7 +36,6 @@ export {
 } from './setup-snippets';
 export type { SnippetModelDetail } from './setup-snippets';
 export {
-  TIERS,
   TIER_SLOTS,
   DEFAULT_TIER_SLOT,
   TIER_LABELS,
@@ -44,11 +43,9 @@ export {
   ALL_TIERS,
   TIER_LABELS_ALL,
 } from './tiers';
-export type { Tier, TierSlot, DefaultTierSlot, MessageTier } from './tiers';
+export type { TierSlot, DefaultTierSlot, MessageTier } from './tiers';
 export { TIER_COLORS, DEFAULT_TIER_COLOR } from './tier-colors';
 export type { TierColor } from './tier-colors';
-export { SPECIFICITY_CATEGORIES } from './specificity';
-export type { SpecificityCategory } from './specificity';
 export { AUTH_TYPES } from './auth-types';
 export type { AuthType } from './auth-types';
 export {
@@ -169,7 +166,6 @@ export type {
 } from './provider-params-spec';
 export {
   modelParamsScopeForRouting,
-  modelParamsScopeForSpecificity,
   modelParamsScopeForTier,
   modelParamsScopeForVirtualModel,
 } from './model-params-scope';

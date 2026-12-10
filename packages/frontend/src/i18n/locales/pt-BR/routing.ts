@@ -67,23 +67,15 @@ const ptBR: Catalog<typeof en> = {
   pricePerM: '{{ input }} entrada · {{ output }} saída por 1M',
   free: 'Grátis',
   warmupError: 'Informe um valor entre {{ min }} e {{ max }} segundos ou deixe em branco.',
-  deprecation: {
-    title: 'O roteamento por regras está sendo descontinuado.',
-    body: 'Você ainda pode usá-lo até 1º de setembro de 2026, mas recomendamos migrar para o roteamento padrão ou personalizado.',
-  },
   page: {
     title: 'Roteamento de {{ name }}',
     metaDescription: 'Configure o roteamento de modelos de {{ name }}.',
     readOnlyNotice:
       'Você tem acesso somente leitura ao roteamento. Só administradores e proprietários podem alterá-lo.',
-    toggleComplexityFailed: 'Não foi possível alternar o roteamento por complexidade',
-    specificityResponseModeFailed:
-      'Não foi possível atualizar o modo de resposta do roteamento por tarefa',
     pricingSyncOff:
       'Os preços dos modelos não estão disponíveis porque a sincronização do catálogo está desligada (THINKER_CATALOG_SYNC). Os custos dos modelos podem estar incompletos.',
     pricingUnavailable:
       'Os preços dos modelos não estão disponíveis. Os custos dos modelos podem estar incompletos.',
-    specificityModelFailed: 'Não foi possível atualizar o modelo da tarefa',
     modelsRefreshed: 'Modelos atualizados',
     refreshModelsFailed: 'Não foi possível atualizar os modelos',
     refreshing: 'Atualizando...',
@@ -104,25 +96,6 @@ const ptBR: Catalog<typeof en> = {
   },
   defaultTier: {
     title: 'Roteamento padrão',
-    routeByComplexity: 'Rotear por complexidade',
-    complexitySubtitle:
-      'Analisa a complexidade de cada requisição na hora e a envia para o nível correspondente.',
-  },
-  specificity: {
-    title: 'Roteamento por tarefa',
-    subtitle:
-      'Envie tarefas específicas (programação, trading, geração de imagens…) para modelos dedicados. Tem prioridade sobre o roteamento padrão e por complexidade quando a tarefa corresponde.',
-    manage: 'Gerenciar roteamento por tarefa',
-    modalDesc:
-      'Envie tarefas especializadas para modelos dedicados. Tem prioridade sobre o roteamento por complexidade e o padrão quando a tarefa corresponde.',
-    emptyTitle: 'Nenhum nível por tarefa ainda',
-    emptyDesc: 'Envie tarefas especializadas para modelos dedicados.',
-    addTier: 'Adicionar nível por tarefa',
-    enabledToast: 'Roteamento de {{ label }} ativado',
-    disabledToast: 'Roteamento de {{ label }} desativado',
-    updateFailed: 'Não foi possível atualizar o roteamento por tarefa',
-    enableStage: 'Ativar {{ label }}',
-    disableStage: 'Desativar {{ label }}',
   },
   stages: {
     default: { label: 'Padrão', desc: 'Atende todas as requisições.' },
@@ -142,33 +115,6 @@ const ptBR: Catalog<typeof en> = {
       label: 'Raciocínio',
       desc: 'Raciocínio avançado, planejamento e decisões críticas.',
     },
-    coding: { label: 'Programação', desc: 'Escrever, depurar e refatorar código.' },
-    web_browsing: {
-      label: 'Navegação web',
-      desc: 'Navegar em páginas, pesquisar e extrair conteúdo.',
-    },
-    data_analysis: {
-      label: 'Análise de dados',
-      desc: 'Fazer contas, rodar estatísticas, montar gráficos.',
-    },
-    image_generation: {
-      label: 'Geração de imagens',
-      desc: 'Criar e editar imagens, logos e visuais.',
-    },
-    video_generation: { label: 'Geração de vídeos', desc: 'Produzir clipes, animações e edições.' },
-    social_media: {
-      label: 'Redes sociais',
-      desc: 'Escrever posts, planejar conteúdo, acompanhar o engajamento.',
-    },
-    email_management: {
-      label: 'E-mail',
-      desc: 'Escrever, responder e organizar a caixa de entrada.',
-    },
-    calendar_management: {
-      label: 'Agenda',
-      desc: 'Marcar reuniões, ver disponibilidade, remarcar.',
-    },
-    trading: { label: 'Trading', desc: 'Analisar mercados, fazer operações, acompanhar posições.' },
   },
   tierCard: {
     virtualModelLabel: 'Modelo virtual:',
@@ -192,11 +138,6 @@ const ptBR: Catalog<typeof en> = {
     emptyTitle: 'Nenhum fallback',
     emptyDesc: 'Adicione modelos de fallback para garantir uma resposta se o provedor falhar.',
     add: 'Adicionar fallback',
-  },
-  tabs: {
-    label: 'Camadas de roteamento',
-    default: 'Padrão',
-    specificity: 'Por tarefa',
   },
   instructions: {
     deactivate: 'Desativar roteamento',

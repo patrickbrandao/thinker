@@ -17,10 +17,9 @@ import { CLI_USER_AGENT } from '../version';
 const URL_ONLY = { strings: ['url'] } as const;
 
 /**
- * The CLI exposes only the routing surfaces Thinker keeps long-term:
- * the DEFAULT route (one model + fallbacks) and VIRTUAL models (public names a harness sends as `model`). The
- * deprecated complexity tiers (simple/standard/complex/reasoning) are
- * deliberately absent.
+ * The CLI exposes the routing surfaces Thinker has: the DEFAULT route (one
+ * model + fallbacks) and VIRTUAL models (public names a harness sends as
+ * `model`).
  */
 
 function agentPath(agent: string, suffix: string): string {
@@ -46,8 +45,8 @@ interface VirtualModelListRow {
 
 /**
  * The composite readback for everything `agent configure` writes: default
- * route + fallbacks, virtual models with their chains, and the recording toggle. (The backend's /status endpoint only reports the
- * deprecated complexity-routing flag, so this composes the real config.)
+ * route + fallbacks, virtual models with their chains, and the recording
+ * toggle, composed from their own endpoints.
  */
 export async function routingStatus(io: CliIo, argv: string[]): Promise<void> {
   const args = parseArgs(argv, { ...URL_ONLY, maxPositionals: 1 });

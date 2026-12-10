@@ -72,7 +72,6 @@ const mockGetMessageCount = vi.fn();
 const mockGetMessageFilterOptions = vi.fn();
 const mockGetAgents = vi.fn();
 const mockGetCustomProviders = vi.fn();
-const mockGetSpecificityAssignments = vi.fn();
 const mockGetMessageDetails = vi.fn();
 const mockGetRoutingStatus = vi.fn();
 const mockSetMessageFeedback = vi.fn();
@@ -83,7 +82,6 @@ vi.mock('../../src/services/api.js', () => ({
   getMessageFilterOptions: (...args: unknown[]) => mockGetMessageFilterOptions(...args),
   getAgents: (...args: unknown[]) => mockGetAgents(...args),
   getCustomProviders: (...args: unknown[]) => mockGetCustomProviders(...args),
-  getSpecificityAssignments: (...args: unknown[]) => mockGetSpecificityAssignments(...args),
   getMessageDetails: (...args: unknown[]) => mockGetMessageDetails(...args),
   getRoutingStatus: (...args: unknown[]) => mockGetRoutingStatus(...args),
   getMessagesExportUrl: (params: Record<string, string>) =>
@@ -355,7 +353,6 @@ describe('MessageLog', () => {
     mockGetMessageFilterOptions.mockResolvedValue({ providers: ['anthropic', 'openai'] });
     mockGetMessageCount.mockResolvedValue(undefined);
     mockGetCustomProviders.mockResolvedValue([]);
-    mockGetSpecificityAssignments.mockResolvedValue([]);
     mockGetRoutingStatus.mockResolvedValue({ enabled: false });
     messagePing.set(0);
   });
@@ -1552,27 +1549,7 @@ describe('MessageLog', () => {
       const tierSelect = selectWithOption(container, 'All tiers');
       expect(tierSelect.textContent).toContain('All tiers');
       expect(tierSelect.textContent).toContain('Playground');
-      expect(tierSelect.textContent).toContain('Simple');
-    });
-
-    it('adds active task-specific categories to the tier options', async () => {
-      mockGetMessages.mockResolvedValue(messagesData);
-      mockGetSpecificityAssignments.mockResolvedValue([
-        { category: 'coding', is_active: true },
-        { category: 'trading', is_active: false },
-      ]);
-      mockGetMessageFilterOptions.mockResolvedValue({ providers: ['anthropic'] });
-
-      const { container } = render(<MessageLog />);
-      await vi.waitFor(() => {
-        const tierSelect = selectWithOption(container, 'All tiers');
-        expect(tierSelect.textContent).toContain('Coding');
-      });
-
-      const tierSelect = selectWithOption(container, 'All tiers');
-      expect(tierSelect.textContent).not.toContain('Trading');
-      expect(tierSelect.textContent).not.toContain('Task:');
-      expect(tierSelect.textContent).not.toContain('Custom:');
+      expect(tierSelect.textContent).toContain('Default');
     });
 
     it('sends routing_tier in the query when a tier is selected', async () => {
@@ -1590,31 +1567,6 @@ describe('MessageLog', () => {
         const calls = mockGetMessages.mock.calls;
         const lastQ = calls[calls.length - 1]?.[0] ?? {};
         expect(lastQ.routing_tier).toBe('playground');
-      });
-    });
-
-    it('sends specificity_category in the query when a task category is selected', async () => {
-      mockGetMessages.mockResolvedValue(messagesData);
-      mockGetSpecificityAssignments.mockResolvedValue([{ category: 'coding', is_active: true }]);
-
-      const { container } = render(<MessageLog />);
-      await vi.waitFor(() => {
-        expect(container.querySelectorAll('[data-testid="select"]').length).toBeGreaterThanOrEqual(
-          2,
-        );
-        // A <select> ignores a value it has no option for, so wait for the option.
-        expect(selectWithOption(container, 'All tiers').textContent).toContain('Coding');
-      });
-
-      const tierSelect = selectWithOption(container, 'All tiers');
-      mockGetMessages.mockClear();
-      fireEvent.change(tierSelect, { target: { value: 'specificity:coding' } });
-
-      await vi.waitFor(() => {
-        const calls = mockGetMessages.mock.calls;
-        const lastQ = calls[calls.length - 1]?.[0] ?? {};
-        expect(lastQ.specificity_category).toBe('coding');
-        expect(lastQ.routing_tier).toBeUndefined();
       });
     });
   });

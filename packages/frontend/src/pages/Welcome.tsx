@@ -912,10 +912,6 @@ export default function Welcome() {
                 onAddFallback={(tierId) => setFallbackPickerTier(tierId)}
                 getFallbacksFor={actions.getFallbacksFor}
                 getTier={actions.getTier}
-                complexityEnabled={false}
-                togglingComplexity={false}
-                onToggleComplexity={() => {}}
-                showComplexityToggle={false}
                 responseMode={defaultRoute?.response_mode ?? 'buffered'}
                 changingResponseMode={false}
                 onResponseModeChange={() => {}}

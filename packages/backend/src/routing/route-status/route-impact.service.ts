@@ -15,7 +15,6 @@ import { Agent } from '../../entities/agent.entity';
 import { TenantProvider } from '../../entities/tenant-provider.entity';
 import { VirtualModel } from '../../entities/virtual-model.entity';
 import { TierAssignment } from '../../entities/tier-assignment.entity';
-import { SpecificityAssignment } from '../../entities/specificity-assignment.entity';
 import { expandProviderNames } from '../../common/constants/providers';
 import { emitAlert } from '../../common/services/alert-sink';
 import {
@@ -35,8 +34,8 @@ import { RouteStatusService } from './route-status.service';
 export interface AffectedRoute {
   agent_id: string;
   harness: string;
-  chain: 'virtual_model' | 'tier' | 'specificity';
-  /** Virtual model name, tier slot or category. */
+  chain: 'virtual_model' | 'tier';
+  /** Virtual model name or tier slot. */
   name: string;
   /** `primary` or `fallback N` (1-based). */
   position: string;
@@ -55,8 +54,8 @@ interface ChainRow {
 
 /**
  * Emits `route.out_of_service` and `route.restored` when a discovery drops or
- * brings back a model that some harness's chain (virtual model, tier or
- * specificity category) uses: one event per model and connection, listing
+ * brings back a model that some harness's chain (virtual model or the
+ * Default tier) uses: one event per model and connection, listing
  * every harness and chain affected. A route counts only when the agent's
  * catalog now agrees (another connection of the same provider may still list
  * the model). Disabled routes are listed as such and stay disabled.
@@ -69,8 +68,6 @@ export class RouteImpactService implements OnModuleInit, OnModuleDestroy {
     @InjectRepository(Agent) private readonly agentRepo: Repository<Agent>,
     @InjectRepository(VirtualModel) private readonly virtualRepo: Repository<VirtualModel>,
     @InjectRepository(TierAssignment) private readonly tierRepo: Repository<TierAssignment>,
-    @InjectRepository(SpecificityAssignment)
-    private readonly specificityRepo: Repository<SpecificityAssignment>,
     private readonly routeStatus: RouteStatusService,
     @Optional()
     @InjectRepository(TenantProvider)
@@ -136,10 +133,9 @@ export class RouteImpactService implements OnModuleInit, OnModuleDestroy {
     });
     if (agents.length === 0) return out;
     const agentIds = agents.map((a) => a.id);
-    const [virtuals, tiers, specifics] = await Promise.all([
+    const [virtuals, tiers] = await Promise.all([
       this.virtualRepo.find({ where: { agent_id: In(agentIds) } }),
       this.tierRepo.find({ where: { agent_id: In(agentIds) } }),
-      this.specificityRepo.find({ where: { agent_id: In(agentIds) } }),
     ]);
 
     const snapshots = new Map<string, Promise<RouteSnapshot>>();
@@ -193,14 +189,13 @@ export class RouteImpactService implements OnModuleInit, OnModuleDestroy {
         (r) => r !== null && snapshotRouteState(r, snap).state !== 'unavailable',
       );
 
-    // In order (virtual models, tiers, categories) so events read the same way each time.
+    // In order (virtual models, then tiers) so events read the same way each time.
     for (const vm of virtuals) {
       await visit(vm, 'virtual_model', vm.name, (snap) =>
         virtualModelRoutable(vm, defaultTiers.get(vm.agent_id) ?? null, snap),
       );
     }
     for (const t of tiers) await visit(t, 'tier', t.tier, ownRoutable(t));
-    for (const c of specifics) await visit(c, 'specificity', c.category, ownRoutable(c));
     return out;
   }
 

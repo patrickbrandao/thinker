@@ -244,8 +244,6 @@ const ptBR: Catalog<typeof en> = {
     providers: (n: number) =>
       `${n === 1 ? 'credencial' : 'credenciais'} de provedor (chaves de API criptografadas e assinaturas)`,
     tiers: (n: number) => (n === 1 ? 'ajuste de nível' : 'ajustes de nível'),
-    specificity: (n: number) =>
-      n === 1 ? 'ajuste de especificidade' : 'ajustes de especificidade',
     notCopied: 'O que não é copiado',
     requests: 'Requisições',
     logs: 'Logs',

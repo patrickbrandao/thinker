@@ -11,7 +11,7 @@ import {
   type RoutingProvider,
   type TierAssignment,
 } from '../services/api.js';
-import { PROVIDERS, STAGES, SPECIFICITY_STAGES, DEFAULT_STAGE } from '../services/providers.js';
+import { PROVIDERS, DEFAULT_STAGE } from '../services/providers.js';
 import { customProviderColor, formatPerRequestCost } from '../services/formatters.js';
 import {
   formatPriceInOut,
@@ -599,9 +599,7 @@ export default function ModelPickerModal(props: Props) {
   // Resolve the routing-tier label for the subtitle. Callers outside the
   // routing context (e.g. the Playground) pass a non-tier id, so there is no
   // matching stage — render no subtitle instead of a bare "tier".
-  const tierLabel = [DEFAULT_STAGE, ...STAGES, ...SPECIFICITY_STAGES].find(
-    (s) => s.id === props.tierId,
-  )?.label;
+  const tierLabel = [DEFAULT_STAGE].find((s) => s.id === props.tierId)?.label;
 
   const tabItems: TabItem<PickerTab>[] = [
     {

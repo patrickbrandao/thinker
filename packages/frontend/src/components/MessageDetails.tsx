@@ -1,11 +1,7 @@
 import { useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { ArrowDown, ArrowRight, CircleX } from 'lucide-react';
-import {
-  getMessageDetails,
-  flagMessageMiscategorized,
-  clearMessageMiscategorized,
-} from '../services/api.js';
+import { getMessageDetails } from '../services/api.js';
 import { inferProviderName } from '../services/routing-utils.js';
 import { getModelDisplayName } from '../services/model-display.js';
 import { thinkerErrorDocsUrl, isSuccessStatus } from 'thinker-shared';
@@ -77,50 +73,6 @@ function servedModelIfDifferent(
   if (!servedModel) return null;
   if (model && bareModelId(servedModel) === bareModelId(model)) return null;
   return servedModel;
-}
-
-function MiscategorizeControl({
-  messageId,
-  initiallyFlagged,
-}: {
-  messageId: string;
-  initiallyFlagged: boolean;
-}) {
-  const [flagged, setFlagged] = useState(initiallyFlagged);
-  const [busy, setBusy] = useState(false);
-  // The ref rejects a second click before the disabled attribute commits.
-  const busyRef = useRef(false);
-
-  async function toggle() {
-    if (busyRef.current) return;
-    busyRef.current = true;
-    setBusy(true);
-    try {
-      if (flagged) {
-        await clearMessageMiscategorized(messageId);
-        setFlagged(false);
-      } else {
-        await flagMessageMiscategorized(messageId);
-        setFlagged(true);
-      }
-    } finally {
-      busyRef.current = false;
-      setBusy(false);
-    }
-  }
-
-  return (
-    <button
-      type="button"
-      className="msg-detail__miscat-btn btn btn-ghost btn-sm"
-      onClick={toggle}
-      disabled={busy}
-      title={t('messages.details.miscatTitle')}
-      aria-pressed={flagged}
-    >
-      {flagged ? t('messages.details.miscatFlagged') : t('messages.details.miscatAsk')}
-    </button>
-  );
 }
 
 function SectionTitle({ children }: { children: ReactNode }) {
@@ -362,21 +314,13 @@ function DetailsBody({ m }: { m: DetailMessage }) {
             value={
               // The name itself is in "Virtual model" just below.
               (m.virtual_model_name ? t('messages.details.routingVirtualModel') : null) ??
-              (m.specificity_category
-                ? m.specificity_category.replace(/_/g, ' ')
-                : routingTierLabel(m.routing_tier))
+              routingTierLabel(m.routing_tier)
             }
           />
           <MetaField
             label={t('messages.details.field.virtualModel')}
             value={m.virtual_model_name}
           />
-          {m.specificity_category ? (
-            <MiscategorizeControl
-              messageId={m.id}
-              initiallyFlagged={m.specificity_miscategorized}
-            />
-          ) : null}
           <MetaField
             label={t('messages.details.field.reason')}
             value={m.routing_reason === 'direct' ? 'DIRECT' : m.routing_reason}

@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { useLocation, useSearchParams } from 'react-router';
 import { Plus, RefreshCw, Settings } from 'lucide-react';
 import RoutingModals from '../components/RoutingModals.js';
-import RoutingTabs from '../components/RoutingTabs.js';
 import ResponseModeModal from '../components/ResponseModeModal.js';
 import { toast } from '../services/toast-store.js';
 import { t } from '../i18n/index.js';
@@ -16,8 +15,6 @@ import { useAgentName } from '../services/routing.js';
 import { useSignal } from '../lib/signal.js';
 import { useResource } from '../lib/use-resource.js';
 import { Button, cx } from '../components/ui.js';
-import RoutingDefaultTierSection from './RoutingDefaultTierSection.js';
-import RoutingSpecificitySection from './RoutingSpecificitySection.js';
 import RoutingVirtualModelsSection from './RoutingVirtualModelsSection.js';
 import AutoChainCard from './AutoChainCard.js';
 import { RoutingLoadingSkeleton, ActiveProviderIcons } from './RoutingPanels.js';
@@ -29,14 +26,8 @@ import {
   getProviders,
   getCustomProviders,
   getEnabledProviders,
-  getSpecificityAssignments,
-  setSpecificityResponseMode,
-  overrideSpecificity,
-  resetSpecificity,
   refreshModels,
   getPricingHealth,
-  getComplexityStatus,
-  toggleComplexity,
   listModelParams,
   setModelParams as setModelParamsApi,
   deleteModelParams,
@@ -47,7 +38,6 @@ import {
   type ResponseMode,
 } from '../services/api.js';
 import { parseCustomProviderParams, parseProviderDeepLink } from '../services/routing-params.js';
-import { STAGES } from '../services/providers.js';
 import NoConnectionsPrompt from '../components/NoConnectionsPrompt.jsx';
 import { ROUTE_STATUS_CHANGED_EVENT } from '../services/api/route-status.js';
 
@@ -93,41 +83,7 @@ export default function Routing() {
     () => getEnabledProviders(agentName).catch(() => ({ enabled: [] as string[] })),
     [agentName],
   );
-  const specificityAssignments = useResource(
-    () => getSpecificityAssignments(agentName),
-    [agentName],
-  );
-  const complexityStatus = useResource(() => getComplexityStatus(agentName), [agentName]);
-  const [togglingComplexity, setTogglingComplexity] = useState(false);
   const [changingDefaultResponseMode, setChangingDefaultResponseMode] = useState(false);
-  const [changingSpecificityResponseMode, setChangingSpecificityResponseMode] = useState(false);
-  const complexityEnabled = complexityStatus.data?.enabled ?? true;
-
-  // ── Routing deprecation gate ──────────────────────────────────────────────
-  // Complexity and task-specific routing are being retired. We hide both from
-  // agents that never configured them (the "clean" cohort) while keeping them
-  // fully visible for agents that already invested in them (the "legacy"
-  // cohort). The gate keys off config-presence — not signup date — so long-time
-  // users who never touched these features also get the simplified surface.
-  // Stickiness is scoped per agent: once an agent reveals a deprecated surface
-  // we remember it for that agent (so toggling complexity off mid-session
-  // doesn't yank the control away), but the gate compares the remembered agent
-  // against the current one, so switching agents re-evaluates from the new
-  // agent's own config and never carries a legacy reveal onto a clean agent.
-  const hasComplexityConfig =
-    (complexityStatus.data?.enabled ?? false) ||
-    (tiers.data?.some((tier) => tier.tier !== 'default' && tier.override_route !== null) ?? false);
-  const hasSpecificityConfig =
-    specificityAssignments.data?.some((a) => a.is_active || a.override_route !== null) ?? false;
-  const [legacyComplexityAgent, setLegacyComplexityAgent] = useState<string | null>(null);
-  const [legacySpecificityAgent, setLegacySpecificityAgent] = useState<string | null>(null);
-  useEffect(() => {
-    if (hasComplexityConfig) setLegacyComplexityAgent(agentName);
-    if (hasSpecificityConfig) setLegacySpecificityAgent(agentName);
-  }, [agentName, hasComplexityConfig, hasSpecificityConfig]);
-  const legacyComplexityVisible = hasComplexityConfig || legacyComplexityAgent === agentName;
-  const legacySpecificityVisible = hasSpecificityConfig || legacySpecificityAgent === agentName;
-  const isCleanAgent = !legacyComplexityVisible && !legacySpecificityVisible;
 
   // Opener of the virtual model create modal, for the toolbar button.
   const virtualModelCreator = useRef<(() => void) | undefined>(undefined);
@@ -136,7 +92,7 @@ export default function Routing() {
   }, []);
 
   // Per-route model params, fetched once and threaded down. Scope separates
-  // default/complexity tiers, task-specific tiers, and virtual models so
+  // the Default tier and virtual models so
   // the same model can have different values in different routing surfaces.
   const modelParams = useResource(
     () => listModelParams(agentName).catch(() => [] as AgentModelParamsRow[]),
@@ -195,7 +151,6 @@ export default function Routing() {
   useEffect(() => {
     const reload = () => {
       void tiers.reload();
-      void specificityAssignments.reload();
     };
     window.addEventListener(ROUTE_STATUS_CHANGED_EVENT, reload);
     return () => window.removeEventListener(ROUTE_STATUS_CHANGED_EVENT, reload);
@@ -208,15 +163,11 @@ export default function Routing() {
       customProviders.reload(),
       tiers.reload(),
       models.reload(),
-      specificityAssignments.reload(),
       enabledProviders.reload(),
     ]);
   };
 
   const [dropdownTier, setDropdownTier] = useState<string | null>(null);
-  const [specificityDropdown, setSpecificityDropdown] = useState<string | null>(null);
-  const [changingSpecificity, setChangingSpecificity] = useState<string | null>(null);
-  const [resettingSpecificity, setResettingSpecificity] = useState<string | null>(null);
   const [showProviderModal, setShowProviderModal] = useState(
     () => !!locationState?.openProviders || !!customProviderPrefill || !!providerDeepLink,
   );
@@ -254,34 +205,18 @@ export default function Routing() {
     setInstructionModal,
   });
 
-  const defaultTierIds = (enabled: boolean) =>
-    enabled ? STAGES.map((stage) => stage.id) : ['default'];
+  const defaultResponseMode: ResponseMode =
+    actions.getTier('default')?.response_mode === 'stream' ? 'stream' : 'buffered';
 
-  const defaultResponseMode: ResponseMode = defaultTierIds(complexityEnabled).every(
-    (id) => actions.getTier(id)?.response_mode === 'stream',
-  )
-    ? 'stream'
-    : 'buffered';
-
-  // `enabled` lets the complexity toggle apply the mode to the tiers of the
-  // state it just switched to, before the new status has re-rendered.
-  const handleDefaultResponseModeChange = async (
-    responseMode: ResponseMode,
-    enabled: boolean = complexityEnabled,
-  ) => {
-    const ids = defaultTierIds(enabled);
+  const handleDefaultResponseModeChange = async (responseMode: ResponseMode) => {
     setChangingDefaultResponseMode(true);
     try {
-      const updated = await Promise.all(
-        ids.map((tier) => setTierResponseMode(agentName, tier, responseMode)),
-      );
+      const updated = await setTierResponseMode(agentName, 'default', responseMode);
       tiers.setData((prev) => {
-        const byTier = new Map(updated.map((row) => [row.tier, row]));
-        const merged = (prev ?? []).map((row) => byTier.get(row.tier) ?? row);
-        for (const row of updated) {
-          if (!merged.some((existing) => existing.tier === row.tier)) merged.push(row);
-        }
-        return merged;
+        const rows = prev ?? [];
+        return rows.some((row) => row.tier === updated.tier)
+          ? rows.map((row) => (row.tier === updated.tier ? updated : row))
+          : [...rows, updated];
       });
       toast.success(
         responseMode === 'stream'
@@ -295,102 +230,14 @@ export default function Routing() {
     }
   };
 
-  const handleToggleComplexity = async () => {
-    const shouldInheritStreaming = defaultResponseMode === 'stream';
-    setTogglingComplexity(true);
-    try {
-      const result = await toggleComplexity(agentName);
-      complexityStatus.setData(result);
-      if (shouldInheritStreaming) {
-        await handleDefaultResponseModeChange('stream', result.enabled);
-      }
-    } catch {
-      toast.error(t('routing.page.toggleComplexityFailed'));
-    } finally {
-      setTogglingComplexity(false);
-    }
-  };
-
-  const activeSpecificityAssignments =
-    specificityAssignments.data?.filter((assignment) => assignment.is_active) ?? [];
-
-  const specificityResponseMode: ResponseMode =
-    activeSpecificityAssignments.length > 0 &&
-    activeSpecificityAssignments.every((assignment) => assignment.response_mode === 'stream')
-      ? 'stream'
-      : 'buffered';
-
-  const handleSpecificityResponseModeChange = async (responseMode: ResponseMode) => {
-    const active = activeSpecificityAssignments;
-    if (active.length === 0) return;
-    setChangingSpecificityResponseMode(true);
-    try {
-      const updated = await Promise.all(
-        active.map((assignment) =>
-          setSpecificityResponseMode(agentName, assignment.category, responseMode),
-        ),
-      );
-      specificityAssignments.setData((prev) => {
-        const byCategory = new Map(updated.map((row) => [row.category, row]));
-        return prev?.map((row) => byCategory.get(row.category) ?? row);
-      });
-      toast.success(
-        responseMode === 'stream'
-          ? t('routing.streamModeEnabled')
-          : t('routing.bufferedModeEnabled'),
-      );
-    } catch (err) {
-      toast.error(
-        err instanceof Error ? err.message : t('routing.page.specificityResponseModeFailed'),
-      );
-    } finally {
-      setChangingSpecificityResponseMode(false);
-    }
-  };
-
   const handleOverride: typeof actions.handleOverride = async (...args) => {
     setDropdownTier(null);
     return actions.handleOverride(...args);
   };
 
-  const hasAnySpecificityActive = specificityAssignments.data?.some((a) => a.is_active) ?? false;
-
-  const isSpecificityTier = (tierId: string) =>
-    specificityAssignments.data?.some((a) => a.category === tierId) ?? false;
-
-  const handleAddFallback: typeof actions.handleAddFallback = async (
-    tierId,
-    modelName,
-    providerId,
-    authType,
-    providerKeyLabel,
-  ) => {
+  const handleAddFallback: typeof actions.handleAddFallback = async (...args) => {
     setFallbackPickerTier(null);
-    if (isSpecificityTier(tierId)) {
-      const sa = specificityAssignments.data?.find((a) => a.category === tierId);
-      const currentRoutes = sa?.fallback_routes ?? [];
-      const current = currentRoutes.map((r) => r.model);
-      if (current.includes(modelName)) return;
-      const updated = [...current, modelName];
-      // Pass explicit (provider, authType, model) routes so the backend can
-      // disambiguate when the same model id is offered by multiple connected
-      // providers (e.g. OpenAI subscription + OpenAI API key both expose
-      // gpt-4o). Without this the backend silently stores nothing.
-      const updatedRoutes =
-        authType !== undefined
-          ? [...currentRoutes, { provider: providerId, authType, model: modelName }]
-          : undefined;
-      try {
-        const { setSpecificityFallbacks } = await import('../services/api.js');
-        await setSpecificityFallbacks(agentName, tierId, updated, updatedRoutes);
-        await specificityAssignments.reload();
-        toast.success(t('routing.fallbackAdded'));
-      } catch {
-        toast.error(t('routing.fallbackAddFailed'));
-      }
-      return;
-    }
-    return actions.handleAddFallback(tierId, modelName, providerId, authType, providerKeyLabel);
+    return actions.handleAddFallback(...args);
   };
 
   const enabledProviderIds = new Set(enabledProviders.data?.enabled ?? []);
@@ -425,62 +272,6 @@ export default function Routing() {
     }
   };
 
-  const handleSpecificityOverride = async (
-    category: string,
-    model: string,
-    provider: string,
-    authType?: 'api_key' | 'subscription' | 'local',
-    providerKeyLabel?: string,
-  ) => {
-    setChangingSpecificity(category);
-    try {
-      await overrideSpecificity(agentName, category, model, provider, authType, providerKeyLabel);
-      await specificityAssignments.reload();
-    } catch {
-      toast.error(t('routing.page.specificityModelFailed'));
-    } finally {
-      setChangingSpecificity(null);
-    }
-  };
-
-  /**
-   * Pin a task-specific (specificity) tier to a labeled provider key.
-   * Re-uses the same PUT endpoint as `handleSpecificityOverride` — the
-   * model/provider/auth_type stay the same, only the key label changes.
-   */
-  const handleSpecificityPinKey = async (
-    category: string,
-    provider: string,
-    providerKeyLabel: string | null,
-    authType?: 'api_key' | 'subscription' | 'local',
-  ) => {
-    const assignment = specificityAssignments.data?.find((a) => a.category === category);
-    const effective = assignment?.override_route ?? null;
-    const model = effective?.model;
-    if (!assignment || !model || !provider) return;
-    setChangingSpecificity(category);
-    try {
-      await overrideSpecificity(
-        agentName,
-        category,
-        model,
-        provider,
-        authType ?? effective?.authType,
-        providerKeyLabel ?? undefined,
-      );
-      await specificityAssignments.reload();
-      toast.success(
-        providerKeyLabel
-          ? t('routing.pinnedToKey', { label: providerKeyLabel })
-          : t('routing.keyPinCleared'),
-      );
-    } catch {
-      // toast handled upstream
-    } finally {
-      setChangingSpecificity(null);
-    }
-  };
-
   const name = displayName ?? agentName;
 
   const virtualModels = (leading?: ReactNode) => (
@@ -498,8 +289,7 @@ export default function Routing() {
     </ReadOnlyRegion>
   );
 
-  // Unified view for clean agents (no tabs): the `auto` card leads the grid
-  // of virtual models.
+  // The `auto` card leads the grid of virtual models.
   const renderUnified = () =>
     virtualModels(
       <AutoChainCard
@@ -513,100 +303,6 @@ export default function Routing() {
         setModelParams={setModelParamsFor}
       />,
     );
-
-  const renderTabs = () => (
-    <RoutingTabs
-      specificityEnabled={hasAnySpecificityActive}
-      showSpecificity={legacySpecificityVisible}
-    >
-      {{
-        default: (
-          <ReadOnlyRegion readOnly={!canManage}>
-            <RoutingDefaultTierSection
-              agentName={agentName}
-              tier={actions.getTier('default')}
-              models={modelList}
-              customProviders={customProviderList}
-              activeProviders={activeProviders}
-              connectedProviders={enabledConnectedProviders}
-              tiersLoading={tiers.loading}
-              changingTier={actions.changingTier}
-              resettingTier={actions.resettingTier}
-              resettingAll={actions.resettingAll}
-              addingFallback={actions.addingFallback}
-              onDropdownOpen={(tierId) => setDropdownTier(tierId)}
-              onOverride={handleOverride}
-              onPinKey={actions.handlePinKey}
-              onReset={actions.handleReset}
-              onFallbackUpdate={actions.handleFallbackUpdate}
-              onAddFallback={(tierId) => setFallbackPickerTier(tierId)}
-              getFallbacksFor={actions.getFallbacksFor}
-              getTier={actions.getTier}
-              complexityEnabled={complexityEnabled}
-              togglingComplexity={togglingComplexity}
-              onToggleComplexity={handleToggleComplexity}
-              showComplexityToggle={legacyComplexityVisible}
-              responseMode={defaultResponseMode}
-              changingResponseMode={changingDefaultResponseMode}
-              onResponseModeChange={(mode) => handleDefaultResponseModeChange(mode)}
-              embedded
-              getModelParams={getModelParamsFor}
-              setModelParams={setModelParamsFor}
-            />
-          </ReadOnlyRegion>
-        ),
-        specificity: (
-          <ReadOnlyRegion readOnly={!canManage}>
-            <RoutingSpecificitySection
-              agentName={agentName}
-              assignments={specificityAssignments.data}
-              models={modelList}
-              customProviders={customProviderList}
-              activeProviders={activeProviders}
-              connectedProviders={enabledConnectedProviders}
-              changingTier={changingSpecificity}
-              resettingTier={resettingSpecificity}
-              resettingAll={false}
-              addingFallback={null}
-              onDropdownOpen={(category) => setSpecificityDropdown(category)}
-              onOverride={handleSpecificityOverride}
-              onPinKey={handleSpecificityPinKey}
-              onReset={async (category) => {
-                setResettingSpecificity(category);
-                try {
-                  await resetSpecificity(agentName, category);
-                  await specificityAssignments.reload();
-                } catch {
-                  toast.error(t('routing.page.resetFailed'));
-                } finally {
-                  setResettingSpecificity(null);
-                }
-              }}
-              onFallbackUpdate={(category, _updatedFallbacks, updatedRoutes) => {
-                if (updatedRoutes === undefined) return;
-                specificityAssignments.setData((prev) =>
-                  prev?.map((a) =>
-                    a.category === category ? { ...a, fallback_routes: updatedRoutes } : a,
-                  ),
-                );
-              }}
-              onAddFallback={(category) => setFallbackPickerTier(category)}
-              responseMode={specificityResponseMode}
-              changingResponseMode={changingSpecificityResponseMode}
-              onResponseModeChange={handleSpecificityResponseModeChange}
-              refetchAll={refetchAll}
-              refetchSpecificity={async () => {
-                await specificityAssignments.reload();
-              }}
-              embedded
-              getModelParams={getModelParamsFor}
-              setModelParams={setModelParamsFor}
-            />
-          </ReadOnlyRegion>
-        ),
-      }}
-    </RoutingTabs>
-  );
 
   return (
     <div className="flex flex-col gap-4">
@@ -684,14 +380,7 @@ export default function Routing() {
             </div>
           </ReadOnlyRegion>
 
-          {isCleanAgent ? (
-            renderUnified()
-          ) : (
-            <>
-              {renderTabs()}
-              {virtualModels()}
-            </>
-          )}
+          {renderUnified()}
         </>
       )}
 
@@ -716,12 +405,6 @@ export default function Routing() {
         agentName={agentName}
         dropdownTier={dropdownTier}
         onDropdownClose={() => setDropdownTier(null)}
-        specificityDropdown={specificityDropdown}
-        onSpecificityDropdownClose={() => setSpecificityDropdown(null)}
-        onSpecificityOverride={(category, model, provider, authType) => {
-          setSpecificityDropdown(null);
-          void handleSpecificityOverride(category, model, provider, authType);
-        }}
         fallbackPickerTier={fallbackPickerTier}
         onFallbackPickerClose={() => setFallbackPickerTier(null)}
         showProviderModal={showProviderModal}
@@ -736,15 +419,9 @@ export default function Routing() {
         }}
         models={modelList}
         tiers={tiers.data ?? []}
-        specificityAssignments={specificityAssignments.data ?? []}
         customProviders={customProviderList}
         connectedProviders={enabledConnectedProviders}
-        getTier={(tierId) => {
-          const generalist = actions.getTier(tierId);
-          if (generalist) return generalist;
-          const sa = specificityAssignments.data?.find((a) => a.category === tierId);
-          return sa ? { ...sa, tier: sa.category } : undefined;
-        }}
+        getTier={(tierId) => actions.getTier(tierId)}
         onOverride={handleOverride}
         onAddFallback={handleAddFallback}
         onProviderUpdate={refetchAll}

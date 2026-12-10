@@ -35,9 +35,6 @@ export class Agent {
   @Column('boolean', { default: true })
   is_active!: boolean;
 
-  @Column('boolean', { default: false })
-  complexity_routing_enabled!: boolean;
-
   // Enabled for newly created agents. Existing agents keep their persisted
   // choice because the migration changes only the column default.
   @Column('boolean', { default: true })

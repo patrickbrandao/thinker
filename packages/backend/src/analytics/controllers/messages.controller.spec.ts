@@ -3,7 +3,6 @@ import { MessagesController } from './messages.controller';
 import { MessagesQueryService } from '../services/messages-query.service';
 import { MessageDetailsService } from '../services/message-details.service';
 import { MessageFeedbackService } from '../services/message-feedback.service';
-import { SpecificityFeedbackService } from '../services/specificity-feedback.service';
 import { RequestsCsvExportService } from '../services/requests-csv-export.service';
 
 describe('MessagesController', () => {
@@ -13,8 +12,6 @@ describe('MessagesController', () => {
   let mockGetDetails: jest.Mock;
   let mockSetFeedback: jest.Mock;
   let mockClearFeedback: jest.Mock;
-  let mockFlagMiscategorized: jest.Mock;
-  let mockClearMiscategorized: jest.Mock;
   let mockLines: jest.Mock;
 
   beforeEach(async () => {
@@ -32,8 +29,6 @@ describe('MessagesController', () => {
 
     mockSetFeedback = jest.fn().mockResolvedValue(undefined);
     mockClearFeedback = jest.fn().mockResolvedValue(undefined);
-    mockFlagMiscategorized = jest.fn().mockResolvedValue(undefined);
-    mockClearMiscategorized = jest.fn().mockResolvedValue(undefined);
     mockLines = jest.fn(async function* () {
       yield 'timestamp,request_id\r\n';
       yield '2026-12-09T00:00:00.000Z,r1\r\n';
@@ -58,13 +53,6 @@ describe('MessagesController', () => {
           useValue: { setFeedback: mockSetFeedback, clearFeedback: mockClearFeedback },
         },
         { provide: RequestsCsvExportService, useValue: { lines: mockLines } },
-        {
-          provide: SpecificityFeedbackService,
-          useValue: {
-            flagMiscategorized: mockFlagMiscategorized,
-            clearFlag: mockClearMiscategorized,
-          },
-        },
       ],
     }).compile();
 
@@ -91,7 +79,6 @@ describe('MessagesController', () => {
       attemptStatus: undefined,
       triggers: undefined,
       routing_tier: undefined,
-      specificity_category: undefined,
       include_total: undefined,
       cache_total: undefined,
       include_filter_options: undefined,
@@ -135,7 +122,6 @@ describe('MessagesController', () => {
       status: 'failed',
       trigger: 'fallback',
       routing_tier: 'simple',
-      specificity_category: 'coding',
       include_total: false,
       cache_total: true,
       include_filter_options: false,
@@ -157,7 +143,6 @@ describe('MessagesController', () => {
       attemptStatus: undefined,
       triggers: ['fallback'],
       routing_tier: 'simple',
-      specificity_category: 'coding',
       include_total: false,
       cache_total: true,
       include_filter_options: false,
@@ -260,18 +245,6 @@ describe('MessagesController', () => {
     await controller.clearFeedback('msg-1', ctx as never);
 
     expect(mockClearFeedback).toHaveBeenCalledWith('msg-1', 'tenant-1');
-  });
-
-  it('delegates flagMiscategorized to specificity feedback service', async () => {
-    await controller.flagMiscategorized('msg-1', ctx as never);
-
-    expect(mockFlagMiscategorized).toHaveBeenCalledWith('msg-1', 'tenant-1');
-  });
-
-  it('delegates clearMiscategorized to specificity feedback service', async () => {
-    await controller.clearMiscategorized('msg-1', ctx as never);
-
-    expect(mockClearMiscategorized).toHaveBeenCalledWith('msg-1', 'tenant-1');
   });
 
   it('streams the CSV export scoped to the caller tenant, never a query value', async () => {

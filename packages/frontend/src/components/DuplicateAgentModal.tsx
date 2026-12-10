@@ -55,9 +55,7 @@ export default function DuplicateAgentModal({ open, sourceName, onClose, onDupli
   };
 
   const copied = open ? preview?.copied : undefined;
-  const totalCopied = copied
-    ? copied.providers + copied.tierAssignments + copied.specificityAssignments + copied.modelParams
-    : 0;
+  const totalCopied = copied ? copied.providers + copied.tierAssignments + copied.modelParams : 0;
 
   const handleDuplicate = async () => {
     const newName = name.trim();
@@ -137,10 +135,6 @@ export default function DuplicateAgentModal({ open, sourceName, onClose, onDupli
             <li>
               <strong className="text-ink">{copied.tierAssignments}</strong>{' '}
               {t('harnesses.duplicateModal.tiers', copied.tierAssignments)}
-            </li>
-            <li>
-              <strong className="text-ink">{copied.specificityAssignments}</strong>{' '}
-              {t('harnesses.duplicateModal.specificity', copied.specificityAssignments)}
             </li>
           </ul>
         ) : (

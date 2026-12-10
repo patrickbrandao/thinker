@@ -41,8 +41,6 @@ export interface MessageDetailResponse {
     trace_id: string | null;
     routing_tier: string | null;
     routing_reason: string | null;
-    specificity_category: string | null;
-    specificity_miscategorized: boolean;
     auth_type: string | null;
     provider_key_label: string | null;
     /** Connection of the attempt shown (`tenant_providers.id`), for a link. */
@@ -229,8 +227,6 @@ export class MessageDetailsService {
         trace_id: request?.trace_id ?? message?.trace_id ?? null,
         routing_tier: message?.routing_tier ?? null,
         routing_reason: message?.routing_reason ?? null,
-        specificity_category: message?.specificity_category ?? null,
-        specificity_miscategorized: message?.specificity_miscategorized ?? false,
         auth_type: message?.auth_type ?? null,
         provider_key_label: message?.provider_key_label ?? null,
         tenant_provider_id: message?.tenant_provider_id ?? null,

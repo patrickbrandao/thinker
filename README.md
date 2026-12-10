@@ -23,7 +23,7 @@ Gateway de LLM open source e auto-hospedado para agentes de IA
 
 O Thinker fica entre os seus agentes de IA (os "harnesses": Claude Code, Codex, OpenCode, OpenClaw, Hermes, aplicações com SDK) e os provedores de inferência (chaves de API, assinaturas, modelos locais, endpoints customizados). Ele expõe um endpoint compatível com OpenAI e Anthropic, escolhe o modelo certo para cada requisição e registra custo, tokens e o corpo completo de cada chamada.
 
-- **Roteamento:** chaves de API, assinaturas, modelos locais e provedores customizados, com tiers por complexidade da requisição.
+- **Roteamento:** chaves de API, assinaturas, modelos locais e provedores customizados, com uma cadeia padrão para `auto` e modelos virtuais por harness.
 - **Fallback:** quando uma tentativa falha, o Thinker tenta os modelos de reserva configurados.
 - **Registro completo:** corpo de requisições e respostas, de sucesso e de erro, com retenção de 30 dias por padrão.
 - **Custos:** tokens e custo por requisição, por harness, provedor e modelo, com limites e notificações.

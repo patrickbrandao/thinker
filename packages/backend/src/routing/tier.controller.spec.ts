@@ -13,7 +13,6 @@ describe('TierController', () => {
     id: 'agent-1',
     name: 'demo',
     tenant_id: 'tenant-1',
-    complexity_routing_enabled: true,
     record_messages: false,
   };
   let tierService: jest.Mocked<Partial<TierService>>;
@@ -62,9 +61,9 @@ describe('TierController', () => {
   });
 
   it('GET /tiers returns tier rows for the agent', async () => {
-    (tierService.getTiers as jest.Mock).mockResolvedValue([{ tier: 'simple' }]);
+    (tierService.getTiers as jest.Mock).mockResolvedValue([{ tier: 'default' }]);
     const rows = await controller.getTiers(ctx, { agentName: 'demo' });
-    expect(rows).toEqual([{ tier: 'simple' }]);
+    expect(rows).toEqual([{ tier: 'default' }]);
     expect(tierService.getTiers).toHaveBeenCalledWith('agent-1', 'tenant-1');
   });
 
@@ -133,20 +132,6 @@ describe('TierController', () => {
     );
   });
 
-  it('GET complexity/status returns the current flag', async () => {
-    const result = await controller.getComplexityStatus(ctx, 'demo');
-    expect(result).toEqual({ enabled: true });
-  });
-
-  it('POST complexity/toggle flips the flag and invalidates cache', async () => {
-    const result = await controller.toggleComplexity(ctx, 'demo');
-    expect(result).toEqual({ enabled: false });
-    expect(agentRepo.update).toHaveBeenCalledWith('agent-1', {
-      complexity_routing_enabled: false,
-    });
-    expect(resolveAgentService.invalidate).toHaveBeenCalledWith('tenant-1', 'demo');
-  });
-
   it('GET recording returns the log settings of the agent', async () => {
     expect(await controller.getRecording(ctx, 'demo')).toEqual({
       enabled: false,
@@ -178,12 +163,12 @@ describe('TierController', () => {
   it('PATCH response-mode sets the mode for a valid tier', async () => {
     tierService.setResponseMode = jest
       .fn()
-      .mockResolvedValue({ tier: 'standard', response_mode: 'buffered' });
-    const out = await controller.setResponseMode(ctx, 'demo', 'standard', {
+      .mockResolvedValue({ tier: 'default', response_mode: 'buffered' });
+    const out = await controller.setResponseMode(ctx, 'demo', 'default', {
       response_mode: 'buffered',
     });
-    expect(out).toEqual({ tier: 'standard', response_mode: 'buffered' });
-    expect(tierService.setResponseMode).toHaveBeenCalledWith('agent-1', 'standard', 'buffered');
+    expect(out).toEqual({ tier: 'default', response_mode: 'buffered' });
+    expect(tierService.setResponseMode).toHaveBeenCalledWith('agent-1', 'default', 'buffered');
   });
 
   it('PATCH response-mode returns the row with its route status', async () => {
@@ -212,7 +197,7 @@ describe('TierController', () => {
   });
 
   it('PATCH response-mode rejects a missing response_mode', async () => {
-    await expect(controller.setResponseMode(ctx, 'demo', 'standard', {})).rejects.toBeInstanceOf(
+    await expect(controller.setResponseMode(ctx, 'demo', 'default', {})).rejects.toBeInstanceOf(
       BadRequestException,
     );
   });

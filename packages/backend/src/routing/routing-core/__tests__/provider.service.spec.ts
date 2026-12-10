@@ -2,7 +2,6 @@ import { MAX_KEYS_PER_PROVIDER, type ModelRoute } from 'thinker-shared';
 import { ProviderService } from '../provider.service';
 import { TenantProvider } from '../../../entities/tenant-provider.entity';
 import { TierAssignment } from '../../../entities/tier-assignment.entity';
-import { SpecificityAssignment } from '../../../entities/specificity-assignment.entity';
 import { Agent } from '../../../entities/agent.entity';
 import { AgentEnabledProvider } from '../../../entities/agent-enabled-provider.entity';
 import { makeShortTermBedrockKey } from '../../__tests__/bedrock-fixtures';
@@ -57,7 +56,6 @@ const makeRepo = (agents: AgentRow[] = ['agent-1']) => ({
 describe('ProviderService — route-only cleanup paths', () => {
   let providerRepo: ReturnType<typeof makeRepo>;
   let tierRepo: ReturnType<typeof makeRepo>;
-  let specRepo: ReturnType<typeof makeRepo>;
   let pricingCache: jest.Mocked<Pick<ModelPricingCacheService, 'getByModel'>>;
   let routingCache: {
     getProviders: jest.Mock;
@@ -70,7 +68,6 @@ describe('ProviderService — route-only cleanup paths', () => {
   beforeEach(() => {
     providerRepo = makeRepo();
     tierRepo = makeRepo();
-    specRepo = makeRepo();
     pricingCache = { getByModel: jest.fn().mockReturnValue(undefined) };
     routingCache = {
       getProviders: jest.fn().mockReturnValue(null),
@@ -82,7 +79,6 @@ describe('ProviderService — route-only cleanup paths', () => {
     svc = new ProviderService(
       providerRepo as unknown as Repository<TenantProvider>,
       tierRepo as unknown as Repository<TierAssignment>,
-      specRepo as unknown as Repository<SpecificityAssignment>,
       makeRepo() as unknown as Repository<Agent>,
       pricingCache as unknown as ModelPricingCacheService,
       routingCache as unknown as RoutingCacheService,
@@ -110,7 +106,6 @@ describe('ProviderService — route-only cleanup paths', () => {
           fallback_routes: null,
         } as unknown as TierAssignment,
       ]);
-      specRepo.find.mockResolvedValue([]);
 
       await expect(svc.removeProvider('agent-1', 'tenant-1', 'openai')).rejects.toThrow(
         /Cannot disconnect provider/,
@@ -138,7 +133,6 @@ describe('ProviderService — route-only cleanup paths', () => {
           fallback_routes: null,
         } as unknown as TierAssignment,
       ]);
-      specRepo.find.mockResolvedValue([]);
 
       await expect(svc.removeProvider('agent-1', 'tenant-1', 'custom-x')).rejects.toThrow(
         /Cannot disconnect provider/,
@@ -167,35 +161,6 @@ describe('ProviderService — route-only cleanup paths', () => {
           fallback_routes: null,
         } as unknown as TierAssignment,
       ]);
-      specRepo.find.mockResolvedValue([]);
-
-      await expect(svc.removeProvider('agent-1', 'tenant-1', 'openai')).rejects.toThrow(
-        /Cannot disconnect provider/,
-      );
-      expect(providerRepo.save).not.toHaveBeenCalled();
-    });
-
-    it('blocks disconnect when specificity fallbacks use the provider', async () => {
-      providerRepo.find.mockResolvedValueOnce([
-        {
-          id: 'p1',
-          agent_id: 'agent-1',
-          provider: 'openai',
-          auth_type: 'api_key',
-          label: 'Default',
-          priority: 0,
-          is_active: true,
-        } as unknown as TenantProvider,
-      ]);
-      tierRepo.find.mockResolvedValueOnce([]);
-      specRepo.find.mockResolvedValueOnce([
-        {
-          agent_id: 'agent-1',
-          category: 'coding',
-          override_route: null,
-          fallback_routes: [route('anthropic', 'claude-sonnet'), route('openai', 'gpt-4o-mini')],
-        } as unknown as SpecificityAssignment,
-      ]);
 
       await expect(svc.removeProvider('agent-1', 'tenant-1', 'openai')).rejects.toThrow(
         /Cannot disconnect provider/,
@@ -222,14 +187,12 @@ describe('ProviderService — route-only cleanup paths', () => {
           fallback_routes: null,
         } as unknown as TierAssignment,
       ]);
-      specRepo.find.mockResolvedValue([]);
 
       const result = await svc.removeProvider('agent-1', 'tenant-1', 'openai');
 
       expect(row.is_active).toBe(false);
       expect(providerRepo.save).toHaveBeenCalledWith([row]);
       expect(tierRepo.save).not.toHaveBeenCalled();
-      expect(specRepo.save).not.toHaveBeenCalled();
       expect(result.notifications).toEqual([]);
       expect(routingCache.invalidateAgent).toHaveBeenCalledWith('agent-1');
       expect(routingCache.invalidateTenant).toHaveBeenCalledWith('tenant-1');
@@ -248,7 +211,6 @@ describe('ProviderService — route-only cleanup paths', () => {
       const localSvc = new ProviderService(
         providerRepo as unknown as Repository<TenantProvider>,
         tierRepo as unknown as Repository<TierAssignment>,
-        specRepo as unknown as Repository<SpecificityAssignment>,
         makeRepo([]) as unknown as Repository<Agent>,
         pricingCache as unknown as ModelPricingCacheService,
         routingCache as unknown as RoutingCacheService,
@@ -261,35 +223,6 @@ describe('ProviderService — route-only cleanup paths', () => {
 
       expect(tierRepo.find).not.toHaveBeenCalled();
       expect(row.is_active).toBe(false);
-      expect(providerRepo.save).toHaveBeenCalledWith([row]);
-    });
-
-    it('ignores inactive specificity rows', async () => {
-      const row = {
-        id: 'p1',
-        agent_id: 'agent-1',
-        provider: 'openai',
-        auth_type: 'api_key',
-        label: 'Default',
-        priority: 0,
-        is_active: true,
-      } as unknown as TenantProvider;
-      providerRepo.find.mockResolvedValueOnce([row]);
-      tierRepo.find.mockResolvedValueOnce([]);
-      specRepo.find.mockResolvedValueOnce([
-        {
-          agent_id: 'agent-1',
-          category: 'coding',
-          is_active: false,
-          override_route: route('openai', 'gpt-4o'),
-          fallback_routes: null,
-        } as unknown as SpecificityAssignment,
-      ]);
-
-      await expect(svc.removeProvider('agent-1', 'tenant-1', 'openai')).resolves.toEqual({
-        notifications: [],
-      });
-
       expect(providerRepo.save).toHaveBeenCalledWith([row]);
     });
 
@@ -309,7 +242,6 @@ describe('ProviderService — route-only cleanup paths', () => {
       const localSvc = new ProviderService(
         providerRepo as unknown as Repository<TenantProvider>,
         tierRepo as unknown as Repository<TierAssignment>,
-        specRepo as unknown as Repository<SpecificityAssignment>,
         agentRepo as unknown as Repository<Agent>,
         pricingCache as unknown as ModelPricingCacheService,
         routingCache as unknown as RoutingCacheService,
@@ -324,7 +256,6 @@ describe('ProviderService — route-only cleanup paths', () => {
           fallback_routes: null,
         } as unknown as TierAssignment,
       ]);
-      specRepo.find.mockResolvedValueOnce([]);
 
       await expect(localSvc.removeProvider('agent-1', 'tenant-1', 'openai')).resolves.toEqual({
         notifications: [],
@@ -352,7 +283,6 @@ describe('ProviderService — route-only cleanup paths', () => {
       const localSvc = new ProviderService(
         providerRepo as unknown as Repository<TenantProvider>,
         tierRepo as unknown as Repository<TierAssignment>,
-        specRepo as unknown as Repository<SpecificityAssignment>,
         agentRepo as unknown as Repository<Agent>,
         pricingCache as unknown as ModelPricingCacheService,
         routingCache as unknown as RoutingCacheService,
@@ -396,7 +326,6 @@ describe('ProviderService — route-only cleanup paths', () => {
           fallback_routes: [route('anthropic', 'claude-haiku-4-6', 'api_key')],
         } as unknown as TierAssignment,
       ]);
-      specRepo.find.mockResolvedValue([]);
 
       await expect(
         svc.removeProvider('agent-1', 'tenant-1', 'anthropic', 'subscription'),
@@ -420,7 +349,6 @@ describe('ProviderService — route-only cleanup paths', () => {
       providerRepo.find.mockResolvedValue([]);
       tierRepo.find.mockResolvedValueOnce([]);
       tierRepo.find.mockResolvedValueOnce([]);
-      specRepo.find.mockResolvedValue([]);
 
       const result = await svc.removeProvider('agent-1', 'tenant-1', 'openai');
       expect(result.notifications).toEqual([]);
@@ -593,7 +521,6 @@ describe('ProviderService — route-only cleanup paths', () => {
           fallback_routes: null,
         } as unknown as TierAssignment,
       ]);
-      specRepo.find.mockResolvedValue([]);
 
       await expect(
         svc.removeProvider('agent-1', 'tenant-1', 'openai', 'api_key', 'Default'),
@@ -641,11 +568,9 @@ describe('ProviderService — route-only cleanup paths', () => {
       });
       providerRepo.manager.getRepository.mockReturnValue(messageRepo);
       tierRepo.find.mockResolvedValue([]);
-      specRepo.find.mockResolvedValue([]);
       const localSvc = new ProviderService(
         providerRepo as unknown as Repository<TenantProvider>,
         tierRepo as unknown as Repository<TierAssignment>,
-        specRepo as unknown as Repository<SpecificityAssignment>,
         makeRepo() as unknown as Repository<Agent>,
         pricingCache as unknown as ModelPricingCacheService,
         routingCache as unknown as RoutingCacheService,
@@ -692,7 +617,6 @@ describe('ProviderService — route-only cleanup paths', () => {
         } as unknown as TenantProvider,
       ]);
       tierRepo.find.mockResolvedValue([]);
-      specRepo.find.mockResolvedValue([]);
 
       await svc.deactivateAllProviders('agent-1', 'tenant-1');
 
@@ -718,7 +642,6 @@ describe('ProviderService — route-only cleanup paths', () => {
       const localSvc = new ProviderService(
         providerRepo as unknown as Repository<TenantProvider>,
         tierRepo as unknown as Repository<TierAssignment>,
-        specRepo as unknown as Repository<SpecificityAssignment>,
         agentRepo as unknown as Repository<Agent>,
         pricingCache as unknown as ModelPricingCacheService,
         cache as unknown as RoutingCacheService,
@@ -734,7 +657,6 @@ describe('ProviderService — route-only cleanup paths', () => {
         } as unknown as TenantProvider,
       ]);
       tierRepo.find.mockResolvedValue([]);
-      specRepo.find.mockResolvedValue([]);
 
       await localSvc.deactivateAllProviders('agent-1', 'user-1');
 
@@ -750,7 +672,6 @@ describe('ProviderService — route-only cleanup paths', () => {
       const localSvc = new ProviderService(
         providerRepo as unknown as Repository<TenantProvider>,
         tierRepo as unknown as Repository<TierAssignment>,
-        specRepo as unknown as Repository<SpecificityAssignment>,
         agentRepo as unknown as Repository<Agent>,
         pricingCache as unknown as ModelPricingCacheService,
         routingCache as unknown as RoutingCacheService,
@@ -773,7 +694,6 @@ describe('ProviderService — route-only cleanup paths', () => {
           fallback_routes: null,
         } as unknown as TierAssignment,
       ]);
-      specRepo.find.mockResolvedValue([]);
 
       await expect(localSvc.deactivateAllProviders('agent-1', 'tenant-1')).rejects.toThrow(
         'Update routing first (agent "Support Bot", tier standard, primary: gpt-4o).',
@@ -789,7 +709,6 @@ describe('ProviderService — route-only cleanup paths', () => {
       const localSvc = new ProviderService(
         providerRepo as unknown as Repository<TenantProvider>,
         tierRepo as unknown as Repository<TierAssignment>,
-        specRepo as unknown as Repository<SpecificityAssignment>,
         agentRepo as unknown as Repository<Agent>,
         pricingCache as unknown as ModelPricingCacheService,
         routingCache as unknown as RoutingCacheService,
@@ -818,7 +737,6 @@ describe('ProviderService — route-only cleanup paths', () => {
       );
 
       expect(tierRepo.find).toHaveBeenCalledTimes(1);
-      expect(specRepo.find).not.toHaveBeenCalled();
       expect(providerRepo.update).not.toHaveBeenCalled();
     });
   });
@@ -854,14 +772,6 @@ describe('ProviderService — route-only cleanup paths', () => {
           fallback_routes: [pin('Key 2')],
         } as unknown as TierAssignment,
       ]);
-      specRepo.find.mockResolvedValue([
-        {
-          id: 's1',
-          agent_id: 'agent-3',
-          override_route: pin('Key 2'),
-          fallback_routes: null,
-        } as unknown as SpecificityAssignment,
-      ]);
 
       await svc.renameKey('agent-1', 'tenant-1', 'openai', 'api_key', 'Key 2', 'Renamed');
 
@@ -871,10 +781,8 @@ describe('ProviderService — route-only cleanup paths', () => {
       const savedTiers = tierRepo.save.mock.calls[0][0] as TierAssignment[];
       expect(savedTiers.map((t) => t.override_route?.keyLabel)).toEqual(['Renamed', 'Renamed']);
       expect(savedTiers[1].fallback_routes?.[0]?.keyLabel).toBe('Renamed');
-      const savedSpecs = specRepo.save.mock.calls[0][0] as SpecificityAssignment[];
-      expect(savedSpecs[0].override_route?.keyLabel).toBe('Renamed');
       // Per-agent tier caches must be flushed for every mutated agent.
-      for (const id of ['agent-1', 'agent-2', 'agent-3']) {
+      for (const id of ['agent-1', 'agent-2']) {
         expect(routingCache.invalidateAgent).toHaveBeenCalledWith(id);
       }
     });
@@ -890,7 +798,6 @@ describe('ProviderService — route-only cleanup paths', () => {
         },
       ]);
       tierRepo.find.mockResolvedValue([]);
-      specRepo.find.mockResolvedValue([]);
 
       const renamed = await svc.renameKey(null, 'tenant-1', 'openai', 'api_key', 'Key 2', 'New');
 
@@ -1469,7 +1376,6 @@ describe('ProviderService — symmetric provider↔agent auto-connect', () => {
     const svc = new ProviderService(
       providerRepo as unknown as Repository<TenantProvider>,
       makeRepo() as unknown as Repository<TierAssignment>,
-      makeRepo() as unknown as Repository<SpecificityAssignment>,
       agentRepo as unknown as Repository<Agent>,
       { getByModel: jest.fn() } as unknown as ModelPricingCacheService,
       routingCache as unknown as RoutingCacheService,
@@ -1892,7 +1798,6 @@ describe('ProviderService — getFreshSubscriptionCredential', () => {
     svc = new ProviderService(
       providerRepo as unknown as Repository<TenantProvider>,
       makeRepo() as unknown as Repository<TierAssignment>,
-      makeRepo() as unknown as Repository<SpecificityAssignment>,
       makeRepo() as unknown as Repository<Agent>,
       { getByModel: jest.fn() } as unknown as ModelPricingCacheService,
       {
@@ -1974,7 +1879,6 @@ describe('ProviderService — re-authentication target', () => {
     svc = new ProviderService(
       providerRepo as unknown as Repository<TenantProvider>,
       makeRepo() as unknown as Repository<TierAssignment>,
-      makeRepo() as unknown as Repository<SpecificityAssignment>,
       makeRepo() as unknown as Repository<Agent>,
       { getByModel: jest.fn() } as unknown as ModelPricingCacheService,
       {} as unknown as RoutingCacheService,
@@ -2023,7 +1927,6 @@ describe('ProviderService — cancelReauth', () => {
     const svc = new ProviderService(
       providerRepo as unknown as Repository<TenantProvider>,
       makeRepo() as unknown as Repository<TierAssignment>,
-      makeRepo() as unknown as Repository<SpecificityAssignment>,
       makeRepo() as unknown as Repository<Agent>,
       { getByModel: jest.fn() } as unknown as ModelPricingCacheService,
       {} as unknown as RoutingCacheService,

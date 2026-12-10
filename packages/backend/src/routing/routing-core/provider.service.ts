@@ -18,7 +18,6 @@ import {
 import { TenantProvider } from '../../entities/tenant-provider.entity';
 import { AgentEnabledProvider } from '../../entities/agent-enabled-provider.entity';
 import { TierAssignment } from '../../entities/tier-assignment.entity';
-import { SpecificityAssignment } from '../../entities/specificity-assignment.entity';
 import { Agent } from '../../entities/agent.entity';
 import { VirtualModel } from '../../entities/virtual-model.entity';
 import { AgentMessage } from '../../entities/agent-message.entity';
@@ -79,7 +78,7 @@ const SUBSCRIPTION_REFRESH_IDLE_TIMEOUT = '20s';
 interface ProviderRouteReference {
   agentId: string;
   agentName: string;
-  surface: 'tier' | 'specificity' | 'virtual model';
+  surface: 'tier' | 'virtual model';
   name: string;
   model: string;
   position: string;
@@ -116,8 +115,6 @@ export class ProviderService {
     private readonly providerRepo: Repository<TenantProvider>,
     @InjectRepository(TierAssignment)
     private readonly tierRepo: Repository<TierAssignment>,
-    @InjectRepository(SpecificityAssignment)
-    private readonly specificityRepo: Repository<SpecificityAssignment>,
     @InjectRepository(Agent)
     private readonly agentRepo: Repository<Agent>,
     private readonly pricingCache: ModelPricingCacheService,
@@ -1375,23 +1372,6 @@ export class ProviderService {
       if (match) return match;
     }
 
-    const specificityRows = await this.specificityRepo.find({
-      where: { agent_id: In(agentIds), is_active: true },
-    });
-    for (const row of specificityRows) {
-      if (row.is_active === false) continue;
-      const match = this.findProviderRouteReferenceInRoutes(
-        row.agent_id,
-        agentName(row.agent_id),
-        'specificity',
-        row.category,
-        row.override_route,
-        row.fallback_routes,
-        providerRowsForAgent(row.agent_id),
-      );
-      if (match) return match;
-    }
-
     // Virtual models (ADR 0004): enabled and disabled rows both count, since a
     // disabled row keeps its chain and would come back with a dangling route.
     // Routes a virtual inherits from Default are not stored on the row and are
@@ -1629,7 +1609,7 @@ export class ProviderService {
   }
 
   /**
-   * Update tier_assignments and specificity_assignments rows that reference a
+   * Update tier_assignments and virtual_models rows that reference a
    * specific provider key by label. Pass `nextLabel = null` to clear the
    * binding (used when the key is deleted — the assignment then resolves to
    * the new primary key).
@@ -1688,32 +1668,6 @@ export class ProviderService {
       }
     }
     if (tiersToSave.length > 0) await this.tierRepo.save(tiersToSave);
-
-    // Specificity rows carry the same shape — relabel both override_route and
-    // fallback_routes. Cubic flagged P2: skipping specificity fallbacks left
-    // stale key-label pins behind, which then misrouted next time the
-    // specificity rule fired.
-    const specs = await this.specificityRepo.find({ where: { agent_id: In(ownedAgentIds) } });
-    const specsToSave: SpecificityAssignment[] = [];
-    for (const s of specs) {
-      let mutated = false;
-      if (routeMatchesKey(s.override_route)) {
-        s.override_route = replaceKeyLabel(s.override_route!);
-        mutated = true;
-      }
-      if (s.fallback_routes && s.fallback_routes.some(routeMatchesKey)) {
-        s.fallback_routes = s.fallback_routes.map((r) =>
-          routeMatchesKey(r) ? replaceKeyLabel(r) : r,
-        );
-        mutated = true;
-      }
-      if (mutated) {
-        s.updated_at = now;
-        specsToSave.push(s);
-        mutatedAgentIds.add(s.agent_id);
-      }
-    }
-    if (specsToSave.length > 0) await this.specificityRepo.save(specsToSave);
 
     // Virtual models (ADR 0004) pin keys the same way. Without this a virtual
     // pinned to a renamed key would fall back to the provider's first key and

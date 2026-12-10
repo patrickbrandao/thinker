@@ -82,8 +82,6 @@ export interface MessageDetailResponse {
     trace_id: string | null;
     routing_tier: string | null;
     routing_reason: string | null;
-    specificity_category: string | null;
-    specificity_miscategorized: boolean;
     auth_type: string | null;
     /** Provider-key label that handled the request, when the user has 2+
      *  keys configured for (provider, auth_type). `null` (or `'Default'` in
@@ -185,7 +183,6 @@ export interface MessageListParams extends Record<string, string | undefined> {
   routing_tier?: string;
   /** Upstream that served the request (case-insensitive equality). */
   served_provider?: string;
-  specificity_category?: string;
   include_total?: string;
   cache_total?: string;
   include_filter_options?: string;
@@ -269,18 +266,6 @@ export function setMessageFeedback(
 
 export function clearMessageFeedback(id: string) {
   return fetchMutate<void>(`/messages/${encodeURIComponent(id)}/feedback`, {
-    method: 'DELETE',
-  });
-}
-
-export function flagMessageMiscategorized(id: string) {
-  return fetchMutate<void>(`/messages/${encodeURIComponent(id)}/miscategorized`, {
-    method: 'PATCH',
-  });
-}
-
-export function clearMessageMiscategorized(id: string) {
-  return fetchMutate<void>(`/messages/${encodeURIComponent(id)}/miscategorized`, {
     method: 'DELETE',
   });
 }

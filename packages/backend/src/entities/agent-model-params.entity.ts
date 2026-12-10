@@ -4,10 +4,10 @@ import { timestampType, timestampDefault } from '../common/utils/postgres-sql';
 
 /**
  * Per-(agent, route) outbound request body defaults. Replaces the old
- * `tier_assignments.param_defaults` / `specificity_assignments.param_defaults`
+ * `tier_assignments.param_defaults` / the former `specificity_assignments.param_defaults`
  * blobs: params now travel with the scoped route identity (`scope_key`,
  * `provider`, `model`, `auth_type`). The same model can be configured
- * differently in the default/complexity tiers, task-specific tiers and
+ * differently in the Default tier and
  * virtual models.
  *
  * `keyLabel` is intentionally NOT part of the unique key — provider API

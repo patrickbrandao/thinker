@@ -110,14 +110,7 @@ describe('proxy-response-handler', () => {
       expect(headers).not.toHaveProperty('X-Thinker-Fallback-Index');
     });
 
-    it('should include specificity header when specificity_category is set', () => {
-      const meta = makeMeta({ specificity_category: 'coding' });
-      const headers = buildMetaHeaders(meta);
-
-      expect(headers['X-Thinker-Specificity']).toBe('coding');
-    });
-
-    it('should not include specificity header when specificity_category is not set', () => {
+    it('never sets the retired X-Thinker-Specificity header', () => {
       const meta = makeMeta();
       const headers = buildMetaHeaders(meta);
 
@@ -189,7 +182,6 @@ describe('proxy-response-handler', () => {
           fallbackIndex: undefined,
           authType: undefined,
           reason: 'auto',
-          specificityCategory: undefined,
           apiMode: 'responses',
         }),
       );
@@ -211,7 +203,7 @@ describe('proxy-response-handler', () => {
     it('forwards meta.reason so single-shot upstream errors keep routing_reason', async () => {
       const { res } = mockResponse();
       const recorder = mockRecorder();
-      const meta = makeMeta({ reason: 'specificity' });
+      const meta = makeMeta({ reason: 'virtual-model' });
       const metaHeaders = buildMetaHeaders(meta);
 
       await handleProviderError(
@@ -229,7 +221,7 @@ describe('proxy-response-handler', () => {
         testCtx,
         500,
         'oops',
-        expect.objectContaining({ reason: 'specificity' }),
+        expect.objectContaining({ reason: 'virtual-model' }),
       );
     });
 
@@ -2906,7 +2898,6 @@ describe('proxy-response-handler', () => {
           authType: undefined,
           sessionKey: 'session-1',
           durationMs: expect.any(Number),
-          specificityCategory: undefined,
           apiMode: 'messages',
         }),
       );
@@ -3012,23 +3003,6 @@ describe('proxy-response-handler', () => {
         'gpt-4o',
         'standard',
         expect.objectContaining({ fallbackIndex: 0 }),
-      );
-    });
-
-    it('should pass specificityCategory when set on meta', () => {
-      const recorder = mockRecorder();
-      const meta = makeMeta({ specificity_category: 'coding' });
-      const usage: StreamUsage = { prompt_tokens: 100, completion_tokens: 50 };
-
-      recordSuccess(testCtx, meta, usage, undefined, recorder as any, 'trace-1', 'session-1');
-
-      expect(recorder.recordSuccessMessage).toHaveBeenCalledWith(
-        testCtx,
-        'gpt-4o',
-        'standard',
-        'auto',
-        usage,
-        expect.objectContaining({ specificityCategory: 'coding' }),
       );
     });
   });
@@ -3141,7 +3115,7 @@ describe('proxy-response-handler', () => {
       const meta = makeMeta({
         fallbackFromModel: 'claude-sonnet-4',
         primaryProvider: 'anthropic',
-        reason: 'specificity',
+        reason: 'virtual-model',
       });
       const failedFallbacks: FailedFallback[] = [
         { model: 'x', provider: 'y', fallbackIndex: 0, status: 500, errorBody: '' },
@@ -3152,7 +3126,7 @@ describe('proxy-response-handler', () => {
         'standard',
         'claude-sonnet-4',
         failedFallbacks,
-        expect.objectContaining({ reason: 'specificity' }),
+        expect.objectContaining({ reason: 'virtual-model' }),
       );
     });
 
@@ -3416,33 +3390,6 @@ describe('proxy-response-handler', () => {
     });
   });
 
-  describe('handleProviderError with specificity', () => {
-    it('should pass specificityCategory to recordProviderError', async () => {
-      const { res } = mockResponse();
-      const recorder = mockRecorder();
-      const meta = makeMeta({ specificity_category: 'coding' });
-      const metaHeaders = buildMetaHeaders(meta);
-
-      await handleProviderError(
-        res as any,
-        testCtx,
-        meta,
-        metaHeaders,
-        500,
-        'Internal Server Error',
-        undefined,
-        recorder as any,
-        'trace-1',
-      );
-
-      expect(recorder.recordProviderError).toHaveBeenCalledWith(
-        testCtx,
-        500,
-        'Internal Server Error',
-        expect.objectContaining({ specificityCategory: 'coding' }),
-      );
-    });
-  });
   /* ── Credential scrubbing in log output ── */
 
   describe('secret scrubbing of logged upstream error bodies', () => {

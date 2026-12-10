@@ -23,7 +23,6 @@ import { agentDisplayNameSignal } from '../services/agent-display-name.js';
 import { agentPlatformSignal } from '../services/agent-platform-store.js';
 import {
   getAgents,
-  getSpecificityAssignments,
   getMessageCount,
   getMessages,
   getMessageFilterOptions,
@@ -32,7 +31,7 @@ import {
 } from '../services/api.js';
 import { useCursorPagination } from '../services/cursor-pagination.js';
 import { getModelDisplayName, preloadModelDisplayNames } from '../services/model-display.js';
-import { PROVIDERS, SPECIFICITY_STAGES } from '../services/providers.js';
+import { PROVIDERS } from '../services/providers.js';
 import { providerIcon } from '../components/ProviderIcon.js';
 import { platformIcon, ALL_TIERS, TIER_LABELS_ALL } from 'thinker-shared';
 import { analyticsPing, messagePing } from '../services/sse.js';
@@ -76,7 +75,6 @@ interface AgentFilterOption {
 
 type ParamPatch = Record<string, string | undefined>;
 
-const SPECIFICITY_FILTER_PREFIX = 'specificity:';
 const MESSAGE_STATUS_FILTERS = ['ok', 'failed', 'cancelled'] as const;
 type MessageStatusFilter = (typeof MESSAGE_STATUS_FILTERS)[number];
 type MessageStatusFilterValue = '' | MessageStatusFilter;
@@ -394,15 +392,6 @@ export default function MessageLog() {
     { enabled: !!routeAgent },
   );
 
-  const tierMetadataAgentName = agentFilter || (routeAgent ? decodeURIComponent(routeAgent) : '');
-  const specificityAssignments = useResource(
-    () =>
-      tierMetadataAgentName
-        ? getSpecificityAssignments(tierMetadataAgentName)
-        : Promise.resolve([] as Array<{ category: string; is_active: boolean }>),
-    [tierMetadataAgentName],
-  );
-
   const hasProviders = (routingStatus.data as { enabled?: boolean } | undefined)?.enabled === true;
 
   const pager = useCursorPagination(50);
@@ -430,13 +419,7 @@ export default function MessageLog() {
     if (trigger) q.trigger = trigger;
     if (attemptStatusFilter) q.attempts = attemptStatusFilter;
     if (modelsFilter.length) q.model = modelsFilter.join(',');
-    if (tierFilter) {
-      if (tierFilter.startsWith(SPECIFICITY_FILTER_PREFIX)) {
-        q.specificity_category = tierFilter.slice(SPECIFICITY_FILTER_PREFIX.length);
-      } else {
-        q.routing_tier = tierFilter;
-      }
-    }
+    if (tierFilter) q.routing_tier = tierFilter;
     if (servedProviderFilter) q.served_provider = servedProviderFilter;
     if (statusFilterValue) q.status = statusFilterValue;
     if (rangeFilter) q.range = rangeFilter;
@@ -575,24 +558,12 @@ export default function MessageLog() {
     });
   };
 
-  const activeSpecificityCategories = new Set(
-    (specificityAssignments.data ?? [])
-      .filter((assignment) => assignment.is_active)
-      .map((assignment) => assignment.category),
-  );
-
   const tierOptions: SelectOption[] = [
     { label: t('messages.log.filters.allTiers'), value: '' },
     ...ALL_TIERS.map((tier) => ({
       label: tMaybe(`routing.stages.${tier}.label`) ?? TIER_LABELS_ALL[tier],
       value: tier,
     })),
-    ...SPECIFICITY_STAGES.filter((stage) => activeSpecificityCategories.has(stage.id)).map(
-      (stage) => ({
-        label: stage.label,
-        value: `${SPECIFICITY_FILTER_PREFIX}${stage.id}`,
-      }),
-    ),
   ];
 
   /** Resolve provider ID to display name */

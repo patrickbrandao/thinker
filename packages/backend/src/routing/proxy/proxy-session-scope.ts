@@ -10,8 +10,6 @@ export interface ProxySessionScope {
   cacheKey: string;
   /** Opaque provider prompt-cache affinity key; absent without an explicit caller session. */
   providerCacheKey?: string;
-  /** Routing momentum is enabled only when the caller supplied a session key. */
-  momentumKey?: string;
 }
 
 export function buildProxySessionScope(
@@ -34,6 +32,6 @@ export function buildProxySessionScope(
   return {
     sessionKey,
     cacheKey,
-    ...(explicitSessionKey ? { providerCacheKey: cacheKey, momentumKey: cacheKey } : {}),
+    ...(explicitSessionKey ? { providerCacheKey: cacheKey } : {}),
   };
 }

@@ -891,7 +891,6 @@ export class ProxyController {
       this.rateLimiter.acquireSlot(tenantId);
       slotAcquired = true;
       routingBody = redactInlineImageDataUrls(body);
-      const specificityOverride = req.headers['x-thinker-specificity'] as string | undefined;
       const { forward, meta, failedFallbacks } = await this.proxyService.proxyRequest({
         agentId: req.ingestionContext.agentId,
         tenantId,
@@ -902,10 +901,8 @@ export class ProxyController {
         sessionKey,
         sessionCacheKey: sessionScope.cacheKey,
         providerCacheKey: sessionScope.providerCacheKey,
-        sessionMomentumKey: sessionScope.momentumKey,
         agentName: req.ingestionContext.agentName,
         signal: clientAbort.signal,
-        specificityOverride,
         headers: req.headers,
         apiMode,
         startProviderAttempt,
@@ -1311,7 +1308,6 @@ export class ProxyController {
                 fallbackIndex: meta.fallbackIndex,
                 authType: meta.auth_type,
                 reason: meta.reason,
-                specificityCategory: meta.specificity_category,
                 providerKeyLabel: meta.provider_key_label,
                 tenantProviderId: meta.tenantProviderId,
                 requestParams: meta.request_params,
@@ -1511,13 +1507,12 @@ export class ProxyController {
         durationMs,
         apiMode,
         // A friendly stub's meta is a placeholder (provider 'thinker', tier
-        // 'simple'), not a routing decision, so only a real route stamps tiers.
+        // 'default'), not a routing decision, so only a real route stamps tiers.
         // The virtual model the caller named is real either way.
         ...(meta && meta.provider !== 'thinker'
           ? {
               routing: {
                 tier: meta.tier,
-                specificityCategory: meta.specificity_category,
                 virtualModelId: meta.virtual_model_id,
                 virtualModelName: meta.virtual_model_name,
               },

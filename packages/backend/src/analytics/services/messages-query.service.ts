@@ -136,7 +136,6 @@ interface MessageQueryParams extends MessageFilterParams {
   routing_tier?: string;
   /** Upstream that served an attempt (agent_messages.served_provider), case-insensitive. */
   served_provider?: string;
-  specificity_category?: string;
   include_total?: boolean;
   /** Allow a recent exact total to be reused instead of forcing a fresh first-page count. */
   cache_total?: boolean;
@@ -408,10 +407,6 @@ export class MessagesQueryService {
       attemptPredicates.push('LOWER(filtered_attempt.served_provider) = LOWER(:requestServed)');
       attemptParameters['requestServed'] = params.served_provider;
     }
-    if (params.specificity_category) {
-      attemptPredicates.push('filtered_attempt.specificity_category = :requestSpecificity');
-      attemptParameters['requestSpecificity'] = params.specificity_category;
-    }
     if (params.triggers?.length) {
       // Several recovery-attempt kinds OR together (a multiselect facet). When
       // a connections filter is active, the recovery attempt must be ON one of
@@ -574,7 +569,6 @@ export class MessagesQueryService {
       .addSelect(picked(sqlTokensPerSecond('at')), 'tokens_per_second')
       .addSelect(picked('at.routing_tier'), 'routing_tier')
       .addSelect(picked('at.routing_reason'), 'routing_reason')
-      .addSelect(picked('at.specificity_category'), 'specificity_category')
       .addSelect(picked('at.auth_type'), 'auth_type')
       .addSelect(picked('at.fallback_from_model'), 'fallback_from_model')
       .addSelect(picked('at.fallback_index'), 'fallback_index')
@@ -858,7 +852,6 @@ export class MessagesQueryService {
     error_class?: string;
     routing_tier?: string;
     served_provider?: string;
-    specificity_category?: string;
   }): Promise<SelectQueryBuilder<AgentMessage>> {
     const cutoff = params.range ? computeCutoff(rangeToInterval(params.range)) : undefined;
     const qb = this.turnRepo.createQueryBuilder('at');
@@ -908,12 +901,6 @@ export class MessagesQueryService {
     if (params.served_provider) {
       qb.andWhere('LOWER(at.served_provider) = LOWER(:servedFilter)', {
         servedFilter: params.served_provider,
-      });
-    }
-
-    if (params.specificity_category) {
-      qb.andWhere('at.specificity_category = :specificityFilter', {
-        specificityFilter: params.specificity_category,
       });
     }
 
@@ -1167,7 +1154,6 @@ export class MessagesQueryService {
     error_class?: string;
     routing_tier?: string;
     served_provider?: string;
-    specificity_category?: string;
     exclude_playground?: boolean;
     exclude_direct?: boolean;
   }): string {
@@ -1191,7 +1177,6 @@ export class MessagesQueryService {
       params.error_class ?? '',
       params.routing_tier ?? '',
       params.served_provider ?? '',
-      params.specificity_category ?? '',
       params.exclude_playground ? 'exclude-playground' : '',
       params.exclude_direct ? 'exclude-direct' : '',
     ].join(':');

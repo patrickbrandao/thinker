@@ -1,23 +1,12 @@
-import type { Repository } from 'typeorm';
 import type { ModelRoute } from 'thinker-shared';
 import { ResolveService } from '../resolve.service';
-import type { Agent } from '../../../entities/agent.entity';
 import type { TierAssignment } from '../../../entities/tier-assignment.entity';
 import type { VirtualModel } from '../../../entities/virtual-model.entity';
 import type { TierService } from '../../routing-core/tier.service';
 import type { ProviderKeyService } from '../../routing-core/provider-key.service';
 import type { RoutingCacheService } from '../../routing-core/routing-cache.service';
-import type { SpecificityService } from '../../routing-core/specificity.service';
-import type { SpecificityPenaltyService } from '../../routing-core/specificity-penalty.service';
 import type { VirtualModelService } from '../../virtual-models/virtual-model.service';
 import type { ModelDiscoveryService } from '../../../model-discovery/model-discovery.service';
-
-jest.mock('../../../scoring', () => ({
-  scoreRequest: jest.fn(),
-  scanMessages: jest.fn(),
-}));
-
-import { scoreRequest, scanMessages } from '../../../scoring';
 
 const route = (provider: string, model: string, keyLabel?: string): ModelRoute =>
   keyLabel
@@ -71,14 +60,11 @@ describe('ResolveService.resolveVirtualModel (ADR 0004)', () => {
     svc = new ResolveService(
       tierService as unknown as TierService,
       providerKeyService as unknown as ProviderKeyService,
-      { getActiveAssignments: jest.fn() } as unknown as SpecificityService,
       {
         getModelForAgent: jest.fn(),
         invalidate: jest.fn(),
         invalidateTenant: jest.fn(),
       } as unknown as ModelDiscoveryService,
-      { getPenaltiesForAgent: jest.fn() } as unknown as SpecificityPenaltyService,
-      { findOne: jest.fn() } as unknown as Repository<Agent>,
       {
         addInvalidationListener: jest.fn(),
         addTenantInvalidationListener: jest.fn(),
@@ -141,9 +127,6 @@ describe('ResolveService.resolveVirtualModel (ADR 0004)', () => {
       'virtual:vm-1',
       'virtual:vm-1',
     ]);
-    // No scorer, no specificity.
-    expect(scoreRequest).not.toHaveBeenCalled();
-    expect(scanMessages).not.toHaveBeenCalled();
   });
 
   it('skips an unavailable route and promotes the next one', async () => {

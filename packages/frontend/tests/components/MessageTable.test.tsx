@@ -434,27 +434,6 @@ describe('MessageTable', () => {
       expect(badge!.textContent).toBe('DIRECT');
     });
 
-    it('renders specificity category badge (with underscores replaced) over tier badge', () => {
-      const { container } = render(
-        <MessageTable
-          items={[
-            makeRow({
-              routing_tier: 'fast',
-              specificity_category: 'data_analysis',
-            }),
-          ]}
-          columns={['model']}
-          agentName="agent-1"
-        />,
-      );
-      const specBadge = container.querySelector('.tier-badge--specificity');
-      expect(specBadge).not.toBeNull();
-      // underscores replaced with spaces
-      expect(specBadge!.textContent).toBe('data analysis');
-      // When specificity is set, the tier badge is NOT rendered alongside it.
-      expect(container.querySelector('.tier-badge--fast')).toBeNull();
-    });
-
     it('no longer renders a fallback badge in the model column (moved to Trigger)', () => {
       const { container } = render(
         <MessageTable

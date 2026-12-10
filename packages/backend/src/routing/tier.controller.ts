@@ -147,24 +147,6 @@ export class TierController {
     return { ok: true };
   }
 
-  @Get(':agentName/complexity/status')
-  async getComplexityStatus(
-    @TenantCtx() ctx: TenantContext,
-    @Param('agentName') agentName: string,
-  ) {
-    const agent = await this.resolveAgentService.resolve(ctx.tenantId, agentName);
-    return { enabled: agent.complexity_routing_enabled };
-  }
-
-  @Post(':agentName/complexity/toggle')
-  async toggleComplexity(@TenantCtx() ctx: TenantContext, @Param('agentName') agentName: string) {
-    const agent = await this.resolveAgentService.resolve(ctx.tenantId, agentName);
-    const newValue = !agent.complexity_routing_enabled;
-    await this.agentRepo.update(agent.id, { complexity_routing_enabled: newValue });
-    this.resolveAgentService.invalidate(agent.tenant_id, agentName);
-    return { enabled: newValue };
-  }
-
   @Get(':agentName/recording')
   async getRecording(@TenantCtx() ctx: TenantContext, @Param('agentName') agentName: string) {
     const agent = await this.resolveAgentService.resolve(ctx.tenantId, agentName);

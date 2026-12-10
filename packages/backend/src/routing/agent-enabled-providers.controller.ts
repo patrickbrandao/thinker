@@ -15,7 +15,6 @@ import { AgentEnabledProvider } from '../entities/agent-enabled-provider.entity'
 import { Agent } from '../entities/agent.entity';
 import { TenantProvider } from '../entities/tenant-provider.entity';
 import { TierAssignment } from '../entities/tier-assignment.entity';
-import { SpecificityAssignment } from '../entities/specificity-assignment.entity';
 import { ProviderService } from './routing-core/provider.service';
 import { VirtualModelService } from './virtual-models/virtual-model.service';
 import {
@@ -38,8 +37,6 @@ export class AgentEnabledProvidersController {
     private readonly tenantProviderRepo: Repository<TenantProvider>,
     @InjectRepository(TierAssignment)
     private readonly tierRepo: Repository<TierAssignment>,
-    @InjectRepository(SpecificityAssignment)
-    private readonly specificityRepo: Repository<SpecificityAssignment>,
     private readonly providerService: ProviderService,
     private readonly virtualModels: VirtualModelService,
   ) {}
@@ -120,26 +117,6 @@ export class AgentEnabledProvidersController {
       for (const [i, fb] of (tier.fallback_routes ?? []).entries()) {
         if (routeBelongsToDisabledProvider(fb)) {
           affected.push({ tier: tier.tier, model: fb.model, position: `fallback ${i + 1}` });
-        }
-      }
-    }
-
-    const specificityRows = await this.specificityRepo.find({ where: { agent_id: agentId } });
-    for (const assignment of specificityRows) {
-      if (routeBelongsToDisabledProvider(assignment.override_route)) {
-        affected.push({
-          tier: assignment.category,
-          model: assignment.override_route!.model,
-          position: 'primary',
-        });
-      }
-      for (const [i, fb] of (assignment.fallback_routes ?? []).entries()) {
-        if (routeBelongsToDisabledProvider(fb)) {
-          affected.push({
-            tier: assignment.category,
-            model: fb.model,
-            position: `fallback ${i + 1}`,
-          });
         }
       }
     }

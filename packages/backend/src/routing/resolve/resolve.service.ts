@@ -1,11 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
 import { TierService } from '../routing-core/tier.service';
 import { ProviderKeyService } from '../routing-core/provider-key.service';
 import { RoutingCacheService } from '../routing-core/routing-cache.service';
-import { SpecificityService } from '../routing-core/specificity.service';
-import { SpecificityPenaltyService } from '../routing-core/specificity-penalty.service';
 import { VirtualModelService } from '../virtual-models/virtual-model.service';
 import {
   buildVirtualModelChain,
@@ -19,26 +15,16 @@ import {
   routeMatches,
 } from '../routing-core/route-helpers';
 import { effectiveRoutesForResponseMode } from '../routing-core/response-mode-guard';
-import { scoreRequest, ScorerInput, MomentumInput, scanMessages } from '../../scoring';
 import { ResolveResponse, RouteParamsScope } from '../dto/resolve-response';
-import { Agent } from '../../entities/agent.entity';
 import {
   DEFAULT_CAPABILITY_MODE,
   DEFAULT_EFFORT_FIT,
   DEFAULT_RESPONSE_MODE,
   DEFAULT_OUTPUT_MODALITY,
   DEFAULT_TIER_SLOT,
-  TIERS,
 } from 'thinker-shared';
-import type {
-  ModelRoute,
-  ResponseMode,
-  OutputModality,
-  SpecificityCategory,
-  TierSlot,
-} from 'thinker-shared';
+import type { ModelRoute, ResponseMode, OutputModality, TierSlot } from 'thinker-shared';
 import type { TierAssignment } from '../../entities/tier-assignment.entity';
-import type { SpecificityAssignment } from '../../entities/specificity-assignment.entity';
 
 interface ResolvedRouteChain {
   primaryRoute: ModelRoute | null;
@@ -52,18 +38,6 @@ interface ResolvedRouteChain {
   unavailableOverrideModel: string | null;
 }
 
-/**
- * When specificity detection is below this confidence, skip specificity
- * routing and fall through to the complexity tier. Low-confidence detections
- * are the ones that misrouted coding sessions to web_browsing (discussion
- * #1613) — the safer call is to route by complexity instead of committing to
- * an ambiguous specificity category. Kept below the typical
- * single-strong-anchor confidence (0.33 for web_browsing at threshold 3) but
- * above the score-equals-threshold minimum, so clean 2-signal detections
- * (keyword + URL, keyword + tool) still pass.
- */
-const MIN_SPECIFICITY_CONFIDENCE = 0.4;
-
 @Injectable()
 export class ResolveService {
   private readonly logger = new Logger(ResolveService.name);
@@ -71,11 +45,7 @@ export class ResolveService {
   constructor(
     private readonly tierService: TierService,
     private readonly providerKeyService: ProviderKeyService,
-    private readonly specificityService: SpecificityService,
     private readonly discoveryService: ModelDiscoveryService,
-    private readonly penaltyService: SpecificityPenaltyService,
-    @InjectRepository(Agent)
-    private readonly agentRepo: Repository<Agent>,
     private readonly routingCache: RoutingCacheService,
     private readonly virtualModelService: VirtualModelService,
   ) {
@@ -91,141 +61,21 @@ export class ResolveService {
     );
   }
 
-  async resolve(
-    agentId: string,
-    tenantId: string,
-    messages: ScorerInput['messages'],
-    tools?: ScorerInput['tools'],
-    toolChoice?: unknown,
-    maxTokens?: number,
-    recentTiers?: MomentumInput['recentTiers'],
-    specificityOverride?: string,
-    recentCategories?: readonly SpecificityCategory[],
-  ): Promise<ResolveResponse> {
-    return this.resolveLazy(
-      agentId,
-      tenantId,
-      async () => ({ messages, tools, tool_choice: toolChoice, max_tokens: maxTokens }),
-      recentTiers,
-      specificityOverride,
-      recentCategories,
-    );
-  }
-
   /**
-   * Automatic routing for `auto`: the Default tier, or specificity then
-   * complexity when complexity routing is on. Virtual models are resolved by
-   * the proxy as a step of its own before this (ADR 0004, section 5).
+   * Automatic routing for `auto`: always the Default tier (ADR 0018). Virtual
+   * models are resolved by the proxy as a step of its own before this
+   * (ADR 0004, section 5).
    */
-  async resolveLazy(
-    agentId: string,
-    tenantId: string,
-    resolveInput: () => Promise<ScorerInput>,
-    recentTiers?: MomentumInput['recentTiers'],
-    specificityOverride?: string,
-    recentCategories?: readonly SpecificityCategory[],
-  ): Promise<ResolveResponse> {
-    const agent = await this.agentRepo.findOne({ where: { id: agentId } });
-    if (agent && !agent.complexity_routing_enabled) {
-      return this.resolveForTier(agentId, tenantId, 'default', 'default');
-    }
-
-    const {
-      messages,
-      tools,
-      tool_choice: toolChoice,
-      max_tokens: maxTokens,
-    } = await resolveInput();
-    const specificityResult = await this.resolveSpecificity(
-      agentId,
-      tenantId,
-      messages,
-      tools,
-      specificityOverride,
-      recentCategories,
-    );
-    if (specificityResult) return specificityResult;
-
-    const input: ScorerInput = { messages, tools, tool_choice: toolChoice, max_tokens: maxTokens };
-    const momentum: MomentumInput | undefined =
-      recentTiers && recentTiers.length > 0 ? { recentTiers } : undefined;
-
-    const result = scoreRequest(input, undefined, momentum);
-
-    const tiers = await this.tierService.getTiers(agentId);
-    const assignment = tiers.find((t) => t.tier === result.tier);
-
-    if (!assignment) {
-      this.logger.warn(
-        `No tier assignment found for agent=${agentId} tier=${result.tier} ` +
-          `(available tiers: ${tiers.map((t) => t.tier).join(', ') || 'none'})`,
-      );
-      // Final catch-all: fall back to the default tier so the request still
-      // resolves a model instead of 500ing when a scored tier is missing.
-      return this.resolveForTier(agentId, tenantId, 'default', 'default');
-    }
-
-    const outputModality = outputModalityFor(assignment);
-    const responseMode = responseModeFor(assignment);
-    const fallbackRoutes = servingFallbackRoutes(assignment);
-    const routeChain = await this.buildResolvedRouteChain(
-      agentId,
-      tenantId,
-      assignment,
-      fallbackRoutes,
-    );
-    const effectiveRoutes = effectiveRoutesForResponseMode(
-      responseMode,
-      routeChain.primaryRoute,
-      routeChain.fallbackRoutes,
-    );
-    if (!effectiveRoutes.primaryRoute) {
-      this.logger.warn(
-        `No route resolved for agent=${agentId} tier=${result.tier} ` +
-          `(override=${assignment.override_route?.model ?? 'null'})`,
-      );
-      // A scored tier with no model set falls back to the default tier; M101
-      // only when the default tier has no usable route either. The fallback
-      // uses the default tier's own response_mode and output_modality.
-      // A tier whose configured override is unusable does NOT fall back: a
-      // broken config surfaces (M302 / M101) instead of silently routing to a
-      // possibly pricier default model.
-      if (!readOverrideRoute(assignment)) {
-        const fallback = await this.resolveForTier(agentId, tenantId, DEFAULT_TIER_SLOT, 'default');
-        if (fallback.route) return fallback;
-      }
-      return {
-        tier: result.tier,
-        route: null,
-        fallback_routes: effectiveRoutes.fallbackRoutes,
-        output_modality: outputModality,
-        response_mode: responseMode,
-        confidence: result.confidence,
-        score: result.score,
-        reason: result.reason,
-        override_model_unavailable: routeChain.unavailableOverrideModel ?? undefined,
-        no_route_detail: noRouteDetail(result.tier, assignment, tiers, true),
-      };
-    }
-
-    return {
-      tier: result.tier,
-      route: effectiveRoutes.primaryRoute,
-      fallback_routes: effectiveRoutes.fallbackRoutes,
-      output_modality: outputModality,
-      response_mode: responseMode,
-      confidence: result.confidence,
-      score: result.score,
-      reason: result.reason,
-    };
+  async resolveAuto(agentId: string, tenantId: string): Promise<ResolveResponse> {
+    return this.resolveForTier(agentId, tenantId, DEFAULT_TIER_SLOT);
   }
 
   async resolveForTier(
     agentId: string,
     tenantId: string,
     tier: TierSlot,
-    reason: 'heartbeat' | 'default' = 'heartbeat',
   ): Promise<ResolveResponse> {
+    const reason = 'default' as const;
     const tiers = await this.tierService.getTiers(agentId);
     const assignment = tiers.find((t) => t.tier === tier);
 
@@ -239,8 +89,7 @@ export class ResolveService {
         confidence: 1,
         score: 0,
         reason,
-        no_route_detail:
-          reason === 'default' ? noRouteDetail(tier, undefined, tiers, false) : undefined,
+        no_route_detail: noRouteDetail(tier, undefined),
       };
     }
 
@@ -267,17 +116,10 @@ export class ResolveService {
       confidence: 1,
       score: 0,
       reason,
-      // Heartbeats are keep-alives, not routed chat. Keep their existing
-      // neutral M101 so an unavailable simple-tier override can't repaint
-      // every periodic heartbeat as a model-not-available response.
-      override_model_unavailable:
-        effectiveRoutes.primaryRoute || reason === 'heartbeat'
-          ? undefined
-          : (routeChain.unavailableOverrideModel ?? undefined),
-      no_route_detail:
-        effectiveRoutes.primaryRoute || reason !== 'default'
-          ? undefined
-          : noRouteDetail(tier, assignment, tiers, false),
+      override_model_unavailable: effectiveRoutes.primaryRoute
+        ? undefined
+        : (routeChain.unavailableOverrideModel ?? undefined),
+      no_route_detail: effectiveRoutes.primaryRoute ? undefined : noRouteDetail(tier, assignment),
     };
   }
 
@@ -288,8 +130,7 @@ export class ResolveService {
    * caller moves on to auto/explicit routing.
    *
    * A match never falls through: with no route left, the result carries
-   * `virtual_model_unavailable` (M301 at the proxy). The chain skips the
-   * scorer, specificity and momentum.
+   * `virtual_model_unavailable` (M301 at the proxy).
    */
   async resolveVirtualModel(
     agentId: string,
@@ -435,86 +276,6 @@ export class ResolveService {
     };
   }
 
-  private async resolveSpecificity(
-    agentId: string,
-    tenantId: string,
-    messages: ScorerInput['messages'],
-    tools?: ScorerInput['tools'],
-    headerOverride?: string,
-    recentCategories?: readonly SpecificityCategory[],
-  ): Promise<ResolveResponse | null> {
-    const active = await this.specificityService.getActiveAssignments(agentId);
-    if (active.length === 0) return null;
-
-    const penalties = await this.penaltyService.getPenaltiesForAgent(agentId);
-    const detected = scanMessages(
-      messages,
-      tools,
-      headerOverride,
-      recentCategories,
-      penalties.size > 0 ? penalties : undefined,
-    );
-    if (!detected) return null;
-
-    // Confidence gate: a weak detection (single keyword match, no corroborating
-    // signal) is the one that misroutes coding sessions. Fall through to
-    // complexity routing instead of committing to the ambiguous category.
-    // Header overrides bypass the gate because they are explicit user intent.
-    if (!headerOverride && detected.confidence < MIN_SPECIFICITY_CONFIDENCE) {
-      this.logger.debug(
-        `Specificity detected=${detected.category} ` +
-          `confidence=${detected.confidence.toFixed(2)} below ${MIN_SPECIFICITY_CONFIDENCE} — ` +
-          `falling through to complexity routing`,
-      );
-      return null;
-    }
-
-    const assignment = active.find((a) => a.category === detected.category);
-    if (!assignment) return null;
-
-    const overrideRoute = readOverrideRoute(assignment);
-    let route: ModelRoute | null;
-    if (overrideRoute) {
-      // Validate the override still points to an available model. An orphaned
-      // override (e.g. a deleted custom provider) returns null so resolve()
-      // falls through to tier-based routing instead of pinning every matching
-      // request to a dead provider (#1603). Route-aware so a pinned
-      // (provider, authType) survives duplicate model ids (#2210).
-      if (!(await this.providerKeyService.isRouteAvailable(tenantId, overrideRoute, agentId))) {
-        this.logger.warn(
-          `Specificity override ${overrideRoute.model} is unavailable ` +
-            `for agent=${agentId}; falling through to tier routing`,
-        );
-        return null;
-      }
-      route = overrideRoute;
-    } else {
-      return null;
-    }
-
-    const outputModality = outputModalityFor(assignment);
-    const responseMode = responseModeFor(assignment);
-    const fallbackRoutes = servingFallbackRoutes(assignment);
-    const enrichedRoute = await this.enrichRouteKeyLabel(agentId, tenantId, route);
-    const effectiveRoutes = effectiveRoutesForResponseMode(
-      responseMode,
-      enrichedRoute,
-      fallbackRoutes,
-    );
-
-    return {
-      tier: 'standard',
-      route: effectiveRoutes.primaryRoute,
-      fallback_routes: effectiveRoutes.fallbackRoutes,
-      output_modality: outputModality,
-      response_mode: responseMode,
-      confidence: detected.confidence,
-      score: 0,
-      reason: 'specificity',
-      specificity_category: detected.category,
-    };
-  }
-
   /**
    * Build the resolved route chain for a tier assignment. Explicit overrides
    * retain the full model-aware availability check. Automatic and fallback
@@ -527,7 +288,7 @@ export class ResolveService {
   private async buildResolvedRouteChain(
     agentId: string,
     tenantId: string,
-    assignment: TierAssignment | SpecificityAssignment,
+    assignment: TierAssignment,
     fallbackRoutes: ModelRoute[] | null,
   ): Promise<ResolvedRouteChain> {
     const override = readOverrideRoute(assignment);
@@ -647,41 +408,13 @@ export class ResolveService {
   }
 }
 
-/**
- * Explain an empty route for M101. `auto` reads the default tier while
- * complexity routing is off, so overrides set on the complexity tiers are
- * ignored; that is the most common setup mistake on a fresh install.
- */
-function noRouteDetail(
-  tier: TierSlot,
-  assignment: TierAssignment | undefined,
-  tiers: TierAssignment[],
-  complexityRouting: boolean,
-): string {
+/** Explain an empty route for M101. */
+function noRouteDetail(tier: TierSlot, assignment: TierAssignment | undefined): string {
   const override = assignment ? readOverrideRoute(assignment) : null;
   if (override) {
     return (
       `The ${tier} tier points at "${override.model}", but its provider is not ` +
       `connected or not enabled for this agent.`
-    );
-  }
-  if (complexityRouting) {
-    const defaultRow = tiers.find((t) => t.tier === DEFAULT_TIER_SLOT);
-    const defaultOverride = defaultRow ? readOverrideRoute(defaultRow) : null;
-    const defaultState = defaultOverride
-      ? `the default tier it falls back to points at "${defaultOverride.model}", but its ` +
-        `provider is not connected or not enabled for this agent.`
-      : `the default tier it falls back to has no model either.`;
-    return `This request scored as the ${tier} tier, which has no model set, and ${defaultState}`;
-  }
-  const ignored = TIERS.filter((name) =>
-    tiers.some((t) => t.tier === name && readOverrideRoute(t)),
-  );
-  if (ignored.length > 0) {
-    return (
-      `Complexity routing is off for this agent, so "auto" uses the default tier, ` +
-      `which has no model set. The models set on the ${ignored.join('/')} tier(s) ` +
-      `only apply with complexity routing on.`
     );
   }
   return `"auto" uses the default tier, which has no model set.`;

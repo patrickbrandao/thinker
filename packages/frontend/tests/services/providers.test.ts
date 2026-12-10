@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   PROVIDERS,
-  STAGES,
+  DEFAULT_STAGE,
   getModelLabel,
   getProvider,
   buildProviderDef,
@@ -1066,8 +1066,6 @@ describe('PROVIDERS', () => {
   });
 });
 
-/* ── STAGES constant ───────────────────────────── */
-
 describe('subscriptionCatalog', () => {
   const open = PROVIDERS.find((p) => p.id === 'openai')!;
   const google = PROVIDERS.find((p) => p.id === 'gemini')!;
@@ -1087,13 +1085,10 @@ describe('subscriptionCatalog', () => {
   });
 });
 
-describe('STAGES', () => {
-  it('has 4 stages', () => {
-    expect(STAGES).toHaveLength(4);
-  });
-
-  it('has correct stage IDs', () => {
-    expect(STAGES.map((s) => s.id)).toEqual(['simple', 'standard', 'complex', 'reasoning']);
+describe('DEFAULT_STAGE', () => {
+  it('is the default tier stage', () => {
+    expect(DEFAULT_STAGE.id).toBe('default');
+    expect(DEFAULT_STAGE.label).toBeTruthy();
   });
 });
 

@@ -26,7 +26,6 @@ import { MessageFeedbackDto } from '../dto/message-feedback.dto';
 import { MessagesQueryService } from '../services/messages-query.service';
 import { MessageDetailsService } from '../services/message-details.service';
 import { MessageFeedbackService } from '../services/message-feedback.service';
-import { SpecificityFeedbackService } from '../services/specificity-feedback.service';
 import { TenantCtx, TenantContext } from '../../common/decorators/tenant-context.decorator';
 import { hasRole } from '../../common/guards/roles.guard';
 
@@ -64,7 +63,6 @@ function listFilters(query: MessagesQueryDto, ctx: TenantContext): RequestExport
     error_class: query.error_class,
     routing_tier: query.routing_tier,
     served_provider: query.served_provider,
-    specificity_category: query.specificity_category,
     exclude_playground: query.exclude_playground,
   };
 }
@@ -85,7 +83,6 @@ export class MessagesController {
     private readonly messagesQuery: MessagesQueryService,
     private readonly messageDetails: MessageDetailsService,
     private readonly messageFeedback: MessageFeedbackService,
-    private readonly specificityFeedback: SpecificityFeedbackService,
     private readonly csvExport: RequestsCsvExportService,
   ) {}
 
@@ -164,17 +161,5 @@ export class MessagesController {
   @HttpCode(HttpStatus.NO_CONTENT)
   async clearFeedback(@Param('id') id: string, @TenantCtx() ctx: TenantContext) {
     await this.messageFeedback.clearFeedback(id, ctx.tenantId);
-  }
-
-  @Patch('messages/:id/miscategorized')
-  @HttpCode(HttpStatus.NO_CONTENT)
-  async flagMiscategorized(@Param('id') id: string, @TenantCtx() ctx: TenantContext) {
-    await this.specificityFeedback.flagMiscategorized(id, ctx.tenantId);
-  }
-
-  @Delete('messages/:id/miscategorized')
-  @HttpCode(HttpStatus.NO_CONTENT)
-  async clearMiscategorized(@Param('id') id: string, @TenantCtx() ctx: TenantContext) {
-    await this.specificityFeedback.clearFlag(id, ctx.tenantId);
   }
 }

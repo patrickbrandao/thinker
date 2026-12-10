@@ -101,8 +101,8 @@ beforeAll(async () => {
     [OTHER_HARNESS_ID, OTHER_HARNESS],
   ]) {
     await ds.query(
-      `INSERT INTO agents (id, name, display_name, description, is_active, complexity_routing_enabled, tenant_id, created_at, updated_at)
-       VALUES ($1, $2, $2, 'request filter probe', true, true, $3, NOW(), NOW())`,
+      `INSERT INTO agents (id, name, display_name, description, is_active, tenant_id, created_at, updated_at)
+       VALUES ($1, $2, $2, 'request filter probe', true, $3, NOW(), NOW())`,
       [id, name, TEST_TENANT_ID],
     );
   }

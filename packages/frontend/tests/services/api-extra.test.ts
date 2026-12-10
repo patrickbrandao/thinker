@@ -8,11 +8,6 @@ import {
   updateCustomProvider,
   createCustomProvider,
 } from '../../src/services/api/routing.js';
-import {
-  setSpecificityFallbacks,
-  clearSpecificityFallbacks,
-  resetAllSpecificity,
-} from '../../src/services/api/specificity.js';
 
 vi.mock('../../src/services/toast-store.js', () => ({
   toast: { error: vi.fn(), success: vi.fn(), warning: vi.fn() },
@@ -187,33 +182,5 @@ describe('api/routing', () => {
     expect(url).toBe('/api/v1/routing/demo-agent/custom-providers/cp-1');
     expect(init.method).toBe('PUT');
     expect(init.headers['Content-Type']).toBe('application/json');
-  });
-});
-
-describe('api/specificity', () => {
-  it('setSpecificityFallbacks PUTs the list of models', async () => {
-    mockOk(['m1', 'm2']);
-    const out = await setSpecificityFallbacks('demo-agent', 'coding', ['m1', 'm2']);
-    expect(out).toEqual(['m1', 'm2']);
-    const [url, init] = mockFetch.mock.calls[0];
-    expect(url).toBe('/api/v1/routing/demo-agent/specificity/coding/fallbacks');
-    expect(init.method).toBe('PUT');
-    expect(JSON.parse(init.body)).toEqual({ models: ['m1', 'm2'] });
-  });
-
-  it('clearSpecificityFallbacks DELETEs the fallbacks collection', async () => {
-    mockOk(undefined);
-    await clearSpecificityFallbacks('demo-agent', 'coding');
-    const [url, init] = mockFetch.mock.calls[0];
-    expect(url).toBe('/api/v1/routing/demo-agent/specificity/coding/fallbacks');
-    expect(init.method).toBe('DELETE');
-  });
-
-  it('resetAllSpecificity POSTs to the reset-all endpoint', async () => {
-    mockOk(undefined);
-    await resetAllSpecificity('demo-agent');
-    const [url, init] = mockFetch.mock.calls[0];
-    expect(url).toBe('/api/v1/routing/demo-agent/specificity/reset-all');
-    expect(init.method).toBe('POST');
   });
 });

@@ -133,9 +133,6 @@ export function buildMetaHeaders(meta: RoutingMeta): Record<string, string> {
     'X-Thinker-Output-Modality': meta.output_modality ?? 'text',
     'X-Thinker-Response-Mode': meta.response_mode ?? 'buffered',
   };
-  if (meta.specificity_category) {
-    headers['X-Thinker-Specificity'] = meta.specificity_category;
-  }
   // Virtual model names are restricted to header-safe characters (ADR 0004,
   // section 3), so the spelling the operator chose goes out as is.
   if (meta.virtual_model_name) {
@@ -277,7 +274,6 @@ export async function handleProviderError(
       fallbackIndex: meta.fallbackIndex,
       authType: meta.auth_type,
       reason: meta.reason,
-      specificityCategory: meta.specificity_category,
       providerKeyLabel: meta.provider_key_label,
       tenantProviderId: meta.tenantProviderId,
       callerAttribution,
@@ -1057,7 +1053,6 @@ export function recordSuccess(
         authType: meta.auth_type,
         sessionKey,
         durationMs,
-        specificityCategory: meta.specificity_category,
         providerKeyLabel: meta.provider_key_label,
         tenantProviderId: meta.tenantProviderId,
         callerAttribution,

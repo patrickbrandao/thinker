@@ -199,11 +199,8 @@ export interface ProxyRequestOptions {
   sessionCacheKey: string;
   /** Scoped provider prompt-cache key; absent when the caller omitted x-session-key. */
   providerCacheKey?: string;
-  /** Scoped routing-momentum key; absent when the caller omitted x-session-key. */
-  sessionMomentumKey?: string;
   agentName?: string;
   signal?: AbortSignal;
-  specificityOverride?: string;
   callerAttribution?: CallerAttribution | null;
   headers?: IncomingHttpHeaders;
   /** Allocates the next Attempt; local route failures set providerCallStarted=false. */

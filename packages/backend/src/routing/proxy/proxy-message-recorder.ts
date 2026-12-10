@@ -73,12 +73,11 @@ export interface ProviderErrorOpts extends VirtualModelRef {
   fallbackIndex?: number;
   authType?: string;
   /**
-   * Why the tier was selected (e.g. 'specificity', 'scored').
+   * Why the tier was selected (e.g. 'default', 'virtual-model').
    * Persisted to agent_messages.routing_reason so single-shot upstream errors
    * keep the same audit context as their successful siblings.
    */
   reason?: string;
-  specificityCategory?: string;
   providerKeyLabel?: string;
   /**
    * The tenant_providers row (connection/key) that served this message.
@@ -141,7 +140,6 @@ export interface ThinkerBlockedRequestOpts {
 
 export interface ThinkerBlockedRouting {
   tier?: string;
-  specificityCategory?: string;
   virtualModelId?: string;
   virtualModelName?: string;
 }
@@ -182,7 +180,7 @@ export interface FallbackSuccessOpts extends VirtualModelRef {
   timestamp?: string;
   authType?: string;
   /**
-   * Why the primary tier was selected (e.g. 'specificity', 'scored'). Persisted to agent_messages.routing_reason so fallback rows
+   * Why the primary tier was selected (e.g. 'default', 'virtual-model'). Persisted to agent_messages.routing_reason so fallback rows
    * keep the same audit context as their non-fallback siblings.
    */
   reason?: string;
@@ -215,7 +213,6 @@ export interface SuccessMessageOpts extends VirtualModelRef {
   authType?: string;
   sessionKey?: string;
   durationMs?: number;
-  specificityCategory?: string;
   providerKeyLabel?: string;
   /**
    * The tenant_providers row (connection/key) that served this message.
@@ -921,7 +918,6 @@ export class ProxyMessageRecorder implements OnModuleDestroy {
       fallbackIndex,
       authType,
       reason,
-      specificityCategory,
       providerKeyLabel,
       tenantProviderId,
       callerAttribution,
@@ -987,7 +983,6 @@ export class ProxyMessageRecorder implements OnModuleDestroy {
       fallback_from_model: fallbackFromModel ?? null,
       fallback_index: fallbackIndex ?? null,
       auth_type: authType ?? null,
-      specificity_category: specificityCategory ?? null,
       provider_key_label: providerKeyLabel ?? null,
       tenant_provider_id: tenantProviderId ?? null,
       caller_attribution: callerAttribution ?? null,
@@ -1056,7 +1051,6 @@ export class ProxyMessageRecorder implements OnModuleDestroy {
       fallback_from_model: null,
       fallback_index: null,
       auth_type: null,
-      specificity_category: routing?.specificityCategory ?? null,
       provider_key_label: null,
       tenant_provider_id: null,
       caller_attribution: callerAttribution ?? null,
@@ -1387,7 +1381,6 @@ export class ProxyMessageRecorder implements OnModuleDestroy {
       authType,
       sessionKey,
       durationMs,
-      specificityCategory,
       providerKeyLabel,
       tenantProviderId,
       callerAttribution,
@@ -1455,7 +1448,6 @@ export class ProxyMessageRecorder implements OnModuleDestroy {
       cost_usd: costUsd,
       cost_estimated: costEstimated,
       auth_type: authType ?? null,
-      specificity_category: specificityCategory ?? null,
       provider_key_label: providerKeyLabel ?? null,
       tenant_provider_id: tenantProviderId ?? null,
       virtual_model_id: virtualModelId ?? null,

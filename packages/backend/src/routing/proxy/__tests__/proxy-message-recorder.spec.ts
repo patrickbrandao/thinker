@@ -744,10 +744,10 @@ describe('ProxyMessageRecorder', () => {
 
     it('persists routing_reason when passed via opts (parity with non-fallback success)', async () => {
       await recorder.recordFallbackSuccess(ctx, 'gpt-4o', 'standard', {
-        reason: 'specificity',
+        reason: 'virtual-model',
         usage: { prompt_tokens: 1, completion_tokens: 1 },
       });
-      expect(insertMock.mock.calls[0][0].routing_reason).toBe('specificity');
+      expect(insertMock.mock.calls[0][0].routing_reason).toBe('virtual-model');
     });
 
     it('writes null routing_reason when reason is omitted', async () => {
@@ -862,9 +862,9 @@ describe('ProxyMessageRecorder', () => {
     it('persists routing_reason when passed via opts', async () => {
       await recorder.recordProviderError(ctx, 500, 'oops', {
         model: 'gpt-4o',
-        reason: 'specificity',
+        reason: 'virtual-model',
       });
-      expect(insertMock.mock.calls[0][0].routing_reason).toBe('specificity');
+      expect(insertMock.mock.calls[0][0].routing_reason).toBe('virtual-model');
     });
 
     it('writes null routing_reason when reason is omitted', async () => {
@@ -925,7 +925,6 @@ describe('ProxyMessageRecorder', () => {
         httpStatus: 500,
         routing: {
           tier: 'standard',
-          specificityCategory: 'coding',
         },
       });
 
@@ -934,7 +933,6 @@ describe('ProxyMessageRecorder', () => {
         provider: null,
         auth_type: null,
         routing_tier: 'standard',
-        specificity_category: 'coding',
       });
     });
 
@@ -1477,11 +1475,11 @@ describe('ProxyMessageRecorder', () => {
         { model: 'm2', provider: 'openai', status: 502, errorBody: 'oops', fallbackIndex: 1 },
       ];
       await recorder.recordFailedFallbacks(ctx, 'standard', 'primary-model', failures, {
-        reason: 'specificity',
+        reason: 'virtual-model',
       });
       const rows = insertMock.mock.calls[0][0] as Array<{ routing_reason: string }>;
-      expect(rows[0].routing_reason).toBe('specificity');
-      expect(rows[1].routing_reason).toBe('specificity');
+      expect(rows[0].routing_reason).toBe('virtual-model');
+      expect(rows[1].routing_reason).toBe('virtual-model');
     });
   });
 
@@ -1613,9 +1611,9 @@ describe('ProxyMessageRecorder', () => {
         'upstream error',
         '2025-01-01T00:00:00.000Z',
         undefined,
-        { reason: 'specificity' },
+        { reason: 'virtual-model' },
       );
-      expect(insertMock.mock.calls[0][0].routing_reason).toBe('specificity');
+      expect(insertMock.mock.calls[0][0].routing_reason).toBe('virtual-model');
     });
 
     it('records a plain superseded primary failure', async () => {

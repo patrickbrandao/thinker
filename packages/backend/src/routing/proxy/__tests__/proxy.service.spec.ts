@@ -15,7 +15,6 @@ import type { AnthropicOauthService } from '../../oauth/anthropic/anthropic-oaut
 import type { GeminiOauthService } from '../../oauth/gemini/gemini-oauth.service';
 import type { KiroOauthService } from '../../oauth/kiro/kiro-oauth.service';
 import type { XaiOauthService } from '../../oauth/xai/xai-oauth.service';
-import type { SessionMomentumService } from '../session-momentum.service';
 import type { LimitCheckService } from '../../../notifications/services/limit-check.service';
 import type { ProxyFallbackService } from '../proxy-fallback.service';
 import type { ThoughtSignatureCache } from '../thought-signature-cache';
@@ -86,7 +85,7 @@ describe('ProxyService — orchestration', () => {
   let resolveService: jest.Mocked<
     Pick<
       ResolveService,
-      'resolve' | 'resolveLazy' | 'resolveForTier' | 'resolveVirtualModel' | 'pinRouteKeyLabel'
+      'resolveAuto' | 'resolveForTier' | 'resolveVirtualModel' | 'pinRouteKeyLabel'
     >
   >;
   let providerKeyService: jest.Mocked<
@@ -105,12 +104,6 @@ describe('ProxyService — orchestration', () => {
   let geminiOauth: jest.Mocked<Pick<GeminiOauthService, 'unwrapToken'>>;
   let kiroOauth: jest.Mocked<Pick<KiroOauthService, 'unwrapToken'>>;
   let xaiOauth: jest.Mocked<Pick<XaiOauthService, 'unwrapToken'>>;
-  let momentum: jest.Mocked<
-    Pick<
-      SessionMomentumService,
-      'recordTier' | 'recordCategory' | 'getRecentTiers' | 'getRecentCategories'
-    >
-  >;
   let limitCheck: jest.Mocked<Pick<LimitCheckService, 'checkLimits'>>;
   let fallbackService: jest.Mocked<
     Pick<ProxyFallbackService, 'tryForwardToProvider' | 'tryFallbacks'>
@@ -126,21 +119,8 @@ describe('ProxyService — orchestration', () => {
   beforeEach(() => {
     jest.clearAllMocks();
 
-    const resolve = jest.fn();
     resolveService = {
-      resolve,
-      resolveLazy: jest.fn(async (agentId, tenantId, resolveInput, ...rest) => {
-        const input = await resolveInput();
-        return resolve(
-          agentId,
-          tenantId,
-          input.messages,
-          input.tools,
-          input.tool_choice,
-          input.max_tokens,
-          ...rest,
-        );
-      }),
+      resolveAuto: jest.fn(),
       resolveForTier: jest.fn(),
       resolveVirtualModel: jest.fn().mockResolvedValue(null),
       // Default: no connection pin configured — the route passes through.
@@ -171,12 +151,6 @@ describe('ProxyService — orchestration', () => {
     geminiOauth = { unwrapToken: jest.fn().mockResolvedValue(null) };
     kiroOauth = { unwrapToken: jest.fn().mockResolvedValue(null) };
     xaiOauth = { unwrapToken: jest.fn().mockResolvedValue(null) };
-    momentum = {
-      recordTier: jest.fn(),
-      recordCategory: jest.fn(),
-      getRecentTiers: jest.fn().mockReturnValue([]),
-      getRecentCategories: jest.fn().mockReturnValue([]),
-    };
     limitCheck = { checkLimits: jest.fn().mockResolvedValue(null) };
     fallbackService = {
       tryForwardToProvider: jest.fn(),
@@ -210,7 +184,6 @@ describe('ProxyService — orchestration', () => {
       geminiOauth as unknown as GeminiOauthService,
       kiroOauth as unknown as KiroOauthService,
       xaiOauth as unknown as XaiOauthService,
-      momentum as unknown as SessionMomentumService,
       limitCheck as unknown as LimitCheckService,
       fallbackService as unknown as ProxyFallbackService,
       configService,
@@ -228,7 +201,6 @@ describe('ProxyService — orchestration', () => {
     sessionKey: 'sess-1',
     sessionCacheKey: 'cache-sess-1',
     providerCacheKey: 'provider-cache-sess-1',
-    sessionMomentumKey: 'momentum-sess-1',
     tenantId: 'tenant-1',
     agentName: 'demo-agent',
     ...overrides,
@@ -282,13 +254,13 @@ describe('ProxyService — orchestration', () => {
     });
 
     it('forwards long message arrays unchanged', async () => {
-      resolveService.resolve.mockResolvedValue({
-        tier: 'standard',
+      resolveService.resolveAuto.mockResolvedValue({
+        tier: 'default',
         route: route('openai', 'api_key', 'gpt-4o'),
         fallback_routes: null,
         confidence: 0.9,
         score: 5,
-        reason: 'scored',
+        reason: 'default',
       });
       fallbackService.tryForwardToProvider.mockResolvedValue({
         response: okResponse(200),
@@ -311,13 +283,13 @@ describe('ProxyService — orchestration', () => {
       // Thinker builds upstream headers from scratch, so without this the
       // caller's beta flags never reach Anthropic and every beta-gated body
       // field comes back as `Extra inputs are not permitted`.
-      resolveService.resolve.mockResolvedValue({
-        tier: 'standard',
+      resolveService.resolveAuto.mockResolvedValue({
+        tier: 'default',
         route: route('anthropic', 'subscription', 'claude-sonnet-4-20250514'),
         fallback_routes: null,
         confidence: 0.9,
         score: 5,
-        reason: 'scored',
+        reason: 'default',
       });
       fallbackService.tryForwardToProvider.mockResolvedValue({
         response: okResponse(200),
@@ -336,29 +308,29 @@ describe('ProxyService — orchestration', () => {
     });
 
     it('replaces null content with empty string', async () => {
-      resolveService.resolve.mockResolvedValue({
-        tier: 'standard',
+      resolveService.resolveAuto.mockResolvedValue({
+        tier: 'default',
         route: null,
         fallback_routes: null,
         confidence: 0.9,
         score: 5,
-        reason: 'scored',
+        reason: 'default',
       });
       const body = { messages: [{ role: 'user', content: null }] };
       const result = await svc.proxyRequest(baseOpts({ body } as never));
       // Routing was called — sanitized message reached the resolver.
-      expect(resolveService.resolve).toHaveBeenCalled();
+      expect(resolveService.resolveAuto).toHaveBeenCalled();
       expect(result.forward.response.status).toBeGreaterThanOrEqual(200);
     });
 
     it('replaces null content on the forwarded body when routing uses a redacted copy', async () => {
-      resolveService.resolve.mockResolvedValue({
-        tier: 'standard',
+      resolveService.resolveAuto.mockResolvedValue({
+        tier: 'default',
         route: route('openai', 'api_key', 'gpt-4o'),
         fallback_routes: null,
         confidence: 0.9,
         score: 5,
-        reason: 'scored',
+        reason: 'default',
       });
       fallbackService.tryForwardToProvider.mockResolvedValue({
         response: okResponse(200),
@@ -385,13 +357,13 @@ describe('ProxyService — orchestration', () => {
         threshold: 100,
         period: 'monthly',
       } as never);
-      resolveService.resolve.mockResolvedValue({
-        tier: 'standard',
+      resolveService.resolveAuto.mockResolvedValue({
+        tier: 'default',
         route: null,
         fallback_routes: null,
         confidence: 0.9,
         score: 5,
-        reason: 'scored',
+        reason: 'default',
       });
       const result = await svc.proxyRequest(baseOpts());
       expect(result.forward.response.status).toBe(200);
@@ -406,8 +378,8 @@ describe('ProxyService — orchestration', () => {
         threshold: 100,
         period: 'month',
       } as never);
-      resolveService.resolve.mockResolvedValue({
-        tier: 'standard',
+      resolveService.resolveAuto.mockResolvedValue({
+        tier: 'default',
         route: route('openai', 'api_key', 'gpt-4o'),
         fallback_routes: [
           route('ollama', 'local', 'llama3'),
@@ -416,7 +388,7 @@ describe('ProxyService — orchestration', () => {
         ],
         confidence: 0.9,
         score: 5,
-        reason: 'scored',
+        reason: 'default',
       });
       modelDiscovery.getModelsForAgent.mockResolvedValue([
         { id: 'free-model', provider: 'openrouter', inputPricePerToken: 0, outputPricePerToken: 0 },
@@ -450,13 +422,13 @@ describe('ProxyService — orchestration', () => {
         threshold: 100,
         period: 'month',
       } as never);
-      resolveService.resolve.mockResolvedValue({
-        tier: 'standard',
+      resolveService.resolveAuto.mockResolvedValue({
+        tier: 'default',
         route: route('openai', 'api_key', 'gpt-4o'),
         fallback_routes: null,
         confidence: 0.9,
         score: 5,
-        reason: 'scored',
+        reason: 'default',
       });
 
       const result = await svc.proxyRequest(baseOpts());
@@ -472,13 +444,13 @@ describe('ProxyService — orchestration', () => {
         threshold: 500,
         period: 'day',
       } as never);
-      resolveService.resolve.mockResolvedValue({
-        tier: 'standard',
+      resolveService.resolveAuto.mockResolvedValue({
+        tier: 'default',
         route: route('ollama', 'local', 'llama3'),
         fallback_routes: null,
         confidence: 0.9,
         score: 5,
-        reason: 'scored',
+        reason: 'default',
       });
 
       const result = await svc.proxyRequest(baseOpts());
@@ -500,13 +472,13 @@ describe('ProxyService — orchestration', () => {
     });
 
     it('skips limit checks when agentName is missing', async () => {
-      resolveService.resolve.mockResolvedValue({
-        tier: 'standard',
+      resolveService.resolveAuto.mockResolvedValue({
+        tier: 'default',
         route: null,
         fallback_routes: null,
         confidence: 0.9,
         score: 5,
-        reason: 'scored',
+        reason: 'default',
       });
       await svc.proxyRequest({ ...baseOpts(), agentName: undefined });
       expect(limitCheck.checkLimits).not.toHaveBeenCalled();
@@ -515,13 +487,13 @@ describe('ProxyService — orchestration', () => {
 
   describe('no route resolved', () => {
     it('returns a friendly no-provider response', async () => {
-      resolveService.resolve.mockResolvedValue({
-        tier: 'standard',
+      resolveService.resolveAuto.mockResolvedValue({
+        tier: 'default',
         route: null,
         fallback_routes: null,
         confidence: 0,
         score: 0,
-        reason: 'scored',
+        reason: 'default',
       });
       const result = await svc.proxyRequest(baseOpts());
       const body = await result.forward.response.text();
@@ -529,7 +501,7 @@ describe('ProxyService — orchestration', () => {
     });
 
     it('labels the no-route response with the tier it resolved to', async () => {
-      resolveService.resolve.mockResolvedValue({
+      resolveService.resolveAuto.mockResolvedValue({
         tier: 'default',
         route: null,
         fallback_routes: null,
@@ -543,27 +515,14 @@ describe('ProxyService — orchestration', () => {
       expect(await result.forward.response.text()).toContain('default tier');
     });
 
-    it('keeps the scored tier on a complexity-routed no-route response', async () => {
-      resolveService.resolve.mockResolvedValue({
-        tier: 'standard',
-        route: null,
-        fallback_routes: null,
-        confidence: 0.9,
-        score: 5,
-        reason: 'scored',
-      });
-      const result = await svc.proxyRequest(baseOpts());
-      expect(result.meta.tier).toBe('standard');
-    });
-
     it('returns M302 when a pinned override names an unavailable model', async () => {
-      resolveService.resolve.mockResolvedValue({
-        tier: 'standard',
+      resolveService.resolveAuto.mockResolvedValue({
+        tier: 'default',
         route: null,
         fallback_routes: null,
         confidence: 0,
         score: 0,
-        reason: 'scored',
+        reason: 'default',
         override_model_unavailable: 'gpt-6-astra',
       });
       const result = await svc.proxyRequest(baseOpts());
@@ -580,13 +539,13 @@ describe('ProxyService — orchestration', () => {
 
   describe('no credentials', () => {
     it('returns the M100 friendly response when no key exists', async () => {
-      resolveService.resolve.mockResolvedValue({
-        tier: 'standard',
+      resolveService.resolveAuto.mockResolvedValue({
+        tier: 'default',
         route: route('openai', 'api_key', 'gpt-4o'),
         fallback_routes: null,
         confidence: 0.9,
         score: 5,
-        reason: 'scored',
+        reason: 'default',
       });
       providerKeyService.selectProviderKey.mockResolvedValue(null);
       const result = await svc.proxyRequest(baseOpts());
@@ -599,13 +558,13 @@ describe('ProxyService — orchestration', () => {
       // With no chain to record it, a synthetic attempt would INSERT a pending
       // agent_messages row that nothing ever completes. The Thinker stub is the
       // sole record, so no provider attempt must be started.
-      resolveService.resolve.mockResolvedValue({
-        tier: 'standard',
+      resolveService.resolveAuto.mockResolvedValue({
+        tier: 'default',
         route: route('openai', 'api_key', 'gpt-4o'),
         fallback_routes: null,
         confidence: 0.9,
         score: 5,
-        reason: 'scored',
+        reason: 'default',
       });
       providerKeyService.selectProviderKey.mockResolvedValue(null);
       const startProviderAttempt = jest.fn(() => ({
@@ -625,13 +584,13 @@ describe('ProxyService — orchestration', () => {
     it('starts the synthetic primary attempt only when a fallback chain will run', async () => {
       // Fallback routes exist → the chain records/completes the primary
       // credential-failure attempt, so starting it here is safe.
-      resolveService.resolve.mockResolvedValue({
-        tier: 'standard',
+      resolveService.resolveAuto.mockResolvedValue({
+        tier: 'default',
         route: route('openai', 'api_key', 'gpt-4o'),
         fallback_routes: [route('anthropic', 'api_key', 'claude-sonnet-4')],
         confidence: 0.9,
         score: 5,
-        reason: 'scored',
+        reason: 'default',
       });
       providerKeyService.selectProviderKey.mockResolvedValue(null);
       fallbackService.tryFallbacks.mockResolvedValue({ success: null, failures: [] });
@@ -652,13 +611,13 @@ describe('ProxyService — orchestration', () => {
     });
 
     it('returns M102 when a subscription OAuth blob cannot be refreshed', async () => {
-      resolveService.resolve.mockResolvedValue({
-        tier: 'standard',
+      resolveService.resolveAuto.mockResolvedValue({
+        tier: 'default',
         route: route('openai', 'subscription', 'gpt-5.5'),
         fallback_routes: null,
         confidence: 0.9,
         score: 5,
-        reason: 'scored',
+        reason: 'default',
       });
       // Valid compact OAuth blob shape — unwrapToken fails (dead refresh).
       providerKeyService.selectProviderKey.mockResolvedValue({
@@ -681,8 +640,8 @@ describe('ProxyService — orchestration', () => {
     });
 
     it('enters the normal fallback chain when primary credentials fail', async () => {
-      resolveService.resolve.mockResolvedValue({
-        tier: 'standard',
+      resolveService.resolveAuto.mockResolvedValue({
+        tier: 'default',
         route: route('openai', 'subscription', 'gpt-5.5'),
         fallback_routes: [
           route('minimax', 'api_key', 'MiniMax-M3'),
@@ -690,7 +649,7 @@ describe('ProxyService — orchestration', () => {
         ],
         confidence: 0.9,
         score: 5,
-        reason: 'scored',
+        reason: 'default',
       });
       providerKeyService.selectProviderKey.mockResolvedValue({
         apiKey: JSON.stringify({ t: 'access', r: 'refresh', e: 0 }),
@@ -734,13 +693,13 @@ describe('ProxyService — orchestration', () => {
     });
 
     it('returns the primary M102 body when the fallback chain is exhausted', async () => {
-      resolveService.resolve.mockResolvedValue({
-        tier: 'standard',
+      resolveService.resolveAuto.mockResolvedValue({
+        tier: 'default',
         route: route('openai', 'subscription', 'gpt-5.5'),
         fallback_routes: [route('minimax', 'api_key', 'MiniMax-M3')],
         confidence: 0.9,
         score: 5,
-        reason: 'scored',
+        reason: 'default',
       });
       providerKeyService.selectProviderKey.mockResolvedValue({
         apiKey: JSON.stringify({ t: 'access', r: 'refresh', e: 0 }),
@@ -765,13 +724,13 @@ describe('ProxyService — orchestration', () => {
     });
 
     it('returns the primary M100 body when the whole chain is dry (no keys)', async () => {
-      resolveService.resolve.mockResolvedValue({
-        tier: 'standard',
+      resolveService.resolveAuto.mockResolvedValue({
+        tier: 'default',
         route: route('openai', 'api_key', 'gpt-5.5'),
         fallback_routes: [route('minimax', 'api_key', 'MiniMax-M3')],
         confidence: 0.9,
         score: 5,
-        reason: 'scored',
+        reason: 'default',
       });
       providerKeyService.selectProviderKey.mockResolvedValue(null);
       fallbackService.tryFallbacks.mockResolvedValue({ success: null, failures: [] });
@@ -789,13 +748,13 @@ describe('ProxyService — orchestration', () => {
 
   describe('explicit model routing', () => {
     beforeEach(() => {
-      resolveService.resolve.mockResolvedValue({
-        tier: 'standard',
+      resolveService.resolveAuto.mockResolvedValue({
+        tier: 'default',
         route: route('anthropic', 'api_key', 'claude-sonnet-4-5'),
         fallback_routes: [route('gemini', 'api_key', 'gemini-2.5-flash')],
         confidence: 0.9,
         score: 5,
-        reason: 'scored',
+        reason: 'default',
       });
       fallbackService.tryForwardToProvider.mockResolvedValue({
         response: okResponse(200),
@@ -821,7 +780,7 @@ describe('ProxyService — orchestration', () => {
       );
 
       expect(modelDiscovery.getModelsForAgent).toHaveBeenCalledWith('tenant-1', 'agent-1');
-      expect(resolveService.resolve).not.toHaveBeenCalled();
+      expect(resolveService.resolveAuto).not.toHaveBeenCalled();
       expect(providerKeyService.selectProviderKey).toHaveBeenCalledWith(
         'tenant-1',
         'openai',
@@ -962,7 +921,7 @@ describe('ProxyService — orchestration', () => {
         }),
       );
 
-      expect(resolveService.resolve).not.toHaveBeenCalled();
+      expect(resolveService.resolveAuto).not.toHaveBeenCalled();
       expect(fallbackService.tryForwardToProvider).toHaveBeenCalledWith(
         expect.objectContaining({ provider: 'openai', authType: 'api_key', model: 'gpt-4o-mini' }),
       );
@@ -980,7 +939,7 @@ describe('ProxyService — orchestration', () => {
       );
       const body = await result.forward.response.text();
 
-      expect(resolveService.resolve).not.toHaveBeenCalled();
+      expect(resolveService.resolveAuto).not.toHaveBeenCalled();
       expect(fallbackService.tryForwardToProvider).not.toHaveBeenCalled();
       expect(body).toContain('M302');
       expect(body).toContain('some-retired-model');
@@ -1002,7 +961,7 @@ describe('ProxyService — orchestration', () => {
         baseOpts({ body: { model: 'gpt-4o', messages: [{ role: 'user', content: 'hi' }] } }),
       );
 
-      expect(resolveService.resolve).not.toHaveBeenCalled();
+      expect(resolveService.resolveAuto).not.toHaveBeenCalled();
       expect(fallbackService.tryForwardToProvider).toHaveBeenCalledWith(
         expect.objectContaining({ provider: 'openai', authType: 'subscription', model: 'gpt-4o' }),
       );
@@ -1047,7 +1006,7 @@ describe('ProxyService — orchestration', () => {
       );
       const body = await result.forward.response.text();
 
-      expect(resolveService.resolve).not.toHaveBeenCalled();
+      expect(resolveService.resolveAuto).not.toHaveBeenCalled();
       expect(fallbackService.tryForwardToProvider).not.toHaveBeenCalled();
       expect(body).toContain('M302');
       expect(body).toContain('gpt-4o');
@@ -1255,7 +1214,7 @@ describe('ProxyService — orchestration', () => {
         );
 
         expect(modelDiscovery.getModelsForAgent).toHaveBeenCalledWith('tenant-1', 'agent-1');
-        expect(resolveService.resolveLazy).not.toHaveBeenCalled();
+        expect(resolveService.resolveAuto).not.toHaveBeenCalled();
         expect(fallbackService.tryForwardToProvider).toHaveBeenCalledWith(
           expect.objectContaining({
             provider,
@@ -1279,7 +1238,7 @@ describe('ProxyService — orchestration', () => {
       );
       const body = await result.forward.response.text();
 
-      expect(resolveService.resolveLazy).not.toHaveBeenCalled();
+      expect(resolveService.resolveAuto).not.toHaveBeenCalled();
       expect(fallbackService.tryForwardToProvider).not.toHaveBeenCalled();
       expect(body).toContain('M302');
       expect(body).toContain('bogus/does-not-exist');
@@ -1302,7 +1261,7 @@ describe('ProxyService — orchestration', () => {
       );
 
       expect(modelDiscovery.getModelsForAgent).not.toHaveBeenCalled();
-      expect(resolveService.resolveLazy).toHaveBeenCalled();
+      expect(resolveService.resolveAuto).toHaveBeenCalled();
       expect(fallbackService.tryForwardToProvider).toHaveBeenCalledWith(
         expect.objectContaining({
           provider: 'anthropic',
@@ -1433,13 +1392,13 @@ describe('ProxyService — orchestration', () => {
         discoveredModel({ id: 'small-model', contextWindow: 8_000 }),
         discoveredModel({ id: 'big-model', contextWindow: 1_000_000 }),
       ]);
-      resolveService.resolve.mockResolvedValue({
-        tier: 'standard',
+      resolveService.resolveAuto.mockResolvedValue({
+        tier: 'default',
         route: route('openai', 'api_key', 'small-model'),
         fallback_routes: [route('openai', 'api_key', 'big-model')],
         confidence: 0.9,
         score: 5,
-        reason: 'scored',
+        reason: 'default',
       });
       fallbackService.tryForwardToProvider.mockResolvedValue({
         response: okResponse(200),
@@ -1462,13 +1421,13 @@ describe('ProxyService — orchestration', () => {
         discoveredModel({ id: 'small-model', contextWindow: 8_000 }),
         discoveredModel({ id: 'mid-model', contextWindow: 9_000 }),
       ]);
-      resolveService.resolve.mockResolvedValue({
-        tier: 'standard',
+      resolveService.resolveAuto.mockResolvedValue({
+        tier: 'default',
         route: route('openai', 'api_key', 'small-model'),
         fallback_routes: [route('openai', 'api_key', 'mid-model')],
         confidence: 0.9,
         score: 5,
-        reason: 'scored',
+        reason: 'default',
       });
       fallbackService.tryForwardToProvider.mockResolvedValue({
         response: okResponse(200),
@@ -1484,7 +1443,7 @@ describe('ProxyService — orchestration', () => {
       expect(result.meta.context_skipped_models).toBeUndefined();
     });
 
-    it('uses the redacted routing body for scoring while forwarding the original body', async () => {
+    it('forwards the original body when routing uses a redacted copy', async () => {
       const body = {
         messages: [
           {
@@ -1515,13 +1474,13 @@ describe('ProxyService — orchestration', () => {
         ],
         stream: false,
       };
-      resolveService.resolve.mockResolvedValue({
-        tier: 'standard',
+      resolveService.resolveAuto.mockResolvedValue({
+        tier: 'default',
         route: route('openai', 'api_key', 'gpt-4o'),
         fallback_routes: null,
         confidence: 0.9,
         score: 5,
-        reason: 'scored',
+        reason: 'default',
       });
       fallbackService.tryForwardToProvider.mockResolvedValue({
         response: okResponse(200),
@@ -1532,8 +1491,7 @@ describe('ProxyService — orchestration', () => {
 
       await svc.proxyRequest(baseOpts({ body, routingBody }));
 
-      const [, , scoringMessages] = resolveService.resolve.mock.calls[0];
-      expect(scoringMessages).toEqual(routingBody.messages);
+      expect(resolveService.resolveAuto).toHaveBeenCalledWith('agent-1', 'tenant-1');
       expect(fallbackService.tryForwardToProvider.mock.calls[0][0].body).toBe(body);
     });
 
@@ -1549,13 +1507,13 @@ describe('ProxyService — orchestration', () => {
         ],
         stream: false,
       };
-      resolveService.resolve.mockResolvedValue({
-        tier: 'standard',
+      resolveService.resolveAuto.mockResolvedValue({
+        tier: 'default',
         route: route('openai', 'api_key', 'gpt-4o'),
         fallback_routes: null,
         confidence: 0.9,
         score: 5,
-        reason: 'scored',
+        reason: 'default',
       });
       fallbackService.tryForwardToProvider.mockResolvedValue({
         response: okResponse(200),
@@ -1584,25 +1542,16 @@ describe('ProxyService — orchestration', () => {
       expect(convertSpy).toHaveBeenCalledTimes(1);
       expect(repeatedBody).toBe(forwardedBody);
       expect(forwardedBody.messages).toEqual([{ role: 'user', content: 'Describe this image' }]);
-      expect(resolveService.resolve.mock.calls[0][3]).toEqual([
-        {
-          type: 'function',
-          function: {
-            name: 'inspect_image',
-            parameters: { type: 'object', properties: {} },
-          },
-        },
-      ]);
     });
 
-    it('returns the forward result and records tier momentum on a 200 non-stream response', async () => {
-      resolveService.resolve.mockResolvedValue({
-        tier: 'standard',
+    it('returns the forward result on a 200 non-stream response', async () => {
+      resolveService.resolveAuto.mockResolvedValue({
+        tier: 'default',
         route: route('openai', 'api_key', 'gpt-4o'),
         fallback_routes: null,
         confidence: 0.9,
         score: 5,
-        reason: 'scored',
+        reason: 'default',
       });
       fallbackService.tryForwardToProvider.mockResolvedValue({
         response: okResponse(200),
@@ -1612,34 +1561,9 @@ describe('ProxyService — orchestration', () => {
       });
 
       const result = await svc.proxyRequest(baseOpts());
-      expect(result.meta.tier).toBe('standard');
+      expect(result.meta.tier).toBe('default');
       expect(result.meta.model).toBe('gpt-4o');
       expect(result.meta.provider).toBe('openai');
-      expect(momentum.recordTier).toHaveBeenCalledWith('momentum-sess-1', 'standard');
-    });
-
-    it('skips routing momentum when the caller did not supply a session key', async () => {
-      resolveService.resolve.mockResolvedValue({
-        tier: 'standard',
-        route: route('openai', 'api_key', 'gpt-4o'),
-        fallback_routes: null,
-        confidence: 0.9,
-        score: 5,
-        reason: 'scored',
-      });
-      fallbackService.tryForwardToProvider.mockResolvedValue({
-        response: okResponse(200),
-        isGoogle: false,
-        isAnthropic: false,
-        isChatGpt: false,
-      });
-
-      await svc.proxyRequest(baseOpts({ sessionMomentumKey: undefined }));
-
-      expect(momentum.getRecentTiers).not.toHaveBeenCalled();
-      expect(momentum.getRecentCategories).not.toHaveBeenCalled();
-      expect(momentum.recordTier).not.toHaveBeenCalled();
-      expect(momentum.recordCategory).not.toHaveBeenCalled();
     });
 
     it('passes the raw stored OpenAI OAuth blob alongside the unwrapped access token', async () => {
@@ -1648,13 +1572,13 @@ describe('ProxyService — orchestration', () => {
         r: 'refresh-token',
         e: Date.now() + 10 * 60 * 1000,
       });
-      resolveService.resolve.mockResolvedValue({
-        tier: 'standard',
+      resolveService.resolveAuto.mockResolvedValue({
+        tier: 'default',
         route: { ...route('openai', 'subscription', 'gpt-5.3-codex'), keyLabel: 'Work' },
         fallback_routes: null,
         confidence: 0.9,
         score: 5,
-        reason: 'scored',
+        reason: 'default',
       });
       // The single key selection surfaces the stored OAuth blob; the subscription
       // re-read path then re-fetches the freshest blob for the 401-retry rawApiKey.
@@ -1700,13 +1624,13 @@ describe('ProxyService — orchestration', () => {
         r: 'rotated-refresh',
         e: Date.now() + 10 * 60 * 1000,
       });
-      resolveService.resolve.mockResolvedValue({
-        tier: 'standard',
+      resolveService.resolveAuto.mockResolvedValue({
+        tier: 'default',
         route: { ...route('openai', 'subscription', 'gpt-5.3-codex'), keyLabel: 'Work' },
         fallback_routes: null,
         confidence: 0.9,
         score: 5,
-        reason: 'scored',
+        reason: 'default',
       });
       // selectProviderKey surfaces the stale blob (used for the preflight unwrap);
       // the subscription re-read then returns the rotated blob for the retry path.
@@ -1742,54 +1666,14 @@ describe('ProxyService — orchestration', () => {
       );
     });
 
-    it('records the specificity category when the route originates from specificity', async () => {
-      resolveService.resolve.mockResolvedValue({
-        tier: 'standard',
-        route: route('openai', 'api_key', 'gpt-4o'),
-        fallback_routes: null,
-        confidence: 0.9,
-        score: 0,
-        reason: 'specificity',
-        specificity_category: 'coding',
-      });
-      fallbackService.tryForwardToProvider.mockResolvedValue({
-        response: okResponse(),
-        isGoogle: false,
-        isAnthropic: false,
-        isChatGpt: false,
-      });
-      await svc.proxyRequest(baseOpts());
-      expect(momentum.recordCategory).toHaveBeenCalledWith('momentum-sess-1', 'coding');
-    });
-
-    it('skips category recording for unknown values', async () => {
-      resolveService.resolve.mockResolvedValue({
-        tier: 'standard',
-        route: route('openai', 'api_key', 'gpt-4o'),
-        fallback_routes: null,
-        confidence: 0.9,
-        score: 0,
-        reason: 'specificity',
-        specificity_category: 'not-a-category' as never,
-      });
-      fallbackService.tryForwardToProvider.mockResolvedValue({
-        response: okResponse(),
-        isGoogle: false,
-        isAnthropic: false,
-        isChatGpt: false,
-      });
-      await svc.proxyRequest(baseOpts());
-      expect(momentum.recordCategory).not.toHaveBeenCalled();
-    });
-
     it('hands the fallback service a paramMergeContext carrying the agent and route scope', async () => {
-      resolveService.resolve.mockResolvedValue({
-        tier: 'standard',
+      resolveService.resolveAuto.mockResolvedValue({
+        tier: 'default',
         route: route('deepseek', 'api_key', 'deepseek-v4-flash'),
         fallback_routes: null,
         confidence: 0.9,
         score: 5,
-        reason: 'scored',
+        reason: 'default',
       });
       fallbackService.tryForwardToProvider.mockResolvedValue({
         response: okResponse(),
@@ -1807,17 +1691,17 @@ describe('ProxyService — orchestration', () => {
         agentId: 'agent-1',
         scopeFor: expect.any(Function),
       });
-      expect(call.paramMergeContext!.scopeFor(call.paramsRoute)).toBe('tier:standard');
+      expect(call.paramMergeContext!.scopeFor(call.paramsRoute)).toBe('tier:default');
     });
 
     it('looks up the primary route model params for the snapshot', async () => {
-      resolveService.resolve.mockResolvedValue({
-        tier: 'standard',
+      resolveService.resolveAuto.mockResolvedValue({
+        tier: 'default',
         route: route('deepseek', 'api_key', 'deepseek-v4-flash'),
         fallback_routes: null,
         confidence: 0.9,
         score: 5,
-        reason: 'scored',
+        reason: 'default',
       });
       modelParamsService.get.mockResolvedValueOnce({ thinking: { type: 'enabled' } });
       fallbackService.tryForwardToProvider.mockResolvedValue({
@@ -1830,7 +1714,7 @@ describe('ProxyService — orchestration', () => {
       await svc.proxyRequest(baseOpts());
       expect(modelParamsService.get).toHaveBeenCalledWith(
         'agent-1',
-        'tier:standard',
+        'tier:default',
         'deepseek',
         'api_key',
         'deepseek-v4-flash',
@@ -1842,13 +1726,13 @@ describe('ProxyService — orchestration', () => {
     // route.model would key the snapshot off a different row than the wire,
     // letting metadata drift from what was actually sent.
     it('snapshot lookup uses the normalized model id for Anthropic so it matches the forward', async () => {
-      resolveService.resolve.mockResolvedValue({
-        tier: 'standard',
+      resolveService.resolveAuto.mockResolvedValue({
+        tier: 'default',
         route: route('anthropic', 'api_key', 'claude-sonnet-4.6'),
         fallback_routes: null,
         confidence: 0.9,
         score: 5,
-        reason: 'scored',
+        reason: 'default',
       });
       fallbackService.tryForwardToProvider.mockResolvedValue({
         response: okResponse(),
@@ -1860,7 +1744,7 @@ describe('ProxyService — orchestration', () => {
       await svc.proxyRequest(baseOpts());
       expect(modelParamsService.get).toHaveBeenCalledWith(
         'agent-1',
-        'tier:standard',
+        'tier:default',
         'anthropic',
         'api_key',
         'claude-sonnet-4-6',
@@ -1868,13 +1752,13 @@ describe('ProxyService — orchestration', () => {
     });
 
     it('passes the inbound body through unchanged so the per-attempt merge can re-merge each fallback', async () => {
-      resolveService.resolve.mockResolvedValue({
-        tier: 'standard',
+      resolveService.resolveAuto.mockResolvedValue({
+        tier: 'default',
         route: route('deepseek', 'api_key', 'deepseek-v4-flash'),
         fallback_routes: null,
         confidence: 0.9,
         score: 5,
-        reason: 'scored',
+        reason: 'default',
       });
       fallbackService.tryForwardToProvider.mockResolvedValue({
         response: okResponse(),
@@ -1898,25 +1782,6 @@ describe('ProxyService — orchestration', () => {
       });
     });
 
-    it('does not record momentum for non-scoring tiers (e.g. "default")', async () => {
-      resolveService.resolve.mockResolvedValue({
-        tier: 'default',
-        route: route('openai', 'api_key', 'gpt-4o'),
-        fallback_routes: null,
-        confidence: 1,
-        score: 0,
-        reason: 'default',
-      });
-      fallbackService.tryForwardToProvider.mockResolvedValue({
-        response: okResponse(),
-        isGoogle: false,
-        isAnthropic: false,
-        isChatGpt: false,
-      });
-      await svc.proxyRequest(baseOpts());
-      expect(momentum.recordTier).not.toHaveBeenCalled();
-    });
-
     // Telemetry snapshot proofs. The `RoutingMeta.request_params` field
     // drives the per-row Model Parameters accordion in the dashboard; these
     // tests pin (a) it gets populated for the primary provider on success,
@@ -1925,13 +1790,13 @@ describe('ProxyService — orchestration', () => {
     // known param key (today: anything that isn't DeepSeek for `thinking`)
     // produce a null snapshot so existing rows stay clean.
     it("populates meta.request_params with the provider's effective default for known keys (DeepSeek thinking enabled)", async () => {
-      resolveService.resolve.mockResolvedValue({
-        tier: 'standard',
+      resolveService.resolveAuto.mockResolvedValue({
+        tier: 'default',
         route: route('deepseek', 'api_key', 'deepseek-v4-flash'),
         fallback_routes: null,
         confidence: 0.9,
         score: 5,
-        reason: 'scored',
+        reason: 'default',
       });
       fallbackService.tryForwardToProvider.mockResolvedValue({
         response: okResponse(),
@@ -1947,13 +1812,13 @@ describe('ProxyService — orchestration', () => {
     });
 
     it("snapshot reflects the user's stored override when present", async () => {
-      resolveService.resolve.mockResolvedValue({
-        tier: 'standard',
+      resolveService.resolveAuto.mockResolvedValue({
+        tier: 'default',
         route: route('deepseek', 'api_key', 'deepseek-v4-flash'),
         fallback_routes: null,
         confidence: 0.9,
         score: 5,
-        reason: 'scored',
+        reason: 'default',
       });
       modelParamsService.get.mockResolvedValueOnce({ thinking: { type: 'enabled' } });
       fallbackService.tryForwardToProvider.mockResolvedValue({
@@ -1970,13 +1835,13 @@ describe('ProxyService — orchestration', () => {
       // Forward-compat property: models that never appear in the DB-backed
       // spec catalog produce a null snapshot. New params light up by adding
       // MPS catalog entries — no proxy code needed.
-      resolveService.resolve.mockResolvedValue({
-        tier: 'standard',
+      resolveService.resolveAuto.mockResolvedValue({
+        tier: 'default',
         route: route('openai', 'api_key', 'gpt-4o'),
         fallback_routes: null,
         confidence: 0.9,
         score: 5,
-        reason: 'scored',
+        reason: 'default',
       });
       fallbackService.tryForwardToProvider.mockResolvedValue({
         response: okResponse(),
@@ -1991,13 +1856,13 @@ describe('ProxyService — orchestration', () => {
 
   describe('fallback chain on non-2xx responses', () => {
     beforeEach(() => {
-      resolveService.resolve.mockResolvedValue({
-        tier: 'standard',
+      resolveService.resolveAuto.mockResolvedValue({
+        tier: 'default',
         route: route('openai', 'api_key', 'gpt-4o'),
         fallback_routes: [route('anthropic', 'api_key', 'claude')],
         confidence: 0.9,
         score: 5,
-        reason: 'scored',
+        reason: 'default',
       });
     });
 
@@ -2103,13 +1968,13 @@ describe('ProxyService — orchestration', () => {
       // anthropic/subscription succeeds. The recorder reads meta.auth_type to
       // compute cost_usd (subscription => 0, api_key => priced). Returning
       // the primary's auth_type here charges or zeros the wrong row.
-      resolveService.resolve.mockResolvedValue({
-        tier: 'standard',
+      resolveService.resolveAuto.mockResolvedValue({
+        tier: 'default',
         route: route('openai', 'api_key', 'gpt-4o'),
         fallback_routes: [route('anthropic', 'subscription', 'claude')],
         confidence: 0.9,
         score: 5,
-        reason: 'scored',
+        reason: 'default',
       });
       fallbackService.tryForwardToProvider.mockResolvedValue({
         response: new Response('rate limited', { status: 429 }),
@@ -2146,13 +2011,13 @@ describe('ProxyService — orchestration', () => {
       // api_key fallback. Without the fix, the success row would carry
       // auth_type=subscription and write cost_usd=0 for what was actually
       // a paid API call.
-      resolveService.resolve.mockResolvedValue({
-        tier: 'standard',
+      resolveService.resolveAuto.mockResolvedValue({
+        tier: 'default',
         route: route('openai', 'subscription', 'gpt-4o'),
         fallback_routes: [route('anthropic', 'api_key', 'claude')],
         confidence: 0.9,
         score: 5,
-        reason: 'scored',
+        reason: 'default',
       });
       fallbackService.tryForwardToProvider.mockResolvedValue({
         response: new Response('subscription expired', { status: 503 }),
@@ -2245,8 +2110,8 @@ describe('ProxyService — orchestration', () => {
     });
 
     it('skips non-stream fallback routes when response mode is stream', async () => {
-      resolveService.resolve.mockResolvedValue({
-        tier: 'standard',
+      resolveService.resolveAuto.mockResolvedValue({
+        tier: 'default',
         route: route('openai', 'api_key', 'gpt-4o'),
         fallback_routes: [
           route('openai', 'api_key', 'gpt-image-1'),
@@ -2255,7 +2120,7 @@ describe('ProxyService — orchestration', () => {
         response_mode: 'stream',
         confidence: 0.9,
         score: 5,
-        reason: 'scored',
+        reason: 'default',
       });
       fallbackService.tryForwardToProvider.mockResolvedValue({
         response: new Response('boom', { status: 500 }),
@@ -2282,14 +2147,14 @@ describe('ProxyService — orchestration', () => {
     });
 
     it('does not retry a lifted stream fallback as its own fallback', async () => {
-      resolveService.resolve.mockResolvedValue({
-        tier: 'standard',
+      resolveService.resolveAuto.mockResolvedValue({
+        tier: 'default',
         route: route('anthropic', 'api_key', 'claude'),
         fallback_routes: null,
         response_mode: 'stream',
         confidence: 0.9,
         score: 5,
-        reason: 'scored',
+        reason: 'default',
       });
       fallbackService.tryForwardToProvider.mockResolvedValue({
         response: new Response('boom', { status: 500 }),
@@ -2305,14 +2170,14 @@ describe('ProxyService — orchestration', () => {
     });
 
     it('does not reload persisted fallbacks when the resolver returned null', async () => {
-      resolveService.resolve.mockResolvedValue({
-        tier: 'standard',
+      resolveService.resolveAuto.mockResolvedValue({
+        tier: 'default',
         // This route represents a configured fallback promoted to primary.
         route: route('anthropic', 'api_key', 'claude'),
         fallback_routes: null,
         confidence: 0.9,
         score: 5,
-        reason: 'scored',
+        reason: 'default',
       });
       fallbackService.tryForwardToProvider.mockResolvedValue({
         response: new Response('boom', { status: 500 }),
@@ -2327,13 +2192,13 @@ describe('ProxyService — orchestration', () => {
     });
 
     it('returns the primary error when the resolver provides no fallback routes', async () => {
-      resolveService.resolve.mockResolvedValue({
-        tier: 'standard',
+      resolveService.resolveAuto.mockResolvedValue({
+        tier: 'default',
         route: route('openai', 'api_key', 'gpt-4o'),
         fallback_routes: null,
         confidence: 0.9,
         score: 5,
-        reason: 'scored',
+        reason: 'default',
       });
       fallbackService.tryForwardToProvider.mockResolvedValue({
         response: new Response('boom', { status: 500 }),
@@ -2351,13 +2216,13 @@ describe('ProxyService — orchestration', () => {
 
   describe('stream warmup', () => {
     beforeEach(() => {
-      resolveService.resolve.mockResolvedValue({
-        tier: 'standard',
+      resolveService.resolveAuto.mockResolvedValue({
+        tier: 'default',
         route: route('openai', 'api_key', 'gpt-4o'),
         fallback_routes: [route('anthropic', 'api_key', 'claude')],
         confidence: 0.9,
         score: 5,
-        reason: 'scored',
+        reason: 'default',
       });
     });
 
@@ -2384,7 +2249,6 @@ describe('ProxyService — orchestration', () => {
         expect.objectContaining({ warmupMs: 15_000, hasNextRoute: true }),
       );
       expect(mockedPeek).not.toHaveBeenCalled();
-      expect(momentum.recordTier).toHaveBeenCalled();
     });
 
     it('falls back to the chain when warmup fails', async () => {
@@ -2424,13 +2288,13 @@ describe('ProxyService — orchestration', () => {
     });
 
     it('returns the synthetic 502 when warmup fails and no fallbacks are available', async () => {
-      resolveService.resolve.mockResolvedValue({
-        tier: 'standard',
+      resolveService.resolveAuto.mockResolvedValue({
+        tier: 'default',
         route: route('openai', 'api_key', 'gpt-4o'),
         fallback_routes: null,
         confidence: 0.9,
         score: 5,
-        reason: 'scored',
+        reason: 'default',
       });
       const streamRes = new Response(new ReadableStream(), {
         status: 200,
@@ -2475,13 +2339,13 @@ describe('ProxyService — orchestration', () => {
     });
 
     it('preserves isResponses on the synthetic 502 forward (warmup failure, no fallbacks)', async () => {
-      resolveService.resolve.mockResolvedValue({
-        tier: 'standard',
+      resolveService.resolveAuto.mockResolvedValue({
+        tier: 'default',
         route: route('openai', 'api_key', 'gpt-4o'),
         fallback_routes: null,
         confidence: 0.9,
         score: 5,
-        reason: 'scored',
+        reason: 'default',
       });
       const streamRes = new Response(new ReadableStream(), {
         status: 200,
@@ -2531,46 +2395,8 @@ describe('ProxyService — orchestration', () => {
   });
 
   describe('routing dispatch', () => {
-    it('treats non-array messages as empty scorer input', async () => {
-      resolveService.resolve.mockResolvedValue({
-        tier: 'standard',
-        route: route('openai', 'api_key', 'gpt-4o'),
-        fallback_routes: null,
-        confidence: 0.9,
-        score: 5,
-        reason: 'scored',
-      });
-      const resolveRouting = (
-        svc as unknown as {
-          resolveRouting: (
-            agentId: string,
-            tenantId: string,
-            body: Record<string, unknown>,
-            resolveChatBody: undefined,
-            sessionKey: string,
-            specificityOverride: undefined,
-            headers: undefined,
-            apiMode: 'chat_completions',
-          ) => Promise<unknown>;
-        }
-      ).resolveRouting.bind(svc);
-
-      await resolveRouting(
-        'agent-1',
-        'tenant-1',
-        { messages: { malformed: true } },
-        undefined,
-        'session-1',
-        undefined,
-        undefined,
-        'chat_completions',
-      );
-
-      expect(resolveService.resolve.mock.calls[0][2]).toEqual([]);
-    });
-
     it('keeps native Messages unconverted when routing does not request scorer input', async () => {
-      resolveService.resolveLazy.mockResolvedValue({
+      resolveService.resolveAuto.mockResolvedValue({
         tier: 'default',
         route: route('anthropic', 'api_key', 'claude-sonnet-4-5'),
         fallback_routes: null,
@@ -2608,207 +2434,14 @@ describe('ProxyService — orchestration', () => {
       });
     });
 
-    it('invokes resolveForTier with simple when the last user message contains HEARTBEAT_OK', async () => {
-      resolveService.resolveForTier.mockResolvedValue({
-        tier: 'simple',
-        route: route('openai', 'api_key', 'gpt-4o-mini'),
-        fallback_routes: null,
-        confidence: 1,
-        score: 0,
-        reason: 'heartbeat',
-      });
-      fallbackService.tryForwardToProvider.mockResolvedValue({
-        response: okResponse(),
-        isGoogle: false,
-        isAnthropic: false,
-        isChatGpt: false,
-      });
-
-      await svc.proxyRequest(
-        baseOpts({
-          body: { messages: [{ role: 'user', content: 'HEARTBEAT_OK' }] },
-        }),
-      );
-      expect(resolveService.resolveForTier).toHaveBeenCalledWith('agent-1', 'tenant-1', 'simple');
-      expect(resolveService.resolve).not.toHaveBeenCalled();
-    });
-
-    it('detects Responses heartbeats without resolving a Chat Completions body', async () => {
-      resolveService.resolveForTier.mockResolvedValue({
-        tier: 'simple',
-        route: route('openai', 'api_key', 'gpt-4o-mini'),
-        fallback_routes: null,
-        confidence: 1,
-        score: 0,
-        reason: 'heartbeat',
-      });
-      fallbackService.tryForwardToProvider.mockResolvedValue({
-        response: okResponse(),
-        isGoogle: false,
-        isAnthropic: false,
-        isChatGpt: false,
-      });
-      const convertSpy = jest.spyOn(
-        svc as unknown as {
-          toChatBody: (apiMode: string, body: Record<string, unknown>) => Record<string, unknown>;
-        },
-        'toChatBody',
-      );
-
-      await svc.proxyRequest(
-        baseOpts({
-          apiMode: 'responses',
-          body: { input: 'HEARTBEAT_OK' },
-        } as never),
-      );
-
-      expect(resolveService.resolveForTier).toHaveBeenCalledWith('agent-1', 'tenant-1', 'simple');
-      expect(convertSpy).not.toHaveBeenCalled();
-    });
-
-    it('detects Responses heartbeats across native input item shapes', () => {
-      const detectHeartbeatBody = (
-        svc as unknown as {
-          detectHeartbeatBody: (body: Record<string, unknown>, apiMode: string) => boolean;
-        }
-      ).detectHeartbeatBody.bind(svc);
-
-      expect(detectHeartbeatBody({}, 'responses')).toBe(false);
-      expect(detectHeartbeatBody({ messages: 'invalid' }, 'chat_completions')).toBe(false);
-      expect(detectHeartbeatBody({ input: ['HEARTBEAT_OK'] }, 'responses')).toBe(true);
-      expect(detectHeartbeatBody({ input: ['HEARTBEAT_OK', 42] }, 'responses')).toBe(true);
-      expect(detectHeartbeatBody({ input: [{ content: 'HEARTBEAT_OK' }] }, 'responses')).toBe(true);
-      expect(
-        detectHeartbeatBody({ input: [{ role: 'user', content: 'HEARTBEAT_OK' }] }, 'responses'),
-      ).toBe(true);
-      expect(
-        detectHeartbeatBody(
-          { input: [{ role: 'user', content: { custom: 'object' } }] },
-          'responses',
-        ),
-      ).toBe(false);
-      expect(
-        detectHeartbeatBody(
-          {
-            input: [
-              null,
-              [],
-              { type: 'function_call' },
-              { type: 'function_call_output' },
-              { role: 'assistant', content: 'HEARTBEAT_OK' },
-              {
-                role: 'user',
-                content: [null, 'ignored', [], { text: 'HEARTBEAT_OK' }],
-              },
-            ],
-          },
-          'responses',
-        ),
-      ).toBe(true);
-      expect(
-        detectHeartbeatBody(
-          {
-            input: [{ type: 'function_call' }, { role: 'assistant', content: 'HEARTBEAT_OK' }],
-          },
-          'responses',
-        ),
-      ).toBe(false);
-    });
-
-    it('detects HEARTBEAT_OK in array-content user messages', async () => {
-      resolveService.resolveForTier.mockResolvedValue({
-        tier: 'simple',
-        route: route('openai', 'api_key', 'gpt-4o-mini'),
-        fallback_routes: null,
-        confidence: 1,
-        score: 0,
-        reason: 'heartbeat',
-      });
-      fallbackService.tryForwardToProvider.mockResolvedValue({
-        response: okResponse(),
-        isGoogle: false,
-        isAnthropic: false,
-        isChatGpt: false,
-      });
-
-      await svc.proxyRequest(
-        baseOpts({
-          body: {
-            messages: [
-              {
-                role: 'user',
-                content: [{ type: 'text', text: 'something HEARTBEAT_OK' }],
-              },
-            ],
-          },
-        }),
-      );
-      expect(resolveService.resolveForTier).toHaveBeenCalledWith('agent-1', 'tenant-1', 'simple');
-    });
-
-    it('does not detect heartbeat when no user message exists', async () => {
-      resolveService.resolve.mockResolvedValue({
-        tier: 'standard',
-        route: route('openai', 'api_key', 'gpt-4o'),
-        fallback_routes: null,
-        confidence: 0.9,
-        score: 5,
-        reason: 'scored',
-      });
-      fallbackService.tryForwardToProvider.mockResolvedValue({
-        response: okResponse(),
-        isGoogle: false,
-        isAnthropic: false,
-        isChatGpt: false,
-      });
-
-      await svc.proxyRequest(
-        baseOpts({
-          body: { messages: [{ role: 'system', content: 'sys-only' }] },
-        }),
-      );
-      // No user message — fall to resolve(), not resolveForTier.
-      expect(resolveService.resolve).toHaveBeenCalled();
-    });
-
-    it('returns false from heartbeat detection for non-string non-array content', async () => {
-      // content is an object (e.g. an image-only payload) — falls through to
-      // `return false` so we route via the regular resolver instead of
-      // resolveForTier('simple').
-      resolveService.resolve.mockResolvedValue({
-        tier: 'standard',
-        route: route('openai', 'api_key', 'gpt-4o'),
-        fallback_routes: null,
-        confidence: 0.9,
-        score: 5,
-        reason: 'scored',
-      });
-      fallbackService.tryForwardToProvider.mockResolvedValue({
-        response: okResponse(),
-        isGoogle: false,
-        isAnthropic: false,
-        isChatGpt: false,
-      });
-
-      await svc.proxyRequest(
-        baseOpts({
-          body: {
-            messages: [{ role: 'user', content: { custom: 'object' } }],
-          },
-        } as never),
-      );
-      expect(resolveService.resolveForTier).not.toHaveBeenCalled();
-      expect(resolveService.resolve).toHaveBeenCalled();
-    });
-
     it('exercises the per-request signature and thinking lookup closures', async () => {
-      resolveService.resolve.mockResolvedValue({
-        tier: 'standard',
+      resolveService.resolveAuto.mockResolvedValue({
+        tier: 'default',
         route: route('openai', 'api_key', 'gpt-4o'),
         fallback_routes: null,
         confidence: 0.9,
         score: 5,
-        reason: 'scored',
+        reason: 'default',
       });
       fallbackService.tryForwardToProvider.mockImplementation(async (opts) => {
         // Invoke the lookups so coverage hits the closure bodies.
@@ -2825,38 +2458,6 @@ describe('ProxyService — orchestration', () => {
       await svc.proxyRequest(baseOpts());
       expect(signatureCache.retrieve).toHaveBeenCalledWith('cache-sess-1', 'tool-call-1');
       expect(thinkingCache.retrieve).toHaveBeenCalledWith('cache-sess-1', 'first-use-1');
-    });
-
-    it('strips system / developer roles when scoring', async () => {
-      resolveService.resolve.mockResolvedValue({
-        tier: 'standard',
-        route: route('openai', 'api_key', 'gpt-4o'),
-        fallback_routes: null,
-        confidence: 0.9,
-        score: 5,
-        reason: 'scored',
-      });
-      fallbackService.tryForwardToProvider.mockResolvedValue({
-        response: okResponse(),
-        isGoogle: false,
-        isAnthropic: false,
-        isChatGpt: false,
-      });
-      await svc.proxyRequest(
-        baseOpts({
-          body: {
-            messages: [
-              { role: 'system', content: 'long-system-prompt' },
-              { role: 'developer', content: 'developer-prompt' },
-              { role: 'user', content: 'real-question' },
-            ],
-          },
-        }),
-      );
-      const [, , scoringMessages] = resolveService.resolve.mock.calls[0];
-      expect((scoringMessages as Array<{ role: string }>).every((m) => m.role === 'user')).toBe(
-        true,
-      );
     });
   });
 
@@ -2923,26 +2524,6 @@ describe('ProxyService — orchestration', () => {
       expect(resolveService.resolveVirtualModel).toHaveBeenCalled();
       expect(result.meta.tier).toBe('direct');
       expect(result.meta.virtual_model_id).toBeUndefined();
-    });
-
-    it('sends an auto heartbeat to the simple tier', async () => {
-      resolveService.resolveForTier.mockResolvedValue({
-        tier: 'simple',
-        route: route('openai', 'api_key', 'gpt-4o-mini'),
-        fallback_routes: null,
-        confidence: 1,
-        score: 0,
-        reason: 'heartbeat',
-      });
-      fallbackService.tryForwardToProvider.mockResolvedValue(ok());
-
-      await svc.proxyRequest(
-        baseOpts({
-          body: { messages: [{ role: 'user', content: 'HEARTBEAT_OK' }] },
-        }),
-      );
-
-      expect(resolveService.resolveForTier).toHaveBeenCalledWith('agent-1', 'tenant-1', 'simple');
     });
 
     it('returns M301 naming the virtual model when its chain has no route', async () => {

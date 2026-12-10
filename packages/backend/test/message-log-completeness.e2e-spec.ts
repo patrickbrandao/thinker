@@ -253,7 +253,7 @@ beforeAll(async () => {
   );
 
   app.get(ModelDiscoveryService).invalidate(TEST_AGENT_ID);
-  for (const tier of ['simple', 'standard', 'complex', 'reasoning', 'default']) {
+  for (const tier of ['default']) {
     await ds.query(
       `INSERT INTO tier_assignments (id, agent_id, tier, override_route, updated_at)
        VALUES ($1,$2,$3,$4::jsonb, now())
