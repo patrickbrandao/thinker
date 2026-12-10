@@ -14,12 +14,10 @@ import { ThinkerRequest } from '../entities/request.entity';
 import { TenantProvider } from '../entities/tenant-provider.entity';
 import { AgentEnabledProvider } from '../entities/agent-enabled-provider.entity';
 import { TierAssignment } from '../entities/tier-assignment.entity';
-import { SpecificityAssignment } from '../entities/specificity-assignment.entity';
 import { hashKey, keyPrefix } from '../common/utils/hash.util';
 import { RequestRecordingStorageService } from '../common/services/request-recording-storage.service';
 import type { StoredAttemptRecording } from '../routing/proxy/attempt-recording.types';
 import { getSeedConnections, seedAgentMessages, seedConnectionId } from './seed-messages';
-import { seedRoutingCohorts } from './seed-cohorts';
 
 const SEED_API_KEY = 'dev-api-key-thinker-001';
 const SEED_OTLP_KEY = 'thk_dev-otlp-key-001';
@@ -131,8 +129,6 @@ export class DatabaseSeederService implements OnModuleInit {
     @InjectRepository(AgentEnabledProvider)
     private readonly enabledProviderRepo: Repository<AgentEnabledProvider>,
     @InjectRepository(TierAssignment) private readonly tierRepo: Repository<TierAssignment>,
-    @InjectRepository(SpecificityAssignment)
-    private readonly specificityRepo: Repository<SpecificityAssignment>,
     private readonly recordingStorage: RequestRecordingStorageService,
   ) {}
 
@@ -168,10 +164,9 @@ export class DatabaseSeederService implements OnModuleInit {
       // tenant_providers row via the FK on agent_messages.tenant_provider_id.
       await this.seedTenantProviders();
       await this.seedAgentMessages();
-      // Two routing cohorts for the complexity/task-specific deprecation demo:
-      // the admin demo agent becomes "clean" (features hidden) and a fresh
-      // olduser gets a "legacy" agent (features visible).
-      await this.seedDemoCohorts();
+      // Enable the seeded connections on the demo agent so the routing page
+      // renders (it gates on at least one enabled provider).
+      await this.seedEnabledProviders();
       await this.seedRecordedRequest();
       this.logger.log('Seeded demo data (SEED_DATA=true, dev/test only)');
       this.logger.warn(
@@ -332,21 +327,15 @@ export class DatabaseSeederService implements OnModuleInit {
     await seedAgentMessages(this.messageRepo, userId, this.logger, undefined, this.requestRepo);
   }
 
-  private async seedDemoCohorts() {
-    const userId = await this.getAdminUserId();
-    if (!userId) return;
-    await seedRoutingCohorts({
-      dataSource: this.dataSource,
-      tenantRepo: this.tenantRepo,
-      agentRepo: this.agentRepo,
-      agentKeyRepo: this.agentKeyRepo,
-      providerRepo: this.providerRepo,
-      enabledProviderRepo: this.enabledProviderRepo,
-      tierRepo: this.tierRepo,
-      specificityRepo: this.specificityRepo,
-      logger: this.logger,
-      cleanAgentId: SEED_AGENT_ID,
-    });
+  private async seedEnabledProviders() {
+    const exists = await this.enabledProviderRepo.count({ where: { agent_id: SEED_AGENT_ID } });
+    if (exists > 0) return;
+    for (const conn of getSeedConnections()) {
+      await this.enabledProviderRepo.insert({
+        agent_id: SEED_AGENT_ID,
+        tenant_provider_id: conn.id,
+      });
+    }
   }
 
   private async seedRecordedRequest(): Promise<void> {

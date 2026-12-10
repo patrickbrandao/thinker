@@ -293,9 +293,8 @@ function buildUserMessages(content: unknown, pendingToolImages: JsonRecord[]): O
   return messages;
 }
 
-// chatBody is fed to the routing/scoring layer when the inbound is Anthropic
-// Messages — `toolCount` and the specificity detector read `function.name`
-// and array length, nothing else. The Anthropic wire body is emitted by
+// chatBody is the internal chat-completions view of an inbound Anthropic
+// Messages body. The Anthropic wire body is emitted by
 // `applyAnthropicMessagesMutations` directly from the inbound body, so this
 // translation can lose Anthropic-only tool fields (e.g. server-tool `type`
 // tags, omitted input_schema) without affecting upstream behavior *when the

@@ -72,11 +72,6 @@ vi.mock('../../src/services/providers.js', () => ({
       models: [],
     },
   ],
-  STAGES: [
-    { id: 'simple', label: 'Simple' },
-    { id: 'complex', label: 'Complex' },
-  ],
-  SPECIFICITY_STAGES: [{ id: 'coding', label: 'Coding' }],
   DEFAULT_STAGE: { id: 'default', label: 'Default' },
 }));
 
@@ -409,38 +404,6 @@ describe('ModelPickerModal', () => {
       await Promise.resolve();
       expect(mockRefreshModels).not.toHaveBeenCalled();
     });
-  });
-
-  it('renders the tier label as subtitle when the tier matches a STAGES entry', () => {
-    render(
-      <ModelPickerModal
-        tierId="simple"
-        models={baseModels}
-        tiers={tiers}
-        connectedProviders={apiKeyOnly}
-        onSelect={vi.fn()}
-        onClose={vi.fn()}
-      />,
-    );
-    expect(document.body.querySelector('.routing-modal__subtitle')?.textContent).toContain(
-      'Simple',
-    );
-  });
-
-  it('renders the SPECIFICITY_STAGES label when the tier matches a specificity stage', () => {
-    render(
-      <ModelPickerModal
-        tierId="coding"
-        models={baseModels}
-        tiers={[]}
-        connectedProviders={apiKeyOnly}
-        onSelect={vi.fn()}
-        onClose={vi.fn()}
-      />,
-    );
-    expect(document.body.querySelector('.routing-modal__subtitle')?.textContent).toContain(
-      'Coding',
-    );
   });
 
   it('renders the DEFAULT_STAGE label as subtitle for the default tier', () => {

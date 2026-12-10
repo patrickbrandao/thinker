@@ -186,7 +186,6 @@ describe('RouteImpactService', () => {
       { find: jest.fn().mockResolvedValue([{ id: 'a1', name: 'claude-code' }]) } as never,
       { find: jest.fn().mockResolvedValue([vm]) } as never,
       { find: jest.fn().mockResolvedValue([tier]) } as never,
-      { find: jest.fn().mockResolvedValue([]) } as never,
       { snapshot: jest.fn().mockResolvedValue(snapshot) } as never,
     );
     const out = await svc.affected(change, ['gpt-4o'], true);
@@ -228,7 +227,6 @@ describe('RouteImpactService', () => {
       } as never,
       { find: jest.fn().mockResolvedValue([]) } as never,
       { find: jest.fn().mockResolvedValue([tier]) } as never,
-      { find: jest.fn().mockResolvedValue([]) } as never,
       { snapshot: jest.fn().mockResolvedValue(snapshot) } as never,
       {
         find: jest.fn().mockResolvedValue([

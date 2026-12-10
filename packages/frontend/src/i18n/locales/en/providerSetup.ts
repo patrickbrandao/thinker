@@ -429,36 +429,5 @@ export default {
   },
   stages: {
     default: { label: 'Default', desc: 'Handles every request.' },
-    simple: {
-      label: 'Simple',
-      desc: 'Heartbeats, greetings, and low-cost tasks that any model can handle.',
-    },
-    standard: {
-      label: 'Standard',
-      desc: 'General-purpose requests that need a good balance of quality and cost.',
-    },
-    complex: {
-      label: 'Complex',
-      desc: 'Tasks requiring high quality, nuance, or multi-step reasoning.',
-    },
-    reasoning: {
-      label: 'Reasoning',
-      desc: 'Advanced reasoning, planning, and critical decision-making.',
-    },
-    coding: { label: 'Coding', desc: 'Write, debug, and refactor code.' },
-    web_browsing: { label: 'Web Browsing', desc: 'Navigate pages, search, and extract content.' },
-    data_analysis: { label: 'Data Analysis', desc: 'Crunch numbers, run stats, build charts.' },
-    image_generation: {
-      label: 'Image Generation',
-      desc: 'Create and edit images, logos, visuals.',
-    },
-    video_generation: { label: 'Video Generation', desc: 'Produce clips, animations, and edits.' },
-    social_media: { label: 'Social Media', desc: 'Draft posts, plan content, track engagement.' },
-    email_management: { label: 'Email', desc: 'Compose, reply, and manage your inbox.' },
-    calendar_management: {
-      label: 'Calendar',
-      desc: 'Book meetings, check availability, reschedule.',
-    },
-    trading: { label: 'Trading', desc: 'Analyze markets, place trades, track positions.' },
   },
 };

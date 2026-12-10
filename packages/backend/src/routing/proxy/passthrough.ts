@@ -11,7 +11,7 @@ import {
  * Passthrough routes (ADR-free, maintainer decision 2026-11-05): embeddings,
  * audio transcription and Anthropic token counting go straight to the
  * provider named by the model, with the agent's credential for it. No
- * complexity routing, fallback chain or virtual models: the caller picks the
+ * automatic routing, fallback chain or virtual models: the caller picks the
  * model (harness-chatwoot G1/G2, harness-anthropic-sdk G1).
  */
 

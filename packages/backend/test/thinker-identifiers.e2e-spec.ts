@@ -120,9 +120,6 @@ beforeAll(async () => {
     `INSERT INTO agent_enabled_providers (agent_id, tenant_provider_id) VALUES ($1,$2)`,
     [TEST_AGENT_ID, 'up-openai-thk'],
   );
-  await ds.query(`UPDATE agents SET complexity_routing_enabled = false WHERE id = $1`, [
-    TEST_AGENT_ID,
-  ]);
   await ds.query(
     `INSERT INTO tier_assignments
        (id, agent_id, tier, override_route, auto_assigned_route, fallback_routes, updated_at)

@@ -202,9 +202,6 @@ beforeAll(async () => {
   );
   await insertProvider('up-openai-xak', 'openai', OPENAI_PROVIDER_KEY, 'sk-fak', OPENAI_MODEL);
 
-  await ds.query(`UPDATE agents SET complexity_routing_enabled = false WHERE id = $1`, [
-    TEST_AGENT_ID,
-  ]);
   await routeDefaultTierTo('anthropic', ANTHROPIC_MODEL);
 
   originalFetch = global.fetch;

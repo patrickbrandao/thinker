@@ -39,7 +39,6 @@ describe('DuplicateAgentModal', () => {
         providers: 3,
         customProviders: 1,
         tierAssignments: 4,
-        specificityAssignments: 2,
         modelParams: 0,
       },
       suggested_name: 'my-agent-copy',
@@ -51,7 +50,6 @@ describe('DuplicateAgentModal', () => {
         providers: 3,
         customProviders: 1,
         tierAssignments: 4,
-        specificityAssignments: 2,
         modelParams: 0,
       },
     });
@@ -86,7 +84,6 @@ describe('DuplicateAgentModal', () => {
     const list = qa('.duplicate-agent__list li').map((li) => li.textContent);
     expect(list.some((t) => t?.includes('3') && t?.includes('provider credential'))).toBe(true);
     expect(list.some((t) => t?.includes('4') && t?.includes('tier override'))).toBe(true);
-    expect(list.some((t) => t?.includes('2') && t?.includes('specificity override'))).toBe(true);
 
     // "What is not copied" items are always visible (no accordion)
     const headers = qa('.duplicate-agent__section-header').map((h) => h.textContent?.trim());
@@ -133,7 +130,6 @@ describe('DuplicateAgentModal', () => {
         providers: 0,
         customProviders: 0,
         tierAssignments: 0,
-        specificityAssignments: 0,
         modelParams: 0,
       },
       suggested_name: '',
@@ -241,7 +237,6 @@ describe('DuplicateAgentModal', () => {
         providers: number;
         customProviders: number;
         tierAssignments: number;
-        specificityAssignments: number;
         modelParams: number;
       };
     }) => void = () => undefined;
@@ -298,7 +293,6 @@ describe('DuplicateAgentModal', () => {
         providers: 0,
         customProviders: 0,
         tierAssignments: 0,
-        specificityAssignments: 0,
         modelParams: 0,
       },
     });

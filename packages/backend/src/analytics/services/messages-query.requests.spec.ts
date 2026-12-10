@@ -442,7 +442,6 @@ describe('MessagesQueryService request-first queries', () => {
       origin: 'thinker',
       error_class: 'rate_limit',
       routing_tier: 'balanced',
-      specificity_category: 'specific',
       triggers: ['none'],
       cursor: '2026-07-14T13:00:00Z|r-3',
       cost_min: 1,
@@ -467,7 +466,6 @@ describe('MessagesQueryService request-first queries', () => {
         expect.stringContaining("r.error_origin IN ('config', 'policy', 'internal', 'request')"),
         expect.stringContaining('filtered_attempt.service_type = :requestServiceType'),
         expect.stringContaining('filtered_attempt.routing_tier = :requestTier'),
-        expect.stringContaining('filtered_attempt.specificity_category = :requestSpecificity'),
         expect.stringContaining('NOT EXISTS'),
       ]),
     );

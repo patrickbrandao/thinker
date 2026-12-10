@@ -144,9 +144,6 @@ describe('ST-03: Seed agent data', () => {
     const tenantId = agents[0].tenant_id;
     const agentId = agents[0].id;
 
-    // Enable complexity routing so ST-05 tier routing tests can score requests
-    await ds.query(`UPDATE agents SET complexity_routing_enabled = true WHERE id = $1`, [agentId]);
-
     // Use a timestamp 60s in the past so period boundary comparisons are safe.
     // Pass a Date (not a UTC string): the pg driver serialises it in the Node
     // process's local time, the same wall clock the proxy writes and the limit
@@ -223,15 +220,13 @@ describe('ST-04: Routing enabled', () => {
     expect(status.body).toEqual({ enabled: false, reason: 'no_routable_models' });
   });
 
-  it('pins a route on every tier (model routing is user-controlled) → routing enabled', async () => {
-    // No auto-assigner anymore: pin the cheapest custom model on every tier
-    // slot so resolve/proxy below have routes — the same calls the dashboard
-    // makes when the user picks models.
-    for (const tier of ['simple', 'standard', 'complex', 'reasoning', 'default']) {
-      await auth(api().put(`/api/v1/routing/${smokeAgentName}/tiers/${tier}`))
-        .send({ model: `custom:${customProviderId}/model-primary` })
-        .expect(200);
-    }
+  it('pins a route on the Default tier (model routing is user-controlled) → routing enabled', async () => {
+    // No auto-assigner anymore: pin the cheapest custom model on the Default
+    // tier so resolve/proxy below have a route — the same call the dashboard
+    // makes when the user picks a model.
+    await auth(api().put(`/api/v1/routing/${smokeAgentName}/tiers/default`))
+      .send({ model: `custom:${customProviderId}/model-primary` })
+      .expect(200);
 
     const status = await auth(api().get(`/api/v1/routing/${smokeAgentName}/status`)).expect(200);
     expect(status.body.enabled).toBe(true);
@@ -239,33 +234,21 @@ describe('ST-04: Routing enabled', () => {
 });
 
 /* ------------------------------------------------------------------ */
-/*  ST-05 · Tier-based routing classifies correctly                    */
+/*  ST-05 · auto resolves to the Default tier                          */
 /* ------------------------------------------------------------------ */
 describe('ST-05: Tier routing', () => {
-  it('routes "hi" to the simple tier', async () => {
-    const res = await smokeBearer(api().post('/api/v1/routing/resolve'))
-      .send({ messages: [{ role: 'user', content: 'hi' }] })
-      .expect(200);
+  it('routes a short and a complex prompt alike to the Default tier', async () => {
+    for (const content of [
+      'hi',
+      'Write a distributed microservice architecture with Kubernetes, implement OAuth2 authentication middleware, and deploy with a CI/CD pipeline',
+    ]) {
+      const res = await smokeBearer(api().post('/api/v1/routing/resolve'))
+        .send({ messages: [{ role: 'user', content }] })
+        .expect(200);
 
-    expect(res.body.tier).toBe('simple');
-    expect(res.body.route).not.toBeNull();
-  });
-
-  it('routes a complex prompt to a higher tier', async () => {
-    const res = await smokeBearer(api().post('/api/v1/routing/resolve'))
-      .send({
-        messages: [
-          {
-            role: 'user',
-            content:
-              'Write a distributed microservice architecture with Kubernetes, implement OAuth2 authentication middleware, and deploy with a CI/CD pipeline',
-          },
-        ],
-      })
-      .expect(200);
-
-    expect(['complex', 'reasoning']).toContain(res.body.tier);
-    expect(res.body.route).not.toBeNull();
+      expect(res.body.tier).toBe('default');
+      expect(res.body.route).not.toBeNull();
+    }
   });
 });
 
@@ -361,12 +344,12 @@ describe('ST-09: Fallback chain', () => {
 
   beforeAll(async () => {
     // Set tier override so the primary model is model-a
-    await auth(api().put(`/api/v1/routing/${smokeAgentName}/tiers/simple`))
+    await auth(api().put(`/api/v1/routing/${smokeAgentName}/tiers/default`))
       .send({ model: modelKey('model-a') })
       .expect(200);
 
     // Set fallback chain: model-b → model-c
-    await auth(api().put(`/api/v1/routing/${smokeAgentName}/tiers/simple/fallbacks`))
+    await auth(api().put(`/api/v1/routing/${smokeAgentName}/tiers/default/fallbacks`))
       .send({ models: [modelKey('model-b'), modelKey('model-c')] })
       .expect(200);
 

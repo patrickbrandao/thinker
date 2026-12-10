@@ -1,54 +1,22 @@
-import type { Repository } from 'typeorm';
 import type { ModelRoute } from 'thinker-shared';
 import { ResolveService } from '../resolve.service';
-import { Agent } from '../../../entities/agent.entity';
 import type { TierAssignment } from '../../../entities/tier-assignment.entity';
-import type { SpecificityAssignment } from '../../../entities/specificity-assignment.entity';
 import type { TierService } from '../../routing-core/tier.service';
 import type { ProviderKeyService } from '../../routing-core/provider-key.service';
 import type { RoutingCacheService } from '../../routing-core/routing-cache.service';
-import type { SpecificityService } from '../../routing-core/specificity.service';
-import type { SpecificityPenaltyService } from '../../routing-core/specificity-penalty.service';
 import type { VirtualModelService } from '../../virtual-models/virtual-model.service';
 import type { ModelDiscoveryService } from '../../../model-discovery/model-discovery.service';
+import { Logger } from '@nestjs/common';
 
 /**
  * Edge-case tests for ResolveService. Mirrors resolve.service.spec.ts mocking.
- * Covers: specificity confidence boundary at exactly MIN_SPECIFICITY_CONFIDENCE;
- * logger output for orphaned overrides and low-confidence specificity.
+ * Covers: logger output for orphaned overrides.
  */
-jest.mock('../../../scoring', () => ({
-  scoreRequest: jest.fn(),
-  scanMessages: jest.fn(),
-}));
-import { scoreRequest, scanMessages } from '../../../scoring';
-import { Logger } from '@nestjs/common';
-
-const mockedScore = scoreRequest as jest.MockedFunction<typeof scoreRequest>;
-const mockedScan = scanMessages as jest.MockedFunction<typeof scanMessages>;
-
 const route = (provider: string, authType: ModelRoute['authType'], model: string): ModelRoute => ({
   provider,
   authType,
   model,
 });
-
-const fallbackTierAssignment = (): TierAssignment =>
-  ({
-    tier: 'standard',
-    override_route: route('openai', 'api_key', 'fallback'),
-    auto_assigned_route: null,
-    fallback_routes: null,
-  }) as TierAssignment;
-
-const codingSpecificity = (overrideModel = 'gpt-4o'): SpecificityAssignment =>
-  ({
-    category: 'coding',
-    is_active: true,
-    override_route: route('openai', 'api_key', overrideModel),
-    auto_assigned_route: null,
-    fallback_routes: null,
-  }) as unknown as SpecificityAssignment;
 
 describe('ResolveService — edge cases', () => {
   let tierService: jest.Mocked<Pick<TierService, 'getTiers'>>;
@@ -63,12 +31,9 @@ describe('ResolveService — edge cases', () => {
       | 'hasRouteCredentials'
     >
   >;
-  let specificityService: jest.Mocked<Pick<SpecificityService, 'getActiveAssignments'>>;
   let discoveryService: jest.Mocked<
     Pick<ModelDiscoveryService, 'getModelForAgent' | 'getModelsForAgent'>
   >;
-  let penaltyService: jest.Mocked<Pick<SpecificityPenaltyService, 'getPenaltiesForAgent'>>;
-  let agentRepo: { findOne: jest.Mock };
   let svc: ResolveService;
 
   beforeEach(() => {
@@ -82,29 +47,14 @@ describe('ResolveService — edge cases', () => {
       getDefaultKeyLabel: jest.fn().mockResolvedValue(undefined),
       hasRouteCredentials: jest.fn().mockResolvedValue(true),
     };
-    specificityService = { getActiveAssignments: jest.fn().mockResolvedValue([]) };
     discoveryService = {
       getModelForAgent: jest.fn().mockResolvedValue(null),
       getModelsForAgent: jest.fn().mockResolvedValue([]),
     };
-    penaltyService = { getPenaltiesForAgent: jest.fn().mockResolvedValue(new Map()) };
-    agentRepo = {
-      findOne: jest.fn().mockResolvedValue({ id: 'agent-1', complexity_routing_enabled: true }),
-    };
-    mockedScore.mockReturnValue({
-      tier: 'standard',
-      confidence: 0.9,
-      score: 5,
-      reason: 'scored',
-    } as unknown as ReturnType<typeof scoreRequest>);
-    mockedScan.mockReturnValue(null);
     svc = new ResolveService(
       tierService as unknown as TierService,
       providerKeyService as unknown as ProviderKeyService,
-      specificityService as unknown as SpecificityService,
       discoveryService as unknown as ModelDiscoveryService,
-      penaltyService as unknown as SpecificityPenaltyService,
-      agentRepo as unknown as Repository<Agent>,
       {
         addInvalidationListener: jest.fn(),
         addTenantInvalidationListener: jest.fn(),
@@ -113,57 +63,22 @@ describe('ResolveService — edge cases', () => {
     );
   });
 
-  const messages = [{ role: 'user' as const, content: 'hello' }];
-
-  describe('specificity confidence boundary at 0.4', () => {
-    beforeEach(() => {
-      specificityService.getActiveAssignments.mockResolvedValue([codingSpecificity()]);
-      tierService.getTiers.mockResolvedValue([fallbackTierAssignment()]);
-    });
-
-    it('falls through when confidence is just below the gate (0.399 < 0.4)', async () => {
-      mockedScan.mockReturnValue({ category: 'coding', confidence: 0.399 } as never);
-      const result = await svc.resolve('agent-1', 'user-1', messages);
-      expect(result.reason).toBe('scored');
-    });
-
-    it('routes via specificity when confidence equals the gate exactly (0.4)', async () => {
-      // `< 0.4` is false when value equals 0.4 — boundary is inclusive on the
-      // accepting side, so this must route as specificity, not fall through.
-      mockedScan.mockReturnValue({ category: 'coding', confidence: 0.4 } as never);
-      const result = await svc.resolve('agent-1', 'user-1', messages);
-      expect(result.reason).toBe('specificity');
-      expect(result.specificity_category).toBe('coding');
-      expect(result.confidence).toBe(0.4);
-    });
-
-    it('routes via specificity when confidence is just above the gate (0.401)', async () => {
-      mockedScan.mockReturnValue({ category: 'coding', confidence: 0.401 } as never);
-      const result = await svc.resolve('agent-1', 'user-1', messages);
-      expect(result.reason).toBe('specificity');
-      expect(result.confidence).toBe(0.401);
-    });
-  });
-
   describe('logger diagnostics', () => {
-    let debugSpy: jest.SpyInstance;
     let warnSpy: jest.SpyInstance;
 
     beforeEach(() => {
-      debugSpy = jest.spyOn(Logger.prototype, 'debug').mockImplementation(() => undefined);
       warnSpy = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
     });
 
     afterEach(() => {
-      debugSpy.mockRestore();
       warnSpy.mockRestore();
     });
 
     /**
      * Assert that at least one call to the given spy passed a first-argument
      * string containing `needle`. Using mock.calls (not toHaveBeenCalledWith)
-     * because NestJS Logger.debug/warn are variadic and the matcher would
-     * otherwise need to model every optional param.
+     * because NestJS Logger.warn is variadic and the matcher would otherwise
+     * need to model every optional param.
      */
     const expectMessageLogged = (spy: jest.SpyInstance, needle: string): void => {
       const logged = spy.mock.calls.map((call) => String(call[0]));
@@ -171,33 +86,10 @@ describe('ResolveService — edge cases', () => {
       expect(matched).toBe(true);
     };
 
-    it('emits a debug log when specificity confidence is below the gate', async () => {
-      specificityService.getActiveAssignments.mockResolvedValue([codingSpecificity()]);
-      mockedScan.mockReturnValue({ category: 'coding', confidence: 0.3 } as never);
-      tierService.getTiers.mockResolvedValue([fallbackTierAssignment()]);
-
-      await svc.resolve('agent-1', 'user-1', messages);
-
-      expectMessageLogged(debugSpy, 'below 0.4');
-      expectMessageLogged(debugSpy, 'coding');
-    });
-
-    it('emits a warn log when a specificity override points to an unavailable model', async () => {
-      specificityService.getActiveAssignments.mockResolvedValue([codingSpecificity('orphaned')]);
-      mockedScan.mockReturnValue({ category: 'coding', confidence: 0.9 } as never);
-      providerKeyService.isModelAvailable.mockResolvedValue(false);
-      providerKeyService.isRouteAvailable.mockResolvedValue(false);
-      tierService.getTiers.mockResolvedValue([fallbackTierAssignment()]);
-
-      await svc.resolve('agent-1', 'user-1', messages);
-
-      expectMessageLogged(warnSpy, 'Specificity override orphaned is unavailable');
-    });
-
     it('emits a warn log when a tier override points to an unavailable model', async () => {
       tierService.getTiers.mockResolvedValue([
         {
-          tier: 'standard',
+          tier: 'default',
           override_route: route('openai', 'api_key', 'orphaned'),
           auto_assigned_route: route('openai', 'api_key', 'auto'),
           fallback_routes: null,
@@ -206,7 +98,7 @@ describe('ResolveService — edge cases', () => {
       providerKeyService.isModelAvailable.mockResolvedValue(false);
       providerKeyService.isRouteAvailable.mockResolvedValue(false);
 
-      await svc.resolve('agent-1', 'user-1', messages);
+      await svc.resolveAuto('agent-1', 'user-1');
 
       expectMessageLogged(warnSpy, 'Override orphaned unavailable for agent=agent-1');
     });

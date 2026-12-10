@@ -68,7 +68,7 @@ describe('model-params DTOs', () => {
   describe('DeleteModelParamsBodyDto', () => {
     it('accepts a scoped route identity body', () => {
       const dto = plainToInstance(DeleteModelParamsBodyDto, {
-        scope: 'specificity:coding',
+        scope: 'tier:default',
         provider: 'deepseek',
         authType: 'api_key',
         model: 'deepseek-v4',

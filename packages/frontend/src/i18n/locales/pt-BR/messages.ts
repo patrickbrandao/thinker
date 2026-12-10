@@ -343,10 +343,6 @@ const ptBR: Catalog<typeof en> = {
     },
     defaultKey: 'Padrão',
     routingVirtualModel: 'modelo virtual',
-    miscatTitle:
-      'Marque a categoria de roteamento desta mensagem como errada. Marcações repetidas reduzem a pontuação de roteamento desta categoria para este harness.',
-    miscatFlagged: 'Marcada como categoria errada (desfazer)',
-    miscatAsk: 'Categoria errada?',
     error: 'Erro',
     code: 'Código',
     readDocs: 'Leia a documentação deste erro.',

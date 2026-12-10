@@ -1,6 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import * as routing from '../../../src/services/api/routing';
-import * as specificity from '../../../src/services/api/specificity';
 import type { ModelRoute } from '../../../src/services/api/routing';
 
 /**
@@ -8,8 +7,8 @@ import type { ModelRoute } from '../../../src/services/api/routing';
  * (model, provider, authType) triple AND the new structured `route` /
  * `routes` payload to every override / fallback endpoint. Older backends that
  * don't know about routes still get the legacy fields; newer backends pick up
- * the unambiguous tuple. These tests pin that contract for the two sibling
- * services (routing, specificity) so a single accidental
+ * the unambiguous tuple. These tests pin that contract for the routing
+ * service so a single accidental
  * regression on any of them fails loudly.
  */
 
@@ -109,85 +108,6 @@ describe('routing-routes dual-write API client', () => {
 
       const body = lastBody(fetchMock);
       expect(body).toEqual({ models: ['m1'] });
-      expect(body).not.toHaveProperty('routes');
-    });
-  });
-
-  describe('overrideSpecificity', () => {
-    it('sends legacy fields AND structured route when authType is provided', async () => {
-      const fetchMock = setupFetch({});
-      await specificity.overrideSpecificity(
-        'my-agent',
-        'coding',
-        'claude-opus-4-6',
-        'anthropic',
-        'subscription',
-      );
-
-      const body = lastBody(fetchMock);
-      expect(body).toEqual({
-        model: 'claude-opus-4-6',
-        provider: 'anthropic',
-        authType: 'subscription',
-        route: {
-          provider: 'anthropic',
-          authType: 'subscription',
-          model: 'claude-opus-4-6',
-        },
-      });
-    });
-
-    it('omits the route key entirely when authType is not provided', async () => {
-      const fetchMock = setupFetch({});
-      await specificity.overrideSpecificity('my-agent', 'coding', 'gpt-4o', 'openai');
-
-      const body = lastBody(fetchMock);
-      expect(body).toEqual({ model: 'gpt-4o', provider: 'openai' });
-      expect(body).not.toHaveProperty('route');
-    });
-
-    it('PUTs to the category-scoped path', async () => {
-      const fetchMock = setupFetch({});
-      await specificity.overrideSpecificity('my-agent', 'web_browsing', 'm1', 'openai', 'api_key');
-      const [url, init] = fetchMock.mock.calls[0];
-      expect(url).toContain('/routing/my-agent/specificity/web_browsing');
-      expect((init as RequestInit).method).toBe('PUT');
-    });
-  });
-
-  describe('setSpecificityFallbacks', () => {
-    it('sends only `models` when routes are not provided', async () => {
-      const fetchMock = setupFetch([]);
-      await specificity.setSpecificityFallbacks('my-agent', 'coding', ['a', 'b']);
-
-      const body = lastBody(fetchMock);
-      expect(body).toEqual({ models: ['a', 'b'] });
-      expect(body).not.toHaveProperty('routes');
-    });
-
-    it('sends BOTH `models` and `routes` when lengths match', async () => {
-      const fetchMock = setupFetch([]);
-      const routes: ModelRoute[] = [
-        { provider: 'openai', authType: 'api_key', model: 'a' },
-        { provider: 'openai', authType: 'subscription', model: 'a' },
-      ];
-      await specificity.setSpecificityFallbacks('my-agent', 'coding', ['a', 'a'], routes);
-
-      const body = lastBody(fetchMock);
-      expect(body).toEqual({ models: ['a', 'a'], routes });
-    });
-
-    it('drops `routes` defensively when lengths drift', async () => {
-      const fetchMock = setupFetch([]);
-      const routes: ModelRoute[] = [
-        { provider: 'openai', authType: 'api_key', model: 'a' },
-        { provider: 'openai', authType: 'api_key', model: 'b' },
-        { provider: 'openai', authType: 'api_key', model: 'c' },
-      ];
-      await specificity.setSpecificityFallbacks('my-agent', 'coding', ['a', 'b'], routes);
-
-      const body = lastBody(fetchMock);
-      expect(body).toEqual({ models: ['a', 'b'] });
       expect(body).not.toHaveProperty('routes');
     });
   });

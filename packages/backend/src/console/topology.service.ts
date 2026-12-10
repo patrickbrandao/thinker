@@ -348,16 +348,12 @@ export class TopologyService {
              FROM virtual_models WHERE tenant_id = $1 ORDER BY sort_order, name`,
         [tenantId],
       ) as Promise<RouteRow[]>,
-      // Auto routing (tiers and active specificity), drawn only for harnesses without traffic.
+      // Auto routing (the Default tier), drawn only for harnesses without traffic.
       this.ds.query(
         `SELECT t.agent_id, COALESCE(t.override_route, t.auto_assigned_route) AS override_route,
                   t.fallback_routes
              FROM tier_assignments t JOIN agents a ON a.id = t.agent_id
-            WHERE a.tenant_id = $1 AND a.deleted_at IS NULL
-           UNION ALL
-           SELECT s.agent_id, COALESCE(s.override_route, s.auto_assigned_route), s.fallback_routes
-             FROM specificity_assignments s JOIN agents a ON a.id = s.agent_id
-            WHERE a.tenant_id = $1 AND a.deleted_at IS NULL AND s.is_active = true`,
+            WHERE a.tenant_id = $1 AND a.deleted_at IS NULL`,
         [tenantId],
       ) as Promise<Array<Pick<RouteRow, 'agent_id' | 'override_route' | 'fallback_routes'>>>,
       this.ds.query(

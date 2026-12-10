@@ -169,7 +169,7 @@ describe('ResponseModeModal', () => {
   it('lists incompatible models with model name, tier label, and position', () => {
     const mode = 'buffered' as const;
     const tier = makeTier({
-      tier: 'simple',
+      tier: 'default',
       override_route: { provider: 'openai', authType: 'api_key', model: 'o1-preview' },
       fallback_routes: [{ provider: 'openai', authType: 'api_key', model: 'o1-preview' }],
     });
@@ -189,7 +189,7 @@ describe('ResponseModeModal', () => {
     const firstModel = rows[0].querySelector('.response-mode-modal__blocker-model');
     const firstMeta = rows[0].querySelector('.response-mode-modal__blocker-meta');
     expect(firstModel?.textContent).toBe('o1-preview');
-    expect(firstMeta?.textContent).toContain('Simple');
+    expect(firstMeta?.textContent).toContain('Default');
     expect(firstMeta?.textContent).toContain('Primary');
 
     // Fallback model

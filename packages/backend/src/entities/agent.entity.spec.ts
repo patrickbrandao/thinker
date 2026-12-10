@@ -135,12 +135,6 @@ describe('Agent entity', () => {
       expect(isActive!.options.type).toBe('boolean');
       // Agents default to enabled when created from the dashboard.
       expect(isActive!.options.default).toBe(true);
-
-      const complexity = cols.find((c) => c.propertyName === 'complexity_routing_enabled');
-      expect(complexity).toBeDefined();
-      expect(complexity!.options.type).toBe('boolean');
-      // Opt-in feature — must default to false so existing agents are unaffected.
-      expect(complexity!.options.default).toBe(false);
     });
 
     it('marks the expected fields as nullable and the required ones as non-null', () => {

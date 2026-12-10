@@ -55,7 +55,7 @@ export class TierService {
     const rows = await this.tierRepo.find({ where: { agent_id: agentId } });
 
     // Figure out which slots are missing. Every agent should have a row for
-    // each slot in TIER_SLOTS (4 scoring tiers + 'default'). If a previous
+    // each slot in TIER_SLOTS (only 'default', ADR 0018). If a previous
     // boot or older migration created a subset, fill the gaps instead of
     // throwing on the unique index.
     const present = new Set(rows.map((r) => r.tier));

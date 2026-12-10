@@ -36,7 +36,7 @@ import { modelParamsScopeForTier } from 'thinker-shared';
 interface FallbackListProps {
   agentName: string;
   /** Which chain the route-status toggle writes (`tier` key or category). */
-  statusChain?: 'tier' | 'specificity';
+  statusChain?: 'tier';
   tier: string;
   tierData?: RouteSlots;
   fallbacks: string[];

@@ -48,24 +48,6 @@ describe('ResolveRequestDto', () => {
     expect(errors).toHaveLength(0);
   });
 
-  it('should accept valid recentTiers', async () => {
-    const dto = toDto({
-      messages: [{ role: 'user', content: 'test' }],
-      recentTiers: ['simple', 'standard', 'complex'],
-    });
-    const errors = await validate(dto, { whitelist: true, forbidNonWhitelisted: true });
-    expect(errors).toHaveLength(0);
-  });
-
-  it('should reject invalid tier values in recentTiers', async () => {
-    const dto = toDto({
-      messages: [{ role: 'user', content: 'test' }],
-      recentTiers: ['invalid_tier'],
-    });
-    const errors = await validate(dto);
-    expect(errors.length).toBeGreaterThan(0);
-  });
-
   it('should accept tool_choice', async () => {
     const dto = toDto({
       messages: [{ role: 'user', content: 'test' }],

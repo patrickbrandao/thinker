@@ -517,14 +517,6 @@ describe('selectMessageRowColumns', () => {
     expect(displayNameCall).toEqual(['at.model', 'display_name']);
   });
 
-  it('projects specificity_category so the frontend badge can render it', () => {
-    const { qb, addSelectCalls } = makeMockQb();
-    selectMessageRowColumns(qb, 'cost');
-
-    const specCall = addSelectCalls.find(([, alias]) => alias === 'specificity_category');
-    expect(specCall).toEqual(['at.specificity_category', 'specificity_category']);
-  });
-
   it('projects error_origin, error_class, and error_http_status so the frontend can render the taxonomy', () => {
     const { qb, addSelectCalls } = makeMockQb();
     selectMessageRowColumns(qb, 'cost');

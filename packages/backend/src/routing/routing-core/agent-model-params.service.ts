@@ -9,7 +9,7 @@ import { normalizeProviderModel } from '../../common/utils/anthropic-model-id';
 
 /**
  * Per-(agent, route) outbound request body defaults. Replaces the legacy
- * per-slot `param_defaults` blobs on tier/specificity assignments: now
+ * per-slot `param_defaults` blobs on tier assignments: now
  * params travel with the scoped route identity (scope_key, provider, model,
  * auth_type) so the same model can have different settings per tier.
  *

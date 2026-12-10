@@ -284,22 +284,6 @@ describe('TimeseriesQueriesService', () => {
       expect(await service.getRecentActivity('24h', 'u1', 10)).toEqual([]);
     });
 
-    it('propagates specificity_category rows returned by the helper projection', async () => {
-      mockGetRawMany.mockResolvedValue([
-        {
-          id: '1',
-          timestamp: '2026-02-16T10:00:00',
-          agent_name: 'bot-1',
-          model: 'claude-opus-4-6',
-          routing_tier: 'standard',
-          routing_reason: 'specificity',
-          specificity_category: 'coding',
-        },
-      ]);
-      const rows = (await service.getRecentActivity('24h', 'u1')) as Array<Record<string, unknown>>;
-      expect(rows[0]!['specificity_category']).toBe('coding');
-    });
-
     it('projects exactly the columns declared in MESSAGE_ROW_SELECT_ALIASES (regression: helper drift)', async () => {
       mockGetRawMany.mockResolvedValue([]);
       await service.getRecentActivity('24h', 'u1');

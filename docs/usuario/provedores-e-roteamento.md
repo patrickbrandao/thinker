@@ -40,33 +40,21 @@ As chaves formam um pool, tentado em ordem: começa pela chave fixada na rota (o
 
 Pela API (papel `admin` ou acima), as chaves usam os mesmos endpoints dos provedores nativos, com `provider` igual a `custom:<id>`: `POST /api/v1/routing/:agent/providers` (com `apiKey` e `label`) adiciona, `PUT .../providers/custom:<id>/keys/order` (com `labels`) reordena, `PATCH .../providers/custom:<id>/keys/:label` renomeia e `DELETE .../providers/custom:<id>?label=<rótulo>` remove. `GET .../custom-providers` lista o pool de cada provedor em `keys`, na ordem em que é tentado.
 
-## Tiers e o modelo `auto`
+## O modelo `auto` e o tier Default
 
-O roteamento de cada harness é configurado na página de roteamento do harness, por **tiers**. Cada tier tem um modelo principal e até **5 modelos de fallback**.
-
-| Tier | Papel |
-| --- | --- |
-| `default` | Atende tudo quando o roteamento por complexidade está desligado e é o último recurso quando está ligado. |
-| `simple`, `standard`, `complex`, `reasoning` | Usados só com o roteamento por complexidade ligado. |
+O roteamento de cada harness é configurado na página de roteamento do harness. O cartão **`auto`** é o tier `default`: um modelo principal e até **9 modelos de fallback**. Quando o cliente envia `"model": "auto"`, o Thinker usa sempre essa cadeia.
 
 ### O tier `default` precisa de um modelo
 
-Quando o cliente envia `"model": "auto"`, o Thinker decide o modelo pela configuração do harness. **O tier `default` precisa ter um modelo.** Sem ele, `auto` não tem para onde ir e a requisição falha com `M101`, cuja mensagem diz qual tier foi consultado e o que falta. Configure o `default` primeiro, mesmo que pretenda usar os outros tiers.
+**O tier `default` precisa ter um modelo.** Sem ele, `auto` não tem para onde ir e a requisição falha com `M101`, cuja mensagem diz o que falta.
 
-### Roteamento por complexidade
-
-O roteamento por complexidade é uma opção **por harness e vem desligada**. Desligada, toda requisição `auto` vai para o tier `default`.
-
-Ligada, cada requisição é pontuada pelo conteúdo (palavras-chave, tamanho, ferramentas e outras dimensões) e cai em um dos tiers `simple`, `standard`, `complex` ou `reasoning`. O Thinker usa o modelo desse tier. Regras:
-
-- Se o tier pontuado **não tem modelo** configurado, a requisição cai no tier `default`. Só se o `default` também não tiver rota, o resultado é `M101`.
-- Se o tier tem um modelo configurado mas ele está **indisponível** (por exemplo, o provedor foi desabilitado para o harness), a requisição **não** cai no `default`: o erro (`M302` ou `M101`) aparece, para que uma configuração quebrada não envie o tráfego em silêncio para um modelo possivelmente mais caro.
+O Thinker não escolhe o modelo pelo conteúdo do pedido: o roteamento por complexidade e o roteamento por tarefa foram removidos ([ADR 0018](../adr/0018-remover-roteamento-por-complexidade-e-tarefa.md)). Para mandar trabalhos diferentes a modelos diferentes, crie [modelos virtuais](#modelos-virtuais) e aponte cada harness (ou cada agente do harness) para o nome certo.
 
 ### Ordem de resolução
 
 1. Modelo virtual ativo cujo nome é igual ao `model` (veja [Modelos virtuais](#modelos-virtuais)).
-2. `model` explícito no corpo da requisição (`auto` pede o roteamento do Thinker). Um heartbeat `auto` vai direto ao tier `simple`.
-3. Pontuação de complexidade (se ligada) e atribuição de tier.
+2. `auto` (ou `model` ausente): o tier `default`.
+3. Qualquer outro `model`: rota explícita para esse modelo real.
 4. Resolução do provedor e do modelo, e encaminhamento.
 
 ### `model` explícito
@@ -143,7 +131,7 @@ A cadeia só tem modelos concretos: um virtual não aponta para outro virtual, p
 - na montagem, quando as rotas do virtual estão indisponíveis: a primeira rota que sobra, que pode ser a do `default`, vira o principal;
 - em tempo de execução, quando as rotas do virtual falham: a parte do Default é tentada como fallbacks comuns.
 
-O modo de resposta do virtual vale para a cadeia inteira, inclusive a parte do Default. Com as duas partes, a cadeia tem no máximo 12 tentativas. Um pedido para um virtual **não** passa pela pontuação de complexidade: a cadeia é sempre a mesma, e a parte do Default é a do tier `default`, com o roteamento por complexidade ligado ou desligado.
+O modo de resposta do virtual vale para a cadeia inteira, inclusive a parte do Default. Com as duas partes, a cadeia tem no máximo 12 tentativas. A cadeia de um virtual é sempre a mesma, e a parte do Default é a do tier `default`.
 
 ### Precedência e virtual desativado
 
@@ -190,7 +178,7 @@ Toda resposta roteada pelo Thinker informa o que foi decidido. Os cabeçalhos va
 
 | Cabeçalho | Valor |
 | --- | --- |
-| `X-Thinker-Tier` | Tier que atendeu: `simple`, `standard`, `complex`, `reasoning` ou `default`. Um tier customizado e uma regra de especificidade aparecem como `standard`, um modelo virtual como `default` e um ID explícito como `direct`, porque nenhum deles é um slot de complexidade. |
+| `X-Thinker-Tier` | `default` para `auto` e para os modelos virtuais, `direct` para um ID explícito. |
 | `X-Thinker-Model` | Modelo escolhido pela rota (`thinker` nas respostas de erro do próprio Thinker). |
 | `X-Thinker-Provider` | Provedor da rota (`thinker` nas respostas de erro do próprio Thinker). |
 | `X-Thinker-Confidence` | Confiança da decisão, de 0 a 1. É `1` para virtuais e IDs explícitos. |
@@ -198,7 +186,6 @@ Toda resposta roteada pelo Thinker informa o que foi decidido. Os cabeçalhos va
 | `X-Thinker-Virtual-Model` | Nome do virtual, com a grafia cadastrada. Só aparece quando um virtual atendeu. |
 | `X-Thinker-Output-Modality` | Modalidade de saída da rota (`text` por padrão). |
 | `X-Thinker-Response-Mode` | `buffered` ou `stream`. |
-| `X-Thinker-Specificity` | Categoria detectada, quando a regra de especificidade decidiu. |
 | `X-Thinker-Fallback-From` | Sempre o modelo **principal** (que falhou), quando a resposta veio de um fallback. |
 | `X-Thinker-Fallback-Index` | Posição do fallback que respondeu (a partir de 0), junto com `Fallback-From`. |
 | `X-Thinker-Context-Skipped` | Modelos da cadeia pulados antes de qualquer tentativa porque o pedido estimado passa de 95% da janela de contexto deles (separados por vírgula). Só aparece quando algum outro modelo da cadeia comporta o pedido. |
@@ -210,16 +197,10 @@ Valores de `X-Thinker-Reason`:
 | Valor | Quando |
 | --- | --- |
 | `virtual-model` | O `model` casou com um modelo virtual ativo. |
-| `specificity` | Uma atribuição de especificidade decidiu. |
-| `scored` | O roteamento por complexidade pontuou o pedido. |
-| `tool_detected`, `large_context`, `formal_logic_override`, `short_message` | A pontuação foi ajustada por ferramentas, contexto grande, lógica formal ou mensagem curta. |
-| `momentum` | A pontuação seguiu o tier das mensagens anteriores da conversa. |
-| `ambiguous` | A pontuação ficou abaixo da confiança mínima. |
-| `heartbeat` | Pedido `auto` detectado como heartbeat, enviado ao tier `simple`. |
-| `default` | Tier `default` (roteamento por complexidade desligado ou sem tier atribuído). |
+| `default` | Pedido `auto`, atendido pelo tier `default`. |
 | `direct` | O `model` nomeou um modelo real (ID explícito). |
 
-As respostas de erro que o Thinker gera depois de começar a rotear (`M100`, `M101`, `M102`, `M200`, `M301` e `M302`, veja [Erros](../erros.md)) saem com os mesmos cabeçalhos. `X-Thinker-Reason` traz o motivo: `no_provider_key` (`M100`), `no_provider` (`M101`), `subscription_credentials_unusable` (`M102`), `limit_exceeded` (`M200`), `virtual_model_unavailable` (`M301`) ou `model_not_available` (`M302`). `X-Thinker-Tier` vale `simple` (`M100`, `M102`, `M200` e `M302`), o tier resolvido no `M101` e `default` no `M301`, que também traz `X-Thinker-Virtual-Model`. `X-Thinker-Provider` e `X-Thinker-Model` valem `thinker`.
+As respostas de erro que o Thinker gera depois de começar a rotear (`M100`, `M101`, `M102`, `M200`, `M301` e `M302`, veja [Erros](../erros.md)) saem com os mesmos cabeçalhos. `X-Thinker-Reason` traz o motivo: `no_provider_key` (`M100`), `no_provider` (`M101`), `subscription_credentials_unusable` (`M102`), `limit_exceeded` (`M200`), `virtual_model_unavailable` (`M301`) ou `model_not_available` (`M302`). `X-Thinker-Tier` vale `default`, que também traz `X-Thinker-Virtual-Model`. `X-Thinker-Provider` e `X-Thinker-Model` valem `thinker`.
 
 Os demais erros chegam **sem** cabeçalhos `X-Thinker-*`: autenticação (`M001` a `M006`, inclusive chave expirada), limite de taxa (`M201` a `M203`), corpo inválido (`M300`) e erro interno (`M500`). O motivo deles fica no log de mensagens.
 

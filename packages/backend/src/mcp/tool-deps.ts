@@ -12,7 +12,6 @@ import { MessagesQueryService } from '../analytics/services/messages-query.servi
 import { ApiKeyGeneratorService } from '../otlp/services/api-key.service';
 import { ProviderService } from '../routing/routing-core/provider.service';
 import { TierService } from '../routing/routing-core/tier.service';
-import { SpecificityService } from '../routing/routing-core/specificity.service';
 import { ResolveAgentService } from '../routing/routing-core/resolve-agent.service';
 import { CustomProviderService } from '../routing/custom-provider/custom-provider.service';
 import { RouteModelParamsService } from '../routing/model-params/route-model-params.service';
@@ -38,7 +37,6 @@ export interface McpToolDeps {
   messages: MessagesQueryService;
   providers: ProviderService;
   tiers: TierService;
-  specificity: SpecificityService;
   resolveAgent: ResolveAgentService;
   virtualModels: VirtualModelService;
   customProviders: CustomProviderService;

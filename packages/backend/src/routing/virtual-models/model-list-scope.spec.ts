@@ -34,28 +34,13 @@ describe('collectLinkedRoutes', () => {
     { id: 'vm-1', override_route: r('v'), fallback_routes: [], continue_on_default: false },
   ] as never[];
 
-  it('uses only the Default tier with complexity routing off', async () => {
+  it('uses only the Default tier and the virtual models', async () => {
     const routes = await collectLinkedRoutes({
-      complexityRoutingEnabled: false,
       tiers,
-      specificity: [],
       virtuals,
       snapshot,
     });
     expect(routes.map((x) => x.model)).toEqual(['a', 'b', 'v']);
-  });
-
-  it('adds every tier slot and specificity with complexity routing on', async () => {
-    const routes = await collectLinkedRoutes({
-      complexityRoutingEnabled: true,
-      tiers,
-      specificity: [
-        { override_route: r('s'), fallback_routes: [r('t')], response_mode: null },
-      ] as never[],
-      virtuals,
-      snapshot,
-    });
-    expect(routes.map((x) => x.model)).toEqual(['a', 'b', 'c', 's', 't', 'v']);
   });
 });
 

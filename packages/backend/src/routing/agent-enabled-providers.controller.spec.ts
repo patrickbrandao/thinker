@@ -4,7 +4,6 @@ import { AgentEnabledProvidersController } from './agent-enabled-providers.contr
 import type { AgentEnabledProvider } from '../entities/agent-enabled-provider.entity';
 import type { TenantProvider } from '../entities/tenant-provider.entity';
 import type { TierAssignment } from '../entities/tier-assignment.entity';
-import type { SpecificityAssignment } from '../entities/specificity-assignment.entity';
 import type { VirtualModel } from '../entities/virtual-model.entity';
 
 import type { TenantContext } from '../common/decorators/tenant-context.decorator';
@@ -46,11 +45,6 @@ function makeController(overrides: Record<string, unknown> = {}) {
     save: jest.fn().mockResolvedValue(undefined),
     ...((overrides.tierRepo as object) ?? {}),
   };
-  const specificityRepo = {
-    find: jest.fn().mockResolvedValue([]),
-    save: jest.fn().mockResolvedValue(undefined),
-    ...((overrides.specificityRepo as object) ?? {}),
-  };
 
   const virtualModelService = {
     list: jest.fn().mockResolvedValue([]),
@@ -68,7 +62,6 @@ function makeController(overrides: Record<string, unknown> = {}) {
       agentRepo as never,
       tenantProviderRepo as never,
       tierRepo as never,
-      specificityRepo as never,
       providerService as never,
       virtualModelService as never,
     ),
@@ -77,7 +70,6 @@ function makeController(overrides: Record<string, unknown> = {}) {
     agentRepo,
     tenantProviderRepo,
     tierRepo,
-    specificityRepo,
     providerService,
     agent,
   };
@@ -404,38 +396,6 @@ describe('AgentEnabledProvidersController', () => {
         model: 'gpt-4o',
         position: 'fallback 1',
       });
-    });
-
-    it('reports affected specificity routes (primary and fallback)', async () => {
-      const match = { provider: 'openai', authType: 'api_key', model: 'gpt-4o' };
-      const { controller } = makeController({
-        tenantProviderRepo: {
-          findOne: jest.fn().mockResolvedValue({
-            id: PROVIDER_ID,
-            tenant_id: TENANT_ID,
-            provider: 'openai',
-            auth_type: 'api_key',
-            label: 'Default',
-            priority: 0,
-            cached_models: [{ id: 'gpt-4o' }],
-          } as Partial<TenantProvider>),
-        },
-        specificityRepo: {
-          find: jest.fn().mockResolvedValue([
-            {
-              category: 'coding',
-              override_route: match,
-              auto_assigned_route: null,
-              fallback_routes: [match],
-            } as Partial<SpecificityAssignment>,
-          ]),
-        },
-      });
-      const result = await controller.getDisableImpact(ctx, 'my-agent', PROVIDER_ID);
-      expect(result.affected_tiers).toEqual([
-        { tier: 'coding', model: 'gpt-4o', position: 'primary' },
-        { tier: 'coding', model: 'gpt-4o', position: 'fallback 1' },
-      ]);
     });
 
     it('excludes a no-keyLabel route when the provider is a non-default secondary key', async () => {

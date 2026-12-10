@@ -506,7 +506,6 @@ export const MESSAGE_ROW_SELECT_ALIASES = [
   'cost_estimated',
   'routing_tier',
   'routing_reason',
-  'specificity_category',
   'error_message',
   'error_code',
   'error_origin',
@@ -542,7 +541,6 @@ export function selectMessageRowColumns<T extends ObjectLiteral>(
     .addSelect('at.cost_estimated', 'cost_estimated')
     .addSelect('at.routing_tier', 'routing_tier')
     .addSelect('at.routing_reason', 'routing_reason')
-    .addSelect('at.specificity_category', 'specificity_category')
     .addSelect('at.error_message', 'error_message')
     .addSelect('at.error_code', 'error_code')
     .addSelect('at.error_origin', 'error_origin')

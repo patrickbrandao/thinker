@@ -13,27 +13,23 @@ import { KiroOauthService } from '../oauth/kiro/kiro-oauth.service';
 import { XaiOauthService } from '../oauth/xai/xai-oauth.service';
 import { OpencodeOauthService } from '../oauth/opencode/opencode-oauth.service';
 import { ForwardResult } from './provider-client';
-import { SessionMomentumService } from './session-momentum.service';
 import {
   LimitCheckService,
   type LimitExceeded,
 } from '../../notifications/services/limit-check.service';
 import { planZeroCostChain } from './zero-cost-routes';
 import { shouldTriggerFallback } from './fallback-status-codes';
-import { Tier, TIERS, ScorerMessage } from '../../scoring/types';
 import type {
   AuthType,
   ModelRoute,
   RequestParamDefaults,
   ResponseMode,
   OutputModality,
-  SpecificityCategory,
   TierSlot,
 } from 'thinker-shared';
 import {
   DEFAULT_RESPONSE_MODE,
   DEFAULT_TIER_SLOT,
-  SPECIFICITY_CATEGORIES,
   modelParamsScopeForRouting,
   routeEquals,
   snapshotRequestParams,
@@ -92,7 +88,7 @@ import { planCapabilityFit } from './route-capability-fit';
 import { opencodeCallerHeaders } from './opencode-free-caller';
 import { catalogModelMatchesRoute } from '../virtual-models/model-list-scope';
 
-type ResolvedRouting = Awaited<ReturnType<ResolveService['resolve']>> & {
+type ResolvedRouting = Awaited<ReturnType<ResolveService['resolveAuto']>> & {
   explicit_model_override?: boolean;
   explicit_model_unavailable?: string;
   /** Models dropped from the chain because the request overflows their context window. */
@@ -115,8 +111,6 @@ const contextSnapshots = new WeakMap<readonly DiscoveredModel[], RouteSnapshot>(
  * We strip these before the scorer sees them, but forward the full
  * unmodified body to the real provider.
  */
-const SCORING_EXCLUDED_ROLES = new Set(['system', 'developer']);
-const SCORING_RECENT_MESSAGES = 10;
 const LEGACY_OPENCODE_PREFIX = 'opencode-zen/';
 
 export interface RoutingMeta {
@@ -132,7 +126,6 @@ export interface RoutingMeta {
   thinker_error_code?: ThinkerErrorCode;
   thinker_error_message?: string;
   auth_type?: AuthType;
-  specificity_category?: string;
   /** Virtual model the request named (ADR 0004); stamped on every recorded row. */
   virtual_model_id?: string;
   virtual_model_name?: string;
@@ -220,19 +213,15 @@ export interface ProxyResult {
  * The `agent_model_params` scope of each route of a resolved chain (ADR 0004,
  * section 9). A virtual model carries one scope per route: `virtual:<id>` for
  * its own routes and `tier:default` for the ones appended from the Default
- * tier. Every other origin (tier, specificity) has one scope for
- * all of its routes. A route outside the resolved chain (the legacy
+ * tier. The Default tier has one scope for all of its routes. A route outside the resolved chain (the legacy
  * fallback-inference path) takes the scope of the chain's primary.
  */
 export function paramsScopeLookup(
-  resolved: Pick<ResolvedRouting, 'tier' | 'specificity_category' | 'route_params_scopes'>,
+  resolved: Pick<ResolvedRouting, 'tier' | 'route_params_scopes'>,
 ): (route: ModelRoute | null | undefined) => string {
   const scopes = resolved.route_params_scopes;
   if (!scopes || scopes.length === 0) {
-    const scopeKey = modelParamsScopeForRouting({
-      tier: resolved.tier,
-      specificityCategory: resolved.specificity_category,
-    });
+    const scopeKey = modelParamsScopeForRouting({ tier: resolved.tier });
     return () => scopeKey;
   }
   return (route) => {
@@ -275,7 +264,6 @@ export class ProxyService {
     private readonly geminiOauth: GeminiOauthService,
     private readonly kiroOauth: KiroOauthService,
     private readonly xaiOauth: XaiOauthService,
-    private readonly momentum: SessionMomentumService,
     private readonly limitCheck: LimitCheckService,
     private readonly fallbackService: ProxyFallbackService,
     private readonly config: ConfigService,
@@ -296,19 +284,13 @@ export class ProxyService {
       sessionKey,
       sessionCacheKey,
       providerCacheKey,
-      sessionMomentumKey,
       agentName,
       signal,
-      specificityOverride,
       headers,
     } = opts;
     const apiMode = opts.apiMode ?? 'chat_completions';
     const routingSource = opts.routingBody ?? body;
     const resolveChatBody = this.createChatBodyResolver(apiMode, body);
-    const resolveRoutingChatBody =
-      routingSource === body
-        ? resolveChatBody
-        : this.createChatBodyResolver(apiMode, routingSource);
     this.validatePayload(body, apiMode);
     if (routingSource !== body) this.validatePayload(routingSource, apiMode);
 
@@ -332,15 +314,7 @@ export class ProxyService {
         agentId,
         tenantId,
         body,
-        await this.resolveRouting(
-          agentId,
-          tenantId,
-          routingSource,
-          resolveRoutingChatBody,
-          sessionMomentumKey,
-          specificityOverride,
-          apiMode,
-        ),
+        await this.resolveRouting(agentId, tenantId, routingSource),
       ),
     );
     let resolved = fitted;
@@ -353,12 +327,7 @@ export class ProxyService {
     const stream = body.stream === true || responseMode === 'stream';
     // Pending and cancelled attempt rows are written before any terminal
     // writer sees the meta, so the virtual model rides on each attempt start.
-    const routeLabel = [
-      `tier: ${resolved.tier}`,
-      resolved.specificity_category ? `specificity: ${resolved.specificity_category}` : null,
-    ]
-      .filter(Boolean)
-      .join(' · ');
+    const routeLabel = `tier: ${resolved.tier}`;
     const startProviderAttempt: StartProviderAttempt | undefined =
       opts.startProviderAttempt && resolved.virtual_model_id
         ? (start) =>
@@ -500,7 +469,6 @@ export class ProxyService {
           sessionKey,
           sessionCacheKey,
           providerCacheKey,
-          sessionMomentumKey,
           signal,
           signatureLookup,
           thinkingLookup,
@@ -598,7 +566,6 @@ export class ProxyService {
         sessionKey,
         sessionCacheKey,
         providerCacheKey,
-        sessionMomentumKey,
         signal,
         signatureLookup,
         thinkingLookup,
@@ -614,8 +581,6 @@ export class ProxyService {
       if (fallbackResult) return fallbackResult;
     }
 
-    this.recordTierIfScoring(sessionMomentumKey, resolved.tier);
-    this.recordCategoryIfValid(sessionMomentumKey, resolved.specificity_category);
     return {
       forward,
       meta: this.buildBaseMeta(resolved, primaryModel, {
@@ -626,13 +591,6 @@ export class ProxyService {
         providerCallStarted: forward.providerCallStarted,
       }),
     };
-  }
-
-  private recordTierIfScoring(sessionKey: string | undefined, tier: TierSlot): void {
-    if (!sessionKey) return;
-    if ((TIERS as readonly string[]).includes(tier)) {
-      this.momentum.recordTier(sessionKey, tier as Tier);
-    }
   }
 
   /**
@@ -713,9 +671,6 @@ export class ProxyService {
    * 1. an enabled virtual model whose name equals `model`, ignoring case;
    * 2. `auto` → automatic routing; a real ID → explicit route; an unknown
    *    name → M302.
-   *
-   * A heartbeat (`auto` only) goes straight to the simple tier, as it always
-   * has.
    */
   /**
    * Context-window aware routing (#134): drops the routes of the resolved
@@ -804,10 +759,6 @@ export class ProxyService {
     agentId: string,
     tenantId: string,
     body: ProxyRequestOptions['body'],
-    resolveChatBody: ResolveChatBody | undefined,
-    sessionMomentumKey: string | undefined,
-    specificityOverride: ProxyRequestOptions['specificityOverride'],
-    apiMode: ProxyApiMode,
   ): Promise<ResolvedRouting> {
     const requestedModel = typeof body.model === 'string' ? body.model : undefined;
     const isAuto = !requestedModel || requestedModel === OPENAI_MODEL_ID_AUTO;
@@ -840,38 +791,7 @@ export class ProxyService {
       };
     }
 
-    if (isAuto && this.detectHeartbeatBody(body, apiMode)) {
-      return this.resolveService.resolveForTier(agentId, tenantId, 'simple');
-    }
-
-    const recentTiers = sessionMomentumKey
-      ? this.momentum.getRecentTiers(sessionMomentumKey)
-      : undefined;
-    const recentCategories = sessionMomentumKey
-      ? this.momentum.getRecentCategories(sessionMomentumKey)
-      : undefined;
-
-    return this.resolveService.resolveLazy(
-      agentId,
-      tenantId,
-      async () => {
-        const scoringBody = resolveChatBody ? await resolveChatBody() : body;
-        // Not guaranteed to be an array: the scorer must tolerate a body
-        // whose `messages` field is missing or malformed.
-        const messages = (
-          Array.isArray(scoringBody.messages) ? scoringBody.messages : []
-        ) as ScorerMessage[];
-        return {
-          messages: this.filterScoringMessages(messages),
-          tools: Array.isArray(scoringBody.tools) ? scoringBody.tools : undefined,
-          tool_choice: scoringBody.tool_choice,
-          max_tokens: scoringBody.max_tokens as number | undefined,
-        };
-      },
-      recentTiers,
-      specificityOverride,
-      recentCategories,
-    );
+    return this.resolveService.resolveAuto(agentId, tenantId);
   }
 
   /**
@@ -1162,7 +1082,6 @@ export class ProxyService {
     sessionKey: string;
     sessionCacheKey?: string;
     providerCacheKey?: string;
-    sessionMomentumKey?: string;
     signal?: AbortSignal;
     signatureLookup: SignatureLookup;
     thinkingLookup: ThinkingBlockLookup;
@@ -1193,7 +1112,6 @@ export class ProxyService {
       sessionKey,
       sessionCacheKey,
       providerCacheKey,
-      sessionMomentumKey,
       signal,
       apiMode,
     } = args;
@@ -1235,9 +1153,6 @@ export class ProxyService {
       args.clientAnthropicBeta,
       args.opencodeCaller,
     );
-
-    this.recordTierIfScoring(sessionMomentumKey, resolved.tier);
-    this.recordCategoryIfValid(sessionMomentumKey, resolved.specificity_category);
 
     // Every row records the params of its own attempt (ADR 0004, section 9):
     // the primary under its scope, each hop under the scope of its route. A
@@ -1391,7 +1306,6 @@ export class ProxyService {
       confidence: resolved.confidence,
       reason: directOverride ? 'direct' : resolved.reason,
       auth_type: resolved.route?.authType,
-      specificity_category: resolved.specificity_category,
       provider_key_label: resolved.route?.keyLabel ?? undefined,
       ...virtualModelFields(resolved),
       output_modality: resolved.output_modality,
@@ -1407,16 +1321,6 @@ export class ProxyService {
         : {}),
       ...overrides,
     };
-  }
-
-  private recordCategoryIfValid(
-    sessionKey: string | undefined,
-    category: string | undefined,
-  ): void {
-    if (!sessionKey) return;
-    if (!category) return;
-    if (!(SPECIFICITY_CATEGORIES as readonly string[]).includes(category)) return;
-    this.momentum.recordCategory(sessionKey, category as SpecificityCategory);
   }
 
   private limitMessage(exceeded: LimitExceeded, agentName: string): string {
@@ -1466,56 +1370,6 @@ export class ProxyService {
       fallback_routes: fallbacks.length > 0 ? fallbacks : null,
       limit_skipped_models: skippedModels,
     };
-  }
-
-  private filterScoringMessages(messages: ScorerMessage[]): ScorerMessage[] {
-    return messages
-      .filter((m) => !SCORING_EXCLUDED_ROLES.has(m.role))
-      .slice(-SCORING_RECENT_MESSAGES);
-  }
-
-  private detectHeartbeatBody(body: ProxyRequestOptions['body'], apiMode: ProxyApiMode): boolean {
-    if (apiMode !== 'responses') {
-      const messages = (Array.isArray(body.messages) ? body.messages : []) as ScorerMessage[];
-      return this.detectHeartbeat(this.filterScoringMessages(messages));
-    }
-
-    if (typeof body.input === 'string') return body.input.includes('HEARTBEAT_OK');
-    if (!Array.isArray(body.input)) return false;
-    for (let i = body.input.length - 1; i >= 0; i--) {
-      const item = body.input[i];
-      if (typeof item === 'string') return item.includes('HEARTBEAT_OK');
-      if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
-      const record = item as Record<string, unknown>;
-      if (record.type === 'function_call' || record.type === 'function_call_output') continue;
-      const role = typeof record.role === 'string' ? record.role : 'user';
-      if (role !== 'user') continue;
-      if (typeof record.content === 'string') {
-        return record.content.includes('HEARTBEAT_OK');
-      }
-      if (!Array.isArray(record.content)) return false;
-      return record.content.some(
-        (part) =>
-          !!part &&
-          typeof part === 'object' &&
-          !Array.isArray(part) &&
-          typeof (part as Record<string, unknown>).text === 'string' &&
-          ((part as Record<string, unknown>).text as string).includes('HEARTBEAT_OK'),
-      );
-    }
-    return false;
-  }
-
-  private detectHeartbeat(scoringMessages: ScorerMessage[]): boolean {
-    const lastUser = [...scoringMessages].reverse().find((m) => m.role === 'user');
-    if (!lastUser) return false;
-    if (typeof lastUser.content === 'string') return lastUser.content.includes('HEARTBEAT_OK');
-    if (Array.isArray(lastUser.content)) {
-      return (lastUser.content as { type?: string; text?: string }[]).some(
-        (p) => p.type === 'text' && typeof p.text === 'string' && p.text.includes('HEARTBEAT_OK'),
-      );
-    }
-    return false;
   }
 
   private buildNoProviderResult(

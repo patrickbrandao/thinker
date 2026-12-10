@@ -14,10 +14,8 @@ import {
   ALL_TIERS,
   ERROR_CLASSES,
   ERROR_ORIGINS,
-  SPECIFICITY_CATEGORIES,
   type ErrorClass,
   type MessageTier,
-  type SpecificityCategory,
 } from 'thinker-shared';
 
 // `success` / `failed` are the canonical filter values; `ok` and the specific
@@ -164,12 +162,6 @@ export class MessagesQueryDto {
   @IsString()
   @MaxLength(120)
   served_provider?: string;
-
-  @IsOptional()
-  @IsIn(SPECIFICITY_CATEGORIES, {
-    message: `specificity_category must be one of: ${SPECIFICITY_CATEGORIES.join(', ')}`,
-  })
-  specificity_category?: SpecificityCategory;
 
   @IsOptional()
   @IsBoolean()

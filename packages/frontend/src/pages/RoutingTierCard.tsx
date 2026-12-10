@@ -79,7 +79,7 @@ export function providerIdForModel(model: string, apiModels: AvailableModel[]): 
 export interface RoutingTierCardProps {
   stage: StageDef;
   /** Which chain the route-status toggle writes: a tier slot (default) or a category. */
-  statusChain?: 'tier' | 'specificity';
+  statusChain?: 'tier';
   tier: TierAssignment | undefined;
   models: AvailableModel[];
   customProviders: CustomProviderData[];

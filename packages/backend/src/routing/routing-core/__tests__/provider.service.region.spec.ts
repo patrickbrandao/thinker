@@ -1,7 +1,6 @@
 import { ProviderService } from '../provider.service';
 import { TenantProvider } from '../../../entities/tenant-provider.entity';
 import { TierAssignment } from '../../../entities/tier-assignment.entity';
-import { SpecificityAssignment } from '../../../entities/specificity-assignment.entity';
 import { Agent } from '../../../entities/agent.entity';
 import type { Repository } from 'typeorm';
 import type { RoutingCacheService } from '../routing-cache.service';
@@ -43,7 +42,6 @@ describe('ProviderService — Qwen region resolution', () => {
     svc = new ProviderService(
       makeRepo() as unknown as Repository<TenantProvider>,
       makeRepo() as unknown as Repository<TierAssignment>,
-      makeRepo() as unknown as Repository<SpecificityAssignment>,
       makeRepo() as unknown as Repository<Agent>,
       { getByModel: jest.fn() } as unknown as ModelPricingCacheService,
       {

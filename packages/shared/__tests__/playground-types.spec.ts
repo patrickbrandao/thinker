@@ -126,22 +126,21 @@ describe('playground wire contract', () => {
 describe('ResolveResponse contract', () => {
   it('accepts a resolved route with fallbacks and optional fields', () => {
     const resolved: ResolveResponse = {
-      tier: 'complex',
+      tier: 'default',
       confidence: 0.82,
       score: 0.31,
-      reason: 'scored',
+      reason: 'default',
       route: { provider: 'anthropic', authType: 'api_key', model: 'claude-sonnet' },
       fallback_routes: [{ provider: 'openai', authType: 'subscription', model: 'gpt-5' }],
       output_modality: 'text',
       response_mode: 'stream',
-      specificity_category: 'coding',
     };
     expect(roundTrip(resolved)).toEqual(resolved);
   });
 
   it('accepts the unresolved shape: null route and fallbacks, no optional fields', () => {
     const unresolved: ResolveResponse = {
-      tier: 'simple',
+      tier: 'default',
       confidence: 0.4,
       score: 0,
       reason: 'ambiguous',
@@ -151,6 +150,5 @@ describe('ResolveResponse contract', () => {
     const copy = roundTrip(unresolved);
     expect(copy).toEqual(unresolved);
     expect(copy.output_modality).toBeUndefined();
-    expect(copy.specificity_category).toBeUndefined();
   });
 });

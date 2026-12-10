@@ -202,13 +202,6 @@ function ModelTierBadge({ item }: { item: MessageRow }) {
       </span>
     );
   }
-  if (item.specificity_category) {
-    return (
-      <span className="tier-badge tier-badge--specificity badge is-info">
-        {item.specificity_category.replace(/_/g, ' ')}
-      </span>
-    );
-  }
   if (item.routing_tier && item.routing_tier !== 'fallback') {
     const hint =
       item.routing_tier === 'direct'

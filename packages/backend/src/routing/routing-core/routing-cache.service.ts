@@ -2,7 +2,6 @@ import { Injectable } from '@nestjs/common';
 import { TenantProvider } from '../../entities/tenant-provider.entity';
 import { TierAssignment } from '../../entities/tier-assignment.entity';
 import { CustomProvider } from '../../entities/custom-provider.entity';
-import { SpecificityAssignment } from '../../entities/specificity-assignment.entity';
 import { VirtualModel } from '../../entities/virtual-model.entity';
 import { AgentModelParams } from '../../entities/agent-model-params.entity';
 
@@ -64,7 +63,6 @@ export class RoutingCacheService {
   private readonly providers = new Map<string, CachedEntry<TenantProvider[]>>();
   private readonly customProviders = new Map<string, CachedEntry<CustomProvider[]>>();
   private readonly providerKeys = new Map<string, CachedEntry<CachedProviderKey[]>>();
-  private readonly specificity = new Map<string, CachedEntry<SpecificityAssignment[]>>();
   private readonly virtualModels = new Map<string, CachedEntry<VirtualModel[]>>();
   private readonly modelParams = new Map<string, CachedEntry<AgentModelParams[]>>();
 
@@ -142,14 +140,6 @@ export class RoutingCacheService {
     );
   }
 
-  getSpecificity(agentId: string): SpecificityAssignment[] | null {
-    return getOrExpire(this.specificity, agentId) ?? null;
-  }
-
-  setSpecificity(agentId: string, data: SpecificityAssignment[]): void {
-    setWithEviction(this.specificity, agentId, data);
-  }
-
   getVirtualModels(agentId: string): VirtualModel[] | null {
     return getOrExpire(this.virtualModels, agentId) ?? null;
   }
@@ -191,7 +181,6 @@ export class RoutingCacheService {
 
   invalidateAgent(agentId: string): void {
     this.tiers.delete(agentId);
-    this.specificity.delete(agentId);
     // Virtual models read the default tier's chain (continue_on_default), and
     // every tier write funnels through here, so they drop together.
     this.virtualModels.delete(agentId);

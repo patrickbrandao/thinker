@@ -234,7 +234,6 @@ export default {
     providers: (n: number) =>
       `provider credential${n === 1 ? '' : 's'} (encrypted API keys & subscriptions)`,
     tiers: (n: number) => `tier override${n === 1 ? '' : 's'}`,
-    specificity: (n: number) => `specificity override${n === 1 ? '' : 's'}`,
     notCopied: 'What is not copied',
     requests: 'Requests',
     logs: 'Logs',

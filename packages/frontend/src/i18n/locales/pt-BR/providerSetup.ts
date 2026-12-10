@@ -438,49 +438,6 @@ const ptBR: Catalog<typeof en> = {
   },
   stages: {
     default: { label: 'Padrão', desc: 'Atende todas as requisições.' },
-    simple: {
-      label: 'Simples',
-      desc: 'Heartbeats, saudações e tarefas de baixo custo que qualquer modelo resolve.',
-    },
-    standard: {
-      label: 'Médio',
-      desc: 'Requisições de uso geral que pedem um bom equilíbrio entre qualidade e custo.',
-    },
-    complex: {
-      label: 'Complexo',
-      desc: 'Tarefas que exigem alta qualidade, nuance ou raciocínio em várias etapas.',
-    },
-    reasoning: {
-      label: 'Raciocínio',
-      desc: 'Raciocínio avançado, planejamento e decisões críticas.',
-    },
-    coding: { label: 'Programação', desc: 'Escrever, depurar e refatorar código.' },
-    web_browsing: {
-      label: 'Navegação web',
-      desc: 'Navegar em páginas, buscar e extrair conteúdo.',
-    },
-    data_analysis: {
-      label: 'Análise de dados',
-      desc: 'Processar números, rodar estatísticas, montar gráficos.',
-    },
-    image_generation: {
-      label: 'Geração de imagens',
-      desc: 'Criar e editar imagens, logos e visuais.',
-    },
-    video_generation: { label: 'Geração de vídeos', desc: 'Produzir clipes, animações e edições.' },
-    social_media: {
-      label: 'Redes sociais',
-      desc: 'Escrever posts, planejar conteúdo, acompanhar engajamento.',
-    },
-    email_management: {
-      label: 'E-mail',
-      desc: 'Escrever, responder e organizar sua caixa de entrada.',
-    },
-    calendar_management: {
-      label: 'Agenda',
-      desc: 'Marcar reuniões, ver disponibilidade, remarcar.',
-    },
-    trading: { label: 'Trading', desc: 'Analisar mercados, fazer operações, acompanhar posições.' },
   },
 };
 

@@ -261,7 +261,7 @@ describe('Notifications — user B cannot read or mutate tenant A rules', () => 
 describe('Routing — user B cannot reach tenant A routing config', () => {
   it('tiers endpoints on A agent → 404', async () => {
     await asB(api().get('/api/v1/routing/test-agent/tiers')).expect(404);
-    await asB(api().put('/api/v1/routing/test-agent/tiers/simple'))
+    await asB(api().put('/api/v1/routing/test-agent/tiers/default'))
       .send({ model: 'gpt-4o-mini' })
       .expect(404);
   });

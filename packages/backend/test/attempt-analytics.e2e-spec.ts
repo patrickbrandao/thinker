@@ -17,10 +17,10 @@ beforeAll(async () => {
 
   await ds.query(
     `INSERT INTO agents
-       (id, name, display_name, description, is_active, complexity_routing_enabled,
+       (id, name, display_name, description, is_active,
         is_playground, tenant_id, created_at, updated_at)
      VALUES ('playground-attempt-analytics', 'Playground', 'Playground', 'Reserved', true,
-             false, true, $1, $2, $2)`,
+             true, $1, $2, $2)`,
     [TEST_TENANT_ID, current],
   );
   await ds.query(

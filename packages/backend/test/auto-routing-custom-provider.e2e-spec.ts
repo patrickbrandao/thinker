@@ -105,21 +105,6 @@ describe('fresh install, custom provider only', () => {
     expect(text).toContain('"auto" uses the default tier, which has no model set.');
   });
 
-  it('overrides on the complexity tiers alone are ignored while complexity routing is off', async () => {
-    for (const tier of ['simple', 'standard', 'complex', 'reasoning']) {
-      await dashboard(api().put(`/api/v1/routing/${agentName}/tiers/${tier}`))
-        .send({ model: 'mockprov/mock-model' })
-        .expect(200);
-    }
-    const res = await harness(api().post('/v1/chat/completions'))
-      .send({ model: 'auto', messages: [{ role: 'user', content: 'ping' }] })
-      .expect(503);
-    const text = res.body.error.message as string;
-    expect(text).toContain('M101');
-    expect(text).toContain('Complexity routing is off for this agent');
-    expect(text).toContain('simple/standard/complex/reasoning');
-  });
-
   it('auto routes on every surface once the default tier has a model', async () => {
     await dashboard(api().put(`/api/v1/routing/${agentName}/tiers/default`))
       .send({ model: 'mockprov/mock-model' })
@@ -144,22 +129,7 @@ describe('fresh install, custom provider only', () => {
     expect(upstreamModels).toEqual(['mock-model', 'mock-model', 'mock-model']);
   });
 
-  it('with complexity routing on, a scored tier without a model falls back to default', async () => {
-    await dashboard(api().post(`/api/v1/routing/${agentName}/complexity/toggle`))
-      .expect(201)
-      .expect(({ body }) => expect(body.enabled).toBe(true));
-    await dashboard(api().delete(`/api/v1/routing/${agentName}/tiers/simple`)).expect(200);
-    upstreamModels.length = 0;
-
-    const res = await harness(api().post('/v1/chat/completions'))
-      .send({ model: 'auto', messages: [{ role: 'user', content: 'hi' }] })
-      .expect(200);
-    expect(res.body.choices[0].message.content).toBe('pong');
-    expect(res.headers['x-thinker-tier']).toBe('default');
-    expect(upstreamModels).toEqual(['mock-model']);
-  });
-
-  it('returns M101 naming both tiers when the default tier is empty too', async () => {
+  it('returns M101 again once the default tier is cleared', async () => {
     await dashboard(api().delete(`/api/v1/routing/${agentName}/tiers/default`)).expect(200);
 
     const res = await harness(api().post('/v1/chat/completions'))
@@ -167,7 +137,6 @@ describe('fresh install, custom provider only', () => {
       .expect(503);
     const text = res.body.error.message as string;
     expect(text).toContain('M101');
-    expect(text).toContain('scored as the simple tier');
-    expect(text).toContain('default tier it falls back to has no model either');
+    expect(text).toContain('"auto" uses the default tier, which has no model set.');
   });
 });

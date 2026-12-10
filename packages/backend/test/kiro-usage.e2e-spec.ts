@@ -133,9 +133,6 @@ beforeAll(async () => {
     ],
   );
 
-  await ds.query(`UPDATE agents SET complexity_routing_enabled = false WHERE id = $1`, [
-    TEST_AGENT_ID,
-  ]);
 
   // Stub the Kiro upstream. Each test dials in the event stream it wants.
   originalFetch = global.fetch;

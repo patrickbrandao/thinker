@@ -1,6 +1,5 @@
 import {
   modelParamsScopeForTier,
-  modelParamsScopeForSpecificity,
   modelParamsScopeForRouting,
   modelParamsScopeForVirtualModel,
 } from '../src/model-params-scope';
@@ -13,27 +12,12 @@ describe('modelParamsScopeForVirtualModel', () => {
 
 describe('modelParamsScopeForTier', () => {
   it('prefixes the tier', () => {
-    expect(modelParamsScopeForTier('complex')).toBe('tier:complex');
-  });
-});
-
-describe('modelParamsScopeForSpecificity', () => {
-  it('prefixes the specificity category', () => {
-    expect(modelParamsScopeForSpecificity('coding')).toBe('specificity:coding');
+    expect(modelParamsScopeForTier('default')).toBe('tier:default');
   });
 });
 
 describe('modelParamsScopeForRouting', () => {
-  it('uses specificity when present', () => {
-    expect(
-      modelParamsScopeForRouting({
-        tier: 'standard',
-        specificityCategory: 'trading',
-      }),
-    ).toBe('specificity:trading');
-  });
-
-  it('falls back to the complexity tier when no specificity is set', () => {
-    expect(modelParamsScopeForRouting({ tier: 'simple' })).toBe('tier:simple');
+  it('uses the tier', () => {
+    expect(modelParamsScopeForRouting({ tier: 'default' })).toBe('tier:default');
   });
 });

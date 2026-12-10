@@ -2,7 +2,6 @@ import type { ModelRoute } from 'thinker-shared';
 import { ProviderService } from '../provider.service';
 import { TenantProvider } from '../../../entities/tenant-provider.entity';
 import { TierAssignment } from '../../../entities/tier-assignment.entity';
-import { SpecificityAssignment } from '../../../entities/specificity-assignment.entity';
 import { Agent } from '../../../entities/agent.entity';
 import type { Repository } from 'typeorm';
 import type { RoutingCacheService } from '../routing-cache.service';
@@ -46,7 +45,6 @@ const provRow = (over: Partial<TenantProvider>): TenantProvider =>
 describe('ProviderService — coverage completion', () => {
   let providerRepo: ReturnType<typeof makeRepo>;
   let tierRepo: ReturnType<typeof makeRepo>;
-  let specRepo: ReturnType<typeof makeRepo>;
   let routingCache: {
     invalidateAgent: jest.Mock;
     invalidateTenant: jest.Mock;
@@ -59,7 +57,6 @@ describe('ProviderService — coverage completion', () => {
   beforeEach(() => {
     providerRepo = makeRepo();
     tierRepo = makeRepo();
-    specRepo = makeRepo();
     routingCache = {
       invalidateAgent: jest.fn(),
       invalidateTenant: jest.fn(),
@@ -69,7 +66,6 @@ describe('ProviderService — coverage completion', () => {
     svc = new ProviderService(
       providerRepo as unknown as Repository<TenantProvider>,
       tierRepo as unknown as Repository<TierAssignment>,
-      specRepo as unknown as Repository<SpecificityAssignment>,
       makeRepo() as unknown as Repository<Agent>,
       { getByModel: jest.fn().mockReturnValue(undefined) } as unknown as ModelPricingCacheService,
       routingCache as unknown as RoutingCacheService,
@@ -125,15 +121,6 @@ describe('ProviderService — coverage completion', () => {
         svc.renameKey('a', 'tenant-1', 'openai', 'api_key', 'Old', 'Taken'),
       ).rejects.toThrow('already exists');
     });
-    it('rewrites pinned fallback routes on specificity assignments', async () => {
-      providerRepo.find.mockResolvedValueOnce([provRow({ id: 't', label: 'Old' })]);
-      const match = { ...route('openai', 'gpt-4o'), keyLabel: 'Old' };
-      specRepo.find.mockResolvedValueOnce([
-        { agent_id: 'agent-1', override_route: null, fallback_routes: [match] },
-      ]);
-      await svc.renameKey('agent-1', 'tenant-1', 'openai', 'api_key', 'Old', 'New');
-      expect(specRepo.save).toHaveBeenCalled();
-    });
   });
 
   describe('retagAuthType', () => {
@@ -187,15 +174,6 @@ describe('ProviderService — coverage completion', () => {
       providerRepo.find.mockResolvedValueOnce([provRow({})]);
       tierRepo.find.mockResolvedValueOnce([
         { tier: 'standard', override_route: null, fallback_routes: [route('OpenAI', 'gpt-4o')] },
-      ]);
-      await expect(svc.removeProvider('agent-1', 'tenant-1', 'openai')).rejects.toThrow(
-        /Cannot disconnect provider/,
-      );
-    });
-    it('blocks disconnect when a specificity override route pins the provider', async () => {
-      providerRepo.find.mockResolvedValueOnce([provRow({})]);
-      specRepo.find.mockResolvedValueOnce([
-        { category: 'coding', override_route: route('OpenAI', 'gpt-4o'), fallback_routes: null },
       ]);
       await expect(svc.removeProvider('agent-1', 'tenant-1', 'openai')).rejects.toThrow(
         /Cannot disconnect provider/,

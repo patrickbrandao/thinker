@@ -1,15 +1,11 @@
 import type { ModelRoute, AuthType } from 'thinker-shared';
 import { isModelRoute, isModelRouteArray } from 'thinker-shared';
 import type { TierAssignment } from '../../entities/tier-assignment.entity';
-import type { SpecificityAssignment } from '../../entities/specificity-assignment.entity';
 import type { DiscoveredModel } from '../../model-discovery/model-fetcher';
 
-type AnyOverrideRow = Pick<
-  TierAssignment | SpecificityAssignment,
-  'override_route' | 'fallback_routes'
->;
+type AnyOverrideRow = Pick<TierAssignment, 'override_route' | 'fallback_routes'>;
 
-type AnyAutoRow = Pick<TierAssignment | SpecificityAssignment, 'auto_assigned_route'>;
+type AnyAutoRow = Pick<TierAssignment, 'auto_assigned_route'>;
 
 export function readOverrideRoute(row: AnyOverrideRow): ModelRoute | null {
   return isModelRoute(row.override_route) ? row.override_route : null;

@@ -597,11 +597,11 @@ describe('ProxyController', () => {
         isChatGpt: false,
       },
       meta: {
-        tier: 'simple',
+        tier: 'default',
         model: 'gpt-4o',
         provider: 'OpenAI',
         confidence: 0.9,
-        reason: 'scored',
+        reason: 'default',
       },
     });
 
@@ -612,11 +612,11 @@ describe('ProxyController', () => {
 
     expect(res.status).toHaveBeenCalledWith(200);
     expect(res.json).toHaveBeenCalledWith(responseBody);
-    expect(headers['X-Thinker-Tier']).toBe('simple');
+    expect(headers['X-Thinker-Tier']).toBe('default');
     expect(headers['X-Thinker-Model']).toBe('gpt-4o');
     expect(headers['X-Thinker-Provider']).toBe('OpenAI');
     expect(headers['X-Thinker-Confidence']).toBe('0.9');
-    expect(headers['X-Thinker-Reason']).toBe('scored');
+    expect(headers['X-Thinker-Reason']).toBe('default');
   });
 
   it('routes on the body model and ignores provider/auth-type routing headers', async () => {
@@ -674,7 +674,7 @@ describe('ProxyController', () => {
           isAnthropic: false,
           isChatGpt: false,
         },
-        meta: { tier: 'simple', model: 'gpt-4o', provider: 'OpenAI', confidence: 0.9 },
+        meta: { tier: 'default', model: 'gpt-4o', provider: 'OpenAI', confidence: 0.9 },
       });
       const pending = jest.spyOn(recorder, 'recordPendingRequest').mockResolvedValue(undefined);
       const { res } = mockResponse();
@@ -721,11 +721,11 @@ describe('ProxyController', () => {
             attempt,
           },
           meta: {
-            tier: 'simple',
+            tier: 'default',
             model: 'gpt-4o',
             provider: 'OpenAI',
             confidence: 0.9,
-            reason: 'scored',
+            reason: 'default',
             attempt,
           },
         };
@@ -787,7 +787,7 @@ describe('ProxyController', () => {
             model: 'deepseek-v4-flash',
             provider: 'deepseek',
             confidence: 0.9,
-            reason: 'scored',
+            reason: 'default',
             attempt: fallback,
           },
         };
@@ -851,11 +851,11 @@ describe('ProxyController', () => {
             attempt: retry,
           },
           meta: {
-            tier: 'simple',
+            tier: 'default',
             model: 'gpt-4o',
             provider: 'openai',
             confidence: 0.9,
-            reason: 'scored',
+            reason: 'default',
             attempt: retry,
           },
         };
@@ -928,11 +928,11 @@ describe('ProxyController', () => {
             attempt,
           },
           meta: {
-            tier: 'simple',
+            tier: 'default',
             model: 'gpt-4o',
             provider: 'openai',
             confidence: 0.9,
-            reason: 'scored',
+            reason: 'default',
             attempt,
           },
         };
@@ -991,11 +991,11 @@ describe('ProxyController', () => {
             isChatGpt: false,
           },
           meta: {
-            tier: 'simple',
+            tier: 'default',
             model: 'gpt-4o',
             provider: 'openai',
             confidence: 0.9,
-            reason: 'scored',
+            reason: 'default',
           },
         };
       },
@@ -1043,11 +1043,11 @@ describe('ProxyController', () => {
             isChatGpt: false,
           },
           meta: {
-            tier: 'simple',
+            tier: 'default',
             model: 'gpt-4o',
             provider: 'openai',
             confidence: 0.9,
-            reason: 'scored',
+            reason: 'default',
           },
         };
       },
@@ -1075,7 +1075,7 @@ describe('ProxyController', () => {
         isAnthropic: false,
         isChatGpt: false,
       },
-      meta: { tier: 'simple', model: 'gpt-4o', provider: 'OpenAI', confidence: 0.9 },
+      meta: { tier: 'default', model: 'gpt-4o', provider: 'OpenAI', confidence: 0.9 },
     });
     const blockedSpy = jest.spyOn(recorder, 'recordThinkerBlockedRequest');
 
@@ -1135,11 +1135,11 @@ describe('ProxyController', () => {
         isChatGpt: false,
       },
       meta: {
-        tier: 'simple',
+        tier: 'default',
         model: 'gpt-4o',
         provider: 'OpenAI',
         confidence: 0.9,
-        reason: 'scored',
+        reason: 'default',
       },
     });
 
@@ -1181,11 +1181,11 @@ describe('ProxyController', () => {
         isChatGpt: false,
       },
       meta: {
-        tier: 'simple',
+        tier: 'default',
         model: 'claude-sonnet-4',
         provider: 'Anthropic',
         confidence: 0.9,
-        reason: 'scored',
+        reason: 'default',
       },
     });
 
@@ -1231,7 +1231,7 @@ describe('ProxyController', () => {
           isChatGpt: false,
         },
         meta: {
-          tier: 'complex',
+          tier: 'default',
           model: 'claude-opus-4-1',
           provider: 'Anthropic',
           confidence: 1,
@@ -1289,11 +1289,11 @@ describe('ProxyController', () => {
         isResponses: true,
       },
       meta: {
-        tier: 'simple',
+        tier: 'default',
         model: 'gpt-4o',
         provider: 'OpenAI',
         confidence: 0.9,
-        reason: 'scored',
+        reason: 'default',
       },
     });
 
@@ -1317,11 +1317,11 @@ describe('ProxyController', () => {
     proxyService.proxyRequest.mockResolvedValue({
       forward: { response: mockProviderResp, isGoogle: true, isAnthropic: false, isChatGpt: false },
       meta: {
-        tier: 'standard',
+        tier: 'default',
         model: 'gemini-2.0-flash',
         provider: 'Google',
         confidence: 0.8,
-        reason: 'scored',
+        reason: 'default',
       },
     });
     providerClient.convertGoogleResponse.mockReturnValue(convertedBody);
@@ -1354,11 +1354,11 @@ describe('ProxyController', () => {
     proxyService.proxyRequest.mockResolvedValue({
       forward: { response: mockProviderResp, isGoogle: false, isAnthropic: true, isChatGpt: false },
       meta: {
-        tier: 'complex',
+        tier: 'default',
         model: 'claude-sonnet-4-20250514',
         provider: 'Anthropic',
         confidence: 0.9,
-        reason: 'scored',
+        reason: 'default',
       },
     });
     providerClient.convertAnthropicResponse.mockReturnValue(convertedBody);
@@ -1392,11 +1392,11 @@ describe('ProxyController', () => {
     proxyService.proxyRequest.mockResolvedValue({
       forward: { response: mockProviderResp, isGoogle: false, isAnthropic: false, isChatGpt: true },
       meta: {
-        tier: 'standard',
+        tier: 'default',
         model: 'gpt-5.3-codex',
         provider: 'OpenAI',
         confidence: 0.8,
-        reason: 'scored',
+        reason: 'default',
       },
     });
     (providerClient as Record<string, jest.Mock>).collectChatGptSseResponse = jest
@@ -1436,11 +1436,11 @@ describe('ProxyController', () => {
         isChatGpt: true,
       },
       meta: {
-        tier: 'standard',
+        tier: 'default',
         model: 'gpt-5.3-codex',
         provider: 'openai',
         confidence: 0.8,
-        reason: 'scored',
+        reason: 'default',
         auth_type: 'subscription',
         provider_key_label: 'Work',
         tenantProviderId: 'tenant-provider-1',
@@ -1470,8 +1470,8 @@ describe('ProxyController', () => {
         error_message: errorBody,
         model: 'gpt-5.3-codex',
         provider: 'openai',
-        routing_tier: 'standard',
-        routing_reason: 'scored',
+        routing_tier: 'default',
+        routing_reason: 'default',
         auth_type: 'subscription',
         provider_key_label: 'Work',
         tenant_provider_id: 'tenant-provider-1',
@@ -1510,12 +1510,11 @@ describe('ProxyController', () => {
 
     it('keeps the tier the request was routed through', async () => {
       failAfterRouting({
-        tier: 'standard',
+        tier: 'default',
         model: 'gpt-5.3-codex',
         provider: 'openai',
         confidence: 0.8,
-        reason: 'specificity',
-        specificity_category: 'coding',
+        reason: 'default',
       });
       const thinkerSpy = jest.spyOn(recorder, 'recordThinkerBlockedRequest');
 
@@ -1529,8 +1528,7 @@ describe('ProxyController', () => {
         expect.objectContaining({
           errorCode: 'M500',
           routing: {
-            tier: 'standard',
-            specificityCategory: 'coding',
+            tier: 'default',
           },
         }),
       );
@@ -1538,15 +1536,14 @@ describe('ProxyController', () => {
         expect.objectContaining({
           error_code: 'M500',
           provider: null,
-          routing_tier: 'standard',
-          specificity_category: 'coding',
+          routing_tier: 'default',
         }),
       );
     });
 
     it("does not stamp a friendly stub's placeholder tier", async () => {
       failAfterRouting({
-        tier: 'simple',
+        tier: 'default',
         model: 'thinker',
         provider: 'thinker',
         confidence: 1,
@@ -1584,11 +1581,11 @@ describe('ProxyController', () => {
         isChatGpt: false,
       },
       meta: {
-        tier: 'simple',
+        tier: 'default',
         model: 'gpt-4o',
         provider: 'OpenAI',
         confidence: 0.9,
-        reason: 'scored',
+        reason: 'default',
       },
     });
 
@@ -1618,11 +1615,11 @@ describe('ProxyController', () => {
         isChatGpt: false,
       },
       meta: {
-        tier: 'simple',
+        tier: 'default',
         model: 'gpt-4o',
         provider: 'OpenAI',
         confidence: 0.9,
-        reason: 'scored',
+        reason: 'default',
       },
     });
 
@@ -1660,11 +1657,11 @@ describe('ProxyController', () => {
         isChatGpt: false,
       },
       meta: {
-        tier: 'simple',
+        tier: 'default',
         model: 'gpt-4o',
         provider: 'OpenAI',
         confidence: 0.9,
-        reason: 'scored',
+        reason: 'default',
         fallbackFromModel: 'claude-sonnet-4-20250514',
         fallbackIndex: 0,
       },
@@ -1707,11 +1704,11 @@ describe('ProxyController', () => {
     proxyService.proxyRequest.mockResolvedValue({
       forward: { response: mockProviderResp, isGoogle: false, isAnthropic: false },
       meta: {
-        tier: 'standard',
+        tier: 'default',
         model: 'deepseek-chat',
         provider: 'DeepSeek',
         confidence: 0.8,
-        reason: 'scored',
+        reason: 'default',
         fallbackFromModel: 'gpt-4o',
         fallbackIndex: 0,
         primaryErrorStatus: 401,
@@ -1759,11 +1756,11 @@ describe('ProxyController', () => {
         isChatGpt: false,
       },
       meta: {
-        tier: 'simple',
+        tier: 'default',
         model: 'gpt-4o',
         provider: 'OpenAI',
         confidence: 0.9,
-        reason: 'scored',
+        reason: 'default',
       },
     });
 
@@ -1792,11 +1789,11 @@ describe('ProxyController', () => {
         isChatGpt: false,
       },
       meta: {
-        tier: 'standard',
+        tier: 'default',
         model: 'gpt-4o',
         provider: 'OpenAI',
         confidence: 0.8,
-        reason: 'scored',
+        reason: 'default',
       },
     });
 
@@ -1830,12 +1827,12 @@ describe('ProxyController', () => {
         isChatGpt: false,
       },
       meta: {
-        tier: 'standard',
+        tier: 'default',
         model: 'claude-opus-4-8',
         provider: 'Anthropic',
         auth_type: 'api_key',
         confidence: 0.8,
-        reason: 'scored',
+        reason: 'default',
       },
     });
 
@@ -2099,11 +2096,11 @@ describe('ProxyController', () => {
         isChatGpt: false,
       },
       meta: {
-        tier: 'simple',
+        tier: 'default',
         model: 'gpt-4o',
         provider: 'OpenAI',
         confidence: 0.9,
-        reason: 'scored',
+        reason: 'default',
       },
     });
 
@@ -2122,7 +2119,6 @@ describe('ProxyController', () => {
         sessionKey: 'my-session',
         sessionCacheKey: scope.cacheKey,
         providerCacheKey: scope.providerCacheKey,
-        sessionMomentumKey: scope.momentumKey,
         tenantId: 'tenant-1',
         agentName: 'test-agent',
         signal: expect.any(AbortSignal),
@@ -2140,11 +2136,11 @@ describe('ProxyController', () => {
         isChatGpt: false,
       },
       meta: {
-        tier: 'simple',
+        tier: 'default',
         model: 'gpt-4o',
         provider: 'OpenAI',
         confidence: 0.9,
-        reason: 'scored',
+        reason: 'default',
       },
     });
 
@@ -2162,7 +2158,6 @@ describe('ProxyController', () => {
         sessionKey: 'default',
         sessionCacheKey: scope.cacheKey,
         providerCacheKey: undefined,
-        sessionMomentumKey: undefined,
         tenantId: 'tenant-1',
         agentName: 'test-agent',
         signal: expect.any(AbortSignal),
@@ -2180,7 +2175,7 @@ describe('ProxyController', () => {
           isAnthropic: false,
           isChatGpt: false,
         },
-        meta: { tier: 'simple', model: 'gpt-4o', provider: 'OpenAI', confidence: 0.9 },
+        meta: { tier: 'default', model: 'gpt-4o', provider: 'OpenAI', confidence: 0.9 },
       });
 
       const req = mockRequest({ messages: [{ role: 'user', content: 'hi' }] });
@@ -2408,7 +2403,7 @@ describe('ProxyController', () => {
           isChatGpt: false,
         },
         meta: {
-          tier: 'simple',
+          tier: 'default',
           model: 'thinker',
           provider: 'thinker',
           confidence: 1,
@@ -2439,7 +2434,7 @@ describe('ProxyController', () => {
         isChatGpt: false,
       },
       meta: {
-        tier: 'simple',
+        tier: 'default',
         model: 'thinker',
         provider: 'thinker',
         confidence: 1,
@@ -2578,7 +2573,7 @@ describe('ProxyController', () => {
           isChatGpt: false,
         },
         meta: {
-          tier: 'simple',
+          tier: 'default',
           model: 'thinker',
           provider: 'thinker',
           confidence: 1,
@@ -2628,11 +2623,11 @@ describe('ProxyController', () => {
           isChatGpt: false,
         },
         meta: {
-          tier: 'standard',
+          tier: 'default',
           model: 'gpt-4o',
           provider: 'OpenAI',
           confidence: 0.8,
-          reason: 'scored',
+          reason: 'default',
         },
       });
 
@@ -2649,7 +2644,7 @@ describe('ProxyController', () => {
           status: 'failed',
           error_message: errorBody,
           model: 'gpt-4o',
-          routing_tier: 'standard',
+          routing_tier: 'default',
           input_tokens: 0,
           output_tokens: 0,
         }),
@@ -2671,11 +2666,11 @@ describe('ProxyController', () => {
           isChatGpt: false,
         },
         meta: {
-          tier: 'standard',
+          tier: 'default',
           model: 'gpt-4o',
           provider: 'OpenAI',
           confidence: 0.8,
-          reason: 'scored',
+          reason: 'default',
         },
       });
 
@@ -2690,7 +2685,7 @@ describe('ProxyController', () => {
           status: 'failed',
           error_class: 'rate_limit',
           model: 'gpt-4o',
-          routing_tier: 'standard',
+          routing_tier: 'default',
         }),
       );
     });
@@ -2710,11 +2705,11 @@ describe('ProxyController', () => {
           isChatGpt: false,
         },
         meta: {
-          tier: 'complex',
+          tier: 'default',
           model: 'claude-opus-4',
           provider: 'Anthropic',
           confidence: 0.9,
-          reason: 'scored',
+          reason: 'default',
         },
       });
 
@@ -2728,7 +2723,7 @@ describe('ProxyController', () => {
         expect.objectContaining({
           status: 'failed',
           model: 'claude-opus-4',
-          routing_tier: 'complex',
+          routing_tier: 'default',
         }),
       );
     });
@@ -2749,11 +2744,11 @@ describe('ProxyController', () => {
           isChatGpt: false,
         },
         meta: {
-          tier: 'standard',
+          tier: 'default',
           model: 'gpt-4o',
           provider: 'OpenAI',
           confidence: 0.8,
-          reason: 'scored',
+          reason: 'default',
         },
       });
 
@@ -2786,11 +2781,11 @@ describe('ProxyController', () => {
       proxyService.proxyRequest.mockResolvedValue({
         forward: { response: makeResp(), isGoogle: false, isAnthropic: false, isChatGpt: false },
         meta: {
-          tier: 'standard',
+          tier: 'default',
           model: 'gpt-4o',
           provider: 'OpenAI',
           confidence: 0.8,
-          reason: 'scored',
+          reason: 'default',
         },
       });
 
@@ -2802,11 +2797,11 @@ describe('ProxyController', () => {
       proxyService.proxyRequest.mockResolvedValue({
         forward: { response: makeResp(), isGoogle: false, isAnthropic: false, isChatGpt: false },
         meta: {
-          tier: 'standard',
+          tier: 'default',
           model: 'gpt-4o',
           provider: 'OpenAI',
           confidence: 0.8,
-          reason: 'scored',
+          reason: 'default',
         },
       });
 
@@ -2829,11 +2824,11 @@ describe('ProxyController', () => {
       proxyService.proxyRequest.mockResolvedValue({
         forward: { response: mockProviderResp, isGoogle: false },
         meta: {
-          tier: 'standard',
+          tier: 'default',
           model: 'gpt-4o',
           provider: 'OpenAI',
           confidence: 0.8,
-          reason: 'scored',
+          reason: 'default',
         },
       });
 
@@ -2863,11 +2858,11 @@ describe('ProxyController', () => {
       proxyService.proxyRequest.mockResolvedValue({
         forward: { response: mockProviderResp, isGoogle: false },
         meta: {
-          tier: 'standard',
+          tier: 'default',
           model: 'gpt-4o',
           provider: 'OpenAI',
           confidence: 0.8,
-          reason: 'scored',
+          reason: 'default',
         },
       });
 
@@ -2899,11 +2894,11 @@ describe('ProxyController', () => {
           isChatGpt: false,
         },
         meta: {
-          tier: 'standard',
+          tier: 'default',
           model: 'gpt-4o',
           provider: 'OpenAI',
           confidence: 0.8,
-          reason: 'scored',
+          reason: 'default',
         },
       });
 
@@ -2937,11 +2932,11 @@ describe('ProxyController', () => {
           isChatGpt: false,
         },
         meta: {
-          tier: 'standard',
+          tier: 'default',
           model: 'gpt-4o',
           provider: 'OpenAI',
           confidence: 0.8,
-          reason: 'scored',
+          reason: 'default',
         },
       });
 
@@ -3012,7 +3007,7 @@ describe('ProxyController', () => {
           isAnthropic: false,
           isChatGpt: false,
         },
-        meta: { tier: 'simple', model: 'gpt-4o', provider: 'OpenAI', confidence: 0.9 },
+        meta: { tier: 'default', model: 'gpt-4o', provider: 'OpenAI', confidence: 0.9 },
       });
 
       const req = mockRequest({ messages: [{ role: 'user', content: 'hi' }] });
@@ -3031,7 +3026,7 @@ describe('ProxyController', () => {
           isAnthropic: false,
           isChatGpt: false,
         },
-        meta: { tier: 'simple', model: 'gpt-4o', provider: 'OpenAI', confidence: 0.9 },
+        meta: { tier: 'default', model: 'gpt-4o', provider: 'OpenAI', confidence: 0.9 },
       });
 
       const req = mockRequest({ messages: [{ role: 'user', content: 'hi' }] });
@@ -3203,7 +3198,7 @@ describe('ProxyController', () => {
           isAnthropic: false,
           isChatGpt: false,
         },
-        meta: { tier: 'standard', model: 'gpt-4o', provider: 'OpenAI', confidence: 0.8 },
+        meta: { tier: 'default', model: 'gpt-4o', provider: 'OpenAI', confidence: 0.8 },
       });
 
       const req = mockRequest({ messages: [{ role: 'user', content: 'hi' }] });
@@ -3241,7 +3236,7 @@ describe('ProxyController', () => {
           isAnthropic: false,
           isChatGpt: false,
         },
-        meta: { tier: 'standard', model: 'gpt-4o', provider: 'OpenAI', confidence: 0.8 },
+        meta: { tier: 'default', model: 'gpt-4o', provider: 'OpenAI', confidence: 0.8 },
       });
 
       const req = mockRequest({
@@ -3276,7 +3271,7 @@ describe('ProxyController', () => {
           isAnthropic: false,
           isChatGpt: false,
         },
-        meta: { tier: 'standard', model: 'gpt-4o', provider: 'OpenAI', confidence: 0.8 },
+        meta: { tier: 'default', model: 'gpt-4o', provider: 'OpenAI', confidence: 0.8 },
       });
 
       const req = mockRequest({
@@ -3392,7 +3387,7 @@ describe('ProxyController', () => {
           isAnthropic: false,
           isChatGpt: false,
         },
-        meta: { tier: 'standard', model: 'gpt-4o', provider: 'OpenAI', confidence: 0.8 },
+        meta: { tier: 'default', model: 'gpt-4o', provider: 'OpenAI', confidence: 0.8 },
       });
 
       const req = mockRequest({
@@ -3438,7 +3433,7 @@ describe('ProxyController', () => {
           isChatGpt: false,
         },
         meta: {
-          tier: 'standard',
+          tier: 'default',
           model: 'gpt-4o',
           provider: 'OpenAI',
           confidence: 0.8,
@@ -3480,7 +3475,7 @@ describe('ProxyController', () => {
           isChatGpt: false,
           isResponses: false,
         },
-        meta: { tier: 'standard', model: 'gpt-4o', provider: 'OpenAI', confidence: 0.8 },
+        meta: { tier: 'default', model: 'gpt-4o', provider: 'OpenAI', confidence: 0.8 },
       });
 
       const req = mockRequest({ input: 'hi', stream: true });
@@ -3509,7 +3504,7 @@ describe('ProxyController', () => {
           isChatGpt: false,
           isResponses: true,
         },
-        meta: { tier: 'standard', model: 'gpt-4o', provider: 'OpenAI', confidence: 0.8 },
+        meta: { tier: 'default', model: 'gpt-4o', provider: 'OpenAI', confidence: 0.8 },
       });
 
       const req = mockRequest({ input: 'hi', stream: true });
@@ -3535,7 +3530,7 @@ describe('ProxyController', () => {
           isChatGpt: false,
         },
         meta: {
-          tier: 'standard',
+          tier: 'default',
           model: 'claude-sonnet-4',
           provider: 'OpenAI',
           confidence: 0.8,
@@ -3568,7 +3563,7 @@ describe('ProxyController', () => {
           isAnthropic: false,
           isChatGpt: false,
         },
-        meta: { tier: 'standard', model: 'gpt-4o', provider: 'OpenAI', confidence: 0.8 },
+        meta: { tier: 'default', model: 'gpt-4o', provider: 'OpenAI', confidence: 0.8 },
       });
       providerClient.convertGoogleStreamChunk.mockImplementation(() => {
         throw new Error('stream transform failed');
@@ -3688,11 +3683,11 @@ describe('ProxyController', () => {
           isChatGpt: false,
         },
         meta: {
-          tier: 'standard',
+          tier: 'default',
           model: 'gpt-4o',
           provider: 'OpenAI',
           confidence: 0.8,
-          reason: 'scored',
+          reason: 'default',
         },
       });
 
@@ -3785,7 +3780,7 @@ describe('ProxyController', () => {
         isAnthropic: false,
         isChatGpt: false,
       },
-      meta: { tier: 'simple' as const, model: 'gpt-4o', provider: 'OpenAI', confidence: 0.9 },
+      meta: { tier: 'default' as const, model: 'gpt-4o', provider: 'OpenAI', confidence: 0.9 },
     });
 
     it('should evict oldest tenant when MAX_SEEN_TENANTS is reached', async () => {
@@ -3883,11 +3878,11 @@ describe('ProxyController', () => {
           isChatGpt: false,
         },
         meta: {
-          tier: 'standard',
+          tier: 'default',
           model: 'gpt-4o',
           provider: 'OpenAI',
           confidence: 0.8,
-          reason: 'scored',
+          reason: 'default',
         },
       });
 
@@ -3900,7 +3895,7 @@ describe('ProxyController', () => {
       await controller.chatCompletions(req as never, res as never);
 
       expect(headers['Content-Type']).toBe('text/event-stream');
-      expect(headers['X-Thinker-Tier']).toBe('standard');
+      expect(headers['X-Thinker-Tier']).toBe('default');
       expect(written.length).toBeGreaterThan(0);
     });
 
@@ -3918,11 +3913,11 @@ describe('ProxyController', () => {
           isChatGpt: false,
         },
         meta: {
-          tier: 'standard',
+          tier: 'default',
           model: 'claude-sonnet-4-20250514',
           provider: 'Anthropic',
           confidence: 0.8,
-          reason: 'scored',
+          reason: 'default',
         },
       });
 
@@ -3964,11 +3959,11 @@ describe('ProxyController', () => {
           isChatGpt: false,
         },
         meta: {
-          tier: 'standard',
+          tier: 'default',
           model: 'gemini-2.0-flash',
           provider: 'Google',
           confidence: 0.8,
-          reason: 'scored',
+          reason: 'default',
         },
       });
 
@@ -4003,11 +3998,11 @@ describe('ProxyController', () => {
           isChatGpt: true,
         },
         meta: {
-          tier: 'standard',
+          tier: 'default',
           model: 'gpt-5.3-codex',
           provider: 'OpenAI',
           confidence: 0.8,
-          reason: 'scored',
+          reason: 'default',
         },
       });
 
@@ -4039,11 +4034,11 @@ describe('ProxyController', () => {
           isChatGpt: false,
         },
         meta: {
-          tier: 'standard',
+          tier: 'default',
           model: 'gpt-4o',
           provider: 'OpenAI',
           confidence: 0.8,
-          reason: 'scored',
+          reason: 'default',
         },
       });
       providerClient.convertGoogleStreamChunk.mockImplementation(() => {
@@ -4078,11 +4073,11 @@ describe('ProxyController', () => {
           isChatGpt: false,
         },
         meta: {
-          tier: 'standard',
+          tier: 'default',
           model: 'claude-sonnet-4',
           provider: 'Anthropic',
           confidence: 0.8,
-          reason: 'scored',
+          reason: 'default',
           fallbackFromModel: 'gpt-4o',
           fallbackIndex: 0,
         },
@@ -4113,11 +4108,11 @@ describe('ProxyController', () => {
           isChatGpt: false,
         },
         meta: {
-          tier: 'standard',
+          tier: 'default',
           model: 'gpt-4o',
           provider: 'OpenAI',
           confidence: 0.8,
-          reason: 'scored',
+          reason: 'default',
         },
       });
 
@@ -4145,11 +4140,11 @@ describe('ProxyController', () => {
           isChatGpt: false,
         },
         meta: {
-          tier: 'simple',
+          tier: 'default',
           model: 'deepseek-chat',
           provider: 'DeepSeek',
           confidence: 0.8,
-          reason: 'scored',
+          reason: 'default',
           fallbackFromModel: 'gemini-2.5-flash-lite',
           fallbackIndex: 0,
           primaryErrorStatus: 400,
@@ -4172,7 +4167,7 @@ describe('ProxyController', () => {
           status: 'failed',
           superseded: true,
           model: 'gemini-2.5-flash-lite',
-          routing_tier: 'simple',
+          routing_tier: 'default',
           trace_id: null,
           error_message: '{"error":"bad request from primary"}',
         }),
@@ -4183,7 +4178,7 @@ describe('ProxyController', () => {
         expect.objectContaining({
           status: 'success',
           model: 'deepseek-chat',
-          routing_tier: 'simple',
+          routing_tier: 'default',
           fallback_from_model: 'gemini-2.5-flash-lite',
           fallback_index: 0,
           auth_type: 'subscription',
@@ -4207,11 +4202,11 @@ describe('ProxyController', () => {
           isChatGpt: false,
         },
         meta: {
-          tier: 'simple',
+          tier: 'default',
           model: 'claude-sonnet-4',
           provider: 'Anthropic',
           confidence: 0.8,
-          reason: 'scored',
+          reason: 'default',
           fallbackFromModel: 'gemini-flash',
           fallbackIndex: 2,
           primaryErrorStatus: 500,
@@ -4277,11 +4272,11 @@ describe('ProxyController', () => {
           isChatGpt: false,
         },
         meta: {
-          tier: 'standard',
+          tier: 'default',
           model: 'gpt-4o',
           provider: 'OpenAI',
           confidence: 0.8,
-          reason: 'scored',
+          reason: 'default',
         },
       });
 
@@ -4316,11 +4311,11 @@ describe('ProxyController', () => {
           isChatGpt: false,
         },
         meta: {
-          tier: 'standard',
+          tier: 'default',
           model: 'claude-sonnet-4',
           provider: 'Anthropic',
           confidence: 0.8,
-          reason: 'scored',
+          reason: 'default',
           fallbackFromModel: 'gpt-4o',
           fallbackIndex: 1,
         },
@@ -4354,11 +4349,11 @@ describe('ProxyController', () => {
           isChatGpt: false,
         },
         meta: {
-          tier: 'simple',
+          tier: 'default',
           model: 'gemini-flash',
           provider: 'Google',
           confidence: 0.9,
-          reason: 'scored',
+          reason: 'default',
         },
         failedFallbacks: [
           {
@@ -4424,11 +4419,11 @@ describe('ProxyController', () => {
           isChatGpt: false,
         },
         meta: {
-          tier: 'simple',
+          tier: 'default',
           model: 'gemini-flash',
           provider: 'Google',
           confidence: 0.9,
-          reason: 'scored',
+          reason: 'default',
         },
         failedFallbacks: [
           {
@@ -4478,11 +4473,11 @@ describe('ProxyController', () => {
           isChatGpt: false,
         },
         meta: {
-          tier: 'simple',
+          tier: 'default',
           model: 'deepseek-chat',
           provider: 'DeepSeek',
           confidence: 0.8,
-          reason: 'scored',
+          reason: 'default',
           fallbackFromModel: 'gemini-flash',
           fallbackIndex: 0,
           primaryErrorStatus: 500,
@@ -4518,11 +4513,11 @@ describe('ProxyController', () => {
           isChatGpt: false,
         },
         meta: {
-          tier: 'simple',
+          tier: 'default',
           model: 'claude-sonnet-4',
           provider: 'Anthropic',
           confidence: 0.8,
-          reason: 'scored',
+          reason: 'default',
           fallbackFromModel: 'gemini-flash',
           fallbackIndex: 2,
           primaryErrorStatus: 500,
@@ -4563,11 +4558,11 @@ describe('ProxyController', () => {
           isChatGpt: false,
         },
         meta: {
-          tier: 'simple',
+          tier: 'default',
           model: 'gemini-flash',
           provider: 'Google',
           confidence: 0.9,
-          reason: 'scored',
+          reason: 'default',
         },
         failedFallbacks: [
           {
@@ -4632,11 +4627,11 @@ describe('ProxyController', () => {
         isChatGpt: false,
       },
       meta: {
-        tier: 'simple',
+        tier: 'default',
         model: 'gemini-flash',
         provider: 'Google',
         confidence: 0.9,
-        reason: 'scored',
+        reason: 'default',
         auth_type: 'subscription',
       },
       failedFallbacks: [
@@ -4683,11 +4678,11 @@ describe('ProxyController', () => {
     proxyService.proxyRequest.mockResolvedValue({
       forward: { response: mockProviderResp, isGoogle: false, isAnthropic: false },
       meta: {
-        tier: 'standard',
+        tier: 'default',
         model: 'gpt-4o',
         provider: 'OpenAI',
         confidence: 0.9,
-        reason: 'scored',
+        reason: 'default',
       },
       failedFallbacks: [
         {
@@ -4740,11 +4735,11 @@ describe('ProxyController', () => {
     proxyService.proxyRequest.mockResolvedValue({
       forward: { response: mockProviderResp, isGoogle: false, isAnthropic: false },
       meta: {
-        tier: 'simple',
+        tier: 'default',
         model: 'gpt-4o-mini',
         provider: 'OpenAI',
         confidence: 0.9,
-        reason: 'scored',
+        reason: 'default',
       },
     });
 
@@ -4772,11 +4767,11 @@ describe('ProxyController', () => {
     proxyService.proxyRequest.mockResolvedValue({
       forward: { response: mockProviderResp, isGoogle: false, isAnthropic: false },
       meta: {
-        tier: 'simple',
+        tier: 'default',
         model: 'deepseek-chat',
         provider: 'DeepSeek',
         confidence: 0.8,
-        reason: 'scored',
+        reason: 'default',
         fallbackFromModel: 'gemini-flash',
         fallbackIndex: 0,
         primaryErrorStatus: 500,

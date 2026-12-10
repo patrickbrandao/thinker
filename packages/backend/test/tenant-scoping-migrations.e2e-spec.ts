@@ -17,6 +17,7 @@ import { DropUserScopeFromRouting1792700000000 } from '../src/database/migration
 import { AddRequestsAndProviderAttempts1801000000000 } from '../src/database/migrations/1801000000000-AddRequestsAndProviderAttempts';
 import { DropHeaderTiers1804100000000 } from '../src/database/migrations/1804100000000-DropHeaderTiers';
 import { resolveE2eDatabaseUrl } from './e2e-db-guard';
+import { restoreLegacyRoutingSchema } from './legacy-routing-schema';
 
 const USER = 'mig-user-1';
 const TENANT = 'mig-tenant-1';
@@ -67,6 +68,7 @@ describe('Tenant-canonical scoping migrations — data backfill (e2e)', () => {
     });
     await ds.initialize();
     await ds.runMigrations({ transaction: 'each' });
+    await restoreLegacyRoutingSchema(ds);
 
     // header_tiers is dropped by a later migration; restore it so the older
     // tenant migrations below can revert and re-apply against it.

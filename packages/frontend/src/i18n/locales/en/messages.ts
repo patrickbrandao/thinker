@@ -336,10 +336,6 @@ export default {
     },
     defaultKey: 'Default',
     routingVirtualModel: 'virtual model',
-    miscatTitle:
-      "Flag this message's routing category as wrong. Repeated flags reduce this category's routing score for this harness.",
-    miscatFlagged: 'Flagged as miscategorized (undo)',
-    miscatAsk: 'Wrong category?',
     error: 'Error',
     code: 'Code',
     readDocs: 'Read the docs for this error.',

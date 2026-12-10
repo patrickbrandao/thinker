@@ -55,7 +55,7 @@ describe('AgentsController', () => {
     mockRenameAgent = jest.fn().mockResolvedValue(undefined);
     mockTenantResolve = jest.fn().mockResolvedValue('tenant-123');
     // Mirrors the real DuplicateAgentSummary shape (agent-duplication.service.ts):
-    // exactly { providers, tierAssignments, specificityAssignments, modelParams } —
+    // exactly { providers, tierAssignments, modelParams } —
     // there is no `customProviders` field (custom providers are tenant-global and
     // counted under `providers` via the enabled-provider junction).
     mockDuplicate = jest.fn().mockResolvedValue({
@@ -66,14 +66,12 @@ describe('AgentsController', () => {
       copied: {
         providers: 1,
         tierAssignments: 2,
-        specificityAssignments: 0,
         modelParams: 0,
       },
     });
     mockGetCopySummary = jest.fn().mockResolvedValue({
       providers: 1,
       tierAssignments: 2,
-      specificityAssignments: 0,
       modelParams: 0,
     });
     mockSuggestName = jest.fn().mockResolvedValue('bot-copy');
@@ -644,7 +642,6 @@ describe('AgentsController', () => {
       copied: {
         providers: 1,
         tierAssignments: 2,
-        specificityAssignments: 0,
         modelParams: 0,
       },
       suggested_name: 'bot-copy',

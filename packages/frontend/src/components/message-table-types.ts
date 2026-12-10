@@ -10,7 +10,6 @@ export interface MessageRow {
   display_name?: string | null;
   routing_tier?: string;
   routing_reason?: string;
-  specificity_category?: string;
   /** Virtual model (ADR 0004) the request was sent to, as named at the time. */
   virtual_model_id?: string | null;
   virtual_model_name?: string | null;

@@ -41,7 +41,6 @@ import { TenantProvider } from '../src/entities/tenant-provider.entity';
 import { TierAssignment } from '../src/entities/tier-assignment.entity';
 import { CustomProvider } from '../src/entities/custom-provider.entity';
 import { EmailProviderConfig } from '../src/entities/email-provider-config.entity';
-import { SpecificityAssignment } from '../src/entities/specificity-assignment.entity';
 import { VirtualModel } from '../src/entities/virtual-model.entity';
 import { AgentModelParams } from '../src/entities/agent-model-params.entity';
 import { PlaygroundRun } from '../src/entities/playground-run.entity';
@@ -106,7 +105,6 @@ const entities = [
   TierAssignment,
   CustomProvider,
   EmailProviderConfig,
-  SpecificityAssignment,
   VirtualModel,
   AgentModelParams,
   PlaygroundRun,
@@ -387,7 +385,7 @@ export async function createTestApp(options: CreateTestAppOptions = {}): Promise
         ],
       );
       await ds.query(
-        `INSERT INTO agents (id, name, display_name, description, is_active, complexity_routing_enabled, tenant_id, created_at, updated_at) VALUES ($1,$2,$3,$4,true,true,$5,$6,$7)`,
+        `INSERT INTO agents (id, name, display_name, description, is_active, tenant_id, created_at, updated_at) VALUES ($1,$2,$3,$4,true,$5,$6,$7)`,
         [TEST_AGENT_ID, 'test-agent', 'Test Agent', 'Test agent', TEST_TENANT_ID, now, now],
       );
       await ds.query(

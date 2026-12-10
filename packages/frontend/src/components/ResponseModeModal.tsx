@@ -4,7 +4,7 @@ import type {
   ResponseMode,
   TierAssignment,
 } from '../services/api.js';
-import { STAGES, DEFAULT_STAGE } from '../services/providers.js';
+import { DEFAULT_STAGE } from '../services/providers.js';
 import { positionLabel, stageLabel } from '../services/routing.js';
 import { Button, Modal } from './ui.js';
 import { t } from '../i18n/index.js';
@@ -31,7 +31,7 @@ interface Props {
 }
 
 function tierLabel(tierId: string): string {
-  const stage = [DEFAULT_STAGE, ...STAGES].find((s) => s.id === tierId);
+  const stage = [DEFAULT_STAGE].find((s) => s.id === tierId);
   return stage ? stageLabel(stage) : tierId;
 }
 

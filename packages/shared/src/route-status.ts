@@ -1,8 +1,8 @@
 import type { ModelRoute } from './model-route';
 
 /**
- * Status of one route of a chain (virtual model, tier or specificity
- * category), as the API reports it. Two independent facts combine here:
+ * Status of one route of a chain (virtual model or the Default tier), as the
+ * API reports it. Two independent facts combine here:
  * - the administrator's choice, stored on the route (`disabled`);
  * - whether the provider still offers the model, computed on every read from
  *   the agent's catalog, so a route goes back to service on its own when the
@@ -32,13 +32,13 @@ export interface ChainRouteStatus {
 }
 
 /** Which chain a route-status change targets. */
-export const ROUTE_CHAIN_KINDS = ['virtual_model', 'tier', 'specificity'] as const;
+export const ROUTE_CHAIN_KINDS = ['virtual_model', 'tier'] as const;
 export type RouteChainKind = (typeof ROUTE_CHAIN_KINDS)[number];
 
 /** Body of `PATCH /api/v1/routing/:agentName/route-status`. */
 export interface SetRouteDisabledRequest {
   chain: RouteChainKind;
-  /** Virtual model id, tier slot or specificity category. */
+  /** Virtual model id or tier slot. */
   key: string;
   /** `primary`, or the 0-based fallback index. */
   position: 'primary' | number;
