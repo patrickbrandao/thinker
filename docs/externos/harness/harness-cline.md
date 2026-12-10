@@ -106,7 +106,7 @@ Base: [OpenAI Chat Completions](../api/api-openai.md#formato-na-rede). O pedido 
 
 ## Como o Thinker implementa hoje
 
-- Plataforma `cline` em `AGENT_PLATFORMS` (`packages/shared/src/agent-type.ts:41`), superfície `chat_completions` (`:97`), nome `Cline` (`:124`), categoria `coding` (`:140`), ícone `/icons/providers/cline-pass.png` (`:160`).
+- Plataforma `cline` em `AGENT_PLATFORMS` (`packages/shared/src/agent-type.ts:41`), superfície `chat_completions` (`:97`), nome `Cline` (`:124`), categoria `coding` (`:140`), ícone `/icons/cline.svg` (variante escura `/icons/cline-dark.svg`) (`:160`).
 - Sessão: `detectHarnessSession` (`packages/backend/src/routing/proxy/harness-session.ts:22-37`, chamado em `proxy.controller.ts:680,1400`) lê `x-session-key` e cabeçalhos de outros harnesses. O Cline não envia nenhum, então cai em `default` salvo `x-session-key` fixo; a limitação está em `docs/usuario/conectar-harnesses.md:459`.
 - Classificação do chamador (`caller-classifier.ts:35-60`, `detectSdk` em `:93`): não reconhece `ai-sdk-openai-compatible/...` nem o Cline.
 - `GET /v1/models` (`proxy.controller.ts:318`): o Cline genérico não consome.
