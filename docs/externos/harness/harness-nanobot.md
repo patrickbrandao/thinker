@@ -107,7 +107,7 @@ Base: [OpenAI Chat Completions](../api/api-openai.md#formato-na-rede). Fonte com
 
 ## Como o Thinker implementa hoje
 
-- Superfície `chat_completions`, rótulo "Nanobot", grupo `personal`, ícone `/icons/nanobot.png` (`packages/shared/src/agent-type.ts:27,78,110,137,146`).
+- Superfície `chat_completions`, rótulo "Nanobot", grupo `personal`, ícone `/icons/nanobot.svg` (`packages/shared/src/agent-type.ts:27,78,110,137,146`).
 - Snippet `getNanobotConfigSnippet` (`packages/shared/src/setup-snippets.ts:149-164`): `agents.defaults.provider: "custom"`, `model: "auto"`, `providers.custom.apiKey`/`apiBase`; sem `modelPresets` nem `modelPreset`. Registrado em `PLATFORM_SETUP_SNIPPETS` (`:555`). Reexportado em `packages/frontend/src/services/framework-snippets.ts:6,8`; UI em `packages/frontend/src/components/NanobotSetup.tsx`.
 - Guia do usuário: `docs/usuario/conectar-harnesses.md:173` (fala Chat Completions) e `:478` (`agents.defaults.model`).
 - Sessão: `x-session-affinity` é cabeçalho de fallback em `packages/backend/src/routing/proxy/harness-session.ts:36` (usado por `proxy.controller.ts:58`); para o Nanobot dá uma sessão por processo, não por conversa.

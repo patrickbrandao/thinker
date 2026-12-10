@@ -143,7 +143,7 @@ export const PLATFORMS_BY_CATEGORY: Readonly<Record<AgentCategory, readonly Agen
 export const PLATFORM_ICONS: Readonly<Partial<Record<AgentPlatform, string>>> = {
   openclaw: '/icons/openclaw.svg',
   hermes: '/icons/hermes.svg',
-  nanobot: '/icons/nanobot.png',
+  nanobot: '/icons/nanobot.svg',
   craft: '/icons/craft.png',
   'claude-app': '/icons/claude-app.svg',
   nod: '/icons/nod.svg',

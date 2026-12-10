@@ -79,7 +79,7 @@ const NAMED_TOOLS: Record<string, string> = {
 const AGENT_TABS: { id: AgentId; label: string; icon: string }[] = [
   { id: 'openclaw', label: 'OpenClaw', icon: '/icons/openclaw.svg' },
   { id: 'hermes', label: 'Hermes Agent', icon: '/icons/hermes.svg' },
-  { id: 'nanobot', label: 'Nanobot', icon: '/icons/nanobot.png' },
+  { id: 'nanobot', label: 'Nanobot', icon: '/icons/nanobot.svg' },
   { id: 'craft', label: 'Craft Agent', icon: '/icons/craft.png' },
   { id: 'claude-code', label: 'Claude Code', icon: '/icons/providers/claude-code.svg' },
   { id: 'opencode', label: 'OpenCode', icon: '/icons/providers/opencode.svg' },
