@@ -391,6 +391,8 @@ export default {
     allTypes: 'All types',
     allCapabilities: 'All capabilities',
     includeInactive: 'Include inactive accounts',
+    onlyFree: 'Free only',
+    free: 'Free',
     count: '{{ shown }} of {{ total }} models',
     viewByModel: 'By model',
     viewByAccount: 'By account',

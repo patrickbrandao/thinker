@@ -400,6 +400,8 @@ const ptBR: Catalog<typeof en> = {
     allTypes: 'Todos os tipos',
     allCapabilities: 'Todas as capacidades',
     includeInactive: 'Incluir contas inativas',
+    onlyFree: 'Somente gratuitos',
+    free: 'Gratuito',
     count: '{{ shown }} de {{ total }} modelos',
     viewByModel: 'Por modelo',
     viewByAccount: 'Por conta',
