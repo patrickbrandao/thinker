@@ -17,7 +17,8 @@ import { authBadgeFor } from './AuthBadge.js';
 import ModelPickerModal from './ModelPickerModal.js';
 import ModelParamsAffordance from './ModelParamsAffordance.jsx';
 import { AuthIcon, routeAccountLabel } from './RouteAccount.js';
-import { routePriceText } from '../services/routing-utils.js';
+import { modelPrice } from '../services/routing-utils.js';
+import { billingClass, billingHint } from '../services/model-billing.js';
 import { beginRouteDrag, registerRouteDropZone, type RouteDragPayload } from './route-drag.js';
 import { toast } from '../services/toast-store.js';
 import { t } from '../i18n/index.js';
@@ -293,7 +294,7 @@ export default function ModelChainManager(props: ModelChainManagerProps) {
               const info = modelInfo(r);
               const label = info?.display_name ?? r.model;
               const provId = r.provider.toLowerCase();
-              const price = routePriceText(r.authType, info);
+              const { kind: billing, text: price } = modelPrice(r, info);
               return (
                 <div key={`${r.provider}|${r.authType}|${r.model}|${r.keyLabel ?? ''}`}>
                   <div
@@ -325,9 +326,10 @@ export default function ModelChainManager(props: ModelChainManagerProps) {
                         {price ? (
                           <span
                             className={cx(
-                              'chain-manager__price ml-1 shrink-0 font-normal text-muted',
-                              price === t('routing.free') && 'text-accent',
+                              'chain-manager__price ml-1 shrink-0 font-normal',
+                              billingClass(billing, 'text-muted'),
                             )}
+                            title={billingHint(billing)}
                           >
                             {price}
                           </span>

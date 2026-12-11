@@ -40,3 +40,11 @@ export function getSubscriptionCapabilities(
   const config = getSubscriptionProviderConfig(providerId);
   return config?.subscriptionCapabilities ?? null;
 }
+
+/**
+ * Whether a subscription connection of this provider is billed per token
+ * (OpenCode Console) instead of drawing on a plan's quota.
+ */
+export function isUsageBilledSubscription(providerId: string): boolean {
+  return getSubscriptionProviderConfig(providerId)?.billedByUsage === true;
+}

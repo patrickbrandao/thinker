@@ -22,6 +22,12 @@ import {
 } from '../../services/api/provider-models.js';
 import { refreshConnectionModels } from '../../services/api/routing.js';
 import { formatDateTime, formatNumber, usd } from '../../services/formatters.js';
+import {
+  billingClass,
+  billingHint,
+  billingLabel,
+  modelBilling,
+} from '../../services/model-billing.js';
 import { PROVIDERS } from '../../services/providers.js';
 import { toast } from '../../services/toast-store.js';
 
@@ -41,34 +47,47 @@ export const providerName = (m: Pick<ProviderModelEntry, 'provider' | 'provider_
 const kindLabel = (kind: ModelAccountKind) =>
   t(`providers.models.kind.${kind}` as 'providers.models.kind.api_key');
 
-const zeroPriced = (
-  account: Pick<ProviderModelAccount, 'input_price_per_token' | 'output_price_per_token'>,
-) => account.input_price_per_token === 0 && account.output_price_per_token === 0;
+type PricedAccount = Pick<
+  ProviderModelAccount,
+  'kind' | 'input_price_per_token' | 'output_price_per_token'
+>;
+
+/** How `account` is billed for a model of `provider` (see {@link modelBilling}). */
+export const accountBilling = (account: PricedAccount, provider: string) =>
+  modelBilling({
+    authType: account.kind,
+    provider,
+    input: account.input_price_per_token,
+    output: account.output_price_per_token,
+  });
 
 /**
- * A free model: an API-key account with input and output both priced at zero
- * (a missing price is unknown, not free). Subscriptions and local servers at
- * zero are paid by the plan or run on your hardware, so they are not "free".
+ * A free model: a usage-based account with input and output both priced at
+ * zero (a missing price is unknown, not free). Models included in a
+ * subscription draw on the plan's quota and local ones run on your hardware,
+ * so neither is "free".
  */
-export const isFree = (
-  account: Pick<ProviderModelAccount, 'kind' | 'input_price_per_token' | 'output_price_per_token'>,
-) => account.kind === 'api_key' && zeroPriced(account);
+export const isFree = (account: PricedAccount, provider: string) =>
+  accountBilling(account, provider) === 'free';
 
 /**
- * "$x / $y" per million tokens; Free for a free API-key model; Subscription /
- * Local when there is no price or it is zero.
+ * Subscription for a model included in a plan, whatever price a catalog
+ * lists; Local for a local server; Free for a usage-based account priced at
+ * zero; "$x / $y" per million tokens otherwise, and a dash when unknown.
  */
-export function priceCell(
-  account: Pick<ProviderModelAccount, 'kind' | 'input_price_per_token' | 'output_price_per_token'>,
-) {
-  if (isFree(account)) return <span className="text-ok">{t('providers.models.free')}</span>;
-  if (account.kind !== 'api_key' && zeroPriced(account)) {
-    return <span className="text-muted">{kindLabel(account.kind)}</span>;
-  }
-  if (account.input_price_per_token == null && account.output_price_per_token == null) {
+export function priceCell(account: PricedAccount, provider: string) {
+  const kind = accountBilling(account, provider);
+  if (kind === 'unknown') {
     return (
-      <span className="text-muted">
-        {account.kind === 'api_key' ? '—' : kindLabel(account.kind)}
+      <span className="text-muted" title={billingHint(kind)}>
+        —
+      </span>
+    );
+  }
+  if (kind !== 'priced') {
+    return (
+      <span className={billingClass(kind, 'text-muted')} title={billingHint(kind)}>
+        {billingLabel(kind)}
       </span>
     );
   }
@@ -81,20 +100,17 @@ export function priceCell(
   );
 }
 
-/** Price to sort by: the input price, none when the cell shows Subscription / Local instead. */
-export const priceSortValue = (
-  account:
-    | Pick<ProviderModelAccount, 'kind' | 'input_price_per_token' | 'output_price_per_token'>
-    | undefined,
-) =>
-  !account || (account.kind !== 'api_key' && zeroPriced(account))
-    ? null
-    : account.input_price_per_token;
+/** Price to sort by: the input price, none when the cell shows a label instead. */
+export const priceSortValue = (account: PricedAccount | undefined, provider: string) =>
+  account && accountBilling(account, provider) === 'priced' ? account.input_price_per_token : null;
 
-/** Cheapest priced API-key account of a model, else its first account. */
+/** Cheapest usage-based account of a model (a free one first), else its first account. */
 function headlineAccount(m: ProviderModelEntry): ProviderModelAccount | undefined {
   const priced = m.accounts
-    .filter((a) => a.kind === 'api_key' && a.input_price_per_token != null)
+    .filter((a) => {
+      const kind = accountBilling(a, m.provider);
+      return (kind === 'priced' || kind === 'free') && a.input_price_per_token != null;
+    })
     .sort((a, b) => (a.input_price_per_token ?? 0) - (b.input_price_per_token ?? 0));
   return priced[0] ?? m.accounts[0];
 }
@@ -153,7 +169,7 @@ function ByModel({ models, onOpen }: ViewProps) {
           : key === 'accounts'
             ? m.accounts.length
             : key === 'price'
-              ? priceSortValue(headlineAccount(m))
+              ? priceSortValue(headlineAccount(m), m.provider)
               : key === 'context'
                 ? m.context_window || null
                 : capabilityCount(m),
@@ -206,7 +222,9 @@ function ByModel({ models, onOpen }: ViewProps) {
                   ))}
                 </div>
               </td>
-              <td className="whitespace-nowrap text-right">{head ? priceCell(head) : '—'}</td>
+              <td className="whitespace-nowrap text-right">
+                {head ? priceCell(head, m.provider) : '—'}
+              </td>
               <td className="text-right tabular-nums">{contextCell(m)}</td>
               <td>
                 <Capabilities m={m} />
@@ -233,7 +251,7 @@ function ByAccount({ models, onOpen }: ViewProps) {
             : key === 'type'
               ? kindLabel(a.kind)
               : key === 'price'
-                ? priceSortValue(a)
+                ? priceSortValue(a, m.provider)
                 : m.context_window || null,
   );
   return (
@@ -286,7 +304,7 @@ function ByAccount({ models, onOpen }: ViewProps) {
               )}
             </td>
             <td className="whitespace-nowrap">{kindLabel(a.kind)}</td>
-            <td className="whitespace-nowrap text-right">{priceCell(a)}</td>
+            <td className="whitespace-nowrap text-right">{priceCell(a, m.provider)}</td>
             <td className="text-right tabular-nums">{contextCell(m)}</td>
           </tr>
         ))}
@@ -371,7 +389,7 @@ export function Details({ m }: { m: ProviderModelEntry }) {
                   </Link>
                 </td>
                 <td>{kindLabel(a.kind)}</td>
-                <td className="whitespace-nowrap text-right">{priceCell(a)}</td>
+                <td className="whitespace-nowrap text-right">{priceCell(a, m.provider)}</td>
                 <td className="whitespace-nowrap text-xs text-muted">
                   {a.models_fetched_at ? formatDateTime(a.models_fetched_at) : '—'}
                 </td>
@@ -428,7 +446,9 @@ export default function ProviderModels() {
     const q = search.trim().toLowerCase();
     return models
       .map((m) => (kind ? { ...m, accounts: m.accounts.filter((a) => a.kind === kind) } : m))
-      .map((m) => (onlyFree ? { ...m, accounts: m.accounts.filter(isFree) } : m))
+      .map((m) =>
+        onlyFree ? { ...m, accounts: m.accounts.filter((a) => isFree(a, m.provider)) } : m,
+      )
       .filter((m) => m.accounts.length > 0)
       .filter((m) => !provider || m.provider === provider)
       .filter((m) =>

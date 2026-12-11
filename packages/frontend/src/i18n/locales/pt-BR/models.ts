@@ -124,8 +124,6 @@ const ptBR: Catalog<typeof en> = {
       `${name}: ${count} ${count === 1 ? 'modelo atualizado' : 'modelos atualizados'}`,
     refreshFailed: 'Não foi possível atualizar {{ name }}',
     noStreamOrTools: 'Sem stream nem ferramentas',
-    runsLocally: 'Roda na sua máquina',
-    included: 'Assinado',
     priceInOut: '{{ input }} entrada · {{ output }} saída',
     unavailable: '{{ capability }} indisponível',
     allAccounts: 'Todas as contas',
@@ -283,7 +281,7 @@ const ptBR: Catalog<typeof en> = {
     noMatchHint:
       'Tente selecionar outro provedor ou modelo, ou limpe todos os filtros para ver todos os modelos.',
     clearFilters: 'Limpar filtros',
-    free: 'Grátis',
+    free: 'Gratuito',
   },
   filter: {
     providers: 'Provedores',

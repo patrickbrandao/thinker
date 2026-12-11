@@ -300,6 +300,7 @@ export const SUBSCRIPTION_PROVIDER_CONFIGS: Readonly<
   opencode: Object.freeze({
     supportsSubscription: true as const,
     subscriptionLabel: 'OpenCode Console',
+    billedByUsage: true as const,
     subscriptionAuthMode: 'device_code' as const,
     subscriptionCapabilities: Object.freeze({
       maxContextWindow: 1000000,

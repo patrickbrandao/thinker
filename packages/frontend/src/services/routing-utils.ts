@@ -2,8 +2,9 @@ import type { ChainRouteStatus } from 'thinker-shared';
 import { PROVIDERS } from './providers.js';
 import { inferProviderFromModel, SHARED_PROVIDERS } from 'thinker-shared';
 import type { AuthType, ModelRoute, RoutingProvider } from './api.js';
-import { intlLocale, t } from '../i18n/index.js';
+import { intlLocale } from '../i18n/index.js';
 import { formatPerRequestCost, usd } from './formatters.js';
+import { billingLabel, modelBilling, type ModelBilling } from './model-billing.js';
 
 export interface RouteSlots {
   override_route?: ModelRoute | null;
@@ -163,26 +164,28 @@ function perMNumber(perToken: number | string): string {
 /**
  * Metered price per 1M tokens as one compact label, the currency shown once:
  * `US$ 1,25 in, 4,25 out` (`$1.25 in, 4.25 out` in English). "in"/"out" stay
- * in English in every locale. Free models read just "Free"/"Grátis".
+ * in English in every locale. Free models read just "Free"/"Gratuito".
  */
 export function formatPriceInOut(
   input: number | string | null | undefined,
   output: number | string | null | undefined,
 ): string {
   if (input == null || output == null) return '';
-  if (isFreePricing(input, output)) return t('routing.free');
+  if (isFreePricing(input, output)) return billingLabel('free');
   const inM = Number(input) * 1_000_000;
   const lead = inM > 0 && inM < 0.01 ? `< ${usd(0.01, 2)}` : usd(inM, perMDigits(inM));
   return `${lead} in, ${perMNumber(output)} out`;
 }
 
 /**
- * Price label of a route in chain lists: the per-request quota cost or
- * "Subscription" for a subscription, nothing for a local model, otherwise the
- * metered price (or "Free").
+ * Price label of a model on one account, the same text in every list and
+ * picker: "Subscription" (with the per-request quota cost when the plan
+ * publishes one) for a model included in a plan, "Local" for a local model,
+ * "Free" for a usage-based model priced at zero, otherwise the metered price;
+ * empty when the price is unknown.
  */
-export function routePriceText(
-  authType: AuthType,
+export function modelPrice(
+  account: { authType: string | null | undefined; provider: string | null | undefined },
   info:
     | {
         input_price_per_token?: number | string | null;
@@ -190,19 +193,29 @@ export function routePriceText(
         cost_per_request?: number | null;
       }
     | undefined,
-): string {
-  if (authType === 'subscription') {
-    return formatPerRequestCost(info?.cost_per_request) ?? t('routing.cardSubscription');
+): { kind: ModelBilling; text: string } {
+  const kind = modelBilling({
+    authType: account.authType,
+    provider: account.provider,
+    input: info?.input_price_per_token,
+    output: info?.output_price_per_token,
+  });
+  if (kind === 'subscription') {
+    return {
+      kind,
+      text: formatPerRequestCost(info?.cost_per_request) ?? billingLabel('subscription'),
+    };
   }
-  if (authType === 'local' || !info) return '';
-  return formatPriceInOut(info.input_price_per_token, info.output_price_per_token);
+  if (kind === 'local' || kind === 'free') return { kind, text: billingLabel(kind) };
+  if (kind === 'unknown' || !info) return { kind: 'unknown', text: '' };
+  return { kind, text: formatPriceInOut(info.input_price_per_token, info.output_price_per_token) };
 }
 
-/** Format per-million token price: $0.15 */
-export function pricePerM(perToken: number | null | undefined): string {
+/** Per-million token price of one direction: $0.15 (a zero stays $0.00). */
+export function pricePerM(perToken: number | string | null | undefined): string {
   if (perToken == null) return '\u2014';
   const perM = Number(perToken) * 1_000_000;
-  if (perM === 0) return t('routing.free');
+  if (perM === 0) return usd(0, 2);
   if (perM < 0.01) return `< ${usd(0.01, 2)}`;
   if (perM < 1) return usd(perM, 3);
   return usd(perM, 2);

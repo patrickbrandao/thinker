@@ -117,7 +117,7 @@ export default {
     expandDetails: 'Expand details',
     heartbeat: 'Heartbeat',
     perRequestCost: 'Per-request subscription cost: {{ amount }}',
-    includedInSubscription: 'Subscribed',
+    includedInSubscription: 'Subscription: included in the plan',
     estimatedCost: 'Estimated from the base model price',
     virtualModel: 'Virtual model: {{ name }}',
     directTier: 'The caller requested a specific model. No routing applied.',

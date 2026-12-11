@@ -12,13 +12,19 @@ import {
   type TierAssignment,
 } from '../services/api.js';
 import { PROVIDERS, DEFAULT_STAGE } from '../services/providers.js';
-import { customProviderColor, formatPerRequestCost } from '../services/formatters.js';
+import { customProviderColor } from '../services/formatters.js';
 import {
-  formatPriceInOut,
   inferProviderFromModel,
-  isFreePricing,
+  modelPrice,
   resolveProviderId,
 } from '../services/routing-utils.js';
+import {
+  billingClass,
+  billingHint,
+  isPlanAccount,
+  modelBilling,
+  type ModelBilling,
+} from '../services/model-billing.js';
 import { providerIcon, customProviderLogo } from './ProviderIcon.js';
 import { toast } from '../services/toast-store.js';
 import { t } from '../i18n/index.js';
@@ -52,15 +58,22 @@ type PickerItem =
   | { kind: 'model'; provId: string; name: string; model: ModalModel };
 
 /** Picker tab: one auth category, or every connected provider at once. */
-/** `free`: every auth type, only subscription models and metered models priced at zero. */
+/**
+ * `free`: only usage-based models priced at zero. Models included in a
+ * subscription are not free (they draw on the plan's quota) and stay out.
+ */
 type PickerTab = AuthType | 'all' | 'free';
 
-/** Price text color by billing: dark blue for subscriptions, dark orange for usage-based. */
-const PRICE_COLOR: Record<AuthType, string> = {
-  subscription: 'routing-modal__model-price--subscription text-[#1e3a8a] [.dark_&]:text-[#93c5fd]',
-  api_key: 'routing-modal__model-price--api-key text-[#9a3412] [.dark_&]:text-[#fdba74]',
-  local: 'text-muted',
-};
+/**
+ * Price text color by billing: dark blue for a subscription, green for free,
+ * dark orange for a usage-based price.
+ */
+const priceColor = (kind: ModelBilling): string =>
+  kind === 'priced'
+    ? 'routing-modal__model-price--api-key text-[#9a3412] [.dark_&]:text-[#fdba74]'
+    : kind === 'subscription'
+      ? `routing-modal__model-price--subscription ${billingClass(kind)}`
+      : billingClass(kind, 'text-muted');
 
 interface Props {
   tierId: string;
@@ -129,11 +142,14 @@ export function searchMatcher(raw: string): ((text: string) => boolean) | null {
   }
 }
 
-const isFreeModel = (m: AvailableModel): boolean =>
-  m.input_price_per_token != null &&
-  m.output_price_per_token != null &&
-  Number(m.input_price_per_token) === 0 &&
-  Number(m.output_price_per_token) === 0;
+/** Free on this account: usage-based and priced at zero, never a plan or local model. */
+const isFreeModel = (m: AvailableModel, authType: AuthType, provId: string): boolean =>
+  modelBilling({
+    authType,
+    provider: provId,
+    input: m.input_price_per_token,
+    output: m.output_price_per_token,
+  }) === 'free';
 
 const ACTION_CAPABILITIES: readonly ModelCapability[] = ['stream', 'tools'];
 const MODALITY_ORDER: readonly ModelModality[] = ['text', 'image', 'audio', 'video'];
@@ -174,6 +190,10 @@ export default function ModelPickerModal(props: Props) {
   const hasSubscription = connected.some((p) => isUsable(p) && p.auth_type === 'subscription');
   const hasApiKey = connected.some((p) => isUsable(p) && p.auth_type === 'api_key');
   const hasLocal = connected.some((p) => isUsable(p) && p.auth_type === 'local');
+  // A sign-in billed per token (OpenCode Console) can serve free models too.
+  const hasUsageBilledLogin = connected.some(
+    (p) => isUsable(p) && p.auth_type === 'subscription' && !isPlanAccount(p.auth_type, p.provider),
+  );
   // Show the tab strip whenever the user has models in more than one auth
   // category — otherwise the picker is single-category and the tabs add
   // noise. Local counts as its own category alongside subscription/api_key.
@@ -386,7 +406,6 @@ export default function ModelPickerModal(props: Props) {
       // different model access levels).
       if (showTabs && tab !== 'all' && tab !== 'free' && m.auth_type && m.auth_type !== tab)
         continue;
-      if (freeOnly && !isFreeModel(m)) continue;
       if (requiredCapabilities.size > 0) {
         const caps = m.capabilities ?? [];
         let pass = true;
@@ -415,14 +434,10 @@ export default function ModelPickerModal(props: Props) {
             : (dbProvId ?? prefixProvId);
       if (!provId) continue;
       const authType = authFor(m, provId);
-      // Free tab: subscription models plus metered models priced at zero.
-      // Unpriced metered models (no price data) and local models stay out.
-      if (
-        tab === 'free' &&
-        authType !== 'subscription' &&
-        !(authType === 'api_key' && isFreeModel(m))
-      )
-        continue;
+      // Free tab and free-only pill: usage-based models priced at zero.
+      // Subscription models (plan quota), unpriced models (no price data)
+      // and local models stay out.
+      if ((tab === 'free' || freeOnly) && !isFreeModel(m, authType, provId)) continue;
       if (allowedProviders && !allowedProviders.has(`${authType}\0${provId}`)) continue;
       if (
         selectedAccount &&
@@ -620,7 +635,7 @@ export default function ModelPickerModal(props: Props) {
       label: t('models.picker.usageBased'),
       icon: <KeyRound className="size-3.5" aria-hidden="true" />,
     });
-  if (hasSubscription || hasApiKey)
+  if (hasApiKey || hasUsageBilledLogin)
     tabItems.push({
       key: 'free',
       label: t('models.picker.freeTab'),
@@ -670,6 +685,7 @@ export default function ModelPickerModal(props: Props) {
       .filter(Boolean)
       .join('\n');
     const role = modelRole(model.value, provId, model.authType);
+    const price = modelPrice({ authType: model.authType, provider: provId }, model.pricing);
     const actionCaps = actionCapabilitiesFor(model.pricing);
     const cellLabel = 'routing-modal__model-cell-label text-xs text-faint sm:hidden';
     return (
@@ -754,28 +770,11 @@ export default function ModelPickerModal(props: Props) {
           <span
             className={cx(
               'routing-modal__model-price whitespace-nowrap text-right font-mono text-xs',
-              PRICE_COLOR[model.authType],
+              priceColor(price.kind),
             )}
+            title={billingHint(price.kind)}
           >
-            {model.authType === 'api_key' ? (
-              model.pricing ? (
-                isFreePricing(
-                  model.pricing.input_price_per_token,
-                  model.pricing.output_price_per_token,
-                ) ? (
-                  <span className="text-accent">{t('routing.free')}</span>
-                ) : (
-                  formatPriceInOut(
-                    model.pricing.input_price_per_token,
-                    model.pricing.output_price_per_token,
-                  )
-                )
-              ) : null
-            ) : model.authType === 'local' ? (
-              t('models.picker.runsLocally')
-            ) : (
-              (formatPerRequestCost(model.pricing.cost_per_request) ?? t('models.picker.included'))
-            )}
+            {price.kind === 'unknown' ? '—' : price.text}
           </span>
         </span>
       </button>

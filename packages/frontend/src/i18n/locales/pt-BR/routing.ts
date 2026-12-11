@@ -17,7 +17,6 @@ const ptBR: Catalog<typeof en> = {
   addModel: '+ Adicionar modelo',
   manageModel: 'Gerenciar',
   cardPrice: '{{ input }} in, {{ output }} out',
-  cardSubscription: 'Assinatura',
   manager: {
     title: 'Gerenciar modelo: {{ name }}',
     flow: 'Fluxo de rotas',
@@ -63,9 +62,7 @@ const ptBR: Catalog<typeof en> = {
   retired: 'Aposentado',
   retiredTitle:
     'O provedor aposentou este modelo em {{ date }}; as requisições pulam para a próxima rota. Mova esta rota para outro modelo.',
-  includedInSubscription: 'Assinado',
   pricePerM: '{{ input }} entrada · {{ output }} saída por 1M',
-  free: 'Grátis',
   warmupError: 'Informe um valor entre {{ min }} e {{ max }} segundos ou deixe em branco.',
   page: {
     title: 'Roteamento de {{ name }}',

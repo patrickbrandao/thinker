@@ -89,7 +89,7 @@ describe('Routing in pt-BR', () => {
   });
 
   it('formats prices and warm-up errors for pt-BR', () => {
-    expect(pricePerM(0)).toBe('Grátis');
+    expect(pricePerM(0)).toMatch(/^US\$\s0,00$/);
     expect(pricePerM(0.0000025)).toMatch(/^US\$\s2,50$/);
     expect(streamWarmupError()).toBe('Informe um valor entre 1 e 600 segundos ou deixe em branco.');
   });

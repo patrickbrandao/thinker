@@ -6,13 +6,13 @@ import { getModelLabel } from '../services/provider-utils.js';
 import { providerIcon, customProviderLogo } from '../components/ProviderIcon.js';
 import { authBadgeFor } from '../components/AuthBadge.js';
 import {
-  formatPriceInOut,
-  isFreePricing,
+  modelPrice,
   resolveProviderId,
   inferProviderFromModel,
   usedKeyLabelsForModelInTier,
 } from '../services/routing-utils.js';
-import { customProviderColor, formatPerRequestCost } from '../services/formatters.js';
+import { customProviderColor } from '../services/formatters.js';
+import { billingClass, billingHint } from '../services/model-billing.js';
 import FallbackList from '../components/FallbackList.js';
 import NotInCatalogBadge from '../components/NotInCatalogBadge.js';
 import { RouteRetirementBadge } from '../components/RetirementBadge.js';
@@ -355,13 +355,24 @@ export default function RoutingTierCard(props: RoutingTierCardProps) {
     return modelName;
   };
 
-  const priceLabel = (modelName: string): ReactNode => {
-    const info = modelInfo(modelName);
-    if (!info) return '';
-    if (isFreePricing(info.input_price_per_token, info.output_price_per_token)) {
-      return <span className="text-accent">{t('routing.free')}</span>;
-    }
-    return formatPriceInOut(info.input_price_per_token, info.output_price_per_token);
+  const priceLabel = (
+    modelName: string,
+    authType: AuthType | null,
+    provId: string | undefined,
+  ): ReactNode => {
+    const { kind, text } = modelPrice(
+      { authType: authType ?? 'api_key', provider: provId },
+      modelInfo(modelName),
+    );
+    if (!text) return '';
+    const tone = billingClass(kind);
+    return tone ? (
+      <span className={tone} title={billingHint(kind)}>
+        {text}
+      </span>
+    ) : (
+      text
+    );
   };
 
   const isStreamMode = tier?.response_mode === 'stream';
@@ -485,10 +496,7 @@ export default function RoutingTierCard(props: RoutingTierCardProps) {
         <div className="routing-card__chip-footer mt-1.5">
           <span className="routing-card__chip-meta flex flex-wrap items-center gap-1.5 text-xs text-muted">
             <span className="routing-card__chip-price">
-              {effectiveAuth === 'subscription'
-                ? (formatPerRequestCost(modelInfo(modelName)?.cost_per_request) ??
-                  t('routing.includedInSubscription'))
-                : priceLabel(modelName)}
+              {priceLabel(modelName, effectiveAuth, provId)}
             </span>
             {skippedBadge}
             {tier?.override_route && tier.route_status?.override ? (
