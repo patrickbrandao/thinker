@@ -16,6 +16,7 @@ import { ResolveAgentService } from '../routing/routing-core/resolve-agent.servi
 import { CustomProviderService } from '../routing/custom-provider/custom-provider.service';
 import { RouteModelParamsService } from '../routing/model-params/route-model-params.service';
 import { VirtualModelService } from '../routing/virtual-models/virtual-model.service';
+import { GlobalVirtualModelService } from '../routing/virtual-models/global-virtual-model.service';
 import { ModelDiscoveryService } from '../model-discovery/model-discovery.service';
 import { PricingSyncService } from '../database/pricing-sync.service';
 import { ModelPricesService } from '../model-prices/model-prices.service';
@@ -39,6 +40,7 @@ export interface McpToolDeps {
   tiers: TierService;
   resolveAgent: ResolveAgentService;
   virtualModels: VirtualModelService;
+  globalVirtualModels: GlobalVirtualModelService;
   customProviders: CustomProviderService;
   routeModelParams: RouteModelParamsService;
   modelDiscovery: ModelDiscoveryService;

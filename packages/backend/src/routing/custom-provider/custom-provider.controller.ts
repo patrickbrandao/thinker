@@ -1,5 +1,15 @@
 import { Audit } from '../../alerts/audit.decorator';
-import { Body, Controller, Delete, Get, Param, Post, Put, Optional } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  NotFoundException,
+  Param,
+  Post,
+  Put,
+  Optional,
+} from '@nestjs/common';
 import { ProxyEgressService } from '../../proxy-servers/proxy-egress.service';
 import { TenantCtx, TenantContext } from '../../common/decorators/tenant-context.decorator';
 import {
@@ -71,6 +81,17 @@ export class CustomProviderController {
     private readonly resolveAgentService: ResolveAgentService,
     @Optional() private readonly egress?: ProxyEgressService,
   ) {}
+
+  /** The organization's custom providers, for pages outside a harness (ADR 0019). */
+  @Get('custom-providers')
+  async listForTenant(@TenantCtx() ctx: TenantContext) {
+    if (!ctx.tenantId) throw new NotFoundException('Tenant not found');
+    const [providers, tenantProviders] = await Promise.all([
+      this.customProviderService.list(ctx.tenantId),
+      this.providerService.getProviders(ctx.tenantId),
+    ]);
+    return providers.map((cp) => toResponse(cp, tenantProviders));
+  }
 
   @Get(':agentName/custom-providers')
   async list(@TenantCtx() ctx: TenantContext, @Param() params: AgentNameParamDto) {

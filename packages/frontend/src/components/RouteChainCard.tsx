@@ -80,6 +80,8 @@ export interface RouteChainCardProps {
   routeStatus?: ChainRouteStatus;
   /** Where the per-route disable toggle writes. No toggle when absent. */
   statusTarget?: Omit<RouteToggleTarget, 'agentName'>;
+  /** Hides "Manage model": the chain is shown but edited elsewhere (a linked global model). */
+  readOnly?: boolean;
   /** Highlights the card (dark orange border): the chain needs attention. */
   attention?: boolean;
   /** Per-route params, threaded from the routing page boundary to the manager window. */
@@ -307,14 +309,16 @@ export default function RouteChainCard(props: RouteChainCardProps) {
             </div>
           ) : null}
         </span>
-        <Button
-          variant="ghost"
-          size="sm"
-          className="routing-card__header-add"
-          onClick={() => setManagerOpen(true)}
-        >
-          {t('routing.manageModel')}
-        </Button>
+        {props.readOnly ? null : (
+          <Button
+            variant="ghost"
+            size="sm"
+            className="routing-card__header-add"
+            onClick={() => setManagerOpen(true)}
+          >
+            {t('routing.manageModel')}
+          </Button>
+        )}
       </div>
 
       {props.details}

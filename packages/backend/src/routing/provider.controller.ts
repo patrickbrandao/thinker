@@ -121,7 +121,18 @@ export class ProviderController {
     const agent = await this.resolveAgentService.resolve(ctx.tenantId, params.agentName, {
       allowPlayground: true,
     });
-    const providers = await this.providerService.getProviders(agent.tenant_id);
+    return this.providerRows(agent.tenant_id);
+  }
+
+  /** The organization's connections, for pages outside a harness (ADR 0019). */
+  @Get('providers')
+  async getTenantProviders(@TenantCtx() ctx: TenantContext) {
+    if (!ctx.tenantId) throw new NotFoundException('Tenant not found');
+    return this.providerRows(ctx.tenantId);
+  }
+
+  private async providerRows(tenantId: string) {
+    const providers = await this.providerService.getProviders(tenantId);
     return providers.map((p) => ({
       id: p.id,
       provider: p.provider,

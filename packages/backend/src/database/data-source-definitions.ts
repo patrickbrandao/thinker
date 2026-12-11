@@ -16,6 +16,7 @@ import { TenantProvider } from '../entities/tenant-provider.entity';
 import { TierAssignment } from '../entities/tier-assignment.entity';
 import { CustomProvider } from '../entities/custom-provider.entity';
 import { VirtualModel } from '../entities/virtual-model.entity';
+import { GlobalVirtualModel } from '../entities/global-virtual-model.entity';
 import { BackfillState } from '../entities/backfill-state.entity';
 import { InstanceSetting } from '../entities/instance-setting.entity';
 import { InvalidKeyRequest } from '../entities/invalid-key-request.entity';
@@ -116,6 +117,7 @@ import { ConnectionReconnectRequired1806900000002 } from './migrations/180690000
 import { StreamLoopGuard1806900000003 } from './migrations/1806900000003-StreamLoopGuard';
 import { ProviderAdminKey1807000000000 } from './migrations/1807000000000-ProviderAdminKey';
 import { RemoveComplexityAndSpecificityRouting1807100000000 } from './migrations/1807100000000-RemoveComplexityAndSpecificityRouting';
+import { GlobalVirtualModels1807200000000 } from './migrations/1807200000000-GlobalVirtualModels';
 import { InitialSchema1771464895790 } from './migrations/1771464895790-InitialSchema';
 import { HashApiKeys1771500000000 } from './migrations/1771500000000-HashApiKeys';
 import { ModelPricingImprovements1771600000000 } from './migrations/1771600000000-ModelPricingImprovements';
@@ -257,6 +259,7 @@ export const entities = [
   TierAssignment,
   CustomProvider,
   VirtualModel,
+  GlobalVirtualModel,
   AgentModelParams,
   PlaygroundRun,
   PlaygroundColumn,
@@ -480,4 +483,5 @@ export const migrations = [
   StreamLoopGuard1806900000003,
   ProviderAdminKey1807000000000,
   RemoveComplexityAndSpecificityRouting1807100000000,
+  GlobalVirtualModels1807200000000,
 ];

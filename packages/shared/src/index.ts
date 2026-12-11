@@ -254,6 +254,8 @@ export {
 } from './virtual-model';
 export type {
   CreateVirtualModelRequest,
+  GlobalVirtualModelLink,
+  GlobalVirtualModelView,
   ReorderVirtualModelsRequest,
   SetVirtualModelFallbacksRequest,
   SetVirtualModelOverrideRequest,

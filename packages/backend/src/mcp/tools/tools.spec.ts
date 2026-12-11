@@ -122,6 +122,13 @@ function makeDeps(): McpToolDeps {
       resolve: jest.fn().mockResolvedValue(AGENT),
       invalidate: jest.fn(),
     } as never,
+    globalVirtualModels: {
+      list: jest.fn().mockResolvedValue([]),
+      create: jest.fn(),
+      update: jest.fn(),
+      delete: jest.fn(),
+      link: jest.fn(),
+    } as never,
     virtualModels: {
       list: jest.fn().mockResolvedValue([VIRTUAL_ROW]),
       listViews: jest.fn().mockResolvedValue([VIRTUAL_VIEW]),

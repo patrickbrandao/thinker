@@ -361,6 +361,26 @@ export default {
     adminKeyHint:
       'Add an OpenAI admin key to this connection (Manage → Credential) to see the month’s spend, tokens and spend limit.',
   },
+  virtualModels: {
+    subtitle:
+      'Virtual models defined once for the organization. Each harness links the ones it uses, under its own name, and follows the chain set here.',
+    emptyTitle: 'No global virtual models yet',
+    emptyBody:
+      'Create one model name with its chain here, then link it to as many harnesses as you want instead of repeating it on each one.',
+    usedBy: 'Harnesses:',
+    notLinked: 'not linked',
+    allHarnesses: 'All harnesses',
+    allHarnessesDesc:
+      'Every harness gets this model, including the ones created later. A harness can rename or disable it, but not remove it.',
+    asAlias: 'Published as "{{ alias }}"',
+    harnesses: 'Harnesses',
+    harnessesTitle: 'Harnesses using "{{ name }}"',
+    noHarnesses: 'No harnesses yet.',
+    conflictHint:
+      'When a harness already has a virtual model with this name, the link is created inactive under the name "<name>.global".',
+    deletePrompt:
+      'Delete the global virtual model "{{ name }}"? It is removed from the {{ n }} harness(es) that link it.',
+  },
   models: {
     subtitle:
       'Every model your connections offer, with the accounts that serve it, price, context window and capabilities.',

@@ -37,6 +37,7 @@ import { buildMcpServer } from './mcp-server.factory';
 import { McpToolDeps } from './tool-deps';
 import { RouteModelParamsService } from '../routing/model-params/route-model-params.service';
 import { VirtualModelService } from '../routing/virtual-models/virtual-model.service';
+import { GlobalVirtualModelService } from '../routing/virtual-models/global-virtual-model.service';
 
 /**
  * The remote MCP endpoint.
@@ -70,6 +71,7 @@ export class McpController {
     private readonly tiers: TierService,
     private readonly resolveAgentService: ResolveAgentService,
     private readonly virtualModels: VirtualModelService,
+    private readonly globalVirtualModels: GlobalVirtualModelService,
     private readonly customProviders: CustomProviderService,
     private readonly routeModelParams: RouteModelParamsService,
     private readonly modelDiscovery: ModelDiscoveryService,
@@ -146,6 +148,7 @@ export class McpController {
       tiers: this.tiers,
       resolveAgent: this.resolveAgentService,
       virtualModels: this.virtualModels,
+      globalVirtualModels: this.globalVirtualModels,
       customProviders: this.customProviders,
       routeModelParams: this.routeModelParams,
       modelDiscovery: this.modelDiscovery,

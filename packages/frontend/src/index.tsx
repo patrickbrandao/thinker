@@ -68,6 +68,7 @@ const Subscriptions = lazyReload(() => import('./pages/providers/Subscriptions.j
 const Byok = lazyReload(() => import('./pages/providers/Byok.jsx'));
 const ByokAdd = lazyReload(() => import('./pages/providers/ByokAdd.jsx'));
 const ProviderModels = lazyReload(() => import('./pages/providers/ProviderModels.jsx'));
+const GlobalVirtualModels = lazyReload(() => import('./pages/providers/VirtualModels.jsx'));
 const SubscriptionsAdd = lazyReload(() => import('./pages/providers/SubscriptionsAdd.jsx'));
 const LocalAdd = lazyReload(() => import('./pages/providers/LocalAdd.jsx'));
 const LocalProviders = lazyReload(() => import('./pages/providers/Local.jsx'));
@@ -286,6 +287,14 @@ function AppRoutes() {
           element={
             <Lazy>
               <ProviderModels />
+            </Lazy>
+          }
+        />
+        <Route
+          path="providers/virtual-models"
+          element={
+            <Lazy>
+              <GlobalVirtualModels />
             </Lazy>
           }
         />
