@@ -90,13 +90,13 @@ describe('providerIcon', () => {
     expect(img!.getAttribute('height')).toBe('24');
   });
 
-  it('returns the ClinePass logo image for "cline-pass"', () => {
+  it('returns the Cline mark in the text color for "cline-pass"', () => {
     const { container } = render(<div>{providerIcon('cline-pass', 24)}</div>);
-    const img = container.querySelector('img');
-    expect(img).not.toBeNull();
-    expect(img!.getAttribute('src')).toBe('/icons/providers/cline-pass.png');
-    expect(img!.getAttribute('width')).toBe('24');
-    expect(img!.getAttribute('height')).toBe('24');
+    const svg = container.querySelector('svg');
+    expect(svg).not.toBeNull();
+    expect(svg!.getAttribute('fill')).toBe('currentColor');
+    expect(svg!.getAttribute('width')).toBe('24');
+    expect(svg!.getAttribute('height')).toBe('24');
   });
 
   it('returns null for unknown provider', () => {
