@@ -2,8 +2,17 @@ import type en from '../en/format.js';
 import type { Catalog } from '../../types.js';
 
 const ptBR: Catalog<typeof en> = {
-  perRequestTiny: 'Incluído (< {{ amount }} de cota/req.)',
-  perRequest: 'Incluído ({{ amount }} de cota/req.)',
+  perRequestTiny: 'Assinatura (< {{ amount }} de cota/req.)',
+  perRequest: 'Assinatura ({{ amount }} de cota/req.)',
+  billing: {
+    subscription: 'Assinatura',
+    free: 'Gratuito',
+    local: 'Local',
+    subscriptionHint: 'Incluído no plano desta assinatura; o uso consome a cota do plano.',
+    freeHint: 'Conta por uso com entrada e saída a preço zero.',
+    localHint: 'Roda no seu próprio hardware; sem preço por token.',
+    unknownHint: 'Preço desconhecido para este modelo; não é necessariamente gratuito.',
+  },
   yesterday: 'Ontem',
   justNow: 'Agora mesmo',
   minutesAgo: 'há {{ n }} min',

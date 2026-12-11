@@ -69,7 +69,7 @@ export default function ConnectionModels({
         : key === 'provider'
           ? providerName(m)
           : key === 'price'
-            ? priceSortValue(m.accounts[0])
+            ? priceSortValue(m.accounts[0], m.provider)
             : key === 'context'
               ? m.context_window || null
               : capabilityCount(m),
@@ -166,7 +166,9 @@ export default function ConnectionModels({
                   <td>
                     <ProviderCell m={m} />
                   </td>
-                  <td className="whitespace-nowrap text-right">{priceCell(m.accounts[0]!)}</td>
+                  <td className="whitespace-nowrap text-right">
+                    {priceCell(m.accounts[0]!, m.provider)}
+                  </td>
                   <td className="text-right tabular-nums">{contextCell(m)}</td>
                   <td>
                     <Capabilities m={m} />

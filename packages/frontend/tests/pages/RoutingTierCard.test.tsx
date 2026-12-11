@@ -53,7 +53,9 @@ vi.mock('../../src/components/AuthBadge.js', () => ({
     auth ? <span data-testid={`auth-${auth}`} /> : null,
 }));
 
-vi.mock('../../src/services/routing-utils.js', () => ({
+vi.mock('../../src/services/routing-utils.js', async (importOriginal) => ({
+  // The real price label (modelPrice) with the lookups below stubbed.
+  ...(await importOriginal<typeof import('../../src/services/routing-utils.js')>()),
   formatPriceInOut: (i: number, o: number) =>
     Number(i) === 0 && Number(o) === 0
       ? 'Free'
@@ -638,7 +640,7 @@ describe('RoutingTierCard', () => {
     expect(container.querySelector('[data-testid="auth-api_key"]')).not.toBeNull();
   });
 
-  it("renders subscription label as 'Subscribed' instead of price", () => {
+  it("renders 'Subscription' instead of a price for a model included in a plan", () => {
     const tier = {
       ...baseTier,
       override_route: { provider: 'anthropic', authType: 'subscription' as const, model: 'claude' },
@@ -661,7 +663,7 @@ describe('RoutingTierCard', () => {
         })}
       />,
     );
-    expect(container.textContent).toContain('Subscribed');
+    expect(container.querySelector('.routing-card__chip-price')?.textContent).toBe('Subscription');
   });
 
   it('renders the per-request cost for per-request subscriptions', () => {
@@ -702,7 +704,7 @@ describe('RoutingTierCard', () => {
         })}
       />,
     );
-    expect(container.textContent).toContain('Included ($0.0136 quota/req)');
+    expect(container.textContent).toContain('Subscription ($0.0136 quota/req)');
   });
 
   it('renders the custom-provider letter in the chip when override_route is custom', () => {

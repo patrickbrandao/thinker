@@ -9,6 +9,7 @@ import {
   type PlaygroundRunResult,
 } from './api.js';
 import { resolveProviderId, inferProviderFromModel } from './routing-utils.js';
+import { modelBilling } from './model-billing.js';
 
 export type ColumnStatus = 'idle' | 'loading' | 'success' | 'error';
 
@@ -110,10 +111,12 @@ function shuffled<T>(arr: readonly T[]): T[] {
 
 function isFree(m: AvailableModel): boolean {
   return (
-    m.input_price_per_token != null &&
-    m.output_price_per_token != null &&
-    Number(m.input_price_per_token) === 0 &&
-    Number(m.output_price_per_token) === 0
+    modelBilling({
+      authType: m.auth_type ?? 'api_key',
+      provider: resolveProviderId(m.provider) ?? m.provider,
+      input: m.input_price_per_token,
+      output: m.output_price_per_token,
+    }) === 'free'
   );
 }
 

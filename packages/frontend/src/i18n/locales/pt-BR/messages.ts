@@ -123,7 +123,7 @@ const ptBR: Catalog<typeof en> = {
     expandDetails: 'Expandir detalhes',
     heartbeat: 'Heartbeat',
     perRequestCost: 'Custo por requisição da assinatura: {{ amount }}',
-    includedInSubscription: 'Assinado',
+    includedInSubscription: 'Assinatura: incluído no plano',
     estimatedCost: 'Estimado pelo preço do modelo base',
     virtualModel: 'Modelo virtual: {{ name }}',
     directTier: 'O chamador pediu um modelo específico. Nenhum roteamento aplicado.',

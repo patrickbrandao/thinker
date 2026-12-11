@@ -15,7 +15,7 @@ const ptBR: Catalog<typeof en> = {
     variant: {
       zen: { label: 'Zen (pago)', hint: 'Sua chave de API do OpenCode, cobrada por uso.' },
       free: {
-        label: 'Grátis',
+        label: 'Gratuito',
         hint: 'A chave pública `public`: só os modelos gratuitos, e só para pedidos do app OpenCode.',
       },
       console: { label: 'Console', hint: 'Entrar no OpenCode Console.' },

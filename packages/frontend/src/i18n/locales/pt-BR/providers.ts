@@ -401,7 +401,6 @@ const ptBR: Catalog<typeof en> = {
     allCapabilities: 'Todas as capacidades',
     includeInactive: 'Incluir contas inativas',
     onlyFree: 'Somente gratuitos',
-    free: 'Gratuito',
     count: '{{ shown }} de {{ total }} modelos',
     viewByModel: 'Por modelo',
     viewByAccount: 'Por conta',
@@ -432,7 +431,7 @@ const ptBR: Catalog<typeof en> = {
       endpoints: 'Endpoints',
       discovered: 'Descoberto em',
       priceHint:
-        'Preços por milhão de tokens, como cada conta informa; assinaturas e servidores locais não têm preço por token.',
+        'Preços por milhão de tokens, como cada conta informa. Assinatura: incluído no plano, consome a cota dele. Gratuito: conta por uso com preço zero. Local: roda no seu hardware.',
     },
   },
 };

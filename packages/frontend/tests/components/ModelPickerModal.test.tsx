@@ -75,7 +75,9 @@ vi.mock('../../src/services/providers.js', () => ({
   DEFAULT_STAGE: { id: 'default', label: 'Default' },
 }));
 
-vi.mock('../../src/services/routing-utils.js', () => ({
+vi.mock('../../src/services/routing-utils.js', async (importOriginal) => ({
+  // The real price label (modelPrice) with the lookups below stubbed.
+  ...(await importOriginal<typeof import('../../src/services/routing-utils.js')>()),
   formatPriceInOut: (i: number, o: number) =>
     Number(i) === 0 && Number(o) === 0
       ? 'Free'
@@ -932,7 +934,7 @@ describe('ModelPickerModal', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it('renders Subscribed / Runs on your machine in non-paid tabs', () => {
+  it('renders Local for a local model', () => {
     const localOnly: RoutingProvider[] = [
       {
         id: 'p3',
@@ -963,7 +965,7 @@ describe('ModelPickerModal', () => {
         onClose={vi.fn()}
       />,
     );
-    expect(document.body.textContent).toContain('Runs on your machine');
+    expect(document.querySelector('.routing-modal__model-price')?.textContent).toBe('Local');
   });
 
   it('renders the included per-request quota burn rate when present', () => {
@@ -998,7 +1000,7 @@ describe('ModelPickerModal', () => {
         onClose={vi.fn()}
       />,
     );
-    expect(document.body.textContent).toContain('Included ($0.0136 quota/req)');
+    expect(document.body.textContent).toContain('Subscription ($0.0136 quota/req)');
   });
 
   it('filters the list by group name when search matches the group label', () => {

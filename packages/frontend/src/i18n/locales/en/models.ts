@@ -120,8 +120,6 @@ export default {
       `${name}: refreshed ${count} model${count === 1 ? '' : 's'}`,
     refreshFailed: "Couldn't refresh {{ name }}",
     noStreamOrTools: 'No stream or tools',
-    runsLocally: 'Runs on your machine',
-    included: 'Subscribed',
     priceInOut: '{{ input }} in · {{ output }} out',
     unavailable: '{{ capability }} unavailable',
     allAccounts: 'All accounts',

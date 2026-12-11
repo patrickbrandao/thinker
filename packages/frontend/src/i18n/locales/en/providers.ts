@@ -392,7 +392,6 @@ export default {
     allCapabilities: 'All capabilities',
     includeInactive: 'Include inactive accounts',
     onlyFree: 'Free only',
-    free: 'Free',
     count: '{{ shown }} of {{ total }} models',
     viewByModel: 'By model',
     viewByAccount: 'By account',
@@ -423,7 +422,7 @@ export default {
       endpoints: 'Endpoints',
       discovered: 'Discovered',
       priceHint:
-        'Prices are per million tokens as each account reports them; subscriptions and local servers have no per-token price.',
+        'Prices are per million tokens as each account reports them. Subscription: included in the plan, counts against its quota. Free: a usage-based account priced at zero. Local: runs on your hardware.',
     },
   },
 };

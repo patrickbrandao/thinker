@@ -15,7 +15,6 @@ export default {
   addModel: '+ Add model',
   manageModel: 'Manage',
   cardPrice: '{{ input }} in, {{ output }} out',
-  cardSubscription: 'Subscription',
   manager: {
     title: 'Manage model: {{ name }}',
     flow: 'Route flow',
@@ -61,9 +60,7 @@ export default {
   retired: 'Retired',
   retiredTitle:
     'The provider retired this model on {{ date }}; requests skip to the next route. Move this route to another model.',
-  includedInSubscription: 'Subscribed',
   pricePerM: '{{ input }} in · {{ output }} out per 1M',
-  free: 'Free',
   warmupError: 'Enter a value between {{ min }} and {{ max }} seconds, or leave it empty.',
   page: {
     title: '{{ name }} Routing',
