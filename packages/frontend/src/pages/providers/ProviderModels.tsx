@@ -40,10 +40,30 @@ const providerName = (m: Pick<ProviderModelEntry, 'provider' | 'provider_name'>)
 const kindLabel = (kind: ModelAccountKind) =>
   t(`providers.models.kind.${kind}` as 'providers.models.kind.api_key');
 
-/** "$x / $y" per million tokens, or Subscription / Local when there is no price. */
+const zeroPriced = (
+  account: Pick<ProviderModelAccount, 'input_price_per_token' | 'output_price_per_token'>,
+) => account.input_price_per_token === 0 && account.output_price_per_token === 0;
+
+/**
+ * A free model: an API-key account with input and output both priced at zero
+ * (a missing price is unknown, not free). Subscriptions and local servers at
+ * zero are paid by the plan or run on your hardware, so they are not "free".
+ */
+export const isFree = (
+  account: Pick<ProviderModelAccount, 'kind' | 'input_price_per_token' | 'output_price_per_token'>,
+) => account.kind === 'api_key' && zeroPriced(account);
+
+/**
+ * "$x / $y" per million tokens; Free for a free API-key model; Subscription /
+ * Local when there is no price or it is zero.
+ */
 export function priceCell(
   account: Pick<ProviderModelAccount, 'kind' | 'input_price_per_token' | 'output_price_per_token'>,
 ) {
+  if (isFree(account)) return <span className="text-ok">{t('providers.models.free')}</span>;
+  if (account.kind !== 'api_key' && zeroPriced(account)) {
+    return <span className="text-muted">{kindLabel(account.kind)}</span>;
+  }
   if (account.input_price_per_token == null && account.output_price_per_token == null) {
     return (
       <span className="text-muted">
@@ -63,7 +83,7 @@ export function priceCell(
 /** Cheapest priced API-key account of a model, else its first account. */
 function headlineAccount(m: ProviderModelEntry): ProviderModelAccount | undefined {
   const priced = m.accounts
-    .filter((a) => a.input_price_per_token != null)
+    .filter((a) => a.kind === 'api_key' && a.input_price_per_token != null)
     .sort((a, b) => (a.input_price_per_token ?? 0) - (b.input_price_per_token ?? 0));
   return priced[0] ?? m.accounts[0];
 }
@@ -304,6 +324,7 @@ export default function ProviderModels() {
   const [provider, setProvider] = useState('');
   const [kind, setKind] = useState('');
   const [capability, setCapability] = useState('');
+  const [onlyFree, setOnlyFree] = useState(false);
   const [open, setOpen] = useState<ProviderModelEntry | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const data = useResource(() => getProviderModels(includeInactive), [includeInactive]);
@@ -339,6 +360,7 @@ export default function ProviderModels() {
     const q = search.trim().toLowerCase();
     return models
       .map((m) => (kind ? { ...m, accounts: m.accounts.filter((a) => a.kind === kind) } : m))
+      .map((m) => (onlyFree ? { ...m, accounts: m.accounts.filter(isFree) } : m))
       .filter((m) => m.accounts.length > 0)
       .filter((m) => !provider || m.provider === provider)
       .filter((m) =>
@@ -355,7 +377,7 @@ export default function ProviderModels() {
           m.display_name.toLowerCase().includes(q) ||
           providerName(m).toLowerCase().includes(q),
       );
-  }, [models, search, provider, kind, capability]);
+  }, [models, search, provider, kind, capability, onlyFree]);
 
   const refresh = async () => {
     setRefreshing(true);
@@ -401,6 +423,14 @@ export default function ProviderModels() {
         <div className="w-full sm:w-44">
           <Select value={capability} onChange={setCapability} options={capabilityOptions} />
         </div>
+        <label className="check text-sm">
+          <input
+            type="checkbox"
+            checked={onlyFree}
+            onChange={(e) => setOnlyFree(e.currentTarget.checked)}
+          />
+          {t('providers.models.onlyFree')}
+        </label>
         <label className="check text-sm">
           <input
             type="checkbox"
