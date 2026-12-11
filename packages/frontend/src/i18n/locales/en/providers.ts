@@ -392,6 +392,13 @@ export default {
     allCapabilities: 'All capabilities',
     includeInactive: 'Include inactive accounts',
     onlyFree: 'Free only',
+    billingFilter: {
+      label: 'Filter by billing',
+      all: 'All',
+      free: 'Free',
+      subscription: 'Subscription',
+      priced: 'Paid',
+    },
     count: '{{ shown }} of {{ total }} models',
     viewByModel: 'By model',
     viewByAccount: 'By account',

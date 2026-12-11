@@ -29,6 +29,7 @@ import { RawView, RequestView, ResponseView, ToolsView } from './RequestAttemptV
 import { OpenSessionButton } from './live-session/WatchLiveButton.js';
 import { isActive } from '../pages/sessions/session-format.js';
 import { RequestTimelineChart } from './RequestTimelineChart.js';
+import { ZeroCost, requestZeroCost } from './ZeroCost.js';
 import { EgressHops, EgressName } from './proxy/ProxyParts.js';
 import type { Egress, EgressHop } from '../services/api/proxies.js';
 import { useResource } from '../lib/use-resource.js';
@@ -440,12 +441,14 @@ function AttemptDetails({ att, attempts }: { att: Attempt; attempts: Attempt[] }
           {formatTokensPerSecond(att.tokens_per_second)}
         </Kv>
       ) : null}
-      {att.cost != null ? (
+      {requestZeroCost(att) || att.cost != null ? (
         <Kv label={t('messages.drawer.kv.cost')}>
-          {att.cost_estimated ? (
-            <span title={t('messages.table.estimatedCost')}>~{usd(att.cost, 4)}</span>
+          {requestZeroCost(att) ? (
+            <ZeroCost kind={requestZeroCost(att)!} />
+          ) : att.cost_estimated ? (
+            <span title={t('messages.table.estimatedCost')}>~{usd(att.cost!, 4)}</span>
           ) : (
-            usd(att.cost, 4)
+            usd(att.cost!, 4)
           )}
         </Kv>
       ) : null}

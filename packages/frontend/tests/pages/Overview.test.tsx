@@ -1025,7 +1025,7 @@ describe('Overview', () => {
     });
   });
 
-  it('shows $0.00 cost for flat-fee subscription messages (cost null) in recent activity', async () => {
+  it('shows Subscription as the cost of flat-fee plan messages in recent activity', async () => {
     const dataWithSub = {
       ...overviewData,
       recent_activity: [
@@ -1037,7 +1037,7 @@ describe('Overview', () => {
     await vi.waitFor(() => {
       const subCost = container.querySelector('[title="Subscription: included in the plan"]');
       expect(subCost).not.toBeNull();
-      expect(subCost!.textContent).toBe('$0.00');
+      expect(subCost!.textContent).toBe('Subscription');
     });
   });
 

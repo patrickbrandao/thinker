@@ -6,6 +6,7 @@ import ErrorState from '../components/ErrorState.js';
 import Select, { type SelectOption } from '../components/Select.js';
 import { ThemedIcon } from '../components/setup-ui.js';
 import { Badge, Button, cx, Skel, Tabs } from '../components/ui.js';
+import { SessionCost } from '../components/ZeroCost.js';
 import SessionsBubbleChart from '../components/sessions/SessionsBubbleChart.js';
 import { LiveDot, WatchLiveButton } from '../components/live-session/WatchLiveButton.js';
 import { t } from '../i18n/index.js';
@@ -15,13 +16,7 @@ import { getAgents } from '../services/api.js';
 import { getSessions, getSessionsTimeline } from '../services/api/sessions.js';
 import { formatDateTime, formatNumber, formatTimeAgo } from '../services/formatters.js';
 import { getModelDisplayName } from '../services/model-display.js';
-import {
-  costLabel,
-  isActive,
-  LIVE_AGENTS_PAGE,
-  shortId,
-  spanLabel,
-} from './sessions/session-format.js';
+import { isActive, LIVE_AGENTS_PAGE, shortId, spanLabel } from './sessions/session-format.js';
 
 const PAGE_SIZE = 50;
 /** While "Running" is on the page polls, so sessions come and go on their own. */
@@ -331,7 +326,7 @@ export default function Sessions() {
                         {formatNumber(s.input_tokens + s.output_tokens)}
                       </td>
                       <td className="whitespace-nowrap text-right tabular-nums">
-                        {costLabel(s.cost)}
+                        <SessionCost session={s} />
                       </td>
                       <td className="max-w-[260px]">
                         <div className="flex flex-wrap gap-1">

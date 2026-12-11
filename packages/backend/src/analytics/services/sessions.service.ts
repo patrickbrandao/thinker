@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource } from 'typeorm';
+import { isUsageBilledSubscription } from 'thinker-shared';
 import { computeCutoff, sqlSanitizeCost } from '../../common/utils/postgres-sql';
 import { rangeToInterval } from '../../common/utils/range.util';
 import { SUCCESS_STATUS_SQL_LIST, sqlIsFailedStatus } from './query-helpers';
@@ -10,6 +11,13 @@ import { SUCCESS_STATUS_SQL_LIST, sqlIsFailedStatus } from './query-helpers';
  * A subagent session (`parent_session_id`) folds into its main session, so a
  * session's totals include the requests of every subagent it spawned.
  */
+
+/**
+ * Why a session cost nothing: `subscription` when a plan served any of it (the
+ * usage drew on the plan's quota), `free` when everything was priced at zero.
+ * Null when the session has a cost, or when a price is unknown.
+ */
+export type ZeroCost = 'subscription' | 'free' | null;
 
 export interface SessionSummary {
   id: string;
@@ -26,6 +34,7 @@ export interface SessionSummary {
   cache_read_tokens: number;
   cache_creation_tokens: number;
   cost: number;
+  zero_cost: ZeroCost;
   models: string[];
   providers: string[];
 }
@@ -40,6 +49,7 @@ export interface SessionPart {
   input_tokens: number;
   output_tokens: number;
   cost: number;
+  zero_cost: ZeroCost;
 }
 
 export interface SessionDetail extends SessionSummary {
@@ -63,7 +73,12 @@ const AGGREGATES = `
   COALESCE(SUM(m.output_tokens), 0)::bigint AS output_tokens,
   COALESCE(SUM(m.cache_read_tokens), 0)::bigint AS cache_read_tokens,
   COALESCE(SUM(m.cache_creation_tokens), 0)::bigint AS cache_creation_tokens,
-  COALESCE(SUM(${safeCost}), 0)::float AS cost`;
+  COALESCE(SUM(${safeCost}), 0)::float AS cost,
+  COUNT(${safeCost})::int AS costed,
+  COUNT(m.id) FILTER (WHERE ${SUCCESS} AND (${safeCost}) IS NULL
+    AND m.auth_type IS DISTINCT FROM 'subscription'
+    AND COALESCE(m.input_tokens, 0) + COALESCE(m.output_tokens, 0) > 0)::int AS unpriced,
+  COALESCE(ARRAY_AGG(DISTINCT m.provider) FILTER (WHERE m.auth_type = 'subscription' AND ${SUCCESS}), '{}') AS subscriptions`;
 
 const SUMMARY_COLUMNS = `
   q.root AS id,
@@ -141,6 +156,14 @@ function sessionFilters(filters: {
 const num = (v: unknown) => Number(v ?? 0);
 const iso = (v: unknown) => (v instanceof Date ? v.toISOString() : String(v));
 
+function zeroCost(row: Row): ZeroCost {
+  if (num(row.cost) > 0 || num(row.unpriced) > 0) return null;
+  const subscriptions = (row.subscriptions as (string | null)[] | null) ?? [];
+  // A sign-in billed per token (OpenCode Console) is not a plan.
+  if (subscriptions.some((p) => !isUsageBilledSubscription(p ?? ''))) return 'subscription';
+  return num(row.costed) > 0 ? 'free' : null;
+}
+
 function toSummary(row: Row): SessionSummary {
   return {
     id: String(row.id),
@@ -157,6 +180,7 @@ function toSummary(row: Row): SessionSummary {
     cache_read_tokens: num(row.cache_read_tokens),
     cache_creation_tokens: num(row.cache_creation_tokens),
     cost: num(row.cost),
+    zero_cost: zeroCost(row),
     models: (row.models as string[] | null) ?? [],
     providers: (row.providers as string[] | null) ?? [],
   };
@@ -349,6 +373,7 @@ export class SessionsService {
         input_tokens: num(row.input_tokens),
         output_tokens: num(row.output_tokens),
         cost: num(row.cost),
+        zero_cost: zeroCost(row),
       })),
       client,
     };

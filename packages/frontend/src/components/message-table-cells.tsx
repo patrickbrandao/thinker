@@ -18,6 +18,7 @@ import {
   stripCustomPrefix,
 } from '../services/routing-utils.js';
 import { PROVIDERS } from '../services/providers.js';
+import { isPlanAccount } from '../services/model-billing.js';
 import { getModelDisplayName } from '../services/model-display.js';
 import { providerIcon, customProviderLogo } from './ProviderIcon.js';
 import { authBadgeFor, authLabel } from './AuthBadge.js';
@@ -25,6 +26,7 @@ import { platformIcon, isSuccessStatus } from 'thinker-shared';
 import { tMaybe, t } from '../i18n/index.js';
 import { cx } from './ui.js';
 import { ThemedIcon } from './setup-ui.js';
+import { ZeroCost, requestZeroCost } from './ZeroCost.js';
 
 const MONO = 'font-mono';
 const MONO_XS = 'font-mono text-xs text-muted';
@@ -113,21 +115,20 @@ export function MessageCell(item: MessageRow) {
 }
 
 export function CostCell(item: MessageRow) {
-  // Subscription rows with a non-zero cost are per-request subscriptions
-  // like OpenCode Go (docs-attributed $/request). Flat-fee subscriptions
-  // (Claude Max, ChatGPT Plus, GLM Coding, Copilot) report $0 and keep the
-  // "Included in subscription" treatment.
-  const isPerRequestSubscription =
-    item.auth_type === 'subscription' && item.cost != null && item.cost > 0;
-  if (item.auth_type === 'subscription' && !isPerRequestSubscription) {
+  // A zero never shows as an amount: it reads Subscription on a flat-fee plan
+  // (Claude Max, ChatGPT Plus, GLM Coding, Copilot) and Free otherwise.
+  const zero = requestZeroCost(item);
+  if (zero) {
     return (
       <td className={MONO}>
-        <span className="text-muted" title={t('messages.table.includedInSubscription')}>
-          {usd(0, 2)}
-        </span>
+        <ZeroCost kind={zero} />
       </td>
     );
   }
+  // Plans with a non-zero cost charge per request, like OpenCode Go
+  // (docs-attributed $/request).
+  const isPerRequestSubscription =
+    isPlanAccount(item.auth_type, item.provider) && item.cost != null && item.cost > 0;
   const title = isPerRequestSubscription
     ? t('messages.table.perRequestCost', { amount: usd(Number(item.cost!), 6) })
     : item.cost != null && Number(item.cost) > 0 && Number(item.cost) < 0.01
