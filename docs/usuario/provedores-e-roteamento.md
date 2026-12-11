@@ -154,7 +154,7 @@ Os parâmetros por modelo (por exemplo `reasoning.effort`, que você edita no da
 
 ### Modelos virtuais globais
 
-Um **modelo virtual global** é definido uma única vez para a organização, em **Provedores → Modelos virtuais**, e usado por quantos harnesses você quiser ([ADR 0019](../adr/0019-modelos-virtuais-globais.md)). Serve para não repetir a mesma cadeia harness por harness: crie o global `haiku` uma vez e vincule-o onde for preciso.
+Um **modelo virtual global** é definido uma única vez para a organização, em **Modelos de IA → Modelos virtuais**, e usado por quantos harnesses você quiser ([ADR 0019](../adr/0019-modelos-virtuais-globais.md)). Serve para não repetir a mesma cadeia harness por harness: crie o global `haiku` uma vez e vincule-o onde for preciso.
 
 - **Vincular:** na página **Roteamento** do harness, **Vincular modelo global** cria um modelo virtual **vinculado**. O card mostra o selo "Vinculado" e o nome do global. A cadeia e as opções (Continue on Default, modo de resposta, capacidade, esforço) são lidas do global e não podem ser editadas no harness.
 - **Apelido:** o vínculo tem o seu próprio nome no harness, que pode ser diferente do global (por exemplo `haiku-low-cost` apontando para `haiku`). É esse nome que o harness manda em `model`, que aparece em `/v1/models` e que fica nos logs. As regras de nome são as mesmas dos virtuais do harness. O vínculo também tem a sua ordem e o seu interruptor Ativo.

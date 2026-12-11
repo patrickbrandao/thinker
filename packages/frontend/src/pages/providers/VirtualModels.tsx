@@ -1,6 +1,6 @@
 import { lazy, Suspense, useState } from 'react';
 import { Link } from 'react-router';
-import { Plus, Waypoints } from 'lucide-react';
+import { Plus, BrainCog } from 'lucide-react';
 import ErrorState from '../../components/ErrorState.js';
 import RouteChainCard from '../../components/RouteChainCard.js';
 import type { VirtualModelModalApi } from '../../components/VirtualModelModal.js';
@@ -144,7 +144,7 @@ function HarnessesWindow(props: {
 }
 
 /**
- * Providers → Virtual models (ADR 0019): virtual models defined once for the
+ * AI models → Virtual models (ADR 0019): virtual models defined once for the
  * organization. Each harness links the ones it uses, under its own alias, and
  * reads the chain from here.
  */
@@ -230,7 +230,7 @@ export default function VirtualModels() {
         <Skel width="100%" height={160} />
       ) : items.length === 0 ? (
         <EmptyState
-          icon={<Waypoints aria-hidden="true" />}
+          icon={<BrainCog aria-hidden="true" />}
           title={t('providers.virtualModels.emptyTitle')}
           description={t('providers.virtualModels.emptyBody')}
           action={createButton}

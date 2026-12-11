@@ -205,7 +205,7 @@ const ptBR: Catalog<typeof en> = {
     titleCreate: 'Vincular um modelo virtual global',
     titleEdit: 'Editar vínculo',
     descCreate:
-      'Use um modelo virtual definido uma única vez em Provedores → Modelos virtuais. A cadeia é lida de lá e não pode ser editada neste harness.',
+      'Use um modelo virtual definido uma única vez em Modelos de IA → Modelos virtuais. A cadeia é lida de lá e não pode ser editada neste harness.',
     descEdit: 'Este harness usa o modelo virtual global "{{ name }}". A cadeia é editada lá.',
     global: 'Modelo virtual global',
     alias: 'Nome neste harness',

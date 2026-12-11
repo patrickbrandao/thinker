@@ -199,7 +199,7 @@ export default {
     titleCreate: 'Link a global virtual model',
     titleEdit: 'Edit link',
     descCreate:
-      'Use a virtual model defined once in Providers → Virtual models. Its chain is read from there and cannot be edited on this harness.',
+      'Use a virtual model defined once in AI models → Virtual models. Its chain is read from there and cannot be edited on this harness.',
     descEdit: 'This harness uses the global virtual model "{{ name }}". Its chain is edited there.',
     global: 'Global virtual model',
     alias: 'Name on this harness',

@@ -16,7 +16,7 @@ As decisões abaixo foram tomadas com o mantenedor em 11/12/2026.
 
 | Termo (docs)             | Na UI                | O que é                                                                   |
 | ------------------------ | -------------------- | ------------------------------------------------------------------------- |
-| Modelo virtual global    | Global virtual model | Cadeia definida uma vez por organização, em Provedores → Modelos virtuais |
+| Modelo virtual global    | Global virtual model | Cadeia definida uma vez por organização, em Modelos de IA → Modelos virtuais |
 | Modelo virtual vinculado | Linked               | Apontamento de um harness para um global                                  |
 | Modelo virtual local     | Local                | O modelo virtual do ADR 0004, criado no próprio harness                   |
 | Apelido                  | Alias                | Nome que o vínculo publica no harness                                     |

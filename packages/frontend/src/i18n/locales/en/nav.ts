@@ -14,6 +14,7 @@ export default {
   sectionObservability: 'OBSERVABILITY',
   sectionClients: 'CLIENTS',
   sectionProviders: 'PROVIDERS',
+  sectionAiModels: 'AI MODELS',
   local: 'Local',
   usageBased: 'Usage-based',
   subscriptions: 'Subscriptions',
