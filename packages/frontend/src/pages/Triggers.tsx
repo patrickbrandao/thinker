@@ -16,6 +16,7 @@ import {
 import { roleCan } from '../services/session-store.js';
 import { toast } from '../services/toast-store.js';
 import { useResource } from '../lib/use-resource.js';
+import { SortableTh, useTableSort } from '../lib/table-sort.js';
 import { t } from '../i18n/index.js';
 
 type Tab = 'triggers' | 'deliveries';
@@ -35,6 +36,17 @@ export default function Triggers() {
   const [toggling, setToggling] = useState<string | null>(null);
 
   const list = triggers.data ?? [];
+  const triggerSort = useTableSort(
+    list,
+    (trigger, key: 'name' | 'type' | 'enabled' | 'harnesses') =>
+      key === 'name'
+        ? trigger.name
+        : key === 'type'
+          ? trigger.type
+          : key === 'enabled'
+            ? trigger.enabled
+            : (trigger.harness_count ?? 0),
+  );
 
   const openEditor = (trigger: TriggerView | null) => {
     setEditing(trigger);
@@ -131,10 +143,22 @@ export default function Triggers() {
             <table className="data">
               <thead>
                 <tr>
-                  <th>{t('triggers.list.name')}</th>
-                  <th>{t('triggers.list.type')}</th>
-                  <th>{t('triggers.list.enabled')}</th>
-                  <th>{t('triggers.list.harnesses')}</th>
+                  <SortableTh sortKey="name" sort={triggerSort.sort} onSort={triggerSort.toggle}>
+                    {t('triggers.list.name')}
+                  </SortableTh>
+                  <SortableTh sortKey="type" sort={triggerSort.sort} onSort={triggerSort.toggle}>
+                    {t('triggers.list.type')}
+                  </SortableTh>
+                  <SortableTh sortKey="enabled" sort={triggerSort.sort} onSort={triggerSort.toggle}>
+                    {t('triggers.list.enabled')}
+                  </SortableTh>
+                  <SortableTh
+                    sortKey="harnesses"
+                    sort={triggerSort.sort}
+                    onSort={triggerSort.toggle}
+                  >
+                    {t('triggers.list.harnesses')}
+                  </SortableTh>
                   <th className="text-right">{t('triggers.list.actions')}</th>
                 </tr>
               </thead>
@@ -146,7 +170,7 @@ export default function Triggers() {
                     </td>
                   </tr>
                 ) : null}
-                {list.map((trigger) => (
+                {triggerSort.sorted.map((trigger) => (
                   <tr key={trigger.id}>
                     <td>
                       <button

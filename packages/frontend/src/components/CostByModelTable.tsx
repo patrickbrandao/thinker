@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import { authBadgeFor, authLabel } from './AuthBadge.js';
 import { providerIcon, customProviderLogo } from './ProviderIcon.js';
 import InfoTooltip from './InfoTooltip.js';
@@ -16,6 +16,7 @@ import { attemptSuccessRate, type ModelReliabilityRow } from '../services/api/an
 import { formatRate } from '../services/overview-format.js';
 import { intlLocale, t } from '../i18n/index.js';
 import { LatencyStatCells } from './LatencyStatCells.js';
+import { SortableTh, useTableSort } from '../lib/table-sort.js';
 
 interface CostByModelRow {
   model: string;
@@ -52,6 +53,25 @@ function resolveRowProviderName(row: CostByModelRow): string | undefined {
   );
 }
 
+/** Name the model column shows. */
+function rowModelName(row: CostByModelRow): string {
+  if (!row.model) return row.model;
+  return row.model.startsWith('custom:')
+    ? stripCustomPrefix(row.model)
+    : row.display_name || getModelDisplayName(row.model);
+}
+
+/** Keeps a header's info icon from also sorting the column when clicked. */
+function HeaderTip({ text }: { text: string }) {
+  return (
+    <span onClick={(e) => e.stopPropagation()}>
+      <InfoTooltip text={text} />
+    </span>
+  );
+}
+
+type SortKey = 'model' | 'tokens' | 'share' | 'cost' | 'attempts' | 'success' | 'ttft' | 'tps';
+
 function RowIcon({ row }: { row: CostByModelRow }): ReactNode {
   const provId = resolveRowProvider(row);
   const isCustom = provId === 'custom' || provId?.startsWith('custom:') === true;
@@ -87,8 +107,23 @@ function RowIcon({ row }: { row: CostByModelRow }): ReactNode {
 }
 
 export default function CostByModelTable({ rows, reliability }: CostByModelTableProps) {
-  const sortedRows = [...rows].sort((a, b) => b.estimated_cost - a.estimated_cost);
+  const sortedRows = useMemo(
+    () => [...rows].sort((a, b) => b.estimated_cost - a.estimated_cost),
+    [rows],
+  );
   const relFor = (model: string) => reliability?.find((r) => r.model === model);
+  const { sorted, sort, toggle } = useTableSort(sortedRows, (row, key: SortKey) => {
+    if (key === 'model') return rowModelName(row);
+    if (key === 'tokens') return row.tokens;
+    if (key === 'share') return row.share_pct;
+    if (key === 'cost') return row.estimated_cost;
+    const rel = relFor(row.model);
+    if (!rel) return null;
+    if (key === 'attempts') return rel.attempts;
+    if (key === 'success') return attemptSuccessRate(rel);
+    if (key === 'ttft') return rel.p50_ttft_ms;
+    return rel.p50_tokens_per_second;
+  });
 
   return (
     <Panel
@@ -100,42 +135,50 @@ export default function CostByModelTable({ rows, reliability }: CostByModelTable
         <table className="data">
           <thead>
             <tr>
-              <th>{t('overview.modelUsage.model')}</th>
-              <th>{t('overview.modelUsage.tokens')}</th>
-              <th>{t('overview.modelUsage.pctOfTotal')}</th>
-              <th>{t('overview.modelUsage.cost')}</th>
+              <SortableTh sortKey="model" sort={sort} onSort={toggle}>
+                {t('overview.modelUsage.model')}
+              </SortableTh>
+              <SortableTh sortKey="tokens" sort={sort} onSort={toggle}>
+                {t('overview.modelUsage.tokens')}
+              </SortableTh>
+              <SortableTh sortKey="share" sort={sort} onSort={toggle}>
+                {t('overview.modelUsage.pctOfTotal')}
+              </SortableTh>
+              <SortableTh sortKey="cost" sort={sort} onSort={toggle}>
+                {t('overview.modelUsage.cost')}
+              </SortableTh>
               {reliability ? (
                 <>
-                  <th>
+                  <SortableTh sortKey="attempts" sort={sort} onSort={toggle}>
                     <span className="inline-flex items-center gap-1">
                       {t('overview.totalAttempts')}
-                      <InfoTooltip text={t('overview.tips.totalAttempts')} />
+                      <HeaderTip text={t('overview.tips.totalAttempts')} />
                     </span>
-                  </th>
-                  <th>
+                  </SortableTh>
+                  <SortableTh sortKey="success" sort={sort} onSort={toggle}>
                     <span className="inline-flex items-center gap-1">
                       {t('overview.successRate')}
-                      <InfoTooltip text={t('overview.tips.modelSuccessRate')} />
+                      <HeaderTip text={t('overview.tips.modelSuccessRate')} />
                     </span>
-                  </th>
-                  <th className="num">
+                  </SortableTh>
+                  <SortableTh sortKey="ttft" sort={sort} onSort={toggle} num>
                     <span className="inline-flex items-center gap-1">
                       {t('overview.latency.ttft')}
-                      <InfoTooltip text={t('overview.latency.ttftTip')} />
+                      <HeaderTip text={t('overview.latency.ttftTip')} />
                     </span>
-                  </th>
-                  <th className="num">
+                  </SortableTh>
+                  <SortableTh sortKey="tps" sort={sort} onSort={toggle} num>
                     <span className="inline-flex items-center gap-1">
                       {t('overview.latency.tps')}
-                      <InfoTooltip text={t('overview.latency.tpsTip')} />
+                      <HeaderTip text={t('overview.latency.tpsTip')} />
                     </span>
-                  </th>
+                  </SortableTh>
                 </>
               ) : null}
             </tr>
           </thead>
           <tbody>
-            {sortedRows.map((row, i) => {
+            {sorted.map((row, i) => {
               const rel = reliability ? relFor(row.model) : undefined;
               const rate = rel ? attemptSuccessRate(rel) : null;
               return (
@@ -143,11 +186,7 @@ export default function CostByModelTable({ rows, reliability }: CostByModelTable
                   <td className="font-mono text-xs">
                     <span className="inline-flex items-center gap-1">
                       <RowIcon row={row} />
-                      {row.model
-                        ? row.model.startsWith('custom:')
-                          ? stripCustomPrefix(row.model)
-                          : row.display_name || getModelDisplayName(row.model)
-                        : row.model}
+                      {rowModelName(row)}
                     </span>
                   </td>
                   <td>{formatNumber(row.tokens)}</td>

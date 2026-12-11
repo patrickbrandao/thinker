@@ -20,6 +20,7 @@ import {
 import { agentPath } from '../services/routing.js';
 import { toast } from '../services/toast-store.js';
 import { useResource } from '../lib/use-resource.js';
+import { SortableTh, useTableSort } from '../lib/table-sort.js';
 import { t } from '../i18n/index.js';
 
 type Tab = 'general' | 'entries' | 'keys' | 'delete';
@@ -262,19 +263,28 @@ function ServerError({ message }: { message?: string }) {
 }
 
 function KeysTab({ keys }: { keys: IpAclKeyRef[] }) {
+  const { sorted, sort, toggle } = useTableSort(keys, (k, key: 'harness' | 'key' | 'lists') =>
+    key === 'harness' ? k.harnessDisplayName || k.harness : key === 'key' ? k.name : k.listCount,
+  );
   if (!keys.length) return <p className="m-0 text-sm text-muted">{t('ipLists.keys.none')}</p>;
   return (
     <div className="table-wrap">
       <table className="data">
         <thead>
           <tr>
-            <th>{t('ipLists.keys.harness')}</th>
-            <th>{t('ipLists.keys.key')}</th>
-            <th>{t('ipLists.keys.lists')}</th>
+            <SortableTh sortKey="harness" sort={sort} onSort={toggle}>
+              {t('ipLists.keys.harness')}
+            </SortableTh>
+            <SortableTh sortKey="key" sort={sort} onSort={toggle}>
+              {t('ipLists.keys.key')}
+            </SortableTh>
+            <SortableTh sortKey="lists" sort={sort} onSort={toggle}>
+              {t('ipLists.keys.lists')}
+            </SortableTh>
           </tr>
         </thead>
         <tbody>
-          {keys.map((k) => (
+          {sorted.map((k) => (
             <tr key={k.id}>
               <td>
                 <Link to={agentPath(k.harness, '/keys')} className="text-ink hover:underline">

@@ -7,15 +7,30 @@ import ProviderDefaultsTab from '../components/proxy/ProviderDefaultsTab.js';
 import ProxyProfilesTab from '../components/proxy/ProxyProfilesTab.js';
 import { Badge, Button, EmptyState, Switch, Tabs } from '../components/ui.js';
 import { NewProxyWindow } from './ProxyServer.js';
-import { listProxies, proxyPath, updateProxy, type ProxyView } from '../services/api/proxies.js';
+import {
+  listProxies,
+  proxyPath,
+  updateProxy,
+  type ProxyStatus,
+  type ProxyView,
+} from '../services/api/proxies.js';
 import { formatNumber } from '../services/formatters.js';
 import { roleCan } from '../services/session-store.js';
 import { toast } from '../services/toast-store.js';
 import { useResource } from '../lib/use-resource.js';
+import { SortableTh, useTableSort } from '../lib/table-sort.js';
 import { t } from '../i18n/index.js';
 
 type Tab = 'servers' | 'profiles' | 'providers';
 const TABS: Tab[] = ['servers', 'profiles', 'providers'];
+/** Status column order: healthy first, then trouble, then unused and disabled. */
+const STATUS_RANK: Record<ProxyStatus, number> = {
+  ok: 0,
+  degraded: 1,
+  failing: 2,
+  idle: 3,
+  disabled: 4,
+};
 
 /**
  * Proxy configuration (/proxy-servers): proxy servers, outbound profiles
@@ -75,6 +90,36 @@ function ServersTab() {
   const [creating, setCreating] = useState(false);
   const list = res.data?.proxies ?? [];
   const global = res.data?.global ?? null;
+  const proxySort = useTableSort(
+    list,
+    (
+      proxy,
+      key:
+        | 'name'
+        | 'endpoint'
+        | 'status'
+        | 'connections'
+        | 'failures'
+        | 'avgTunnel'
+        | 'bindings'
+        | 'enabled',
+    ) =>
+      key === 'name'
+        ? proxy.name
+        : key === 'endpoint'
+          ? endpointOf(proxy)
+          : key === 'status'
+            ? STATUS_RANK[proxy.status]
+            : key === 'connections'
+              ? (proxy.stats_7d?.connections ?? 0)
+              : key === 'failures'
+                ? (proxy.stats_7d?.failures ?? 0)
+                : key === 'avgTunnel'
+                  ? proxy.stats_7d?.avg_tunnel_ms
+                  : key === 'bindings'
+                    ? proxy.binding_count
+                    : proxy.enabled,
+  );
 
   const toggle = async (proxy: ProxyView, enabled: boolean) => {
     setToggling(proxy.id);
@@ -144,14 +189,50 @@ function ServersTab() {
               <table className="data">
                 <thead>
                   <tr>
-                    <th>{t('proxies.list.name')}</th>
-                    <th>{t('proxies.list.endpoint')}</th>
-                    <th>{t('proxies.list.status')}</th>
-                    <th className="num">{t('proxies.list.connections')}</th>
-                    <th className="num">{t('proxies.list.failures')}</th>
-                    <th className="num">{t('proxies.list.avgTunnel')}</th>
-                    <th className="num">{t('proxies.list.bindings')}</th>
-                    <th>{t('proxies.list.enabled')}</th>
+                    <SortableTh sortKey="name" sort={proxySort.sort} onSort={proxySort.toggle}>
+                      {t('proxies.list.name')}
+                    </SortableTh>
+                    <SortableTh sortKey="endpoint" sort={proxySort.sort} onSort={proxySort.toggle}>
+                      {t('proxies.list.endpoint')}
+                    </SortableTh>
+                    <SortableTh sortKey="status" sort={proxySort.sort} onSort={proxySort.toggle}>
+                      {t('proxies.list.status')}
+                    </SortableTh>
+                    <SortableTh
+                      sortKey="connections"
+                      sort={proxySort.sort}
+                      onSort={proxySort.toggle}
+                      num
+                    >
+                      {t('proxies.list.connections')}
+                    </SortableTh>
+                    <SortableTh
+                      sortKey="failures"
+                      sort={proxySort.sort}
+                      onSort={proxySort.toggle}
+                      num
+                    >
+                      {t('proxies.list.failures')}
+                    </SortableTh>
+                    <SortableTh
+                      sortKey="avgTunnel"
+                      sort={proxySort.sort}
+                      onSort={proxySort.toggle}
+                      num
+                    >
+                      {t('proxies.list.avgTunnel')}
+                    </SortableTh>
+                    <SortableTh
+                      sortKey="bindings"
+                      sort={proxySort.sort}
+                      onSort={proxySort.toggle}
+                      num
+                    >
+                      {t('proxies.list.bindings')}
+                    </SortableTh>
+                    <SortableTh sortKey="enabled" sort={proxySort.sort} onSort={proxySort.toggle}>
+                      {t('proxies.list.enabled')}
+                    </SortableTh>
                   </tr>
                 </thead>
                 <tbody>
@@ -162,7 +243,7 @@ function ServersTab() {
                       </td>
                     </tr>
                   ) : null}
-                  {list.map((proxy) => (
+                  {proxySort.sorted.map((proxy) => (
                     <tr key={proxy.id}>
                       <td>
                         <Link
