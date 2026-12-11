@@ -1031,6 +1031,14 @@
         "canvas.css"
       ]
     },
+    "is-disabled": {
+      "classes": [
+        "is-disabled"
+      ],
+      "files": [
+        "canvas.css"
+      ]
+    },
     "is-error": {
       "classes": [
         "is-error"
@@ -1055,6 +1063,14 @@
       "files": [
         "base.css",
         "shell.css"
+      ]
+    },
+    "is-list": {
+      "classes": [
+        "is-list"
+      ],
+      "files": [
+        "canvas.css"
       ]
     },
     "is-mobile-open": {
@@ -1392,6 +1408,22 @@
     "n8n-icon": {
       "classes": [
         "n8n-icon"
+      ],
+      "files": [
+        "canvas.css"
+      ]
+    },
+    "n8n-item": {
+      "classes": [
+        "n8n-item"
+      ],
+      "files": [
+        "canvas.css"
+      ]
+    },
+    "n8n-list": {
+      "classes": [
+        "n8n-list"
       ],
       "files": [
         "canvas.css"
@@ -2281,8 +2313,8 @@
   "stats": {
     "tokens": 59,
     "darkOverrides": 51,
-    "blocks": 226,
-    "classes": 244,
+    "blocks": 230,
+    "classes": 248,
     "canonicalRules": 5,
     "ghostRules": 5
   }

@@ -2,9 +2,9 @@ import { createElement } from 'react';
 import {
   Bot,
   BrainCircuit,
+  Cloud,
   CpuAi,
   CreditCard,
-  Globe,
   GlobeLock,
   HandPlatter,
   HardDrive,
@@ -15,7 +15,7 @@ import {
   Waypoints,
 } from 'lucide-react';
 import { platformIcon } from 'thinker-shared';
-import type { FlowEdge, FlowNode, Graph } from '../components/flow/types.js';
+import type { FlowEdge, FlowListItem, FlowNode, Graph } from '../components/flow/types.js';
 import type { FlowLegendItem } from '../components/flow/FlowCanvas.jsx';
 import { columnLayout } from '../components/flow/layout.js';
 import { ThemedIcon } from '../components/setup-ui.jsx';
@@ -35,7 +35,7 @@ const COLUMN = {
   egress: 5,
   destination: 6,
 } as const;
-const EGRESS_ICON = { internet: Globe, gateway: GlobeLock, local: House } as const;
+const EGRESS_ICON = { internet: Cloud, gateway: GlobeLock, local: House } as const;
 /** Kind of provider connection, with the sidebar icon of its page. */
 const AUTH_ICON: Record<string, typeof Bot> = {
   local: HardDrive,
@@ -44,6 +44,10 @@ const AUTH_ICON: Record<string, typeof Bot> = {
 };
 /** Vertical room of a step node (box + name + subtitle) and of a one-line source. */
 const STEP_HEIGHT = 144;
+/** A list node: icon and paddings, one row per member, then the room left for the names. */
+const LIST_BASE = 48;
+const LIST_ROW = 26;
+const LIST_NAMES = 76;
 const SOURCE_LINE = 18;
 const SOURCE_GAP = 40;
 
@@ -245,7 +249,10 @@ export function buildTopologyGraph(
   data: Topology,
   options: { activeOnly?: boolean; live?: boolean } = {},
 ): Graph {
-  const links = options.activeOnly ? data.links.filter((l) => l.requests > 0) : data.links;
+  const { links, members } = collapseServers(
+    data,
+    options.activeOnly ? data.links.filter((l) => l.requests > 0) : data.links,
+  );
   const used = new Set(links.flatMap((l) => [l.source, l.target]));
   const keep = (id: string) => !options.activeOnly || used.has(id);
   const targets = new Set(links.map((l) => l.target));
@@ -333,13 +340,17 @@ export function buildTopologyGraph(
   for (const proxy of data.proxies) {
     if (!keep(proxy.id)) continue;
     const name = proxy.profileId ? proxy.name : t('shell.flow.globalProxy');
+    const items = members.get(proxy.id);
     push(
       {
         id: proxy.id,
-        type: 'node',
+        type: items ? 'list' : 'node',
         data: {
-          kind: 'node',
-          icon: lucide(Waypoints),
+          kind: items ? 'list' : 'node',
+          icon: items
+            ? createElement(Waypoints, { size: 24, strokeWidth: 1.5 })
+            : lucide(Waypoints),
+          items,
           title: t('shell.flow.proxy'),
           subtitle: name,
           tooltip: usageTooltip(`${t('shell.flow.proxy')} · ${name}`, proxy),
@@ -351,7 +362,7 @@ export function buildTopologyGraph(
     );
   }
   for (const server of data.servers ?? []) {
-    if (!keep(server.id)) continue;
+    if (!keep(server.id) || collapsed(members, server.id)) continue;
     const address = server.host ? `${server.host}:${server.port ?? ''}` : null;
     push(
       {
@@ -384,6 +395,7 @@ export function buildTopologyGraph(
           kind: 'node',
           icon: lucide(EGRESS_ICON[end.id]),
           title,
+          subtitle: end.id === 'internet' ? t('shell.flow.viaProxy') : undefined,
           round: true,
           tooltip: usageTooltip(title, end),
           state: nodeState(end),
@@ -444,12 +456,95 @@ export function buildTopologyGraph(
       heightOf: (node) =>
         node.type === 'source'
           ? (node.data.lines?.length ?? 1) * SOURCE_LINE + SOURCE_GAP
-          : STEP_HEIGHT,
+          : node.type === 'list'
+            ? Math.max(
+                STEP_HEIGHT,
+                LIST_BASE + (node.data.items?.length ?? 0) * LIST_ROW + LIST_NAMES,
+              )
+            : STEP_HEIGHT,
       positions: data.positions,
     },
   );
   return { nodes: laid.nodes, edges: staggerLabels(laid.nodes, laid.edges) };
 }
+
+const collapsed = (members: Map<string, FlowListItem[]>, id: string) =>
+  [...members.values()].some((items) => items.some((item) => item.id === id));
+
+/**
+ * A proxy profile draws its proxy servers inside its own node, as a list, so a
+ * profile balancing many servers is one node instead of a fan of lines. The
+ * links profile → server → next hop become one link profile → next hop; a
+ * server used by a single profile keeps the usage of its own way out (its
+ * failed hops stay on the server), a shared one counts what the profile sent
+ * it. A member's border turns green when it carried traffic in the window.
+ */
+export function collapseServers(
+  data: Topology,
+  links: TopologyLink[],
+): { links: TopologyLink[]; members: Map<string, FlowListItem[]> } {
+  const proxyIds = new Set(data.proxies.map((p) => p.id));
+  const servers = new Map((data.servers ?? []).map((s) => [s.id, s]));
+  const into = links.filter((l) => proxyIds.has(l.source) && servers.has(l.target));
+  if (!into.length) return { links, members: new Map() };
+  const owners = new Map<string, number>();
+  for (const l of into) owners.set(l.target, (owners.get(l.target) ?? 0) + 1);
+
+  const members = new Map<string, FlowListItem[]>();
+  const merged = new Map<string, TopologyLink>();
+  const merge = (source: string, target: string, u: TopologyLink) => {
+    const key = `${source}>${target}`;
+    const link = merged.get(key) ?? {
+      source,
+      target,
+      kind: 'egress',
+      requests: 0,
+      errors: 0,
+      costUsd: 0,
+      recent: 0,
+    };
+    link.requests += u.requests;
+    link.errors += u.errors;
+    link.costUsd += u.costUsd;
+    link.recent += u.recent;
+    merged.set(key, link);
+  };
+  for (const l of into) {
+    const server = servers.get(l.target)!;
+    const address = server.host ? `${server.host}:${server.port ?? ''}` : null;
+    members.set(l.source, [
+      ...(members.get(l.source) ?? []),
+      {
+        id: server.id,
+        label: server.name,
+        state: nodeState(l),
+        disabled: !server.enabled,
+        tooltip: usageTooltip(`${t('shell.flow.proxyServer')} · ${server.name}`, l, [
+          address,
+          server.enabled ? null : t('shell.flow.disabled'),
+        ]),
+      },
+    ]);
+    for (const out of links.filter((o) => o.source === server.id)) {
+      merge(l.source, out.target, owners.get(server.id) === 1 ? out : { ...out, ...usageOf(l) });
+    }
+  }
+  const rest: TopologyLink[] = [];
+  for (const l of links) {
+    if (into.includes(l) || servers.has(l.source)) continue;
+    const key = `${l.source}>${l.target}`;
+    if (merged.has(key)) merge(l.source, l.target, l);
+    else rest.push(l);
+  }
+  return { links: [...rest, ...merged.values()], members };
+}
+
+const usageOf = (l: TopologyLink) => ({
+  requests: l.requests,
+  errors: l.errors,
+  costUsd: l.costUsd,
+  recent: l.recent,
+});
 
 const LABEL_FIRST = 0.2;
 const LABEL_STEP = 0.12;
