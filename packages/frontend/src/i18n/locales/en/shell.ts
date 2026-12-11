@@ -83,8 +83,9 @@ export default {
     globalProxy: 'Global',
     proxyServer: 'Proxy server',
     viaProxy: 'via Proxy',
+    viaGateway: 'via local gateway',
     destination: 'Destination',
-    egress: { internet: 'Internet', gateway: 'Local Gateway', local: 'Local network' },
+    egress: { internet: 'Internet', gateway: 'Internet', local: 'Local network' },
     disabled: 'disabled',
     metrics: {
       requests: (n: string) => `${n} req`,

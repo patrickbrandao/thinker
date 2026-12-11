@@ -260,9 +260,12 @@
     width: 24px;
     height: 24px;
   }
+  /* Up to four dots a row (4 x 12px + 3 x 6px), centered when a row has fewer. */
   .n8n-dots {
-    display: grid;
-    grid-template-columns: repeat(4, 12px);
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    max-width: 66px;
     gap: 6px;
     margin: 0;
     padding: 0;
