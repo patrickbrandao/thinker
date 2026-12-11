@@ -50,7 +50,10 @@ function StepNodeView({ data, selected }: NodeProps<FlowNode>) {
   );
 }
 
-/** A step holding a list: icon on top, one bordered row per member, name below. */
+/**
+ * A step holding a list: icon on top, one dot per member (up to four a row),
+ * name below. Hovering a dot shows the member's name in a floating pill.
+ */
 function ListNodeView({ data, selected }: NodeProps<FlowNode>) {
   return (
     <div className="n8n-step is-list" title={data.tooltip}>
@@ -63,19 +66,18 @@ function ListNodeView({ data, selected }: NodeProps<FlowNode>) {
       >
         {data.inbound ? <Handle type="target" position={Position.Left} /> : null}
         <span className="n8n-icon">{data.icon}</span>
-        <ul className="n8n-list">
+        <ul className="n8n-dots">
           {(data.items ?? []).map((item) => (
             <li
               key={item.id}
               className={cx(
-                'n8n-item',
+                'n8n-dot',
                 item.state && `is-${item.state}`,
                 item.disabled && 'is-disabled',
               )}
-              title={item.tooltip}
-            >
-              {item.label}
-            </li>
+              aria-label={item.label}
+              data-label={item.label}
+            />
           ))}
         </ul>
         {data.outbound ? <Handle type="source" position={Position.Right} /> : null}

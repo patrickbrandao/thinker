@@ -44,9 +44,10 @@ const AUTH_ICON: Record<string, typeof Bot> = {
 };
 /** Vertical room of a step node (box + name + subtitle) and of a one-line source. */
 const STEP_HEIGHT = 144;
-/** A list node: icon and paddings, one row per member, then the room left for the names. */
-const LIST_BASE = 48;
-const LIST_ROW = 26;
+/** A list node: icon and paddings, one row of four dots at a time, then the names below. */
+const LIST_BASE = 56;
+const LIST_ROW = 18;
+const LIST_PER_ROW = 4;
 const LIST_NAMES = 76;
 const SOURCE_LINE = 18;
 const SOURCE_GAP = 40;
@@ -459,7 +460,9 @@ export function buildTopologyGraph(
           : node.type === 'list'
             ? Math.max(
                 STEP_HEIGHT,
-                LIST_BASE + (node.data.items?.length ?? 0) * LIST_ROW + LIST_NAMES,
+                LIST_BASE +
+                  Math.ceil((node.data.items?.length ?? 0) / LIST_PER_ROW) * LIST_ROW +
+                  LIST_NAMES,
               )
             : STEP_HEIGHT,
       positions: data.positions,
