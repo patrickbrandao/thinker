@@ -9,6 +9,7 @@ import { Badge, Button, cx, Skel, Tabs } from '../components/ui.js';
 import SessionsBubbleChart from '../components/sessions/SessionsBubbleChart.js';
 import { LiveDot, WatchLiveButton } from '../components/live-session/WatchLiveButton.js';
 import { t } from '../i18n/index.js';
+import { SortableTh, useTableSort } from '../lib/table-sort.js';
 import { useResource } from '../lib/use-resource.js';
 import { getAgents } from '../services/api.js';
 import { getSessions, getSessionsTimeline } from '../services/api/sessions.js';
@@ -139,6 +140,39 @@ export default function Sessions() {
   }));
 
   const items = sessions.data?.items ?? [];
+  const { sorted, sort, toggle } = useTableSort(
+    items,
+    (
+      s,
+      key:
+        | 'session'
+        | 'harness'
+        | 'started'
+        | 'duration'
+        | 'requests'
+        | 'tokens'
+        | 'cost'
+        | 'models'
+        | 'lastActivity',
+    ) =>
+      key === 'session'
+        ? s.id
+        : key === 'harness'
+          ? s.agent_name
+          : key === 'started'
+            ? Date.parse(s.started_at)
+            : key === 'duration'
+              ? Date.parse(s.last_at) - Date.parse(s.started_at)
+              : key === 'requests'
+                ? s.requests
+                : key === 'tokens'
+                  ? s.input_tokens + s.output_tokens
+                  : key === 'cost'
+                    ? s.cost
+                    : key === 'models'
+                      ? s.models[0] && getModelDisplayName(s.models[0])
+                      : Date.parse(s.last_at),
+  );
 
   return (
     <div className="page full">
@@ -214,20 +248,38 @@ export default function Sessions() {
             <table className="data data-table">
               <thead>
                 <tr>
-                  <th>{t('sessions.col.session')}</th>
-                  <th>{t('sessions.col.harness')}</th>
-                  <th>{t('sessions.col.started')}</th>
-                  <th>{t('sessions.col.duration')}</th>
-                  <th className="text-right">{t('sessions.col.requests')}</th>
-                  <th className="text-right">{t('sessions.col.tokens')}</th>
-                  <th className="text-right">{t('sessions.col.cost')}</th>
-                  <th>{t('sessions.col.models')}</th>
-                  <th>{t('sessions.col.lastActivity')}</th>
+                  <SortableTh sortKey="session" sort={sort} onSort={toggle}>
+                    {t('sessions.col.session')}
+                  </SortableTh>
+                  <SortableTh sortKey="harness" sort={sort} onSort={toggle}>
+                    {t('sessions.col.harness')}
+                  </SortableTh>
+                  <SortableTh sortKey="started" sort={sort} onSort={toggle}>
+                    {t('sessions.col.started')}
+                  </SortableTh>
+                  <SortableTh sortKey="duration" sort={sort} onSort={toggle}>
+                    {t('sessions.col.duration')}
+                  </SortableTh>
+                  <SortableTh sortKey="requests" sort={sort} onSort={toggle} className="text-right">
+                    {t('sessions.col.requests')}
+                  </SortableTh>
+                  <SortableTh sortKey="tokens" sort={sort} onSort={toggle} className="text-right">
+                    {t('sessions.col.tokens')}
+                  </SortableTh>
+                  <SortableTh sortKey="cost" sort={sort} onSort={toggle} className="text-right">
+                    {t('sessions.col.cost')}
+                  </SortableTh>
+                  <SortableTh sortKey="models" sort={sort} onSort={toggle}>
+                    {t('sessions.col.models')}
+                  </SortableTh>
+                  <SortableTh sortKey="lastActivity" sort={sort} onSort={toggle}>
+                    {t('sessions.col.lastActivity')}
+                  </SortableTh>
                   <th aria-hidden="true" />
                 </tr>
               </thead>
               <tbody>
-                {items.map((s) => {
+                {sorted.map((s) => {
                   const to = `/sessions/${encodeURIComponent(s.id)}`;
                   const active = isActive(s.last_at);
                   return (

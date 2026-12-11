@@ -14,6 +14,7 @@ import { formatDateTime } from '../services/formatters.js';
 import { roleCan } from '../services/session-store.js';
 import { toast } from '../services/toast-store.js';
 import { useResource } from '../lib/use-resource.js';
+import { SortableTh, useTableSort } from '../lib/table-sort.js';
 import { t } from '../i18n/index.js';
 
 /**
@@ -25,6 +26,17 @@ export default function IpPrefixLists() {
   const canManage = roleCan.manageProviders();
   const res = useResource(listIpPrefixLists, [], { enabled: canManage });
   const lists = res.data?.lists ?? [];
+  const { sorted, sort, toggle } = useTableSort(
+    lists,
+    (list, key: 'name' | 'entries' | 'harnesses' | 'updated') =>
+      key === 'name'
+        ? list.name
+        : key === 'entries'
+          ? list.entries.length
+          : key === 'harnesses'
+            ? list.harnesses.map((h) => h.displayName || h.name).join(', ')
+            : Date.parse(list.updatedAt),
+  );
   const [params, setParams] = useSearchParams();
   const editing = canManage ? params.get('edit') : null;
   const [removeTarget, setRemoveTarget] = useState<IpPrefixListView | null>(null);
@@ -106,10 +118,18 @@ export default function IpPrefixLists() {
               <table className="data">
                 <thead>
                   <tr>
-                    <th>{t('ipLists.list.name')}</th>
-                    <th className="num">{t('ipLists.list.entries')}</th>
-                    <th>{t('ipLists.list.harnesses')}</th>
-                    <th>{t('ipLists.list.updated')}</th>
+                    <SortableTh sortKey="name" sort={sort} onSort={toggle}>
+                      {t('ipLists.list.name')}
+                    </SortableTh>
+                    <SortableTh sortKey="entries" sort={sort} onSort={toggle} num>
+                      {t('ipLists.list.entries')}
+                    </SortableTh>
+                    <SortableTh sortKey="harnesses" sort={sort} onSort={toggle}>
+                      {t('ipLists.list.harnesses')}
+                    </SortableTh>
+                    <SortableTh sortKey="updated" sort={sort} onSort={toggle}>
+                      {t('ipLists.list.updated')}
+                    </SortableTh>
                     <th className="text-right">
                       <span className="sr-only">{t('ipLists.list.actions')}</span>
                     </th>
@@ -123,7 +143,7 @@ export default function IpPrefixLists() {
                       </td>
                     </tr>
                   ) : null}
-                  {lists.map((list) => {
+                  {sorted.map((list) => {
                     const inUse = list.keys.length > 0;
                     return (
                       <tr key={list.id}>

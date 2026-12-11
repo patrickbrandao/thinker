@@ -13,6 +13,7 @@ import { agentDisplayName, agentDisplayNameSignal } from '../services/agent-disp
 import { toast } from '../services/toast-store.js';
 import { useResource } from '../lib/use-resource.js';
 import { useSignal } from '../lib/signal.js';
+import { SortableTh, useTableSort } from '../lib/table-sort.js';
 import { t, tMaybe } from '../i18n/index.js';
 import { Badge, Skel } from '../components/ui.js';
 
@@ -27,6 +28,9 @@ function kindBadge(kind: HarnessModelEntry['kind']) {
   if (kind === 'virtual') return <Badge tone="info">{t('harnesses.modelsTab.kindVirtual')}</Badge>;
   return <Badge>{t('harnesses.modelsTab.kindModel')}</Badge>;
 }
+
+/** Order of the type column: auto, virtual models, then real models. */
+const KIND_RANK: Record<HarnessModelEntry['kind'], number> = { auto: 0, virtual: 1, model: 2 };
 
 function details(m: HarnessModelEntry): string {
   if (m.kind === 'auto') return t('harnesses.modelsTab.autoDetails');
@@ -83,6 +87,19 @@ export default function AgentModels() {
       )
     : all;
   const mode = list.data?.listing ?? 'open';
+  const { sorted, sort, toggle } = useTableSort(
+    rows,
+    (m, key: 'model' | 'type' | 'provider' | 'context' | 'input' | 'output' | 'details') => {
+      const routed = m.kind !== 'model';
+      if (key === 'model') return m.id;
+      if (key === 'type') return KIND_RANK[m.kind];
+      if (key === 'provider') return routed ? 'Thinker' : providerName(m.owned_by);
+      if (key === 'context') return m.context_length || null;
+      if (key === 'input') return routed ? null : m.input_price_per_token;
+      if (key === 'output') return routed ? null : m.output_price_per_token;
+      return details(m);
+    },
+  );
 
   return (
     <div className="agent-models">
@@ -120,17 +137,31 @@ export default function AgentModels() {
           <table className="data min-w-[900px]">
             <thead>
               <tr>
-                <th>{t('harnesses.modelsTab.colModel')}</th>
-                <th>{t('harnesses.modelsTab.colType')}</th>
-                <th>{t('harnesses.modelsTab.colProvider')}</th>
-                <th className="num">{t('harnesses.modelsTab.colContext')}</th>
-                <th className="num">{t('harnesses.modelsTab.colInput')}</th>
-                <th className="num">{t('harnesses.modelsTab.colOutput')}</th>
-                <th>{t('harnesses.modelsTab.colDetails')}</th>
+                <SortableTh sortKey="model" sort={sort} onSort={toggle}>
+                  {t('harnesses.modelsTab.colModel')}
+                </SortableTh>
+                <SortableTh sortKey="type" sort={sort} onSort={toggle}>
+                  {t('harnesses.modelsTab.colType')}
+                </SortableTh>
+                <SortableTh sortKey="provider" sort={sort} onSort={toggle}>
+                  {t('harnesses.modelsTab.colProvider')}
+                </SortableTh>
+                <SortableTh sortKey="context" sort={sort} onSort={toggle} num>
+                  {t('harnesses.modelsTab.colContext')}
+                </SortableTh>
+                <SortableTh sortKey="input" sort={sort} onSort={toggle} num>
+                  {t('harnesses.modelsTab.colInput')}
+                </SortableTh>
+                <SortableTh sortKey="output" sort={sort} onSort={toggle} num>
+                  {t('harnesses.modelsTab.colOutput')}
+                </SortableTh>
+                <SortableTh sortKey="details" sort={sort} onSort={toggle}>
+                  {t('harnesses.modelsTab.colDetails')}
+                </SortableTh>
               </tr>
             </thead>
             <tbody>
-              {rows.map((m) => {
+              {sorted.map((m) => {
                 const routed = m.kind !== 'model';
                 return (
                   <tr key={m.id} className="agent-models__row" data-kind={m.kind}>

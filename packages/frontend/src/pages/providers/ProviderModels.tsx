@@ -13,6 +13,7 @@ import Select, { type SelectOption } from '../../components/Select.js';
 import { Badge, Button, FloatingWindow, Skel } from '../../components/ui.js';
 import { t } from '../../i18n/index.js';
 import { useResource } from '../../lib/use-resource.js';
+import { SortableTh, useTableSort } from '../../lib/table-sort.js';
 import {
   getProviderModels,
   type ModelAccountKind,
@@ -34,7 +35,7 @@ const perMillion = (perToken: number) => {
   return price < 0.01 ? usd(price, 4) : price < 1 ? usd(price, 3) : usd(price, 2);
 };
 
-const providerName = (m: Pick<ProviderModelEntry, 'provider' | 'provider_name'>) =>
+export const providerName = (m: Pick<ProviderModelEntry, 'provider' | 'provider_name'>) =>
   m.provider_name ?? PROVIDERS.find((p) => p.id === m.provider)?.name ?? m.provider;
 
 const kindLabel = (kind: ModelAccountKind) =>
@@ -80,6 +81,16 @@ export function priceCell(
   );
 }
 
+/** Price to sort by: the input price, none when the cell shows Subscription / Local instead. */
+export const priceSortValue = (
+  account:
+    | Pick<ProviderModelAccount, 'kind' | 'input_price_per_token' | 'output_price_per_token'>
+    | undefined,
+) =>
+  !account || (account.kind !== 'api_key' && zeroPriced(account))
+    ? null
+    : account.input_price_per_token;
+
 /** Cheapest priced API-key account of a model, else its first account. */
 function headlineAccount(m: ProviderModelEntry): ProviderModelAccount | undefined {
   const priced = m.accounts
@@ -87,6 +98,10 @@ function headlineAccount(m: ProviderModelEntry): ProviderModelAccount | undefine
     .sort((a, b) => (a.input_price_per_token ?? 0) - (b.input_price_per_token ?? 0));
   return priced[0] ?? m.accounts[0];
 }
+
+/** Number of capabilities a model shows (reasoning counts as one). */
+export const capabilityCount = (m: ProviderModelEntry) =>
+  m.capabilities.length + (m.capability_reasoning ? 1 : 0);
 
 export function ProviderCell({ m }: { m: ProviderModelEntry }) {
   return (
@@ -128,20 +143,47 @@ interface ViewProps {
 }
 
 function ByModel({ models, onOpen }: ViewProps) {
+  const { sorted, sort, toggle } = useTableSort(
+    models,
+    (m, key: 'model' | 'provider' | 'accounts' | 'price' | 'context' | 'capabilities') =>
+      key === 'model'
+        ? m.display_name
+        : key === 'provider'
+          ? providerName(m)
+          : key === 'accounts'
+            ? m.accounts.length
+            : key === 'price'
+              ? priceSortValue(headlineAccount(m))
+              : key === 'context'
+                ? m.context_window || null
+                : capabilityCount(m),
+  );
   return (
     <table className="data data-table">
       <thead>
         <tr>
-          <th>{t('providers.models.col.model')}</th>
-          <th>{t('providers.models.col.provider')}</th>
-          <th>{t('providers.models.col.accounts')}</th>
-          <th className="text-right">{t('providers.models.col.price')}</th>
-          <th className="text-right">{t('providers.models.col.context')}</th>
-          <th>{t('providers.models.col.capabilities')}</th>
+          <SortableTh sortKey="model" sort={sort} onSort={toggle}>
+            {t('providers.models.col.model')}
+          </SortableTh>
+          <SortableTh sortKey="provider" sort={sort} onSort={toggle}>
+            {t('providers.models.col.provider')}
+          </SortableTh>
+          <SortableTh sortKey="accounts" sort={sort} onSort={toggle}>
+            {t('providers.models.col.accounts')}
+          </SortableTh>
+          <SortableTh sortKey="price" sort={sort} onSort={toggle} className="text-right">
+            {t('providers.models.col.price')}
+          </SortableTh>
+          <SortableTh sortKey="context" sort={sort} onSort={toggle} className="text-right">
+            {t('providers.models.col.context')}
+          </SortableTh>
+          <SortableTh sortKey="capabilities" sort={sort} onSort={toggle}>
+            {t('providers.models.col.capabilities')}
+          </SortableTh>
         </tr>
       </thead>
       <tbody>
-        {models.map((m) => {
+        {sorted.map((m) => {
           const head = headlineAccount(m);
           return (
             <tr key={m.key} className="msg-row--clickable cursor-pointer" onClick={() => onOpen(m)}>
@@ -178,50 +220,76 @@ function ByModel({ models, onOpen }: ViewProps) {
 }
 
 function ByAccount({ models, onOpen }: ViewProps) {
+  const rows = useMemo(() => models.flatMap((m) => m.accounts.map((a) => ({ m, a }))), [models]);
+  const { sorted, sort, toggle } = useTableSort(
+    rows,
+    ({ m, a }, key: 'model' | 'provider' | 'account' | 'type' | 'price' | 'context') =>
+      key === 'model'
+        ? m.display_name
+        : key === 'provider'
+          ? providerName(m)
+          : key === 'account'
+            ? a.label
+            : key === 'type'
+              ? kindLabel(a.kind)
+              : key === 'price'
+                ? priceSortValue(a)
+                : m.context_window || null,
+  );
   return (
     <table className="data data-table">
       <thead>
         <tr>
-          <th>{t('providers.models.col.model')}</th>
-          <th>{t('providers.models.col.provider')}</th>
-          <th>{t('providers.models.col.account')}</th>
-          <th>{t('providers.models.col.type')}</th>
-          <th className="text-right">{t('providers.models.col.price')}</th>
-          <th className="text-right">{t('providers.models.col.context')}</th>
+          <SortableTh sortKey="model" sort={sort} onSort={toggle}>
+            {t('providers.models.col.model')}
+          </SortableTh>
+          <SortableTh sortKey="provider" sort={sort} onSort={toggle}>
+            {t('providers.models.col.provider')}
+          </SortableTh>
+          <SortableTh sortKey="account" sort={sort} onSort={toggle}>
+            {t('providers.models.col.account')}
+          </SortableTh>
+          <SortableTh sortKey="type" sort={sort} onSort={toggle}>
+            {t('providers.models.col.type')}
+          </SortableTh>
+          <SortableTh sortKey="price" sort={sort} onSort={toggle} className="text-right">
+            {t('providers.models.col.price')}
+          </SortableTh>
+          <SortableTh sortKey="context" sort={sort} onSort={toggle} className="text-right">
+            {t('providers.models.col.context')}
+          </SortableTh>
         </tr>
       </thead>
       <tbody>
-        {models.flatMap((m) =>
-          m.accounts.map((a) => (
-            <tr
-              key={`${m.key}@${a.connection_id}`}
-              className="msg-row--clickable cursor-pointer"
-              onClick={() => onOpen(m)}
-            >
-              <td className="max-w-[320px]">
-                <ModelCell m={m} />
-              </td>
-              <td>
-                <ProviderCell m={m} />
-              </td>
-              <td>
-                <Link
-                  to={`/providers/connections/${encodeURIComponent(a.connection_id)}`}
-                  onClick={(e) => e.stopPropagation()}
-                  className="text-ink"
-                >
-                  {a.label}
-                </Link>
-                {a.is_active ? null : (
-                  <span className="ml-1.5 text-xs text-muted">{t('providers.inactive')}</span>
-                )}
-              </td>
-              <td className="whitespace-nowrap">{kindLabel(a.kind)}</td>
-              <td className="whitespace-nowrap text-right">{priceCell(a)}</td>
-              <td className="text-right tabular-nums">{contextCell(m)}</td>
-            </tr>
-          )),
-        )}
+        {sorted.map(({ m, a }) => (
+          <tr
+            key={`${m.key}@${a.connection_id}`}
+            className="msg-row--clickable cursor-pointer"
+            onClick={() => onOpen(m)}
+          >
+            <td className="max-w-[320px]">
+              <ModelCell m={m} />
+            </td>
+            <td>
+              <ProviderCell m={m} />
+            </td>
+            <td>
+              <Link
+                to={`/providers/connections/${encodeURIComponent(a.connection_id)}`}
+                onClick={(e) => e.stopPropagation()}
+                className="text-ink"
+              >
+                {a.label}
+              </Link>
+              {a.is_active ? null : (
+                <span className="ml-1.5 text-xs text-muted">{t('providers.inactive')}</span>
+              )}
+            </td>
+            <td className="whitespace-nowrap">{kindLabel(a.kind)}</td>
+            <td className="whitespace-nowrap text-right">{priceCell(a)}</td>
+            <td className="text-right tabular-nums">{contextCell(m)}</td>
+          </tr>
+        ))}
       </tbody>
     </table>
   );

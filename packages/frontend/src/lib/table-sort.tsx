@@ -68,18 +68,22 @@ export function SortableTh<K extends string>({
   sort,
   onSort,
   num,
+  className,
   children,
 }: {
   sortKey: K;
   sort: SortState<K> | null;
   onSort: (key: K) => void;
+  /** Numeric column (right-aligned, `num`). */
   num?: boolean;
+  /** Extra classes of the `<th>` (e.g. `text-right`, a width). */
+  className?: string;
   children: ReactNode;
 }) {
   const dir = sort?.key === sortKey ? sort.dir : null;
   return (
     <th
-      className={cx('sortable', num && 'num')}
+      className={cx('sortable', num && 'num', className)}
       aria-sort={dir === 'asc' ? 'ascending' : dir === 'desc' ? 'descending' : undefined}
     >
       <button

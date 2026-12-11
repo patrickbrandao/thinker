@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Pencil, Plus, Route, Trash2, Waypoints } from 'lucide-react';
 import { t } from '../../i18n/index.js';
 import { useResource } from '../../lib/use-resource.js';
+import { SortableTh, useTableSort } from '../../lib/table-sort.js';
 import {
   createProxyProfile,
   deleteProxyProfile,
@@ -54,6 +55,15 @@ export default function ProxyProfilesTab() {
   const [deleting, setDeleting] = useState<ProxyProfile | null>(null);
   const [busy, setBusy] = useState(false);
   const list = res.data ?? [];
+  const { sorted, sort, toggle } = useTableSort(
+    list,
+    (profile, key: 'name' | 'chain' | 'usedBy') =>
+      key === 'name'
+        ? profile.name
+        : key === 'chain'
+          ? chainText(profile.chain)
+          : profile.used_by.length,
+  );
 
   const remove = async () => {
     if (!deleting) return;
@@ -93,14 +103,20 @@ export default function ProxyProfilesTab() {
           <table className="data">
             <thead>
               <tr>
-                <th>{t('proxies.list.name')}</th>
-                <th>{t('proxies.profiles.chain')}</th>
-                <th className="num">{t('proxies.profiles.usedBy')}</th>
+                <SortableTh sortKey="name" sort={sort} onSort={toggle}>
+                  {t('proxies.list.name')}
+                </SortableTh>
+                <SortableTh sortKey="chain" sort={sort} onSort={toggle}>
+                  {t('proxies.profiles.chain')}
+                </SortableTh>
+                <SortableTh sortKey="usedBy" sort={sort} onSort={toggle} num>
+                  {t('proxies.profiles.usedBy')}
+                </SortableTh>
                 <th aria-label={t('proxies.profiles.actions')} />
               </tr>
             </thead>
             <tbody>
-              {list.map((profile) => (
+              {sorted.map((profile) => (
                 <tr key={profile.id}>
                   <td className="row-title">
                     <span className="inline-flex items-center gap-2">

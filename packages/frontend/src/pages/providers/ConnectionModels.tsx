@@ -5,6 +5,7 @@ import { providerIcon } from '../../components/ProviderIcon.jsx';
 import { Button, FloatingWindow, Skel } from '../../components/ui.js';
 import { t } from '../../i18n/index.js';
 import { useResource } from '../../lib/use-resource.js';
+import { SortableTh, useTableSort } from '../../lib/table-sort.js';
 import { getProviderModels, type ProviderModelEntry } from '../../services/api/provider-models.js';
 import { refreshConnectionModels } from '../../services/api/routing.js';
 import { formatNumber } from '../../services/formatters.js';
@@ -14,8 +15,11 @@ import {
   Details,
   ModelCell,
   ProviderCell,
+  capabilityCount,
   contextCell,
   priceCell,
+  priceSortValue,
+  providerName,
 } from './ProviderModels.jsx';
 
 /** Every model one account (connection) offers, with this account's price. */
@@ -56,6 +60,20 @@ export default function ConnectionModels({
         )
       : models;
   }, [models, search]);
+
+  const { sorted, sort, toggle } = useTableSort(
+    shown,
+    (m, key: 'model' | 'provider' | 'price' | 'context' | 'capabilities') =>
+      key === 'model'
+        ? m.display_name
+        : key === 'provider'
+          ? providerName(m)
+          : key === 'price'
+            ? priceSortValue(m.accounts[0])
+            : key === 'context'
+              ? m.context_window || null
+              : capabilityCount(m),
+  );
 
   const refresh = async () => {
     setRefreshing(true);
@@ -118,15 +136,25 @@ export default function ConnectionModels({
           <table className="data data-table">
             <thead>
               <tr>
-                <th>{t('providers.models.col.model')}</th>
-                <th>{t('providers.models.col.provider')}</th>
-                <th className="text-right">{t('providers.models.col.price')}</th>
-                <th className="text-right">{t('providers.models.col.context')}</th>
-                <th>{t('providers.models.col.capabilities')}</th>
+                <SortableTh sortKey="model" sort={sort} onSort={toggle}>
+                  {t('providers.models.col.model')}
+                </SortableTh>
+                <SortableTh sortKey="provider" sort={sort} onSort={toggle}>
+                  {t('providers.models.col.provider')}
+                </SortableTh>
+                <SortableTh sortKey="price" sort={sort} onSort={toggle} className="text-right">
+                  {t('providers.models.col.price')}
+                </SortableTh>
+                <SortableTh sortKey="context" sort={sort} onSort={toggle} className="text-right">
+                  {t('providers.models.col.context')}
+                </SortableTh>
+                <SortableTh sortKey="capabilities" sort={sort} onSort={toggle}>
+                  {t('providers.models.col.capabilities')}
+                </SortableTh>
               </tr>
             </thead>
             <tbody>
-              {shown.map((m) => (
+              {sorted.map((m) => (
                 <tr
                   key={m.key}
                   className="msg-row--clickable cursor-pointer"

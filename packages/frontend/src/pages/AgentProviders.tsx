@@ -19,6 +19,7 @@ import NoConnectionsPrompt from '../components/NoConnectionsPrompt.jsx';
 import { Switch, cx } from '../components/ui.js';
 import { useResource } from '../lib/use-resource.js';
 import { useSignal } from '../lib/signal.js';
+import { SortableTh, useTableSort } from '../lib/table-sort.js';
 
 interface AgentProviderConnection {
   userProviderId: string;
@@ -82,6 +83,18 @@ export default function AgentProviders() {
     }
     return providerId;
   };
+
+  const { sorted, sort, toggle } = useTableSort(
+    connections,
+    (connection, key: 'provider' | 'type' | 'connection' | 'models') =>
+      key === 'provider'
+        ? providerName(connection.provider)
+        : key === 'type'
+          ? (tMaybe(`providers.authBadge.${connection.authType}`) ?? connection.authType)
+          : key === 'connection'
+            ? connection.label
+            : connection.models || null,
+  );
 
   const enableConnection = async (userProviderId: string) => {
     setBusy(userProviderId);
@@ -163,15 +176,23 @@ export default function AgentProviders() {
               </colgroup>
               <thead>
                 <tr>
-                  <th>{t('providers.agentAccess.colProvider')}</th>
-                  <th>{t('providers.agentAccess.colType')}</th>
-                  <th>{t('providers.agentAccess.colConnection')}</th>
-                  <th>{t('providers.agentAccess.colModels')}</th>
+                  <SortableTh sortKey="provider" sort={sort} onSort={toggle}>
+                    {t('providers.agentAccess.colProvider')}
+                  </SortableTh>
+                  <SortableTh sortKey="type" sort={sort} onSort={toggle}>
+                    {t('providers.agentAccess.colType')}
+                  </SortableTh>
+                  <SortableTh sortKey="connection" sort={sort} onSort={toggle}>
+                    {t('providers.agentAccess.colConnection')}
+                  </SortableTh>
+                  <SortableTh sortKey="models" sort={sort} onSort={toggle}>
+                    {t('providers.agentAccess.colModels')}
+                  </SortableTh>
                   <th />
                 </tr>
               </thead>
               <tbody>
-                {connections.map((connection) => {
+                {sorted.map((connection) => {
                   const enabled = isEnabled(connection.userProviderId);
                   const name = providerName(connection.provider);
                   const icon = providerIcon(connection.provider, 20);
