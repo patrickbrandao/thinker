@@ -11,11 +11,24 @@ import type { Edge, Node } from '@xyflow/react';
  *         the node and its left side is rounder, n8n's trigger shape.
  * node:   any other step (a harness, a provider connection, a proxy profile,
  *         the internet).
+ * list:   a step that holds a list of members inside a wider box of variable
+ *         height (a proxy profile and its proxy servers).
  *
  * Pages build a Graph from API data with an adapter; the canvas never knows
  * the domain.
  */
-export type FlowNodeKind = 'source' | 'node';
+export type FlowNodeKind = 'source' | 'node' | 'list';
+
+/** A member drawn inside a `list` node. */
+export interface FlowListItem {
+  id: string;
+  label: string;
+  /** Border: `active` (carried traffic, green), `error` (errors in the window) or `idle`. */
+  state?: 'active' | 'error' | 'idle';
+  /** Disabled member: dimmed. */
+  disabled?: boolean;
+  tooltip?: string;
+}
 
 export interface FlowNodeData extends Record<string, unknown> {
   kind: FlowNodeKind;
@@ -47,6 +60,8 @@ export interface FlowNodeData extends Record<string, unknown> {
   sink?: boolean;
   /** Where a double-click goes. */
   href?: string;
+  /** For lists: the members drawn inside the node, top to bottom. */
+  items?: FlowListItem[];
 }
 
 export type FlowNode = Node<FlowNodeData, FlowNodeKind>;

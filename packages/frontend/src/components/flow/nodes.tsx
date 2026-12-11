@@ -50,7 +50,44 @@ function StepNodeView({ data, selected }: NodeProps<FlowNode>) {
   );
 }
 
+/** A step holding a list: icon on top, one bordered row per member, name below. */
+function ListNodeView({ data, selected }: NodeProps<FlowNode>) {
+  return (
+    <div className="n8n-step is-list" title={data.tooltip}>
+      <div
+        className={cx(
+          'n8n-box is-list',
+          data.state && `is-${data.state}`,
+          selected && 'is-selected',
+        )}
+      >
+        {data.inbound ? <Handle type="target" position={Position.Left} /> : null}
+        <span className="n8n-icon">{data.icon}</span>
+        <ul className="n8n-list">
+          {(data.items ?? []).map((item) => (
+            <li
+              key={item.id}
+              className={cx(
+                'n8n-item',
+                item.state && `is-${item.state}`,
+                item.disabled && 'is-disabled',
+              )}
+              title={item.tooltip}
+            >
+              {item.label}
+            </li>
+          ))}
+        </ul>
+        {data.outbound ? <Handle type="source" position={Position.Right} /> : null}
+      </div>
+      <div className="n8n-name">{data.title}</div>
+      {data.subtitle ? <div className="n8n-sub">{data.subtitle}</div> : null}
+    </div>
+  );
+}
+
 export const nodeTypes: NodeTypes = {
   source: memo(SourceNodeView),
   node: memo(StepNodeView),
+  list: memo(ListNodeView),
 };

@@ -243,6 +243,63 @@
     box-shadow: 0 0 0 3px var(--ring-accent);
   }
 
+  /* A step holding a list (a proxy profile and its servers): wider, as tall
+     as its members, a smaller icon on top and one bordered row per member,
+     green when it carried traffic. */
+  .n8n-step.is-list {
+    width: 176px;
+  }
+  .n8n-box.is-list {
+    flex-direction: column;
+    justify-content: flex-start;
+    gap: 8px;
+    width: 168px;
+    height: auto;
+    min-height: 88px;
+    box-sizing: border-box;
+    padding: 10px 10px 12px;
+  }
+  .n8n-box.is-list .n8n-icon svg {
+    width: 24px;
+    height: 24px;
+  }
+  .n8n-list {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .n8n-item {
+    box-sizing: border-box;
+    height: 22px;
+    padding: 0 8px;
+    border: 1.5px solid var(--border-strong);
+    border-radius: 6px;
+    color: var(--text-muted);
+    font-size: 11px;
+    line-height: 19px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .n8n-item.is-idle {
+    border-style: dashed;
+  }
+  .n8n-item.is-active {
+    border-color: var(--ok);
+    color: var(--text);
+  }
+  .n8n-item.is-error {
+    border-color: var(--danger);
+    color: var(--text);
+  }
+  .n8n-item.is-disabled {
+    opacity: 0.5;
+  }
+
   /* Handles: hollow circles on the sides of the box. */
   .react-flow__handle {
     width: 12px;

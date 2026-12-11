@@ -73,7 +73,7 @@
 ### sidebar
 --sidebar-width-collapsed: 60px
 
-## Blocks (226 BEM blocks, 244 classes)
+## Blocks (230 BEM blocks, 248 classes)
 actions (shell.css): actions
 agent-type-select (shell.css): agent-type-select__option
 alert-row (shell.css): alert-row
@@ -170,9 +170,11 @@ is-collapsed (shell.css): is-collapsed
 is-danger (base.css, shell.css): is-danger
 is-dashed (canvas.css): is-dashed
 is-dense (canvas.css): is-dense
+is-disabled (canvas.css): is-disabled
 is-error (canvas.css, shell.css): is-error
 is-idle (canvas.css): is-idle
 is-info (base.css, shell.css): is-info
+is-list (canvas.css): is-list
 is-mobile-open (shell.css): is-mobile-open
 is-off (base.css): is-off
 is-ok (base.css): is-ok
@@ -215,6 +217,8 @@ mono (base.css): mono
 n8n-badge (canvas.css): n8n-badge
 n8n-box (canvas.css): n8n-box
 n8n-icon (canvas.css): n8n-icon
+n8n-item (canvas.css): n8n-item
+n8n-list (canvas.css): n8n-list
 n8n-name (canvas.css): n8n-name
 n8n-source (canvas.css): n8n-source
 n8n-source-icon (canvas.css): n8n-source-icon
