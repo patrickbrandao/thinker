@@ -16,6 +16,7 @@ const ptBR: Catalog<typeof en> = {
   sectionObservability: 'OBSERVABILIDADE',
   sectionClients: 'CLIENTES',
   sectionProviders: 'PROVEDORES',
+  sectionAiModels: 'MODELOS DE IA',
   local: 'Locais',
   usageBased: 'Por uso',
   subscriptions: 'Assinaturas',

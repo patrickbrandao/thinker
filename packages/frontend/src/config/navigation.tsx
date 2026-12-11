@@ -19,7 +19,7 @@ import {
   Network,
   BellRing,
   Brain,
-  Waypoints,
+  BrainCog,
   EthernetPort,
 } from 'lucide-react';
 import { t, type TranslationKey } from '../i18n/index.js';
@@ -82,12 +82,18 @@ export const NAVIGATION: NavGroup[] = [
         label: 'nav.subscriptions',
         icon: CreditCard,
       },
+    ],
+  },
+  {
+    key: 'aiModels',
+    label: 'nav.sectionAiModels',
+    items: [
       { key: 'models', to: '/providers/models', label: 'nav.models', icon: Brain },
       {
         key: 'virtualModels',
         to: '/providers/virtual-models',
         label: 'nav.virtualModels',
-        icon: Waypoints,
+        icon: BrainCog,
       },
     ],
   },
