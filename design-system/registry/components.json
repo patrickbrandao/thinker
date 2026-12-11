@@ -1405,25 +1405,25 @@
         "canvas.css"
       ]
     },
+    "n8n-dot": {
+      "classes": [
+        "n8n-dot"
+      ],
+      "files": [
+        "canvas.css"
+      ]
+    },
+    "n8n-dots": {
+      "classes": [
+        "n8n-dots"
+      ],
+      "files": [
+        "canvas.css"
+      ]
+    },
     "n8n-icon": {
       "classes": [
         "n8n-icon"
-      ],
-      "files": [
-        "canvas.css"
-      ]
-    },
-    "n8n-item": {
-      "classes": [
-        "n8n-item"
-      ],
-      "files": [
-        "canvas.css"
-      ]
-    },
-    "n8n-list": {
-      "classes": [
-        "n8n-list"
       ],
       "files": [
         "canvas.css"

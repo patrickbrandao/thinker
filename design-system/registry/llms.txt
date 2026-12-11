@@ -216,9 +216,9 @@ modal-head (shell.css): modal-head
 mono (base.css): mono
 n8n-badge (canvas.css): n8n-badge
 n8n-box (canvas.css): n8n-box
+n8n-dot (canvas.css): n8n-dot
+n8n-dots (canvas.css): n8n-dots
 n8n-icon (canvas.css): n8n-icon
-n8n-item (canvas.css): n8n-item
-n8n-list (canvas.css): n8n-list
 n8n-name (canvas.css): n8n-name
 n8n-source (canvas.css): n8n-source
 n8n-source-icon (canvas.css): n8n-source-icon

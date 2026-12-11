@@ -243,61 +243,70 @@
     box-shadow: 0 0 0 3px var(--ring-accent);
   }
 
-  /* A step holding a list (a proxy profile and its servers): wider, as tall
-     as its members, a smaller icon on top and one bordered row per member,
-     green when it carried traffic. */
-  .n8n-step.is-list {
-    width: 176px;
-  }
+  /* A step holding a list (a proxy profile and its servers): a small icon on
+     top and one dot per member, four a row, as tall as its rows. A dot is green
+     when the member carried traffic, red with errors, gray when unused; hovering
+     it shows the member's name in a floating pill. */
   .n8n-box.is-list {
     flex-direction: column;
     justify-content: flex-start;
     gap: 8px;
-    width: 168px;
     height: auto;
     min-height: 88px;
     box-sizing: border-box;
-    padding: 10px 10px 12px;
+    padding: 12px 8px;
   }
   .n8n-box.is-list .n8n-icon svg {
     width: 24px;
     height: 24px;
   }
-  .n8n-list {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    width: 100%;
+  .n8n-dots {
+    display: grid;
+    grid-template-columns: repeat(4, 12px);
+    gap: 6px;
     margin: 0;
     padding: 0;
     list-style: none;
   }
-  .n8n-item {
-    box-sizing: border-box;
-    height: 22px;
-    padding: 0 8px;
-    border: 1.5px solid var(--border-strong);
-    border-radius: 6px;
-    color: var(--text-muted);
+  .n8n-dot {
+    position: relative;
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    background: var(--text-faint);
+  }
+  .n8n-dot.is-active {
+    background: var(--ok);
+  }
+  .n8n-dot.is-error {
+    background: var(--danger);
+  }
+  .n8n-dot.is-disabled {
+    opacity: 0.4;
+  }
+  .n8n-dot:hover {
+    box-shadow: 0 0 0 3px var(--ring-accent);
+  }
+  .n8n-dot:hover::after {
+    content: attr(data-label);
+    position: absolute;
+    bottom: calc(100% + 8px);
+    left: 50%;
+    transform: translateX(-50%);
+    padding: 3px 10px;
+    border: 1px solid var(--border-strong);
+    border-radius: 999px;
+    background: var(--bg-elev);
+    color: var(--text);
     font-size: 11px;
-    line-height: 19px;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    line-height: 16px;
     white-space: nowrap;
+    box-shadow: 0 4px 12px rgb(0 0 0 / 0.25);
+    pointer-events: none;
   }
-  .n8n-item.is-idle {
-    border-style: dashed;
-  }
-  .n8n-item.is-active {
-    border-color: var(--ok);
-    color: var(--text);
-  }
-  .n8n-item.is-error {
-    border-color: var(--danger);
-    color: var(--text);
-  }
-  .n8n-item.is-disabled {
-    opacity: 0.5;
+  /* The hovered node's pill stays above the nodes around it. */
+  .react-flow__node:has(.n8n-dot:hover) {
+    z-index: 1000 !important;
   }
 
   /* Handles: hollow circles on the sides of the box. */
