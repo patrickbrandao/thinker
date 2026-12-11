@@ -388,6 +388,12 @@ export function buildTopologyGraph(
   for (const end of data.egress) {
     if (!keep(end.id)) continue;
     const title = t(`shell.flow.egress.${end.id}`);
+    const subtitle =
+      end.id === 'internet'
+        ? t('shell.flow.viaProxy')
+        : end.id === 'gateway'
+          ? t('shell.flow.viaGateway')
+          : undefined;
     push(
       {
         id: end.id,
@@ -396,9 +402,9 @@ export function buildTopologyGraph(
           kind: 'node',
           icon: lucide(EGRESS_ICON[end.id]),
           title,
-          subtitle: end.id === 'internet' ? t('shell.flow.viaProxy') : undefined,
+          subtitle,
           round: true,
-          tooltip: usageTooltip(title, end),
+          tooltip: usageTooltip(subtitle ? `${title} · ${subtitle}` : title, end),
           state: nodeState(end),
         },
       },
