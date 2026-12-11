@@ -493,7 +493,7 @@ Colocar o serviço em produção envolve três passos, nesta ordem:
 
 1. publicar no GitHub: integrar na `main` e criar a release marcada como latest (`ship.sh`);
 2. publicar no Docker Hub a tag `tmsoftbrasil/thinker:latest` (`ship.sh`);
-3. aplicar no servidor `api.tmsoft.com.br`: backup do banco, atualização do contêiner e verificação.
+3. aplicar no servidor `api.tmsoft.com.br`: backup do banco (dispensado quando a atualização altera só o frontend), atualização do contêiner e verificação.
 
 Os detalhes (acesso, comandos, verificação e como reverter) estão em `docs/dev/producao.local.md`. É um arquivo só local, ignorado pelo git (`*.local.md`), e não sai do computador do mantenedor.
 
