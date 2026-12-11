@@ -370,6 +370,26 @@ const ptBR: Catalog<typeof en> = {
     adminKeyHint:
       'Adicione uma chave admin da OpenAI a esta conexão (Gerenciar → Credencial) para ver o gasto, os tokens e o limite de gasto do mês.',
   },
+  virtualModels: {
+    subtitle:
+      'Modelos virtuais definidos uma única vez para a organização. Cada harness vincula os que usa, com o próprio nome, e segue a cadeia definida aqui.',
+    emptyTitle: 'Nenhum modelo virtual global ainda',
+    emptyBody:
+      'Crie aqui um nome de modelo com a sua cadeia e vincule-o a quantos harnesses quiser, em vez de repeti-lo em cada um.',
+    usedBy: 'Harnesses:',
+    notLinked: 'sem vínculo',
+    allHarnesses: 'Todos os harnesses',
+    allHarnessesDesc:
+      'Todo harness recebe este modelo, inclusive os criados depois. O harness pode renomeá-lo ou desativá-lo, mas não removê-lo.',
+    asAlias: 'Publicado como "{{ alias }}"',
+    harnesses: 'Harnesses',
+    harnessesTitle: 'Harnesses que usam "{{ name }}"',
+    noHarnesses: 'Nenhum harness ainda.',
+    conflictHint:
+      'Quando o harness já tem um modelo virtual com este nome, o vínculo é criado inativo com o nome "<nome>.global".',
+    deletePrompt:
+      'Excluir o modelo virtual global "{{ name }}"? Ele é removido dos {{ n }} harness(es) que o vinculam.',
+  },
   models: {
     subtitle:
       'Todos os modelos que as suas contas oferecem, com as contas que os servem, preço, janela de contexto e capacidades.',

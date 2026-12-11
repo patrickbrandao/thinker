@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useLocation, useSearchParams } from 'react-router';
-import { Plus, RefreshCw, Settings } from 'lucide-react';
+import { Link2, Plus, RefreshCw, Settings } from 'lucide-react';
 import RoutingModals from '../components/RoutingModals.js';
 import ResponseModeModal from '../components/ResponseModeModal.js';
 import { toast } from '../services/toast-store.js';
@@ -89,6 +89,10 @@ export default function Routing() {
   const virtualModelCreator = useRef<(() => void) | undefined>(undefined);
   const setVirtualModelCreator = useCallback((open: () => void) => {
     virtualModelCreator.current = open;
+  }, []);
+  const virtualModelLinker = useRef<(() => void) | undefined>(undefined);
+  const setVirtualModelLinker = useCallback((open: () => void) => {
+    virtualModelLinker.current = open;
   }, []);
 
   // Per-route model params, fetched once and threaded down. Scope separates
@@ -283,6 +287,7 @@ export default function Routing() {
         connectedProviders={enabledConnectedProviders}
         leading={leading}
         onCreateRef={setVirtualModelCreator}
+        onLinkRef={setVirtualModelLinker}
         getModelParams={getModelParamsFor}
         setModelParams={setModelParamsFor}
       />
@@ -333,6 +338,15 @@ export default function Routing() {
                 >
                   <Plus className="size-3.5" aria-hidden="true" />
                   {t('models.section.create')}
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="routing-link-virtual-model"
+                  onClick={() => virtualModelLinker.current?.()}
+                >
+                  <Link2 className="size-3.5" aria-hidden="true" />
+                  {t('models.section.link')}
                 </Button>
                 {isEnabled ? (
                   <Button

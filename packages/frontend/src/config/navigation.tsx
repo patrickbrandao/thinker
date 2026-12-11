@@ -19,6 +19,7 @@ import {
   Network,
   BellRing,
   Brain,
+  Waypoints,
   EthernetPort,
 } from 'lucide-react';
 import { t, type TranslationKey } from '../i18n/index.js';
@@ -82,6 +83,12 @@ export const NAVIGATION: NavGroup[] = [
         icon: CreditCard,
       },
       { key: 'models', to: '/providers/models', label: 'nav.models', icon: Brain },
+      {
+        key: 'virtualModels',
+        to: '/providers/virtual-models',
+        label: 'nav.virtualModels',
+        icon: Waypoints,
+      },
     ],
   },
   {

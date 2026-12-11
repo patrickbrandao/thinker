@@ -1,3 +1,4 @@
+import { linkedGlobalRoutes, routesUseProvider } from './global-virtual-grants';
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -516,9 +517,13 @@ export class ProviderKeyService {
     agentId?: string,
   ): Promise<TenantProvider[]> {
     if (!agentId || !this.enabledProviderRepo) return providers;
-    const rows = await this.enabledProviderRepo.find({ where: { agent_id: agentId } });
-    if (rows.length === 0) return [];
+    const [rows, granted] = await Promise.all([
+      this.enabledProviderRepo.find({ where: { agent_id: agentId } }),
+      // Connections a linked global virtual model's chain uses (ADR 0019).
+      linkedGlobalRoutes(this.enabledProviderRepo.manager, agentId),
+    ]);
+    if (rows.length === 0 && granted.length === 0) return [];
     const enabledIds = new Set(rows.map((r) => r.tenant_provider_id));
-    return providers.filter((p) => enabledIds.has(p.id));
+    return providers.filter((p) => enabledIds.has(p.id) || routesUseProvider(granted, p));
   }
 }

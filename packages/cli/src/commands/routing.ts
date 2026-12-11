@@ -403,6 +403,130 @@ export const routingVirtual = {
   disable: (io: CliIo, argv: string[]): Promise<void> => toggleVirtual(io, argv, false),
 };
 
+const GLOBAL_PATH = '/global-virtual-models';
+
+async function findGlobalVirtual(
+  client: ApiClient,
+  nameOrId: string,
+): Promise<{ id: string; name: string }> {
+  const rows = (await client.request('GET', GLOBAL_PATH)) as unknown;
+  const list = (Array.isArray(rows) ? rows : []).filter(
+    (v): v is VirtualModelRow => typeof v === 'object' && v !== null,
+  );
+  const needle = nameOrId.toLowerCase();
+  const hit =
+    list.find((v) => v.id === nameOrId) ??
+    list.find((v) => typeof v.name === 'string' && v.name.toLowerCase() === needle);
+  if (!hit?.id) {
+    throw new CliError(
+      'not_found',
+      `No global virtual model "${nameOrId}"`,
+      'See thinker routing global list',
+      404,
+    );
+  }
+  return { id: hit.id, name: typeof hit.name === 'string' ? hit.name : hit.id };
+}
+
+/** Chain and option flags shared by `routing global create` and `update`. */
+function globalBodyFromFlags(args: ParsedArgs): Record<string, unknown> {
+  const primary = primaryRouteFromFlags(args);
+  const fallbacks = args.lists['fallback'] ?? [];
+  const responseMode = responseModeFlag(args);
+  const agents = args.lists['agent'] ?? [];
+  return {
+    ...(args.strings['name'] !== undefined ? { name: args.strings['name'] } : {}),
+    ...(primary ? { override_route: primary } : {}),
+    ...(fallbacks.length > 0 ? { fallback_routes: fallbacks.map((model) => ({ model })) } : {}),
+    ...(args.booleans['clear-fallbacks'] ? { fallback_routes: [] } : {}),
+    ...(args.booleans['clear-model'] ? { override_route: null, fallback_routes: [] } : {}),
+    ...(args.booleans['continue-on-default'] ? { continue_on_default: true } : {}),
+    ...(args.booleans['no-continue-on-default'] ? { continue_on_default: false } : {}),
+    ...(args.booleans['all-harnesses'] ? { all_harnesses: true } : {}),
+    ...(args.booleans['no-all-harnesses'] ? { all_harnesses: false } : {}),
+    ...(args.booleans['enable'] ? { enabled: true } : {}),
+    ...(args.booleans['disable'] ? { enabled: false } : {}),
+    ...(responseMode ? { response_mode: responseMode } : {}),
+    ...(agents.length > 0 ? { agents: agents.map(slugifyAgentName) } : {}),
+  };
+}
+
+const GLOBAL_FLAGS = {
+  strings: ['url', 'name', ...ROUTE_FLAGS],
+  repeatables: ['fallback', 'agent'],
+  booleans: [
+    'continue-on-default',
+    'no-continue-on-default',
+    'all-harnesses',
+    'no-all-harnesses',
+    'clear-fallbacks',
+    'clear-model',
+    'enable',
+    'disable',
+  ],
+};
+
+/**
+ * Global virtual models (ADR 0019): a chain defined once for the
+ * organization. `link` gives a harness one under its own alias; the link is
+ * then renamed, disabled or removed with `routing virtual`.
+ */
+export const routingGlobal = {
+  list: async (io: CliIo, argv: string[]): Promise<void> => {
+    const args = parseArgs(argv, { ...URL_ONLY, maxPositionals: 0 });
+    const { client } = clientFromFlags(io, args);
+    printJson(io, await client.request('GET', GLOBAL_PATH));
+  },
+
+  create: async (io: CliIo, argv: string[]): Promise<void> => {
+    const args = parseArgs(argv, { ...GLOBAL_FLAGS, maxPositionals: 0 });
+    requireString(args, 'name');
+    const { client } = clientFromFlags(io, args);
+    printJson(io, await client.request('POST', GLOBAL_PATH, { body: globalBodyFromFlags(args) }));
+  },
+
+  /** Changes only what is passed, in one request. `--agent` sets the whole linked set. */
+  update: async (io: CliIo, argv: string[]): Promise<void> => {
+    const args = parseArgs(argv, { ...GLOBAL_FLAGS, maxPositionals: 1 });
+    const nameOrId = requirePositional(args, 0, '<global-name-or-id>');
+    const { client } = clientFromFlags(io, args);
+    const global = await findGlobalVirtual(client, nameOrId);
+    printJson(
+      io,
+      await client.request('PUT', `${GLOBAL_PATH}/${encodeURIComponent(global.id)}`, {
+        body: globalBodyFromFlags(args),
+      }),
+    );
+  },
+
+  delete: async (io: CliIo, argv: string[]): Promise<void> => {
+    const args = parseArgs(argv, { strings: ['url'], booleans: ['yes'], maxPositionals: 1 });
+    const nameOrId = requirePositional(args, 0, '<global-name-or-id>');
+    const { client } = clientFromFlags(io, args);
+    const global = await findGlobalVirtual(client, nameOrId);
+    requireYes(args, `delete global virtual model "${global.name}" and its links`);
+    await client.request('DELETE', `${GLOBAL_PATH}/${encodeURIComponent(global.id)}`);
+    printJson(io, { ok: true, deleted: global });
+  },
+
+  link: async (io: CliIo, argv: string[]): Promise<void> => {
+    const args = parseArgs(argv, { strings: ['url', 'name'], maxPositionals: 2 });
+    const agent = slugifyAgentName(requirePositional(args, 0, '<agent-name>'));
+    const nameOrId = requirePositional(args, 1, '<global-name-or-id>');
+    const { client } = clientFromFlags(io, args);
+    const global = await findGlobalVirtual(client, nameOrId);
+    printJson(
+      io,
+      await client.request('POST', agentPath(agent, '/virtual-models/link'), {
+        body: {
+          global_id: global.id,
+          ...(args.strings['name'] ? { name: args.strings['name'] } : {}),
+        },
+      }),
+    );
+  },
+};
+
 async function toggleVirtual(io: CliIo, argv: string[], enabled: boolean): Promise<void> {
   const args = parseArgs(argv, { ...URL_ONLY, maxPositionals: 2 });
   const agent = slugifyAgentName(requirePositional(args, 0, '<agent-name>'));

@@ -70,6 +70,11 @@ export const COMMANDS: Record<string, Handler> = {
   'routing virtual delete': routing.routingVirtual.delete,
   'routing virtual enable': routing.routingVirtual.enable,
   'routing virtual disable': routing.routingVirtual.disable,
+  'routing global list': routing.routingGlobal.list,
+  'routing global create': routing.routingGlobal.create,
+  'routing global update': routing.routingGlobal.update,
+  'routing global delete': routing.routingGlobal.delete,
+  'routing global link': routing.routingGlobal.link,
   'routing recording get': routing.routingRecording.get,
   'routing recording set': routing.routingRecording.set,
   'routing params get': routing.routingParams.get,
@@ -155,6 +160,13 @@ Routing readouts and virtual models (default-route writes go through thinker age
   thinker routing virtual update <agent> <name> [--name <new>] [--model <m> [--provider <p>] [--auth-type <a>] [--key-label <l>]] [--fallback <m> ... | --clear-fallbacks] [--clear-model] [--[no-]continue-on-default] [--response-mode <r>]
   thinker routing virtual enable|disable <agent> <name>
   thinker routing virtual delete <agent> <name> --yes
+  thinker routing global list
+  thinker routing global create --name <n> [--model <m>] [--provider <p>] [--auth-type <a>] [--key-label <l>] [--fallback <m> ...] [--continue-on-default] [--response-mode buffered|stream] [--all-harnesses] [--agent <a> ...]
+  thinker routing global update <name> [same flags] [--clear-fallbacks] [--clear-model] [--no-continue-on-default] [--no-all-harnesses] [--enable | --disable]
+  thinker routing global link <agent> <name> [--name <alias>]
+  thinker routing global delete <name> --yes
+    (a global virtual model is one chain for the whole organization; a harness links it under its own
+     alias and cannot edit the chain. --agent on update sets the whole set of linked harnesses.)
     (a virtual model is a name the harness sends as model, listed by /v1/models after auto; its chain is
      the primary, up to 9 fallbacks, then the Default chain with --continue-on-default; routes are checked server-side)
   thinker routing recording get <agent> | thinker routing recording set <agent> --enabled true|false

@@ -192,6 +192,29 @@ const ptBR: Catalog<typeof en> = {
     moveUp: 'Mover para cima',
     moveDown: 'Mover para baixo',
     delete: 'Excluir',
+    linked: 'Vinculado',
+    linkedTitle: 'Vinculado ao modelo virtual global "{{ name }}"',
+    linkedTo: 'Modelo global: {{ name }}',
+    globalDisabled: 'Modelo global inativo',
+    editLink: 'Editar vínculo',
+    promote: 'Tornar global',
+    detach: 'Converter em local',
+    unlink: 'Remover vínculo',
+  },
+  link: {
+    titleCreate: 'Vincular um modelo virtual global',
+    titleEdit: 'Editar vínculo',
+    descCreate:
+      'Use um modelo virtual definido uma única vez em Provedores → Modelos virtuais. A cadeia é lida de lá e não pode ser editada neste harness.',
+    descEdit: 'Este harness usa o modelo virtual global "{{ name }}". A cadeia é editada lá.',
+    global: 'Modelo virtual global',
+    alias: 'Nome neste harness',
+    aliasHint: 'O nome de modelo que este harness envia. Pode ser diferente do nome global.',
+    activeDesc: 'Desligado, este harness deixa de publicar e aceitar o nome.',
+    none: 'Não há modelo virtual global disponível para vincular.',
+    manage: 'Gerenciar modelos virtuais globais',
+    submit: 'Vincular',
+    failed: 'Não foi possível salvar o vínculo',
   },
   shadow: {
     matchesOne: 'Este nome coincide com um modelo real',
@@ -230,6 +253,16 @@ const ptBR: Catalog<typeof en> = {
     create: 'Criar modelo virtual',
     reorder: 'Reordenar {{ name }}. Arraste ou use as setas do teclado.',
     dragToReorder: 'Arraste para reordenar',
+    link: 'Vincular modelo global',
+    linked: '"{{ name }}" vinculado',
+    promoted: '"{{ name }}" agora é um modelo virtual global',
+    detached: '"{{ name }}" agora é um modelo virtual local',
+    promotePrompt:
+      'Tornar "{{ name }}" um modelo virtual global? Outros harnesses poderão vinculá-lo, este harness fica com um vínculo e os parâmetros por modelo são removidos.',
+    detachPrompt:
+      'Converter "{{ name }}" em modelo virtual local? A cadeia é copiada para este harness e deixa de seguir o modelo global.',
+    unlinkPrompt:
+      'Remover o vínculo "{{ name }}" deste harness? O modelo virtual global é mantido.',
   },
   prices: {
     title: 'Preços de modelos',

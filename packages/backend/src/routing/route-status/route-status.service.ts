@@ -109,6 +109,11 @@ export class RouteStatusService {
     if (chain === 'virtual_model') {
       const row = await this.virtualRepo.findOne({ where: { id: key, agent_id: agentId } });
       if (!row) throw new NotFoundException('Virtual model not found');
+      if (row.global_id) {
+        throw new BadRequestException(
+          'This virtual model is linked to a global one: edit the global virtual model instead',
+        );
+      }
       return { row, save: () => this.virtualRepo.save(row) };
     }
     const row = await this.tierRepo.findOne({ where: { agent_id: agentId, tier: key } });

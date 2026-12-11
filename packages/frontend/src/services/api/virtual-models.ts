@@ -174,3 +174,28 @@ export interface HarnessModelList {
 export function getHarnessModelList(agentName: string) {
   return fetchJson<HarnessModelList>(routingPath(agentName, 'model-list'));
 }
+
+/* -- Links to global virtual models (ADR 0019) -- */
+
+/** Link a global virtual model to the harness, optionally under another name. */
+export function linkGlobalVirtualModel(agentName: string, globalId: string, name?: string) {
+  return fetchMutate<VirtualModel>(
+    routingPath(agentName, 'virtual-models/link'),
+    {
+      method: 'POST',
+      headers: JSON_HEADERS,
+      body: JSON.stringify({ global_id: globalId, ...(name ? { name } : {}) }),
+    },
+    { silent: true },
+  );
+}
+
+/** Turn a harness's own virtual model into a global one, leaving a link. */
+export function promoteVirtualModel(agentName: string, id: string) {
+  return fetchMutate<VirtualModel>(itemPath(agentName, id, '/promote'), { method: 'POST' });
+}
+
+/** Turn a link into the harness's own virtual model, with a copy of the chain. */
+export function detachVirtualModel(agentName: string, id: string) {
+  return fetchMutate<VirtualModel>(itemPath(agentName, id, '/detach'), { method: 'POST' });
+}

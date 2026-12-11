@@ -7,6 +7,7 @@ import {
   VIRTUAL_MODEL_NAME_MAX_LENGTH,
   type CapabilityMode,
   type EffortFit,
+  type CreateVirtualModelRequest,
   type UpdateVirtualModelRequest,
 } from 'thinker-shared';
 import ModelPickerModal from './ModelPickerModal.js';
@@ -36,8 +37,19 @@ import {
 import { t } from '../i18n/index.js';
 import { Button, IconButton, Modal, cx } from './ui.js';
 
+/** Where the window saves: a harness's virtual models (default) or the global ones. */
+export interface VirtualModelModalApi {
+  create: (input: CreateVirtualModelRequest) => Promise<VirtualModel>;
+  update: (id: string, patch: UpdateVirtualModelRequest) => Promise<VirtualModel>;
+  setResponseMode: (id: string, mode: ResponseMode) => Promise<VirtualModel>;
+  toggle: (id: string, enabled: boolean) => Promise<VirtualModel>;
+}
+
 interface Props {
-  agentName: string;
+  /** The harness the virtual model belongs to; absent for a global one (ADR 0019). */
+  agentName?: string;
+  /** Replaces the harness API, e.g. with the global virtual models API. */
+  api?: VirtualModelModalApi;
   existing: VirtualModel[];
   /** When set, the modal edits this virtual model. */
   editing?: VirtualModel;
@@ -172,6 +184,15 @@ export default function VirtualModelModal(props: Props) {
 
   const isValid = () => virtualModelNameError(name, otherNames) === undefined;
 
+  const agentName = props.agentName ?? '';
+  const api: VirtualModelModalApi = props.api ?? {
+    create: (input) => createVirtualModel(agentName, input),
+    update: (id, patch) => updateVirtualModel(agentName, id, patch),
+    setResponseMode: (id, mode) =>
+      setVirtualModelResponseMode(agentName, id, mode, { silent: true }),
+    toggle: (id, next) => toggleVirtualModel(agentName, id, next),
+  };
+
   const submit = async (): Promise<void> => {
     setTouched(true);
     if (!isValid() || submitting) return;
@@ -195,22 +216,20 @@ export default function VirtualModelModal(props: Props) {
         }
         if (effortFit !== (base.effort_fit ?? DEFAULT_EFFORT_FIT)) patch.effort_fit = effortFit;
         if (Object.keys(patch).length > 0) {
-          saved = await updateVirtualModel(props.agentName, editing.id, patch);
+          saved = await api.update(editing.id, patch);
           partial = saved;
         } else {
           saved = base;
         }
         if (saved.response_mode !== responseMode) {
-          saved = await setVirtualModelResponseMode(props.agentName, editing.id, responseMode, {
-            silent: true,
-          });
+          saved = await api.setResponseMode(editing.id, responseMode);
           partial = saved;
         }
         if (saved.enabled !== enabled) {
-          saved = await toggleVirtualModel(props.agentName, editing.id, enabled);
+          saved = await api.toggle(editing.id, enabled);
         }
       } else {
-        saved = await createVirtualModel(props.agentName, {
+        saved = await api.create({
           name: name.trim(),
           override_route: primary,
           fallback_routes: primary ? fallbacks : [],

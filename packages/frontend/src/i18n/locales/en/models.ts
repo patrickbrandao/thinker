@@ -186,6 +186,29 @@ export default {
     moveUp: 'Move up',
     moveDown: 'Move down',
     delete: 'Delete',
+    linked: 'Linked',
+    linkedTitle: 'Linked to the global virtual model "{{ name }}"',
+    linkedTo: 'Global model: {{ name }}',
+    globalDisabled: 'Global model inactive',
+    editLink: 'Edit link',
+    promote: 'Make global',
+    detach: 'Convert to local',
+    unlink: 'Remove link',
+  },
+  link: {
+    titleCreate: 'Link a global virtual model',
+    titleEdit: 'Edit link',
+    descCreate:
+      'Use a virtual model defined once in Providers → Virtual models. Its chain is read from there and cannot be edited on this harness.',
+    descEdit: 'This harness uses the global virtual model "{{ name }}". Its chain is edited there.',
+    global: 'Global virtual model',
+    alias: 'Name on this harness',
+    aliasHint: 'The model name this harness sends. It can differ from the global name.',
+    activeDesc: 'When off, this harness stops publishing and accepting the name.',
+    none: 'No global virtual model left to link.',
+    manage: 'Manage global virtual models',
+    submit: 'Link',
+    failed: 'Could not save the link',
   },
   shadow: {
     matchesOne: 'This name matches a real model',
@@ -224,6 +247,16 @@ export default {
     create: 'Create virtual model',
     reorder: 'Reorder {{ name }}. Drag, or use the arrow keys.',
     dragToReorder: 'Drag to reorder',
+    link: 'Link global model',
+    linked: 'Linked "{{ name }}"',
+    promoted: '"{{ name }}" is now a global virtual model',
+    detached: '"{{ name }}" is now a local virtual model',
+    promotePrompt:
+      'Turn "{{ name }}" into a global virtual model? Other harnesses will be able to link it, this harness keeps it as a link, and its per-model parameters are removed.',
+    detachPrompt:
+      'Convert "{{ name }}" into a local virtual model? The chain is copied to this harness and stops following the global model.',
+    unlinkPrompt:
+      'Remove the link "{{ name }}" from this harness? The global virtual model is kept.',
   },
   prices: {
     title: 'Model Prices',

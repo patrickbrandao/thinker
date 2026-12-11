@@ -152,6 +152,21 @@ Se nenhuma rota da cadeia está disponível, o Thinker responde [`M301`](../erro
 
 Os parâmetros por modelo (por exemplo `reasoning.effort`, que você edita no dashboard ou com `thinker routing params`) se aplicam aos virtuais, com escopo próprio: o que você salva para o virtual vale para as rotas da cadeia dele, por modelo. As rotas que entram pelo Continue on Default usam os parâmetros do tier `default`. Um pedido para um virtual não é uma rota explícita, então os parâmetros salvos são aplicados. Apagar o virtual apaga os parâmetros dele. Pela CLI, use `thinker routing params get|set --virtual <nome>`.
 
+### Modelos virtuais globais
+
+Um **modelo virtual global** é definido uma única vez para a organização, em **Provedores → Modelos virtuais**, e usado por quantos harnesses você quiser ([ADR 0019](../adr/0019-modelos-virtuais-globais.md)). Serve para não repetir a mesma cadeia harness por harness: crie o global `haiku` uma vez e vincule-o onde for preciso.
+
+- **Vincular:** na página **Roteamento** do harness, **Vincular modelo global** cria um modelo virtual **vinculado**. O card mostra o selo "Vinculado" e o nome do global. A cadeia e as opções (Continue on Default, modo de resposta, capacidade, esforço) são lidas do global e não podem ser editadas no harness.
+- **Apelido:** o vínculo tem o seu próprio nome no harness, que pode ser diferente do global (por exemplo `haiku-low-cost` apontando para `haiku`). É esse nome que o harness manda em `model`, que aparece em `/v1/models` e que fica nos logs. As regras de nome são as mesmas dos virtuais do harness. O vínculo também tem a sua ordem e o seu interruptor Ativo.
+- **Todos os harnesses:** na janela **Harnesses** do global, a opção "Todos os harnesses" vincula o modelo a todo harness, inclusive os criados depois. O harness pode renomear ou desativar o vínculo, mas não removê-lo. Quando o harness já tem um virtual com o mesmo nome, o vínculo nasce desativado como `<nome>.global`.
+- **Provedores:** a cadeia de um global pode usar qualquer conexão da organização, mesmo que o harness não tenha habilitado aquele provedor. Enquanto o vínculo está ativo, o harness passa a alcançar essa conexão: os outros modelos dela também ficam disponíveis e listados naquele harness.
+- **Edição:** mudar o global vale na hora para todos os harnesses vinculados. Desativar o global tira o nome de todos eles. Apagar o global apaga os vínculos (a confirmação lista os harnesses).
+- **Continue on Default** de um global usa o tier `default` de cada harness.
+- **Promover a global:** no menu de um virtual do harness, transforma-o em global e deixa no lugar um vínculo com o mesmo nome. Os parâmetros por modelo do virtual não vão junto.
+- **Desvincular como cópia:** no menu de um vínculo, troca-o por um virtual do harness com a cadeia atual do global, editável dali em diante. Rotas de provedores que o harness não habilitou aparecem fora de serviço.
+
+Os parâmetros por modelo não se aplicam aos globais nesta versão.
+
 ### Exemplo: `deepseek/flash`
 
 Um virtual `deepseek/flash` que usa o modelo barato e cai no `default` se ele falhar:

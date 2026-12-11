@@ -62,6 +62,11 @@ export interface VirtualModel {
   id: string;
   agent_id: string;
   name: string;
+  /**
+   * Set when the row is a link to a global virtual model (ADR 0019): the
+   * chain and options below are the global one's and are read-only here.
+   */
+  global_id?: string | null;
   sort_order: number;
   enabled: boolean;
   override_route: ModelRoute | null;
@@ -109,6 +114,47 @@ export interface VirtualModelView extends VirtualModel {
   routable?: boolean;
   /** Status of each stored route (primary, then fallbacks). */
   route_status?: ChainRouteStatus;
+  /** On a link: the global virtual model's own name. */
+  global_name?: string;
+  /** On a link: the global one is disabled, so the link takes no traffic. */
+  global_disabled?: boolean;
+  /**
+   * On a link: the global one is linked to every harness, so this link can be
+   * disabled or renamed but not removed or converted.
+   */
+  global_all_harnesses?: boolean;
+}
+
+/** A harness linked to a global virtual model. */
+export interface GlobalVirtualModelLink {
+  link_id: string;
+  agent_id: string;
+  agent_name: string;
+  agent_display_name: string | null;
+  /** The name the harness publishes the model under. */
+  alias: string;
+  enabled: boolean;
+}
+
+/** A global virtual model as the admin API returns it (ADR 0019). */
+export interface GlobalVirtualModelView {
+  id: string;
+  name: string;
+  enabled: boolean;
+  all_harnesses: boolean;
+  override_route: ModelRoute | null;
+  fallback_routes: ModelRoute[] | null;
+  continue_on_default: boolean;
+  response_mode: ResponseMode;
+  output_modality: OutputModality;
+  capability_mode: CapabilityMode;
+  effort_fit: EffortFit;
+  decision_emulation_enabled: boolean;
+  decision_escalation_policy: DecisionEscalationPolicy | null;
+  created_at: string;
+  updated_at: string;
+  route_status?: ChainRouteStatus;
+  links: GlobalVirtualModelLink[];
 }
 
 /** A route as a client sends it: only the model name is required. */
