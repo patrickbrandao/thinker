@@ -15,12 +15,17 @@ import {
   Details,
   ModelCell,
   ProviderCell,
+  accountBilling,
   capabilityCount,
   contextCell,
   priceCell,
   priceSortValue,
   providerName,
 } from './ProviderModels.jsx';
+
+/** Billing filters of the list; a model of unknown price or a local one is only under "all". */
+const BILLING_FILTERS = ['all', 'free', 'subscription', 'priced'] as const;
+type BillingFilter = (typeof BILLING_FILTERS)[number];
 
 /** Every model one account (connection) offers, with this account's price. */
 export default function ConnectionModels({
@@ -37,6 +42,7 @@ export default function ConnectionModels({
   onRefreshed?: () => void;
 }) {
   const [search, setSearch] = useState('');
+  const [billing, setBilling] = useState<BillingFilter>('all');
   const [open, setOpen] = useState<ProviderModelEntry | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const data = useResource(() => getProviderModels(true), [connectionId, reloadKey]);
@@ -54,12 +60,12 @@ export default function ConnectionModels({
   );
   const shown = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return q
-      ? models.filter(
-          (m) => m.id.toLowerCase().includes(q) || m.display_name.toLowerCase().includes(q),
-        )
-      : models;
-  }, [models, search]);
+    return models.filter(
+      (m) =>
+        (billing === 'all' || accountBilling(m.accounts[0]!, m.provider) === billing) &&
+        (!q || m.id.toLowerCase().includes(q) || m.display_name.toLowerCase().includes(q)),
+    );
+  }, [models, search, billing]);
 
   const { sorted, sort, toggle } = useTableSort(
     shown,
@@ -100,6 +106,22 @@ export default function ConnectionModels({
           value={search}
           onChange={(e) => setSearch(e.currentTarget.value)}
         />
+        <div
+          className="segmented"
+          role="group"
+          aria-label={t('providers.models.billingFilter.label')}
+        >
+          {BILLING_FILTERS.map((f) => (
+            <button
+              key={f}
+              type="button"
+              aria-pressed={billing === f}
+              onClick={() => setBilling(f)}
+            >
+              {t(`providers.models.billingFilter.${f}` as 'providers.models.billingFilter.all')}
+            </button>
+          ))}
+        </div>
         <span className="ml-auto text-xs text-muted">
           {t('providers.models.count', {
             shown: formatNumber(shown.length),

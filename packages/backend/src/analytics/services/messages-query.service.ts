@@ -551,7 +551,9 @@ export class MessagesQueryService {
       .addSelect('COALESCE(SUM(at.input_tokens), 0)', 'input_tokens')
       .addSelect('COALESCE(SUM(at.output_tokens), 0)', 'output_tokens')
       .addSelect('COALESCE(SUM(at.input_tokens + at.output_tokens), 0)', 'total_tokens')
-      .addSelect(`COALESCE(SUM(${safeCost}), 0)`, 'cost')
+      // Null when no attempt has a known cost: unknown is not zero (the
+      // dashboard labels a zero cost "Free").
+      .addSelect(`SUM(${safeCost})`, 'cost')
       .addSelect('COALESCE(BOOL_OR(at.cost_estimated), false)', 'cost_estimated')
       .addSelect('r.status', 'status')
       .addSelect('r.api_mode', 'api_mode')

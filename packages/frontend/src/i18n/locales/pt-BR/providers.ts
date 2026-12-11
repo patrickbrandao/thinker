@@ -401,6 +401,13 @@ const ptBR: Catalog<typeof en> = {
     allCapabilities: 'Todas as capacidades',
     includeInactive: 'Incluir contas inativas',
     onlyFree: 'Somente gratuitos',
+    billingFilter: {
+      label: 'Filtrar por cobrança',
+      all: 'Todos',
+      free: 'Gratuitos',
+      subscription: 'Assinatura',
+      priced: 'Pagos',
+    },
     count: '{{ shown }} de {{ total }} modelos',
     viewByModel: 'Por modelo',
     viewByAccount: 'Por conta',

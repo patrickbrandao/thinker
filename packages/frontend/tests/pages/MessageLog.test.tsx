@@ -1305,7 +1305,7 @@ describe('MessageLog', () => {
     });
   });
 
-  it('shows $0.00 cost for flat-fee subscription messages (cost null)', async () => {
+  it('shows Subscription as the cost of flat-fee plan messages (cost null)', async () => {
     const dataWithSub = {
       ...messagesData,
       items: [{ ...messagesData.items[0], auth_type: 'subscription', cost: null }],
@@ -1314,10 +1314,9 @@ describe('MessageLog', () => {
     mockGetMessages.mockResolvedValue(dataWithSub);
     const { container } = render(<MessageLog />);
     await vi.waitFor(() => {
-      expect(container.textContent).toContain('$0.00');
       expect(
-        container.querySelector('[title="Subscription: included in the plan"]'),
-      ).not.toBeNull();
+        container.querySelector('[title="Subscription: included in the plan"]')?.textContent,
+      ).toBe('Subscription');
     });
   });
 

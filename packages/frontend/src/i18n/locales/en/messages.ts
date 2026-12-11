@@ -118,6 +118,7 @@ export default {
     heartbeat: 'Heartbeat',
     perRequestCost: 'Per-request subscription cost: {{ amount }}',
     includedInSubscription: 'Subscription: included in the plan',
+    freeCost: 'No charge: this usage cost nothing',
     estimatedCost: 'Estimated from the base model price',
     virtualModel: 'Virtual model: {{ name }}',
     directTier: 'The caller requested a specific model. No routing applied.',

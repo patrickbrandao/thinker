@@ -579,6 +579,7 @@ export class Fleet {
       cache_read_tokens: s.cacheRead,
       cache_creation_tokens: 0,
       cost: s.cost,
+      zero_cost: s.cost > 0 ? null : 'free',
       models: [...s.models],
       providers: [...s.providers],
     };

@@ -216,7 +216,7 @@ describe('MessageTable', () => {
       expect(container.textContent).toContain('$1.50');
     });
 
-    it('renders flat-fee subscription cost as $0.00 when cost is null', () => {
+    it('renders flat-fee subscription cost as Subscription when cost is null', () => {
       const { container } = render(
         <MessageTable
           items={[makeRow({ auth_type: 'subscription', cost: null })]}
@@ -224,10 +224,10 @@ describe('MessageTable', () => {
           agentName="agent-1"
         />,
       );
-      expect(container.textContent).toContain('$0.00');
       expect(
-        container.querySelector('[title="Subscription: included in the plan"]'),
-      ).not.toBeNull();
+        container.querySelector('[title="Subscription: included in the plan"]')?.textContent,
+      ).toBe('Subscription');
+      expect(container.textContent).not.toContain('$0.00');
     });
 
     it('renders the per-request cost for OpenCode-Go-style subscriptions', () => {
