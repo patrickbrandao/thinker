@@ -29,6 +29,7 @@ import LocalServerForm from '../../components/LocalServerForm.jsx';
 import type { LocalServerType } from '../../services/api.js';
 import { Badge, Button, FloatingWindow, cx } from '../../components/ui.js';
 import { useResource } from '../../lib/use-resource.js';
+import { SortableTh, useTableSort } from '../../lib/table-sort.js';
 import { useSignal } from '../../lib/signal.js';
 
 type ProviderPageKind = 'subscriptions' | 'byok' | 'local';
@@ -154,6 +155,10 @@ const StatusBadge = ({
     <Badge>{t('providers.inactive')}</Badge>
   );
 
+/** Order of the status column: active, then signed out, then inactive. */
+const statusRank = (active: boolean, reconnectRequired?: boolean) =>
+  active ? (reconnectRequired ? 1 : 0) : 2;
+
 function ProviderMark({
   providerId,
   name,
@@ -203,20 +208,39 @@ function LocalServersTable({
   onEdit: (cp: CustomProviderData) => void;
   onOpen: (connectionId: string) => void;
 }) {
+  const { sorted, sort, toggle } = useTableSort(
+    servers,
+    (cp, key: 'name' | 'url' | 'models' | 'status') =>
+      key === 'name'
+        ? cp.name
+        : key === 'url'
+          ? localServerUrl(cp)
+          : key === 'models'
+            ? cp.models.length
+            : statusRank(connectionFor(cp)?.is_active ?? false),
+  );
   return (
     <div className="table-wrap mb-6">
       <table className="data">
         <thead>
           <tr>
-            <th>{t('providers.page.colName')}</th>
-            <th>{t('providers.page.colUrl')}</th>
-            <th className="num">{t('providers.page.colModels')}</th>
-            <th>{t('providers.page.colStatus')}</th>
+            <SortableTh sortKey="name" sort={sort} onSort={toggle}>
+              {t('providers.page.colName')}
+            </SortableTh>
+            <SortableTh sortKey="url" sort={sort} onSort={toggle}>
+              {t('providers.page.colUrl')}
+            </SortableTh>
+            <SortableTh sortKey="models" sort={sort} onSort={toggle} num>
+              {t('providers.page.colModels')}
+            </SortableTh>
+            <SortableTh sortKey="status" sort={sort} onSort={toggle}>
+              {t('providers.page.colStatus')}
+            </SortableTh>
             <th />
           </tr>
         </thead>
         <tbody>
-          {servers.map((cp) => {
+          {sorted.map((cp) => {
             const connection = connectionFor(cp);
             return (
               <tr
@@ -420,6 +444,18 @@ export default function ProviderConnectionsPage({
     }
   }
 
+  const connectedSort = useTableSort(
+    connectedRows,
+    (row, key: 'provider' | 'connection' | 'models' | 'status') =>
+      key === 'provider'
+        ? row.name
+        : key === 'connection'
+          ? row.connection.label
+          : key === 'models'
+            ? row.connection.cached_model_count
+            : statusRank(row.connection.is_active, !!row.connection.reconnect_required_at),
+  );
+
   const connectedByProvider = new Map<string, TenantProviderSummary>();
   for (const summary of connectedSummaries) connectedByProvider.set(summary.provider, summary);
 
@@ -592,15 +628,40 @@ export default function ProviderConnectionsPage({
             <table className="data">
               <thead>
                 <tr>
-                  <th>{t('providers.page.colProvider')}</th>
-                  <th>{t('providers.page.colConnection')}</th>
-                  <th className="num">{t('providers.page.colModels')}</th>
-                  <th>{t('providers.page.colStatus')}</th>
+                  <SortableTh
+                    sortKey="provider"
+                    sort={connectedSort.sort}
+                    onSort={connectedSort.toggle}
+                  >
+                    {t('providers.page.colProvider')}
+                  </SortableTh>
+                  <SortableTh
+                    sortKey="connection"
+                    sort={connectedSort.sort}
+                    onSort={connectedSort.toggle}
+                  >
+                    {t('providers.page.colConnection')}
+                  </SortableTh>
+                  <SortableTh
+                    sortKey="models"
+                    sort={connectedSort.sort}
+                    onSort={connectedSort.toggle}
+                    num
+                  >
+                    {t('providers.page.colModels')}
+                  </SortableTh>
+                  <SortableTh
+                    sortKey="status"
+                    sort={connectedSort.sort}
+                    onSort={connectedSort.toggle}
+                  >
+                    {t('providers.page.colStatus')}
+                  </SortableTh>
                   <th />
                 </tr>
               </thead>
               <tbody>
-                {connectedRows.map((row) => {
+                {connectedSort.sorted.map((row) => {
                   const authType = row.summary.auth_type ?? copy.authType;
 
                   return (
