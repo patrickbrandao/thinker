@@ -16,6 +16,9 @@ export type LocalManualField = 'context_window' | 'capabilities';
 /** Stored when neither the user nor the server gave a window: never counts as typed. */
 export const LOCAL_DEFAULT_CONTEXT_WINDOW = 128000;
 
+/** What a local model answers with; a decision model has no `text`. */
+export type LocalModelOutput = 'text' | 'decisions';
+
 /** One reading of the server. A capability in neither list is unknown. */
 export interface LocalModelReport<C extends string = string> {
   context_window?: number;
@@ -24,6 +27,8 @@ export interface LocalModelReport<C extends string = string> {
   unsupported?: C[];
   reasoning?: LocalModelReasoning;
   params?: Record<string, number>;
+  /** Set only for models that serve decisions; absent means text. */
+  output_modalities?: LocalModelOutput[];
 }
 
 /** The stored model: a reading plus the fields the user typed. */
@@ -69,6 +74,7 @@ export function mergeLocalModel<C extends string, M extends LocalModelFacts<C>>(
     next.reasoning = report.reasoning;
   }
   if (report.params) next.params = report.params;
+  if (report.output_modalities) next.output_modalities = report.output_modalities;
   if (trusted) next.manual = manual;
   for (const key of ['capabilities', 'unsupported'] as const) {
     if (next[key]?.length === 0) delete next[key];

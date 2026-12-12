@@ -1567,6 +1567,21 @@ describe('ModelDiscoveryService', () => {
       expect(result.map((m) => m.id)).toEqual(['chat-model', 'partial-entry', 'unknown-model']);
     });
 
+    it('keeps decision models, which no chat request reaches', async () => {
+      fetcher.fetch.mockResolvedValue([
+        makeModel({ id: 'jev-1.14', outputModalities: ['decisions'] }),
+        makeModel({ id: 'gpt-6-luna', outputModalities: ['text', 'decisions'] }),
+        makeModel({ id: 'native-video', outputModalities: ['video'] }),
+      ]);
+
+      const result = await service.discoverModels(makeProvider());
+
+      expect(result.map((m) => [m.id, m.outputModalities])).toEqual([
+        ['jev-1.14', ['decisions']],
+        ['gpt-6-luna', ['text', 'decisions']],
+      ]);
+    });
+
     it('should route capability lookups through lookupModelCapabilities', async () => {
       // enrichModel must not read capabilities from lookupModel: that path is
       // reserved for pricing, and a capability-only entry carries a reseller's

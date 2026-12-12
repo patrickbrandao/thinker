@@ -1,5 +1,10 @@
 import { Entity, Column, PrimaryColumn } from 'typeorm';
-import type { LocalContextSource, LocalManualField, LocalModelReasoning } from 'thinker-shared';
+import type {
+  LocalContextSource,
+  LocalManualField,
+  LocalModelOutput,
+  LocalModelReasoning,
+} from 'thinker-shared';
 import { timestampType, timestampDefault } from '../common/utils/postgres-sql';
 import type { LocalServerConfig, LocalServerType } from '../common/constants/local-servers';
 import type { CustomProviderDecisionFormat } from 'thinker-shared';
@@ -24,6 +29,8 @@ export interface CustomProviderModel {
   reasoning?: LocalModelReasoning;
   /** Local servers only: sampling values the server applies on its own (param name → value). */
   params?: Record<string, number>;
+  /** Local servers only: what a model that serves decisions answers with. */
+  output_modalities?: LocalModelOutput[];
   /**
    * Local servers only: where `context_window` came from. `loaded` is the
    * window the server runs (or is configured to run) the model with; `max` is
@@ -34,7 +41,7 @@ export interface CustomProviderModel {
   manual?: LocalManualField[];
 }
 
-export type { LocalContextSource, LocalManualField, LocalModelReasoning };
+export type { LocalContextSource, LocalManualField, LocalModelOutput, LocalModelReasoning };
 
 export type CustomProviderApiKind = 'openai' | 'anthropic';
 

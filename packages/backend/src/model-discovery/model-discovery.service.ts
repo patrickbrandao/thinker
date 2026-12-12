@@ -53,7 +53,11 @@ import {
 import { resolveMetadataEntry } from './metadata-identity';
 import { lookupKnownPrice } from './known-model-prices';
 import { lookupKnownModalities } from './known-model-modalities';
-import { mergeModelCapabilities, modelSupportsStreaming } from './model-capabilities';
+import {
+  mergeModelCapabilities,
+  modelSupportsStreaming,
+  supportsDecisionModality,
+} from './model-capabilities';
 import { LiveContextService } from './live-context';
 import { LocalServerRefreshService } from './local-server-refresh.service';
 import { localServerRootUrl } from '../common/constants/local-servers';
@@ -375,15 +379,17 @@ export class ModelDiscoveryService {
           })
         : enriched;
 
-    // Drop models that cannot hold a text conversation: no text in (speech
-    // recognition, video analysis) or no text out (video, image, speech
-    // generation). Modalities are the ones enrichment resolved from the
+    // Drop models that Thinker cannot serve: no text in (speech recognition,
+    // video analysis), or neither text nor decisions out (video, image, speech
+    // generation). Decision models are served by /v1/systemone and /v1/decisions. Modalities are the ones enrichment resolved from the
     // provider's own /models response, models.dev, or the curated list; a
     // model no source describes is kept. Tool support is deliberately NOT a
     // criterion: routes are user-chosen, and a tool-less chat model (Groq's
     // allam-2-7b, #2963) still serves requests that send no tools.
     const filtered = reconciled.filter(
-      (model) => carriesText(model.inputModalities) && carriesText(model.outputModalities),
+      (model) =>
+        carriesText(model.inputModalities) &&
+        (carriesText(model.outputModalities) || supportsDecisionModality(model)),
     );
 
     const previousCachedCount = Array.isArray(provider.cached_models)
@@ -742,6 +748,7 @@ export class ModelDiscoveryService {
           ...(m.capabilities?.includes('vision')
             ? { inputModalities: ['text', 'image'] as const }
             : {}),
+          ...(m.output_modalities ? { outputModalities: m.output_modalities } : {}),
           qualityScore: 2,
           providerName: cp.name,
           ...(cp.alias ? { providerAlias: cp.alias } : {}),

@@ -165,6 +165,13 @@ export class CustomProviderModelDto {
   @IsObject()
   params?: Record<string, number>;
 
+  /** Local servers: set by the probe for models that serve decisions. */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(2)
+  @IsIn(['text', 'decisions'], { each: true })
+  output_modalities?: ('text' | 'decisions')[];
+
   @IsOptional()
   @IsIn(['loaded', 'max'])
   context_source?: 'loaded' | 'max';

@@ -167,6 +167,7 @@ export class ModelController {
         const {
           capabilities: modelCapabilities,
           inputModalities: knownInputModalities,
+          outputModalities,
           modelsDevEntry,
         } = await resolveModelCapabilityMetadata(m, this.providerParamSpecs, this.modelsDevSync);
         const inputModalities =
@@ -183,7 +184,7 @@ export class ModelController {
           capability_code: m.capabilityCode,
           ...(modelCapabilities ? { capabilities: modelCapabilities } : {}),
           input_modalities: inputModalities,
-          output_modalities: ['text'],
+          output_modalities: outputModalities?.includes('decisions') ? outputModalities : ['text'],
           quality_score: m.qualityScore,
           ...(m.retiresAt ? { retires_at: m.retiresAt } : {}),
           display_name: isCustom

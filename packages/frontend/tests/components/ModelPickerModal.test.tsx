@@ -206,6 +206,28 @@ const tiers: TierAssignment[] = [
 ];
 
 describe('ModelPickerModal', () => {
+  it('leaves out models that only serve decisions', () => {
+    const row = (model_name: string, output_modalities: ('text' | 'decisions')[]) => ({
+      ...baseModels.find((m) => m.provider.toLowerCase() === 'openai')!,
+      model_name,
+      display_name: model_name,
+      output_modalities,
+    });
+    render(
+      <ModelPickerModal
+        tierId="default"
+        agentName="demo-agent"
+        models={[row('gpt-6-luna', ['text', 'decisions']), row('jev-1.14', ['decisions'])]}
+        tiers={[]}
+        connectedProviders={apiKeyOnly}
+        onSelect={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+    expect(screen.queryAllByText('gpt-6-luna').length).toBeGreaterThan(0);
+    expect(screen.queryAllByText('jev-1.14')).toHaveLength(0);
+  });
+
   beforeEach(() => {
     vi.clearAllMocks();
     sessionStorage.clear();
