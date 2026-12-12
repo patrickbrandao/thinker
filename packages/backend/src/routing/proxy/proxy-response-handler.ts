@@ -721,6 +721,7 @@ export async function handleStreamResponse(
     meta.provider,
     meta.model,
     reasoningCache?.modelCatalog,
+    meta.auth_type,
   );
   if (reasoningStreamFormat) {
     const onReasoningContent =
@@ -816,8 +817,13 @@ function cacheReasoningContent(
 }
 
 /** Lift provider-specific reasoning fields of each choice into `reasoning_content`. */
-function normalizeNonStreamReasoning(body: unknown, provider: string, model: string): void {
-  const format = getOpenAiReasoningStreamFormat(provider, model);
+function normalizeNonStreamReasoning(body: unknown, meta: RoutingMeta): void {
+  const format = getOpenAiReasoningStreamFormat(
+    meta.provider,
+    meta.model,
+    undefined,
+    meta.auth_type,
+  );
   if (!format) return;
   const choices = (body as Record<string, unknown> | undefined)?.choices;
   if (!Array.isArray(choices)) return;
@@ -915,8 +921,11 @@ export async function handleNonStreamResponse(
     }
   } else {
     responseBody = unwrapSuccessEnvelope(await forward.response.json());
-    normalizeNonStreamReasoning(responseBody, meta.provider, meta.model);
-    if (supportsReasoningContent(meta.provider, meta.model, reasoningCache?.modelCatalog)) {
+    normalizeNonStreamReasoning(responseBody, meta);
+    if (
+      meta.auth_type === 'local' ||
+      supportsReasoningContent(meta.provider, meta.model, reasoningCache?.modelCatalog)
+    ) {
       cacheReasoningContent(responseBody, reasoningCache, sessionKey);
     }
   }

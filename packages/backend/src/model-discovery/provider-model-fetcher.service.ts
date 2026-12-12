@@ -899,6 +899,31 @@ interface LmStudioModelEntry extends OpenAIModelEntry {
   capabilities?: string[];
 }
 
+/**
+ * LM Studio 0.4+ answers `/api/v1/models` with `models[]`, whose capabilities
+ * are an object and whose running window sits in `loaded_instances` (#748).
+ * Rewritten to the `data[]` shape the parser reads; any other body is kept.
+ */
+function lmStudioV1AsList(body: unknown): unknown {
+  const models = (body as { models?: unknown } | undefined)?.models;
+  if (!Array.isArray(models)) return body;
+  return {
+    data: models
+      .filter((m): m is Record<string, unknown> => !!m && typeof m === 'object')
+      .map((m) => {
+        const caps = (m.capabilities ?? {}) as { trained_for_tool_use?: unknown };
+        const instances = m.loaded_instances as
+          { config?: { context_length?: number } }[] | undefined;
+        return {
+          ...m,
+          id: m.key,
+          loaded_context_length: instances?.[0]?.config?.context_length,
+          capabilities: caps.trained_for_tool_use === true ? ['tool_use'] : [],
+        };
+      }),
+  };
+}
+
 /** LM Studio `/api/v1/models` and `/api/v0/models`: chat (`llm`, `vlm`) and `decision` models. */
 const parseLmStudio = createModelParser<LmStudioModelEntry>({
   arrayKey: 'data',
@@ -2049,7 +2074,7 @@ export class ProviderModelFetcherService {
     providerId: string,
   ): Promise<DiscoveredModel[]> {
     const headers = config.buildHeaders(apiKey);
-    const richV1 = await this.requestModelsJson(url, headers, apiKey, providerId);
+    const richV1 = lmStudioV1AsList(await this.requestModelsJson(url, headers, apiKey, providerId));
     if (Array.isArray((richV1 as { data?: unknown } | undefined)?.data)) {
       return filterNonChatModels(config.parse(richV1, providerId), 'lmstudio');
     }

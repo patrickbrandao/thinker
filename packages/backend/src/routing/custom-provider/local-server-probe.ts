@@ -4,14 +4,23 @@ import {
   type LocalServerConfig,
   type LocalServerType,
 } from '../../common/constants/local-servers';
-import type { LocalModelCapability } from '../../entities/custom-provider.entity';
+import {
+  capabilityLists,
+  llamaTemplateFacts,
+  lmStudioReasoning,
+  ollamaReasoning,
+  ollamaSamplingParams,
+  samplingParams,
+  type LlamaTemplateFacts,
+  type LocalModelReport,
+} from './local-model-facts';
 import { classifyProbeError } from './probe-error';
 
 /** One chat-capable model a local server reported. */
-export interface LocalProbeModel {
+export interface LocalProbeModel extends LocalModelReport {
   model_name: string;
-  context_window?: number;
-  capabilities?: LocalModelCapability[];
+  /** Other ids the server answers the same model by (an instance, a variant). */
+  aliases?: string[];
   /** True when the server reports the model resident in memory; undefined when unknown. */
   loaded?: boolean;
 }
@@ -33,9 +42,9 @@ const EMBEDDING_NAME = /(?:^|[/_\-:])embed(?:ding|dings|ed)?(?:[/_\-:.]|$)|embed
  * encoder-only (BERT family) models.
  */
 const NON_CHAT_ARCH = /bert|^sd\d|^flux|diffusion|^clip|^t5$|whisper/i;
-/** Ollama `/api/show` calls per probe; the rest are listed without details. */
-const OLLAMA_SHOW_LIMIT = 40;
-const OLLAMA_SHOW_CONCURRENCY = 4;
+/** Per-model detail calls per probe (Ollama `/api/show`, llama.cpp router `/props`). */
+const DETAIL_LIMIT = 40;
+const DETAIL_CONCURRENCY = 4;
 
 /** How to start each server, for the "nothing is listening" error. */
 const START_HINT: Record<LocalServerType, (port: number) => string> = {
@@ -52,6 +61,8 @@ interface ProbeCtx {
   headers: Record<string, string>;
   timeoutMs: number;
   fetch: ProbeFetch;
+  /** Models whose details are read first, when the server lists too many. */
+  first: ReadonlySet<string>;
 }
 
 /**
@@ -111,11 +122,13 @@ function positiveInt(value: unknown): number | undefined {
     : undefined;
 }
 
-function caps(
-  flags: Partial<Record<LocalModelCapability, boolean>>,
-): LocalModelCapability[] | undefined {
-  const list = (Object.keys(flags) as LocalModelCapability[]).filter((k) => flags[k]);
-  return list.length ? list : undefined;
+/**
+ * The window of a model: the one the server runs (or is set to run) it with,
+ * else the model's maximum.
+ */
+function contextFields(running: number | undefined, max: number | undefined) {
+  if (running !== undefined) return { context_window: running, context_source: 'loaded' as const };
+  return max !== undefined ? { context_window: max, context_source: 'max' as const } : {};
 }
 
 async function mapLimited<T, R>(
@@ -139,13 +152,25 @@ async function mapLimited<T, R>(
 
 interface OllamaTags {
   /** `/api/ps` also reports the loaded `context_length`. */
-  models?: { name?: string; model?: string; context_length?: number }[];
+  models?: {
+    name?: string;
+    model?: string;
+    context_length?: number;
+    /** `/api/tags` since 0.30: stands in for a `/api/show` that failed or was skipped. */
+    capabilities?: string[];
+    details?: { family?: string; context_length?: number };
+  }[];
 }
 interface OllamaShow {
   capabilities?: string[];
   model_info?: Record<string, unknown>;
   /** Modelfile parameters, one `name value` per line (`num_ctx 8192`). */
   parameters?: string;
+  /** Window fixed by `num_ctx` or OLLAMA_CONTEXT_LENGTH (v0.40.20+, GGUF). */
+  serving_context_length?: number;
+  /** Reasoning levels (v0.34.3+). */
+  thinking?: { values?: unknown[]; default?: unknown };
+  details?: { family?: string };
 }
 
 /** Ollama tags `:latest` implicitly; the bare name is what users type and route on. */
@@ -168,45 +193,67 @@ async function probeOllama(ctx: ProbeCtx): Promise<LocalProbeResult> {
       )
       .filter(([name, ctx]) => !!name && ctx !== undefined),
   );
-  const names = (tags?.models ?? [])
-    .map((m) => m.name ?? m.model)
-    .filter((n): n is string => typeof n === 'string' && n.length > 0);
+  const tagged = new Map(
+    (tags?.models ?? [])
+      .map((m) => [m.name ?? m.model, m] as const)
+      .filter((e): e is [string, (typeof e)[1]] => typeof e[0] === 'string' && e[0].length > 0),
+  );
+  const names = [...tagged.keys()].sort(
+    (a, b) => Number(ctx.first.has(ollamaModelName(b))) - Number(ctx.first.has(ollamaModelName(a))),
+  );
 
-  const detailed = await mapLimited(
-    names.slice(0, OLLAMA_SHOW_LIMIT),
-    OLLAMA_SHOW_CONCURRENCY,
-    (name) =>
-      getJson<OllamaShow>(ctx, '/api/show', {
-        method: 'POST',
-        body: { model: name },
-        optional: true,
-      }),
+  const detailed = await mapLimited(names.slice(0, DETAIL_LIMIT), DETAIL_CONCURRENCY, (name) =>
+    getJson<OllamaShow>(ctx, '/api/show', {
+      method: 'POST',
+      body: { model: name },
+      optional: true,
+    }),
   );
 
   const models: LocalProbeModel[] = [];
   names.forEach((rawName, i) => {
     const show = detailed[i] ?? null;
-    const capabilities = show?.capabilities;
+    const tag = tagged.get(rawName);
+    const capabilities = show?.capabilities ?? tag?.capabilities;
     // `/api/show` says what the model can do; without it, fall back on the name.
     if (capabilities ? !capabilities.includes('completion') : EMBEDDING_NAME.test(rawName)) return;
     const ctxKey = Object.keys(show?.model_info ?? {}).find((k) => k.endsWith('.context_length'));
     const model_name = ollamaModelName(rawName);
     // Ollama truncates silently to the window it runs with, not the model's
-    // maximum: the loaded context, then the Modelfile `num_ctx`, then the max.
+    // maximum. `serving_context_length` is the one Thinker's own request gets;
+    // another client may have loaded the model with a different window.
     const numCtx = /(?:^|\n)\s*num_ctx\s+(\d+)/.exec(show?.parameters ?? '')?.[1];
+    const max =
+      (ctxKey ? positiveInt(show?.model_info?.[ctxKey]) : undefined) ??
+      positiveInt(tag?.details?.context_length);
+    const running =
+      positiveInt(show?.serving_context_length) ??
+      loadedContext.get(model_name) ??
+      positiveInt(numCtx ? Number(numCtx) : undefined);
+    const reasons = capabilities?.includes('thinking');
+    const params = ollamaSamplingParams(show?.parameters, show?.model_info);
     models.push({
       model_name,
-      context_window:
-        loadedContext.get(model_name) ??
-        positiveInt(numCtx ? Number(numCtx) : undefined) ??
-        (ctxKey ? positiveInt(show?.model_info?.[ctxKey]) : undefined),
-      capabilities: capabilities
-        ? caps({
+      ...contextFields(
+        running !== undefined && max !== undefined ? Math.min(running, max) : running,
+        max,
+      ),
+      ...(capabilities
+        ? capabilityLists({
             tools: capabilities.includes('tools'),
             vision: capabilities.includes('vision'),
-            reasoning: capabilities.includes('thinking'),
+            reasoning: reasons,
           })
-        : undefined,
+        : {}),
+      ...(reasons
+        ? {
+            reasoning: ollamaReasoning(
+              show?.thinking,
+              show?.details?.family || tag?.details?.family || model_name,
+            ),
+          }
+        : {}),
+      ...(params ? { params } : {}),
       loaded: ps ? loaded.has(model_name) : undefined,
     });
   });
@@ -222,6 +269,7 @@ interface LmStudioV1Models {
     architecture?: string;
     max_context_length?: number | null;
     loaded_instances?: { id?: string; config?: { context_length?: number } }[];
+    variants?: unknown[];
     capabilities?: { vision?: boolean; trained_for_tool_use?: boolean; reasoning?: unknown };
   }[];
 }
@@ -231,6 +279,8 @@ interface LmStudioV0Models {
     type?: string;
     state?: string;
     max_context_length?: number;
+    /** Undocumented; seen in 0.3.17+ answers while the model is loaded. */
+    loaded_context_length?: number;
     capabilities?: string[];
   }[];
 }
@@ -253,16 +303,33 @@ async function probeLmStudio(ctx: ProbeCtx): Promise<LocalProbeResult> {
             !NON_CHAT_ARCH.test(m.architecture ?? ''),
         )
         .map((m) => {
-          const instance = m.loaded_instances?.[0];
+          const instances = m.loaded_instances ?? [];
+          // Several instances of one model: any may answer, so the smallest counts.
+          const windows = instances
+            .map((i) => positiveInt(i.config?.context_length))
+            .filter((n): n is number => n !== undefined);
+          const aliases = [...instances.map((i) => i.id), ...(m.variants ?? [])].filter(
+            (id): id is string => typeof id === 'string' && id !== '' && id !== m.key,
+          );
+          const reasoning = lmStudioReasoning(m.capabilities?.reasoning);
           return {
             model_name: m.key!,
-            context_window:
-              positiveInt(instance?.config?.context_length) ?? positiveInt(m.max_context_length),
-            capabilities: caps({
-              tools: m.capabilities?.trained_for_tool_use === true,
-              vision: m.capabilities?.vision === true,
-              reasoning: m.capabilities?.reasoning != null,
-            }),
+            ...contextFields(
+              windows.length > 0 ? Math.min(...windows) : undefined,
+              positiveInt(m.max_context_length),
+            ),
+            ...(m.capabilities
+              ? capabilityLists({
+                  // Not trained for tools still gets LM Studio's default tool
+                  // prompt, so `false` is not "unsupported".
+                  tools: m.capabilities.trained_for_tool_use === true || undefined,
+                  vision: m.capabilities.vision === true,
+                  // Absent before 0.4.8, and for models with no options to pick.
+                  reasoning: m.capabilities.reasoning != null || undefined,
+                })
+              : {}),
+            ...(reasoning ? { reasoning } : {}),
+            ...(aliases.length > 0 ? { aliases } : {}),
             loaded: Array.isArray(m.loaded_instances) ? m.loaded_instances.length > 0 : undefined,
           };
         }),
@@ -275,11 +342,11 @@ async function probeLmStudio(ctx: ProbeCtx): Promise<LocalProbeResult> {
         .filter((m) => (m.type === 'llm' || m.type === 'vlm') && typeof m.id === 'string' && m.id)
         .map((m) => ({
           model_name: m.id!,
-          context_window: positiveInt(m.max_context_length),
-          capabilities: caps({
-            tools: m.capabilities?.includes('tool_use') === true,
+          ...contextFields(positiveInt(m.loaded_context_length), positiveInt(m.max_context_length)),
+          // v0 says nothing about reasoning: it stays unknown.
+          ...capabilityLists({
+            tools: m.capabilities?.includes('tool_use') === true || undefined,
             vision: m.type === 'vlm',
-            reasoning: false,
           }),
           loaded: m.state ? m.state === 'loaded' : undefined,
         })),
@@ -304,15 +371,16 @@ interface LlamaModels {
   data?: {
     id?: string;
     status?: { value?: string };
-    meta?: { n_ctx_train?: number };
-    /** Router mode reports each model's window here (local-llamacpp G1). */
+    /** `n_ctx`: the running window, only while the model is loaded. */
+    meta?: { n_ctx_train?: number; n_ctx?: number };
+    /** Router mode reports each model's training window here (local-llamacpp G10). */
     context_length?: number;
-    architecture?: { input_modalities?: string[] };
+    architecture?: { input_modalities?: string[]; output_modalities?: string[] };
   }[];
 }
-interface LlamaProps {
+interface LlamaProps extends LlamaTemplateFacts {
   build_info?: string;
-  default_generation_settings?: { n_ctx?: number };
+  default_generation_settings?: { n_ctx?: number; params?: unknown };
   modalities?: { vision?: boolean };
 }
 
@@ -321,36 +389,58 @@ async function probeLlamaCpp(ctx: ProbeCtx): Promise<LocalProbeResult> {
   // it only gates on reachability; `/v1/models` checks the key.
   await getJson(ctx, '/health', { optional: true });
   const list = await getJson<LlamaModels>(ctx, '/v1/models');
-  const entries = (list?.data ?? []).filter(
-    (m): m is NonNullable<LlamaModels['data']>[number] & { id: string } =>
-      typeof m.id === 'string' &&
-      m.id.length > 0 &&
-      !EMBEDDING_NAME.test(m.id) &&
-      // Router mode lists models still downloading; they cannot serve yet.
-      m.status?.value !== 'downloading' &&
-      m.status?.value !== 'incomplete',
-  );
-  // Router mode (several models) answers `/props` per model; a single-model
-  // server answers it directly with the runtime context size.
-  const props =
-    entries.length === 1 ? await getJson<LlamaProps>(ctx, '/props', { optional: true }) : null;
+  const entries = (list?.data ?? [])
+    .filter(
+      (m): m is NonNullable<LlamaModels['data']>[number] & { id: string } =>
+        typeof m.id === 'string' &&
+        m.id.length > 0 &&
+        !EMBEDDING_NAME.test(m.id) &&
+        // Speech models answer 501 to chat.
+        !(
+          m.architecture?.output_modalities && !m.architecture.output_modalities.includes('text')
+        ) &&
+        // Router mode lists models still downloading; they cannot serve yet.
+        m.status?.value !== 'downloading' &&
+        m.status?.value !== 'incomplete',
+    )
+    .sort((a, b) => Number(ctx.first.has(b.id)) - Number(ctx.first.has(a.id)));
+  // A single-model server answers `/props` directly. A router answers it per
+  // model, and only for a running one: without `autoload=false` it would load
+  // the model just to be probed.
+  const router = entries.length > 1 || entries.some((m) => m.status?.value !== undefined);
+  const details = await mapLimited(entries.slice(0, DETAIL_LIMIT), DETAIL_CONCURRENCY, (m) => {
+    if (!router) return getJson<LlamaProps>(ctx, '/props', { optional: true });
+    if (m.status?.value !== 'loaded' && m.status?.value !== 'sleeping')
+      return Promise.resolve(null);
+    return getJson<LlamaProps>(ctx, `/props?model=${encodeURIComponent(m.id)}&autoload=false`, {
+      optional: true,
+    });
+  });
   return {
-    version: props?.build_info,
-    models: entries.map((m) => ({
-      model_name: m.id,
-      context_window:
-        positiveInt(props?.default_generation_settings?.n_ctx) ??
-        positiveInt(m.context_length) ??
-        positiveInt(m.meta?.n_ctx_train),
-      capabilities: caps({
-        tools: false,
-        vision:
-          props?.modalities?.vision === true ||
-          m.architecture?.input_modalities?.includes('image') === true,
-        reasoning: false,
-      }),
-      loaded: m.status?.value ? m.status.value === 'loaded' : entries.length === 1 || undefined,
-    })),
+    version: details.find((d) => d?.build_info)?.build_info,
+    models: entries.map((m, i) => {
+      const props = details[i] ?? null;
+      const template = llamaTemplateFacts(props);
+      const modalities = m.architecture?.input_modalities;
+      const params = samplingParams(props?.default_generation_settings?.params);
+      return {
+        model_name: m.id,
+        ...contextFields(
+          positiveInt(props?.default_generation_settings?.n_ctx) ?? positiveInt(m.meta?.n_ctx),
+          positiveInt(m.context_length) ?? positiveInt(m.meta?.n_ctx_train),
+        ),
+        ...capabilityLists({
+          tools: template.tools,
+          vision:
+            props?.modalities?.vision ??
+            (Array.isArray(modalities) ? modalities.includes('image') : undefined),
+          reasoning: template.reasoning,
+        }),
+        ...(template.levels ? { reasoning: template.levels } : {}),
+        ...(params ? { params } : {}),
+        loaded: m.status?.value ? m.status.value === 'loaded' : entries.length === 1 || undefined,
+      };
+    }),
   };
 }
 
@@ -370,14 +460,16 @@ export async function probeLocalServer(
   config: LocalServerConfig,
   apiKey: string | undefined,
   fetchImpl: ProbeFetch,
+  options: { first?: readonly string[]; maxTimeoutMs?: number } = {},
 ): Promise<LocalProbeResult> {
   const ctx: ProbeCtx = {
     type,
     port: config.port,
     root: localServerRootUrl(config),
     headers: buildLocalServerHeaders(apiKey ?? ''),
-    timeoutMs: config.probe_timeout_ms,
+    timeoutMs: Math.min(config.probe_timeout_ms, options.maxTimeoutMs ?? Infinity),
     fetch: fetchImpl,
+    first: new Set(options.first),
   };
   return PROBES[type](ctx);
 }

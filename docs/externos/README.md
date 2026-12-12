@@ -123,9 +123,9 @@ Cada pesquisador atualiza a própria linha (data da revisão, lacunas abertas e 
 | `sub-copilot` | Assinatura | GitHub Copilot | `copilot` | [dossiê](assinatura/sub-copilot.md) | 2026-12-09 | 6 | doc+sonda |
 | `sub-commandcode` | Assinatura | Command Code | `commandcode` | [dossiê](assinatura/sub-commandcode.md) | 2026-12-09 | 4 | doc+sonda |
 | `sub-cline-pass` | Assinatura | ClinePass | `cline-pass` | [dossiê](assinatura/sub-cline-pass.md) | 2026-12-09 | 7 | doc+sonda |
-| `local-lmstudio` | Local | LM Studio | `lmstudio` | [dossiê](local/local-lmstudio.md) | 2026-12-09 | 5 | doc |
-| `local-ollama` | Local | Ollama | `ollama` | [dossiê](local/local-ollama.md) | 2026-12-09 | 3 | doc |
-| `local-llamacpp` | Local | llama.cpp (llama-server) | `llamacpp` | [dossiê](local/local-llamacpp.md) | 2026-12-09 | 6 | doc |
+| `local-lmstudio` | Local | LM Studio | `lmstudio` | [dossiê](local/local-lmstudio.md) | 2026-12-12 | 3 | doc |
+| `local-ollama` | Local | Ollama | `ollama` | [dossiê](local/local-ollama.md) | 2026-12-12 | 4 | doc |
+| `local-llamacpp` | Local | llama.cpp (llama-server) | `llamacpp` | [dossiê](local/local-llamacpp.md) | 2026-12-12 | 4 | doc |
 | `harness-claude-code` | Harness | Claude Code | `claude-code` | [dossiê](harness/harness-claude-code.md) | 2026-12-09 | 4 | doc |
 | `harness-opencode` | Harness | OpenCode | `opencode` | [dossiê](harness/harness-opencode.md) | 2026-12-09 | 8 | doc |
 | `harness-codex` | Harness | Codex CLI | `codex` | [dossiê](harness/harness-codex.md) | 2026-12-09 | 6 | doc |

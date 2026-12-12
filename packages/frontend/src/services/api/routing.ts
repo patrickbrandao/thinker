@@ -9,7 +9,7 @@ import type {
   OutputModality,
 } from 'thinker-shared';
 import { BASE_URL, fetchJson, fetchMutate, parseErrorMessage, routingPath } from './core.js';
-import type { ChainRouteStatus } from 'thinker-shared';
+import type { ChainRouteStatus, LocalModelFacts, LocalModelReport } from 'thinker-shared';
 import { t } from '../../i18n/index.js';
 
 export type { AuthType, ModelCapability, ModelModality, ModelRoute, ResponseMode, OutputModality };
@@ -252,7 +252,10 @@ export function setConnectionStreamLoopGuard(connectionId: string, enabled: bool
 }
 
 export function refreshConnectionModels() {
-  return fetchMutate<{ ok: boolean }>('/providers/refresh-models', { method: 'POST' });
+  // A refresh rewrites the models of a local server, which its form edits.
+  return fetchMutate<{ ok: boolean }>('/providers/refresh-models', { method: 'POST' }).finally(() =>
+    invalidateCustomProvidersCache(),
+  );
 }
 
 export function reorderProviderKeys(
@@ -503,7 +506,9 @@ export interface ProviderRefreshResult {
 export function refreshProviderModels(agentName: string, provider: string, authType?: AuthType) {
   const base = routingPath(agentName, `providers/${encodeURIComponent(provider)}/refresh-models`);
   const path = authType ? `${base}?authType=${authType}` : base;
-  return fetchMutate<ProviderRefreshResult>(path, { method: 'POST' });
+  return fetchMutate<ProviderRefreshResult>(path, { method: 'POST' }).finally(() =>
+    invalidateCustomProvidersCache(),
+  );
 }
 
 /* -- Agent Enabled Providers -- */
@@ -579,14 +584,11 @@ export function refreshPricing() {
 
 export type CustomProviderApiKind = 'openai' | 'anthropic';
 
-export interface CustomProviderModel {
+export interface CustomProviderModel extends LocalModelFacts<LocalModelCapability> {
   model_name: string;
   input_price_per_million_tokens?: number;
   output_price_per_million_tokens?: number;
-  context_window?: number;
   price_estimated?: boolean;
-  /** Local servers only: what the server reported the model can do. */
-  capabilities?: LocalModelCapability[];
 }
 
 export type LocalServerType = 'ollama' | 'lmstudio' | 'llamacpp';
@@ -611,10 +613,10 @@ export interface LocalServerDefaults {
   config: LocalServerConfig;
 }
 
-export interface LocalProbeModel {
+export interface LocalProbeModel extends LocalModelReport<LocalModelCapability> {
   model_name: string;
-  context_window?: number;
-  capabilities?: LocalModelCapability[];
+  /** Other ids the server answers the same model by. */
+  aliases?: string[];
   loaded?: boolean;
 }
 

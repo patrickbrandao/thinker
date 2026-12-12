@@ -32,7 +32,7 @@ describe('ResolveService — edge cases', () => {
     >
   >;
   let discoveryService: jest.Mocked<
-    Pick<ModelDiscoveryService, 'getModelForAgent' | 'getModelsForAgent'>
+    Pick<ModelDiscoveryService, 'getModelForAgent' | 'getModelsForAgent' | 'onLocalServerChanged'>
   >;
   let svc: ResolveService;
 
@@ -50,6 +50,7 @@ describe('ResolveService — edge cases', () => {
     discoveryService = {
       getModelForAgent: jest.fn().mockResolvedValue(null),
       getModelsForAgent: jest.fn().mockResolvedValue([]),
+      onLocalServerChanged: jest.fn(),
     };
     svc = new ResolveService(
       tierService as unknown as TierService,

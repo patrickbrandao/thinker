@@ -59,6 +59,10 @@ export class ResolveService {
     this.routingCache.addTenantInvalidationListener((tenantId) =>
       this.discoveryService.invalidateTenant(tenantId),
     );
+    // The other way around: a refreshed local server changes what routing cached.
+    this.discoveryService.onLocalServerChanged((tenantId) =>
+      this.routingCache.invalidateTenant(tenantId),
+    );
   }
 
   /**

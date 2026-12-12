@@ -337,10 +337,7 @@ export default function ModelChainManager(props: ModelChainManagerProps) {
                       </span>
                     </div>
                     <div className="flex shrink-0 items-center">
-                      {props.paramsScope &&
-                      props.getModelParams &&
-                      props.setModelParams &&
-                      r.authType !== 'local' ? (
+                      {props.paramsScope && props.getModelParams && props.setModelParams ? (
                         <ModelParamsAffordance
                           provider={provId}
                           authType={r.authType}

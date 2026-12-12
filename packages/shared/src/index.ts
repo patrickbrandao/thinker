@@ -385,3 +385,11 @@ export type {
   DecisionProviderSupportStatus,
   DecisionProviderEligibility,
 } from './decision-capabilities';
+export { LOCAL_DEFAULT_CONTEXT_WINDOW, mergeLocalModel } from './local-model';
+export type {
+  LocalContextSource,
+  LocalManualField,
+  LocalModelFacts,
+  LocalModelReasoning,
+  LocalModelReport,
+} from './local-model';

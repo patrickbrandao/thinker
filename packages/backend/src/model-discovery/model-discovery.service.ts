@@ -14,7 +14,11 @@ import { type AuthType, type ModelModality } from 'thinker-shared';
 import { OPENCODE_FREE_KEY } from '../common/constants/subscription-clients';
 import { TenantProvider } from '../entities/tenant-provider.entity';
 import { AgentEnabledProvider } from '../entities/agent-enabled-provider.entity';
-import { CustomProvider } from '../entities/custom-provider.entity';
+import {
+  CustomProvider,
+  type CustomProviderModel,
+  type LocalModelCapability,
+} from '../entities/custom-provider.entity';
 import {
   ProviderModelFetcherService,
   PROVIDER_BLOCKLIST,
@@ -26,7 +30,7 @@ import {
 } from './provider-model-fetcher.service';
 import { connectionUrls, resolveProviderUrl } from '../routing/provider-urls/provider-urls';
 import { ProviderModelRegistryService } from './provider-model-registry.service';
-import { DiscoveredModel, contextWindowFields } from './model-fetcher';
+import { DiscoveredModel, contextWindowFields, type RuntimeModelFacts } from './model-fetcher';
 import { decryptWithAny, getDecryptionSecrets } from '../common/utils/crypto.util';
 import { computeQualityScore } from '../database/quality-score.util';
 import { PricingSyncService } from '../database/pricing-sync.service';
@@ -51,8 +55,26 @@ import { lookupKnownPrice } from './known-model-prices';
 import { lookupKnownModalities } from './known-model-modalities';
 import { mergeModelCapabilities, modelSupportsStreaming } from './model-capabilities';
 import { LiveContextService } from './live-context';
+import { LocalServerRefreshService } from './local-server-refresh.service';
 import { localServerRootUrl } from '../common/constants/local-servers';
 // Import static helpers directly to avoid circular dependency with RoutingModule
+/** What a local server said its model does; null = it did not say. */
+function localRuntimeFacts(model: CustomProviderModel): RuntimeModelFacts {
+  const fact = (capability: LocalModelCapability): boolean | null =>
+    model.capabilities?.includes(capability)
+      ? true
+      : model.unsupported?.includes(capability)
+        ? false
+        : null;
+  return {
+    reasoning: fact('reasoning'),
+    tools: fact('tools'),
+    imageInput: fact('vision'),
+    // Ollama, LM Studio and llama-server all constrain output to a JSON schema.
+    structuredOutputs: true,
+  };
+}
+
 const customProviderKey = (id: string) => `custom:${id}`;
 const customModelKey = (id: string, modelName: string) => `custom:${id}/${modelName}`;
 
@@ -132,6 +154,9 @@ export class ModelDiscoveryService {
     @Optional()
     @Inject(LiveContextService)
     private readonly liveContext: LiveContextService | null = null,
+    @Optional()
+    @Inject(LocalServerRefreshService)
+    private readonly localRefresh: LocalServerRefreshService | null = null,
   ) {}
 
   /** Discovery goes out through the connection's outbound proxy chain. */
@@ -406,15 +431,24 @@ export class ModelDiscoveryService {
     const providers = await this.providerRepo.find({
       where: { tenant_id: tenantId, is_active: true },
     });
+    const customSeen = new Set<string>();
     await Promise.all(
-      providers
-        .filter((p) => !p.provider.startsWith('custom:'))
-        .map((p) =>
-          this.discoverModels(p, discoveryOptions).catch((err) => {
-            this.logger.warn(`Discovery failed for ${p.provider}: ${err}`);
-            alertDiscoveryFailure(p, err);
-          }),
-        ),
+      providers.map((p) => {
+        if (p.provider.startsWith('custom:')) {
+          // One server may have several keys; it is read once.
+          if (customSeen.has(p.provider)) return undefined;
+          customSeen.add(p.provider);
+          this.liveContext?.expire(p.provider);
+          // Not `byUser`: this refreshes every account, not this server.
+          return this.localRefresh?.refresh(p, { byUser: false }).catch((err) => {
+            this.logger.warn(`Local server refresh failed for ${p.provider}: ${err}`);
+          });
+        }
+        return this.discoverModels(p, discoveryOptions).catch((err) => {
+          this.logger.warn(`Discovery failed for ${p.provider}: ${err}`);
+          alertDiscoveryFailure(p, err);
+        });
+      }),
     );
   }
 
@@ -453,6 +487,9 @@ export class ModelDiscoveryService {
     }
 
     if (providers[0].provider.startsWith('custom:')) {
+      this.liveContext?.expire(providers[0].provider);
+      const refreshed = await this.localRefresh?.refresh(providers[0], { byUser: true });
+      if (refreshed) return refreshed;
       // A custom provider's models live on its custom_providers row, entered by
       // hand. The connection row's discovery cache is never filled, so report
       // the real list rather than a 0 that reads like a wiped catalog.
@@ -582,6 +619,11 @@ export class ModelDiscoveryService {
     }
   }
 
+  /** Register a callback for a refresh that changed a local server's models. */
+  onLocalServerChanged(listener: (tenantId: string) => void): void {
+    this.localRefresh?.onChanged(listener);
+  }
+
   private async invalidateProviderAccess(provider: TenantProvider): Promise<void> {
     if (provider.agent_id) this.invalidate(provider.agent_id);
     if (!this.enabledProviderRepo) return;
@@ -692,6 +734,7 @@ export class ModelDiscoveryService {
           outputPricePerToken: outputPerToken,
           capabilityReasoning: m.capabilities?.includes('reasoning') === true,
           capabilityCode: false,
+          ...(cp.local_type ? { runtimeFacts: localRuntimeFacts(m) } : {}),
           // Local servers report tools/vision at probe time.
           ...(m.capabilities?.includes('tools')
             ? { capabilities: ['text', 'tools'] as const }

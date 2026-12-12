@@ -68,11 +68,21 @@ describe('probeLocalServer', () => {
     expect(result).toEqual({
       version: '0.12.3',
       models: [
-        { model_name: 'llama3.2', context_window: 131072, capabilities: ['vision'], loaded: false },
+        {
+          model_name: 'llama3.2',
+          context_window: 131072,
+          context_source: 'max',
+          capabilities: ['vision'],
+          unsupported: ['tools', 'reasoning'],
+          loaded: false,
+        },
         {
           model_name: 'qwen3:8b',
           context_window: 40960,
+          context_source: 'max',
           capabilities: ['tools', 'reasoning'],
+          unsupported: ['vision'],
+          reasoning: { efforts: ['none', 'medium'] },
           loaded: true,
         },
       ],
@@ -101,7 +111,7 @@ describe('probeLocalServer', () => {
               capabilities: {
                 vision: true,
                 trained_for_tool_use: true,
-                reasoning: { default: 'on' },
+                reasoning: { allowed_options: ['off', 'on'], default: 'on' },
               },
             },
             { type: 'llm', key: 'deepseek-r1', max_context_length: 131072, loaded_instances: [] },
@@ -116,11 +126,14 @@ describe('probeLocalServer', () => {
     expect(models).toEqual([
       {
         model_name: 'google/gemma-4-26b-a4b',
+        aliases: ['x'],
         context_window: 4096,
+        context_source: 'loaded',
         capabilities: ['tools', 'vision', 'reasoning'],
+        reasoning: { efforts: ['none', 'medium'], default: 'medium' },
         loaded: true,
       },
-      { model_name: 'deepseek-r1', context_window: 131072, capabilities: undefined, loaded: false },
+      { model_name: 'deepseek-r1', context_window: 131072, context_source: 'max', loaded: false },
     ]);
   });
 
@@ -136,7 +149,13 @@ describe('probeLocalServer', () => {
       },
     });
     expect((await probeLocalServer('lmstudio', config(1234), undefined, v0.fn)).models).toEqual([
-      { model_name: 'qwen2-vl', context_window: 32768, capabilities: ['vision'], loaded: true },
+      {
+        model_name: 'qwen2-vl',
+        context_window: 32768,
+        context_source: 'max',
+        capabilities: ['vision'],
+        loaded: true,
+      },
     ]);
     const plain = fakeFetch({ 'GET /v1/models': { body: { data: [{ id: 'm1' }] } } });
     expect((await probeLocalServer('lmstudio', config(1234), undefined, plain.fn)).models).toEqual([
@@ -160,7 +179,13 @@ describe('probeLocalServer', () => {
     expect(await probeLocalServer('llamacpp', prefixed, undefined, fn)).toEqual({
       version: 'b7000-abc',
       models: [
-        { model_name: 'gemma-3-4b', context_window: 8192, capabilities: ['vision'], loaded: true },
+        {
+          model_name: 'gemma-3-4b',
+          context_window: 8192,
+          context_source: 'loaded',
+          capabilities: ['vision'],
+          loaded: true,
+        },
       ],
     });
     expect(calls.map((c) => c.url)).toEqual([
@@ -189,6 +214,55 @@ describe('probeLocalServer', () => {
     expect(models).toEqual([
       { model_name: 'a', context_window: undefined, capabilities: undefined, loaded: true },
       { model_name: 'b', context_window: undefined, capabilities: ['vision'], loaded: false },
+    ]);
+  });
+
+  it('asks a router about running models only, never loading one', async () => {
+    const { fn, calls } = fakeFetch({
+      'GET /v1/models': {
+        body: {
+          data: [
+            {
+              id: 'org/a b',
+              status: { value: 'loaded' },
+              context_length: 262144,
+              meta: { n_ctx: 8192 },
+              architecture: { input_modalities: ['text'] },
+            },
+            { id: 'c', status: { value: 'unloaded' }, context_length: 131072 },
+          ],
+        },
+      },
+      'GET /props': {
+        body: {
+          chat_template: '{% if enable_thinking %}<think>{% endif %}',
+          chat_template_caps: {
+            supports_tools: true,
+            supports_tool_calls: true,
+            reasoning_effort_levels: ['low', 'high', 'xhigh'],
+            reasoning_effort_rejected: ['medium'],
+          },
+          default_generation_settings: { params: { temperature: 0.800000011920929, top_k: 40 } },
+        },
+      },
+    });
+    const { models } = await probeLocalServer('llamacpp', config(9931), undefined, fn);
+    expect(models).toEqual([
+      {
+        model_name: 'org/a b',
+        context_window: 8192,
+        context_source: 'loaded',
+        capabilities: ['tools', 'reasoning'],
+        unsupported: ['vision'],
+        reasoning: { efforts: ['none', 'low', 'high', 'xhigh'] },
+        params: { temperature: 0.8, top_k: 40 },
+        loaded: true,
+      },
+      { model_name: 'c', context_window: 131072, context_source: 'max', loaded: false },
+    ]);
+    const props = calls.filter((c) => c.url.includes('/props'));
+    expect(props.map((c) => c.url)).toEqual([
+      'http://192.168.1.20:9931/props?model=org%2Fa%20b&autoload=false',
     ]);
   });
 

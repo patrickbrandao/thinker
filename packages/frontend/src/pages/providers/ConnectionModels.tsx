@@ -7,7 +7,7 @@ import { t } from '../../i18n/index.js';
 import { useResource } from '../../lib/use-resource.js';
 import { SortableTh, useTableSort } from '../../lib/table-sort.js';
 import { getProviderModels, type ProviderModelEntry } from '../../services/api/provider-models.js';
-import { refreshConnectionModels } from '../../services/api/routing.js';
+import { refreshConnectionModels, refreshProviderModels } from '../../services/api/routing.js';
 import { formatNumber } from '../../services/formatters.js';
 import { toast } from '../../services/toast-store.js';
 import {
@@ -31,14 +31,17 @@ type BillingFilter = (typeof BILLING_FILTERS)[number];
 export default function ConnectionModels({
   connectionId,
   canRefresh,
+  localServer,
   onRefreshed,
   reloadKey = 0,
 }: {
   connectionId: string;
   /** Changes when the account's models were edited elsewhere: refetch. */
   reloadKey?: number;
-  /** Custom providers list their models by hand; discovery skips them. */
+  /** Custom endpoints list their models by hand; discovery skips them. */
   canRefresh: boolean;
+  /** A registered local server: only it is read again, and its answer is shown. */
+  localServer?: { agentName: string; provider: string };
   onRefreshed?: () => void;
 }) {
   const [search, setSearch] = useState('');
@@ -84,8 +87,12 @@ export default function ConnectionModels({
   const refresh = async () => {
     setRefreshing(true);
     try {
-      await refreshConnectionModels();
-      toast.success(t('providers.detail.modelsRefreshed'));
+      const result: { ok: boolean; error?: string | null } = localServer
+        ? await refreshProviderModels(localServer.agentName, localServer.provider, 'local')
+        : await refreshConnectionModels();
+      if (result.error) toast.warning(result.error);
+      else if (!result.ok) toast.error(t('providers.detail.refreshFailed'));
+      else toast.success(t('providers.detail.modelsRefreshed'));
       await data.reload();
       onRefreshed?.();
     } catch {

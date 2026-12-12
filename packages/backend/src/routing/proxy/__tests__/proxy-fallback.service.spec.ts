@@ -1357,6 +1357,7 @@ describe('ProxyFallbackService', () => {
         'sess-1',
         'deepseek',
         'deepseek-chat',
+        false,
       );
       expect(providerClient.forward).toHaveBeenCalledWith(
         expect.objectContaining({ body: enrichedBody }),
@@ -1399,6 +1400,7 @@ describe('ProxyFallbackService', () => {
         'v1:scoped-digest',
         'deepseek',
         'deepseek-chat',
+        false,
       );
     });
 

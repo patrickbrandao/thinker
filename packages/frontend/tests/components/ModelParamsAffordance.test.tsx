@@ -115,7 +115,18 @@ describe('ModelParamsAffordance', () => {
     expect(findButton(container)).toBeNull();
   });
 
-  it('does not render the button for local routes', () => {
+  it('asks a registered local server again each time, since a refresh changes the answer', async () => {
+    const local = { ...baseProps, provider: 'custom:u1', authType: 'local' as const };
+    mockGetSpecs.mockResolvedValueOnce([]);
+    const first = render(<ModelParamsAffordance {...local} />);
+    await waitFor(() => expect(mockGetSpecs).toHaveBeenCalledTimes(1));
+    expect(findButton(first.container)).toBeNull();
+    first.unmount();
+    const { container } = render(<ModelParamsAffordance {...local} />);
+    await waitFor(() => expect(findButton(container)).not.toBeNull());
+  });
+
+  it('does not render the button for embedded local routes', () => {
     const { container } = render(<ModelParamsAffordance {...baseProps} authType="local" />);
     expect(container.querySelector('button[aria-label^="Configure model parameters"]')).toBeNull();
   });

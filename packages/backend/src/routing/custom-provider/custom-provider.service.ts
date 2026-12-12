@@ -18,11 +18,12 @@ import {
   normalizeCustomProviderAlias,
   normalizeProviderName,
 } from 'thinker-shared';
-import type { AuthType } from 'thinker-shared';
+import { LOCAL_DEFAULT_CONTEXT_WINDOW, type AuthType } from 'thinker-shared';
 import {
   CustomProvider,
   CustomProviderApiKind,
   CustomProviderModel,
+  LocalManualField,
 } from '../../entities/custom-provider.entity';
 import type { TenantProvider } from '../../entities/tenant-provider.entity';
 import { ProviderService } from '../routing-core/provider.service';
@@ -44,6 +45,7 @@ import {
   type LocalServerConfig,
   type LocalServerType,
 } from '../../common/constants/local-servers';
+import { samplingParams } from './local-model-facts';
 import { LocalProbeError, probeLocalServer, type LocalProbeResult } from './local-server-probe';
 
 const PROBE_TIMEOUT_MS = 5000;
@@ -146,6 +148,75 @@ export function resolveLocalServerConfig(
   const reason = invalidLocalServerConfigReason(merged);
   if (reason) throw new BadRequestException(`Invalid server settings: ${reason}`);
   return merged;
+}
+
+/** The per-model facts of a local server, cleaned of anything a client made up. */
+function localModelFields(model: CustomProviderModel): Partial<CustomProviderModel> {
+  const unsupported = model.unsupported?.filter((c) => !model.capabilities?.includes(c));
+  const params = samplingParams(model.params);
+  return {
+    ...(model.capabilities?.length ? { capabilities: [...model.capabilities] } : {}),
+    ...(unsupported?.length ? { unsupported } : {}),
+    ...(model.reasoning && model.capabilities?.includes('reasoning')
+      ? { reasoning: model.reasoning }
+      : {}),
+    ...(params ? { params } : {}),
+    ...(model.context_source && model.context_window !== undefined
+      ? { context_source: model.context_source }
+      : {}),
+    ...(model.manual ? { manual: [...new Set(model.manual)] } : {}),
+  };
+}
+
+/** Fields a client that does not say so changed by hand. */
+function typedFields(
+  model: CustomProviderModel,
+  known: CustomProviderModel,
+): LocalManualField[] | undefined {
+  const typed = new Set(known.manual ?? []);
+  if (model.context_window !== undefined && model.context_window !== known.context_window) {
+    typed.add('context_window');
+  }
+  const same = (a: readonly string[] = [], b: readonly string[] = []) =>
+    a.length === b.length && a.every((c) => b.includes(c));
+  if (model.capabilities && !same(model.capabilities, known.capabilities)) {
+    typed.add('capabilities');
+  }
+  if (typed.size === 0) return known.manual;
+  // A row older than `manual`: its window may have been typed too.
+  if (
+    known.manual === undefined &&
+    known.context_window !== undefined &&
+    known.context_window !== LOCAL_DEFAULT_CONTEXT_WINDOW
+  ) {
+    typed.add('context_window');
+  }
+  return [...typed];
+}
+
+/**
+ * A client that edits the model list without sending the probed facts back
+ * (an older script, the CLI) does not erase them.
+ */
+function withStoredFacts(
+  models: readonly CustomProviderModel[],
+  stored: readonly CustomProviderModel[] | null,
+): CustomProviderModel[] {
+  const byName = new Map((stored ?? []).map((m) => [m.model_name, m]));
+  return models.map((model) => {
+    const known = byName.get(model.model_name);
+    if (!known) return model;
+    return {
+      ...model,
+      unsupported: model.unsupported ?? known.unsupported,
+      reasoning: model.reasoning ?? known.reasoning,
+      params: model.params ?? known.params,
+      manual: model.manual ?? typedFields(model, known),
+      context_source:
+        model.context_source ??
+        (model.context_window === known.context_window ? known.context_source : undefined),
+    };
+  });
 }
 
 const ALIAS_UNIQUE_INDEX = 'IDX_custom_providers_tenant_alias';
@@ -511,13 +582,20 @@ export class CustomProviderService {
     }
 
     if (dto.models !== undefined) {
-      cp.models = this.enrichCustomProviderModels(cp.name, dto.models, {
-        local: !!cp.local_type,
-      });
+      cp.models = this.enrichCustomProviderModels(
+        cp.name,
+        cp.local_type ? withStoredFacts(dto.models, cp.models) : dto.models,
+        { local: !!cp.local_type },
+      );
     }
 
     try {
+      // Models not edited here are left out: a refresh may have updated them
+      // since this row was read.
+      const { models } = cp;
+      if (dto.models === undefined) delete (cp as Partial<CustomProvider>).models;
       await this.repo.save(cp);
+      cp.models = models;
     } catch (err) {
       if (isAliasUniqueViolation(err)) {
         throw new ConflictException(`Alias "${cp.alias}" is already used by another provider`);
@@ -805,8 +883,8 @@ export class CustomProviderService {
         model_name: model.model_name,
         input_price_per_million_tokens: 0,
         output_price_per_million_tokens: 0,
-        context_window: model.context_window ?? 128000,
-        ...(model.capabilities?.length ? { capabilities: [...model.capabilities] } : {}),
+        context_window: model.context_window ?? LOCAL_DEFAULT_CONTEXT_WINDOW,
+        ...localModelFields(model),
       }));
     }
     return models.map((model) => {

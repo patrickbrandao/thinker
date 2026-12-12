@@ -7,6 +7,7 @@ import { Repository } from 'typeorm';
 import { randomUUID } from 'node:crypto';
 import type { Response as ExpressResponse } from 'express';
 import type { AuthType, PlaygroundStreamEvent } from 'thinker-shared';
+import { ProviderParamSpecService } from '../routing/routing-core/provider-param-spec.service';
 import { AgentMessage } from '../entities/agent-message.entity';
 import { CustomProvider } from '../entities/custom-provider.entity';
 import { ProviderClient } from '../routing/proxy/provider-client';
@@ -74,6 +75,7 @@ export class PlaygroundService {
     private readonly opencodeCatalog: OpencodeCatalogService,
     @Optional() private readonly egress?: ProxyEgressService,
     @Optional() private readonly opencodeOauth?: OpencodeOauthService,
+    @Optional() private readonly providerParamSpecs?: ProviderParamSpecService,
   ) {}
 
   /**
@@ -259,6 +261,19 @@ export class PlaygroundService {
         providerResource,
         oauthToken: authType === 'subscription' && isRefreshableOAuthCredential(rawApiKey),
         egressScope,
+        // A local server refuses levels its model lacks, so they are fitted as in the proxy.
+        ...(customProvider?.local_type && this.providerParamSpecs
+          ? {
+              paramFit: {
+                specs: await this.providerParamSpecs.getSpecs(
+                  dto.provider,
+                  authType,
+                  dto.model,
+                  agent.tenant_id,
+                ),
+              },
+            }
+          : {}),
       };
       forward = await this.providerClient.forward(forwardOptions);
       if (forward.response.status === 401 && authType === 'subscription') {
