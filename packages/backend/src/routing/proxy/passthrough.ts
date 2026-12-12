@@ -1,6 +1,9 @@
 import { inferProviderFromModel } from 'thinker-shared';
 import { PROVIDER_BY_ID_OR_ALIAS } from '../../common/constants/providers';
 import { stripVendorPrefix } from '../../common/constants/openai-models';
+import type { DiscoveredModel } from '../../model-discovery/model-fetcher';
+import { serviceOutputOf } from '../../model-discovery/service-models';
+import { openAiModelId } from '../routing-core/public-model-id';
 import {
   PROVIDER_ENDPOINTS,
   resolveEndpointKey,
@@ -25,27 +28,37 @@ export interface PassthroughTarget {
   endpoint: ProviderEndpoint;
 }
 
+function targetOf(provider: string, model: string): PassthroughTarget | null {
+  const endpointKey = resolveEndpointKey(provider);
+  const endpoint = endpointKey ? PROVIDER_ENDPOINTS[endpointKey] : undefined;
+  return endpoint ? { provider, model, endpoint } : null;
+}
+
 /**
- * The provider and bare model a passthrough request names: `provider/model`
- * when the prefix is a known provider, else the provider inferred from the
- * model id. Null when neither applies.
+ * The provider and bare model a passthrough request names: the id `/v1/models`
+ * publishes for an embedding or transcription model of `catalog`, else
+ * `provider/model` when the prefix is a known provider, else the one provider
+ * that lists that bare id, else the provider inferred from it.
+ * Null when none applies.
  */
-export function resolvePassthroughTarget(rawModel: unknown): PassthroughTarget | null {
+export function resolvePassthroughTarget(
+  rawModel: unknown,
+  catalog: readonly DiscoveredModel[] = [],
+): PassthroughTarget | null {
   if (typeof rawModel !== 'string' || !rawModel.trim()) return null;
   const model = rawModel.trim();
+  const services = catalog.filter((m) => serviceOutputOf(m) !== null);
+  // Not by prefix alone: NVIDIA's own ids start with `nvidia/` too.
+  const listed = services.find((m) => openAiModelId(m) === model);
+  if (listed) return targetOf(listed.provider, listed.id);
   const slash = model.indexOf('/');
   const prefixed =
     slash > 0 ? PROVIDER_BY_ID_OR_ALIAS.get(model.slice(0, slash).toLowerCase()) : undefined;
-  const provider = prefixed?.id ?? inferProviderFromModel(model);
-  if (!provider) return null;
-  const endpointKey = resolveEndpointKey(provider);
-  const endpoint = endpointKey ? PROVIDER_ENDPOINTS[endpointKey] : undefined;
-  if (!endpoint) return null;
-  return {
-    provider,
-    model: prefixed ? model.slice(slash + 1) : stripVendorPrefix(model),
-    endpoint,
-  };
+  if (prefixed) return targetOf(prefixed.id, model.slice(slash + 1));
+  const carriers = new Set(services.filter((m) => m.id === model).map((m) => m.provider));
+  if (carriers.size === 1) return targetOf([...carriers][0]!, model);
+  const provider = inferProviderFromModel(model);
+  return provider ? targetOf(provider, stripVendorPrefix(model)) : null;
 }
 
 /**

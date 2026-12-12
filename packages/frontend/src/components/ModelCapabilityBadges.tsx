@@ -31,6 +31,15 @@ export const CAPABILITY_LABELS: Record<ModelCapability, string> = {
   get decisions() {
     return t('models.capability.decisions');
   },
+  get embeddings() {
+    return t('models.capability.embeddings');
+  },
+  get rerank() {
+    return t('models.capability.rerank');
+  },
+  get transcription() {
+    return t('models.capability.transcription');
+  },
 };
 
 export const CAPABILITY_ICONS: Record<ModelCapability, string> = {
@@ -47,17 +56,35 @@ export const CAPABILITY_ICONS: Record<ModelCapability, string> = {
     '<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" fill="currentColor" viewBox="0 0 24 24"><path d="M16 12V6c0-2.21-1.79-4-4-4S8 3.79 8 6v6c0 2.21 1.79 4 4 4s4-1.79 4-4m-6 0V6c0-1.1.9-2 2-2s2 .9 2 2v6c0 1.1-.9 2-2 2s-2-.9-2-2"/><path d="M18 12c0 3.31-2.69 6-6 6s-6-2.69-6-6H4c0 4.07 3.06 7.44 7 7.93V22h2v-2.07c3.94-.49 7-3.86 7-7.93z"/></svg>',
   decisions:
     '<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" fill="currentColor" viewBox="0 0 24 24"><path d="M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>',
+  embeddings:
+    '<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" fill="currentColor" viewBox="0 0 24 24"><path d="M4 4h4v4H4zm6 0h4v4h-4zm6 0h4v4h-4zM4 10h4v4H4zm6 0h4v4h-4zm6 0h4v4h-4zM4 16h4v4H4zm6 0h4v4h-4zm6 0h4v4h-4z"/></svg>',
+  rerank:
+    '<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" fill="currentColor" viewBox="0 0 24 24"><path d="M4 5h16v2H4zm0 6h11v2H4zm0 6h6v2H4z"/></svg>',
+  transcription:
+    '<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" fill="currentColor" viewBox="0 0 24 24"><path d="M4 9h2v6H4zm4-4h2v14H8zm4 3h2v8h-2zm4-5h2v18h-2z"/></svg>',
 };
 
 const DISPLAY_ORDER: readonly ModelCapability[] = [
   'decisions',
+  'embeddings',
+  'rerank',
+  'transcription',
   'stream',
   'tools',
   'image',
   'audio',
   'video',
 ];
-const MODALITY_ORDER: readonly ModelModality[] = ['text', 'decisions', 'image', 'audio', 'video'];
+const MODALITY_ORDER: readonly ModelModality[] = [
+  'text',
+  'decisions',
+  'embeddings',
+  'rerank',
+  'transcription',
+  'image',
+  'audio',
+  'video',
+];
 const unknownIcon =
   '<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" fill="currentColor" viewBox="0 0 24 24"><path d="M11 16h2v2h-2z"/><path d="M16.71 2.29A1 1 0 0 0 16 2H8c-.27 0-.52.11-.71.29l-5 5A1 1 0 0 0 2 8v8c0 .27.11.52.29.71l5 5c.19.19.44.29.71.29h8c.27 0 .52-.11.71-.29l5-5A1 1 0 0 0 22 16V8c0-.27-.11-.52-.29-.71zM20 15.58l-4.41 4.41H8.42l-4.41-4.41V8.41L8.42 4h7.17L20 8.41z"/><path d="M13.27 6.25c-2.08-.75-4.47.35-5.21 2.41l1.88.68c.18-.5.56-.9 1.07-1.13s1.08-.26 1.58-.08a2.01 2.01 0 0 1 1.32 1.86c0 1.04-1.66 1.86-2.24 2.07-.4.14-.67.52-.67.94v1h2v-.34c1.04-.51 2.91-1.69 2.91-3.68a4.015 4.015 0 0 0-2.64-3.73"/></svg>';
 

@@ -8,10 +8,10 @@ import {
 import { resolveProviderId } from '../services/routing-utils.js';
 import { PROVIDERS } from '../services/providers.js';
 
-/** Served by `/v1/systemone` and `/v1/decisions` only: the model refuses chat. */
-export function isDecisionOnly(m: AvailableModel): boolean {
+/** False for models that only answer decisions, embeddings, rerank or transcription. */
+export function servesChat(m: AvailableModel): boolean {
   const out = m.output_modalities ?? [];
-  return out.includes('decisions') && !out.includes('text');
+  return out.length === 0 || out.includes('text');
 }
 
 interface RouteIdentity {

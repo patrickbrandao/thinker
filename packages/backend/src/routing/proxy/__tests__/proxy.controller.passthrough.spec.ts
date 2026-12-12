@@ -50,6 +50,7 @@ function build() {
   Object.assign(controller, {
     proxyService,
     rateLimiter,
+    modelDiscovery: { getModelsForAgent: jest.fn().mockResolvedValue([]) },
     logger: { warn: jest.fn(), log: jest.fn(), debug: jest.fn() },
   });
   const req = {

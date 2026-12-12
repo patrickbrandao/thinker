@@ -76,7 +76,7 @@ describe('filterNonChatModels', () => {
       'babbage-002',
       'text-davinci-003',
       'gpt-4o-mini-realtime-preview',
-      'gpt-4o-transcribe',
+      'gpt-live-transcribe',
       'sora-v1',
       'gpt-3.5-turbo-instruct',
       'gpt-4o-audio-preview',
@@ -243,10 +243,13 @@ describe('filterNonChatModels', () => {
       expect(result.map((m) => m.id)).toEqual(['mistral-large-latest']);
     });
 
-    it('filters voxtral transcribe models', () => {
+    it('keeps voxtral transcribe models for /v1/audio/transcriptions', () => {
       const models = [makeModel('voxtral-mini-transcribe-2507'), makeModel('mistral-large-latest')];
       const result = filterNonChatModels(models, 'mistral');
-      expect(result.map((m) => m.id)).toEqual(['mistral-large-latest']);
+      expect(result.map((m) => [m.id, m.outputModalities])).toEqual([
+        ['voxtral-mini-transcribe-2507', ['transcription']],
+        ['mistral-large-latest', undefined],
+      ]);
     });
 
     it('filters voxtral realtime models', () => {
@@ -349,7 +352,47 @@ describe('filterNonChatModels', () => {
         makeModel('accounts/fireworks/models/fireworks-rerank-v1'),
       ];
       const result = filterNonChatModels(models, 'fireworks');
-      expect(result.map((m) => m.id)).toEqual(['accounts/fireworks/models/deepseek-v3p1']);
+      expect(result.map((m) => m.id)).toEqual([
+        'accounts/fireworks/models/deepseek-v3p1',
+        'accounts/fireworks/models/nomic-embed-text-v1',
+      ]);
+    });
+  });
+
+  describe('embedding, rerank and transcription models', () => {
+    const typed = (id: string, output: 'embeddings' | 'rerank' | 'transcription') => ({
+      ...makeModel(id),
+      outputModalities: [output] as const,
+    });
+
+    it('keeps a stated type only where a Thinker route reaches the provider', () => {
+      const models = [typed('e', 'embeddings'), typed('r', 'rerank'), typed('t', 'transcription')];
+      const kept = (key: string) => filterNonChatModels(models, key).map((m) => m.id);
+      expect(kept('openrouter')).toEqual(['e', 'r', 't']);
+      expect(kept('nous')).toEqual(['e']);
+      expect(kept('gemini')).toEqual([]);
+    });
+
+    it('lists only the Qwen rerankers of the path the proxy calls', () => {
+      const models = ['qwen3-rerank', 'gte-rerank-v2', 'text-embedding-v4'].map((id) =>
+        makeModel(id),
+      );
+      const rerankers = filterNonChatModels(models, 'qwen').filter((m) => m.outputModalities);
+      expect(rerankers.map((m) => m.id)).toEqual(['qwen3-rerank']);
+    });
+
+    it('clears what is about chat, and keeps the same entry when read back', () => {
+      const [model] = filterNonChatModels(
+        [{ ...makeModel('whisper-1'), capabilityCode: true, inputPricePerToken: 1 }],
+        'openai',
+      );
+      expect(model).toMatchObject({
+        capabilities: ['transcription'],
+        capabilityCode: false,
+        inputModalities: ['audio'],
+        inputPricePerToken: null,
+      });
+      expect(filterNonChatModels([model!], 'openai')).toEqual([model]);
     });
   });
 

@@ -4,6 +4,7 @@ import {
   resolveModelCapabilityMetadata,
   type ResolvedCapabilityMetadata,
 } from '../../model-discovery/model-capabilities';
+import { serviceOutputOf } from '../../model-discovery/service-models';
 import { catalogModelMatchesRoute } from '../virtual-models/model-list-scope';
 
 /**
@@ -181,7 +182,8 @@ export async function resolveCatalogFacts(
         paramSpecs.getSpecs(model.provider, model.authType ?? 'api_key', model.id),
       ]);
       resolved.set(model, meta);
-      facts.set(model, modelFacts(model, specs, meta));
+      // The param catalog and models.dev limits are about chat.
+      facts.set(model, serviceOutputOf(model) ? UNKNOWN_FACTS : modelFacts(model, specs, meta));
     }),
   );
   return { resolved, factsOf: (model) => facts.get(model) ?? UNKNOWN_FACTS };

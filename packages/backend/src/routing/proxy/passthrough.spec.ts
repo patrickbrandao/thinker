@@ -17,6 +17,27 @@ describe('passthrough routes', () => {
     expect(passthroughUrl(claude, 'embeddings')).toBeNull();
   });
 
+  it('resolves the id /v1/models publishes for a listed model', () => {
+    const listed = (provider: string, id: string) =>
+      ({ provider, id, authType: 'api_key', outputModalities: ['embeddings'] }) as never;
+    const catalog = [
+      listed('nvidia', 'nvidia/nemotron-3.5-embed-1b'),
+      listed('openrouter', 'acme/embed-5-fast'),
+    ];
+    const resolve = (id: string) => {
+      const target = resolvePassthroughTarget(id, catalog);
+      return target && [target.provider, target.model];
+    };
+    // The prefix is part of NVIDIA's own id.
+    expect(resolve('nvidia/nemotron-3.5-embed-1b')).toEqual([
+      'nvidia',
+      'nvidia/nemotron-3.5-embed-1b',
+    ]);
+    expect(resolve('openrouter/acme/embed-5-fast')).toEqual(['openrouter', 'acme/embed-5-fast']);
+    expect(resolve('acme/embed-5-fast')).toEqual(['openrouter', 'acme/embed-5-fast']);
+    expect(resolve('openai/text-embedding-3-small')).toEqual(['openai', 'text-embedding-3-small']);
+  });
+
   it('rejects ids no provider claims', () => {
     expect(resolvePassthroughTarget('auto')).toBeNull();
     expect(resolvePassthroughTarget('')).toBeNull();

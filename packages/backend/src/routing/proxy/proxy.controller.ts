@@ -39,10 +39,10 @@ import { ThoughtSignatureCache } from './thought-signature-cache';
 import { ThinkingBlockCache } from './thinking-block-cache';
 import { ReasoningContentCache } from './reasoning-content-cache';
 import { ModelDiscoveryService } from '../../model-discovery/model-discovery.service';
-import { isDecisionOnlyModel } from '../../model-discovery/model-capabilities';
+import { servesChat } from '../../model-discovery/model-capabilities';
 import { ModelsDevSyncService } from '../../database/models-dev-sync.service';
 import { ProviderParamSpecService } from '../routing-core/provider-param-spec.service';
-import type { ModelRoute } from 'thinker-shared';
+import type { ModelModality, ModelRoute } from 'thinker-shared';
 import {
   anthropicCapabilities,
   openRouterFields,
@@ -124,6 +124,11 @@ interface OpenAiModelObject {
    * window, omitted when only a stand-in default is known.
    */
   context_length?: number;
+  /** OpenRouter's field for the model type; only on models that do not answer chat. */
+  architecture?: {
+    input_modalities: readonly ModelModality[];
+    output_modalities: readonly ModelModality[];
+  };
   provider_model_id?: string;
   auth_type?: string;
   capabilities?: OpenAiModelCapabilities;
@@ -139,8 +144,8 @@ interface ModelListEntry {
   entry: OpenAiModelObject;
   displayName: string;
   facts: ModelFacts;
-  /** Serves decisions only, never chat. */
-  decisionOnly?: boolean;
+  /** Answers decisions, embeddings, rerank or transcription, never chat. */
+  notChat?: boolean;
 }
 
 interface OpenAiModelCost {
@@ -231,8 +236,8 @@ function toAnthropicModel({ entry, displayName, facts }: ModelListEntry) {
 
 /** `/v1/models` in Anthropic's list shape (harness-anthropic-sdk G2). */
 function toAnthropicModelList(entries: ModelListEntry[]) {
-  // Claude Code offers every entry for chat, which decision models refuse (M304).
-  const models = entries.filter((e) => !e.decisionOnly).map(toAnthropicModel);
+  // Claude Code offers every entry for chat.
+  const models = entries.filter((e) => !e.notChat).map(toAnthropicModel);
   return {
     data: models,
     has_more: false,
@@ -417,6 +422,14 @@ export class ProxyController {
       // the same snapshot as `auto`: a stand-in default is never published.
       const contextLength = publishedContextWindow(model, models);
       if (contextLength !== null) entry.context_length = contextLength;
+      // Always typed, unlike chat models: a client must not offer it for chat.
+      const chat = servesChat(model);
+      if (!chat) {
+        entry.architecture = {
+          input_modalities: resolved.get(model)?.inputModalities ?? ['text'],
+          output_modalities: model.outputModalities ?? [],
+        };
+      }
       Object.assign(entry, openRouterFields(factsOf(model), contextLength));
       if (flags.routeMetadata) {
         entry.provider_model_id = model.id;
@@ -434,7 +447,7 @@ export class ProxyController {
         entry,
         displayName: model.displayName || id,
         facts: factsOf(model),
-        ...(isDecisionOnlyModel(model) ? { decisionOnly: true } : {}),
+        ...(chat ? {} : { notChat: true }),
       });
     }
     return data;
@@ -618,7 +631,11 @@ export class ProxyController {
       target: NonNullable<ReturnType<typeof resolvePassthroughTarget>>,
     ) => string | FormData,
   ): Promise<void> {
-    const target = resolvePassthroughTarget(model);
+    const { agentId, tenantId } = req.ingestionContext;
+    const target = resolvePassthroughTarget(
+      model,
+      await this.modelDiscovery.getModelsForAgent(tenantId, agentId),
+    );
     if (!target) {
       res
         .status(400)
@@ -639,7 +656,6 @@ export class ProxyController {
         );
       return;
     }
-    const { agentId, tenantId } = req.ingestionContext;
     // Embeddings and transcriptions cost money like chat: same per-tenant,
     // per-IP and concurrency limits (M201/M202/M203, rendered by the filter).
     this.rateLimiter.checkLimit(tenantId);
