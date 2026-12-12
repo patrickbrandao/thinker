@@ -1504,6 +1504,63 @@ describe('ModelPickerModal', () => {
     expect(localTab.getAttribute('aria-selected')).toBe('true');
   });
 
+  it('offers a keyless local server: Local tab, account filter and "local" search', () => {
+    // A local server is a custom provider: no API key, and its models are
+    // never in the connection's model cache (cached_model_count stays 0).
+    const cp = 'custom:71cbf328';
+    const keylessLocal: RoutingProvider[] = [
+      ...apiKeyOnly,
+      {
+        id: 'p17',
+        provider: cp,
+        auth_type: 'local',
+        is_active: true,
+        has_api_key: false,
+        cached_model_count: 0,
+        label: 'Default',
+        priority: 0,
+        connected_at: '2025-01-01',
+      },
+    ];
+    const withLocal: AvailableModel[] = [
+      ...baseModels,
+      {
+        ...baseModels[0]!,
+        model_name: `${cp}/google/gemma-4-12b`,
+        provider: cp,
+        auth_type: 'local',
+        input_price_per_token: 0,
+        output_price_per_token: 0,
+        display_name: 'google/gemma-4-12b',
+        provider_display_name: 'LM-Studio-Mini',
+      },
+    ];
+    render(
+      <ModelPickerModal
+        tierId="simple"
+        models={withLocal}
+        tiers={tiers}
+        connectedProviders={keylessLocal}
+        onSelect={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+    const tabs = Array.from(document.body.querySelectorAll('[role="tab"]')).map(
+      (t) => t.textContent,
+    );
+    expect(tabs).toContain('Local');
+    const accounts = Array.from(document.body.querySelectorAll('select option')).map(
+      (o) => o.textContent ?? '',
+    );
+    expect(accounts.some((a) => a.includes('Local') && a.includes('Default'))).toBe(true);
+
+    fireEvent.change(document.body.querySelector('.routing-modal__search') as HTMLInputElement, {
+      target: { value: 'local' },
+    });
+    expect(document.body.textContent).toContain('google/gemma-4-12b');
+    expect(document.body.textContent).not.toContain('GPT-4o');
+  });
+
   describe('large catalogs', () => {
     const manyModels: AvailableModel[] = Array.from({ length: 200 }, (_, i) => ({
       ...baseModels[0]!,

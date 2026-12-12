@@ -170,8 +170,19 @@ const unavailableCapabilityLabel = (capability: ModelCapability): string => {
   return t('models.picker.unavailable', { capability: CAPABILITY_LABELS[capability] });
 };
 
-const isUsable = (p: { is_active: boolean; has_api_key: boolean; cached_model_count?: number }) =>
-  p.is_active && (p.has_api_key || (p.cached_model_count ?? 0) > 0);
+/**
+ * A connection the picker can offer. Custom providers and local servers keep
+ * their models on the custom provider, never in the connection's model cache,
+ * and may have no API key (a keyless LM Studio): active is enough for them.
+ */
+const isUsable = (p: {
+  is_active: boolean;
+  has_api_key: boolean;
+  cached_model_count?: number;
+  provider: string;
+}) =>
+  p.is_active &&
+  (p.has_api_key || (p.cached_model_count ?? 0) > 0 || p.provider.startsWith('custom:'));
 
 /** Column template shared by the table head and each model row (stacks under 640px). */
 const ROW_COLUMNS = 'sm:grid-cols-[minmax(0,1fr)_92px_72px_56px_168px] sm:items-center sm:gap-3';
@@ -490,7 +501,11 @@ export default function ModelPickerModal(props: Props) {
         return a.label.localeCompare(b.label);
       });
       if (match) {
-        const nameMatch = match(group.name) || (group.keyLabel !== '' && match(group.keyLabel));
+        // "local" finds every local server, whatever it is named.
+        const nameMatch =
+          match(group.name) ||
+          (group.keyLabel !== '' && match(group.keyLabel)) ||
+          (group.authType === 'local' && match(t('models.picker.local')));
         const filtered = nameMatch
           ? group.models
           : group.models.filter((m) => match(m.label) || match(m.value));
