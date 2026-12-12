@@ -1,4 +1,5 @@
 import { Entity, Column, PrimaryColumn } from 'typeorm';
+import type { LocalContextSource, LocalManualField, LocalModelReasoning } from 'thinker-shared';
 import { timestampType, timestampDefault } from '../common/utils/postgres-sql';
 import type { LocalServerConfig, LocalServerType } from '../common/constants/local-servers';
 import type { CustomProviderDecisionFormat } from 'thinker-shared';
@@ -14,7 +15,26 @@ export interface CustomProviderModel {
   price_estimated?: boolean;
   /** Local servers only: capabilities reported by the server at probe time. */
   capabilities?: LocalModelCapability[];
+  /**
+   * Local servers only: capabilities the server says the model lacks. One in
+   * neither list is unknown, and is never treated as missing.
+   */
+  unsupported?: LocalModelCapability[];
+  /** Local servers only: the `reasoning_effort` levels the model takes. */
+  reasoning?: LocalModelReasoning;
+  /** Local servers only: sampling values the server applies on its own (param name → value). */
+  params?: Record<string, number>;
+  /**
+   * Local servers only: where `context_window` came from. `loaded` is the
+   * window the server runs (or is configured to run) the model with; `max` is
+   * only what the model could take.
+   */
+  context_source?: LocalContextSource;
+  /** Local servers only: fields the user typed, which a refresh never overwrites. */
+  manual?: LocalManualField[];
 }
+
+export type { LocalContextSource, LocalManualField, LocalModelReasoning };
 
 export type CustomProviderApiKind = 'openai' | 'anthropic';
 

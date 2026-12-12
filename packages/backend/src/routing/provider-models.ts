@@ -103,11 +103,14 @@ export function buildProviderModels(
           provider: row.provider,
           provider_name: custom.name,
           context_window: m.context_window ?? null,
-          capability_reasoning: false,
+          capability_reasoning: m.capabilities?.includes('reasoning') === true,
           capability_code: false,
-          capabilities: [...(m.capabilities ?? [])].map(String),
-          input_modalities: [],
-          output_modalities: [],
+          // Local servers: `vision` is an input modality and `reasoning` has its own field.
+          capabilities: (m.capabilities ?? []).filter((c) => c !== 'vision' && c !== 'reasoning'),
+          input_modalities: custom.local_type
+            ? ['text', ...(m.capabilities?.includes('vision') ? ['image'] : [])]
+            : [],
+          output_modalities: custom.local_type ? ['text'] : [],
           supported_endpoints: [],
           long_context_pricing: null,
           retires_at: null,

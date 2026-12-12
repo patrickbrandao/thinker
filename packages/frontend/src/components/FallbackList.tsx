@@ -571,11 +571,7 @@ export default function FallbackList(props: FallbackListProps) {
                           onPick={(picked) => setLabelAt(i, picked)}
                         />
                       ) : null}
-                      {props.getModelParams &&
-                      props.setModelParams &&
-                      provId &&
-                      auth &&
-                      auth !== 'local' ? (
+                      {props.getModelParams && props.setModelParams && provId && auth ? (
                         <ModelParamsAffordance
                           provider={provId}
                           authType={(auth as AuthType) ?? undefined}

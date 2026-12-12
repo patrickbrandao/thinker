@@ -9,6 +9,7 @@ import { ModelDiscoveryService } from './model-discovery.service';
 import { OpencodeCatalogService } from './opencode-catalog.service';
 import { CopilotTokenService } from '../routing/proxy/copilot-token.service';
 import { LiveContextService } from './live-context';
+import { LocalServerRefreshService } from './local-server-refresh.service';
 import { DiscoveryRefreshService } from './discovery-refresh.service';
 
 @Module({
@@ -22,8 +23,14 @@ import { DiscoveryRefreshService } from './discovery-refresh.service';
     OpencodeCatalogService,
     CopilotTokenService,
     LiveContextService,
+    LocalServerRefreshService,
     DiscoveryRefreshService,
   ],
-  exports: [ModelDiscoveryService, ProviderModelFetcherService, OpencodeCatalogService],
+  exports: [
+    ModelDiscoveryService,
+    LocalServerRefreshService,
+    ProviderModelFetcherService,
+    OpencodeCatalogService,
+  ],
 })
 export class ModelDiscoveryModule {}

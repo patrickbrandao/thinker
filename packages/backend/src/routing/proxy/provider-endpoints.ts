@@ -27,7 +27,9 @@ import { getZaiCodingPlanBaseUrl } from '../zai-region';
 import {
   buildLocalServerHeaders,
   getLocalServerBaseUrl,
+  isLocalServerType,
   type LocalServerId,
+  type LocalServerType,
 } from '../../common/constants/local-servers';
 import { buildKiroHeaders, KIRO_BASE_URL, KIRO_CHAT_TARGET } from './kiro-adapter';
 import type { DecisionWireFormat } from 'thinker-shared';
@@ -100,6 +102,8 @@ export interface ProviderEndpoint {
    * `thinking` becomes `none`.
    */
   nativeReasoningEffort?: boolean;
+  /** A registered local server: its runtime's dialect applies (local-runtime-wire.ts). */
+  localType?: LocalServerType;
   /**
    * When `true`, the proxy wraps the outgoing Google-shape request body in
    * the CodeAssist envelope (`{ model, project, request }`) and unwraps
@@ -806,7 +810,9 @@ export function buildCustomEndpoint(
       ...openaiStreamUsage,
       requiresSsrfRevalidation: true,
       ...(local.timeoutMs ? { timeoutMs: local.timeoutMs } : {}),
-      ...(local.localType === 'llamacpp' ? { nativeReasoningEffort: true } : {}),
+      ...(isLocalServerType(local.localType)
+        ? { nativeReasoningEffort: true, localType: local.localType }
+        : {}),
     };
   }
   if (apiKind === 'anthropic') {

@@ -160,33 +160,29 @@ export class CustomProviderController {
             localConfig ? 'openai' : body.api_kind,
           )
         : undefined);
+    // An existing provider is probed through its outbound proxy chain.
+    const throughProxy = <T>(run: () => Promise<T>): Promise<T> =>
+      body.provider_id && this.egress
+        ? this.egress.runForConnection(agent.tenant_id, `custom:${body.provider_id}`, null, run)
+        : run();
     if (body.local_type && localConfig) {
-      const result = await this.customProviderService.probeLocal(
-        body.local_type,
-        localConfig,
-        apiKey,
-        { allowPrivate: canUsePrivateDestinations(ctx) },
+      const type = body.local_type;
+      const result = await throughProxy(() =>
+        this.customProviderService.probeLocal(type, localConfig, apiKey, {
+          allowPrivate: canUsePrivateDestinations(ctx),
+        }),
       );
       return { ...result, base_url: baseUrl };
     }
-    const probe = () =>
+    const models = await throughProxy(() =>
       this.customProviderService.probeModels(
         body.base_url,
         apiKey,
         body.api_kind,
         body.provider_name,
         { allowPrivate: canUsePrivateDestinations(ctx) },
-      );
-    // An existing provider is probed through its outbound proxy chain.
-    const models =
-      body.provider_id && this.egress
-        ? await this.egress.runForConnection(
-            agent.tenant_id,
-            `custom:${body.provider_id}`,
-            null,
-            probe,
-          )
-        : await probe();
+      ),
+    );
     return { models };
   }
 

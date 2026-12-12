@@ -1,7 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import type { Repository } from 'typeorm';
 import {
   AUTH_TYPES,
   MODEL_CAPABILITIES,
@@ -25,7 +27,10 @@ import {
   type ProviderParamSpec,
   type ProviderParamSpecCatalog,
 } from 'thinker-shared';
+import { CustomProvider } from '../../entities/custom-provider.entity';
+import { localRuntimeParams } from './local-runtime-params';
 import { OPENROUTER_PROVIDER_ROUTING_PARAMS } from './openrouter-provider-routing';
+import { RoutingCacheService } from './routing-cache.service';
 
 const MODELPARAMS_PACKAGE_JSON = 'modelparams/package.json';
 const MODELPARAMS_DATA_RELATIVE_PATH = 'dist/generated/data.js';
@@ -51,6 +56,10 @@ const MODEL_PARAM_GROUPS: readonly ModelParamGroup[] = [
   'provider_metadata',
   'provider_routing',
 ];
+const CUSTOM_PREFIX = 'custom:';
+/** Other replicas see a change after this; this one drops the cache on every tenant change. */
+const LOCAL_SERVER_CACHE_TTL_MS = 60_000;
+const LOCAL_SERVER_CACHE_MAX = 500;
 const API_LEVEL_PARAM_PATHS = new Set(['stream']);
 /** Kimi Code wire ids mapped to their equivalent modelparams catalog entries. */
 const MOONSHOT_PARAM_MODEL_ALIASES: Readonly<Record<string, string>> = {
@@ -79,6 +88,19 @@ export class ProviderParamSpecService {
    * snapshot moves forward with dependency updates.
    */
   private readonly specs: ProviderParamSpecCatalog = loadModelparamsCatalog();
+  private readonly localServers = new Map<
+    string,
+    { row: Promise<CustomProvider | null>; expiresAt: number }
+  >();
+
+  constructor(
+    @Optional()
+    @InjectRepository(CustomProvider)
+    private readonly customProviders: Repository<CustomProvider> | null = null,
+    @Optional() routingCache?: RoutingCacheService,
+  ) {
+    routingCache?.addTenantInvalidationListener(() => this.localServers.clear());
+  }
 
   async list(): Promise<ProviderParamSpecCatalog> {
     return this.specs;
@@ -100,16 +122,55 @@ export class ProviderParamSpecService {
     });
   }
 
+  /**
+   * `tenantId` limits a local server to that organization; pass it whenever
+   * the provider id comes from a caller rather than from a stored route.
+   */
   async getSpecs(
     providerId: string | undefined,
     authType: AuthType | undefined,
     model: string | undefined,
+    tenantId?: string,
   ): Promise<readonly ProviderParamSpec[]> {
+    if (authType === 'local' && providerId?.startsWith(CUSTOM_PREFIX)) {
+      return this.getLocalServerSpecs(providerId, model, tenantId);
+    }
     const catalogSpecs = await this.getCatalogSpecs(providerId, authType, model);
     const gateway = gatewayRoutingSpecs(providerId, authType, model);
     return gateway.length === 0
       ? catalogSpecs
       : [...catalogSpecs, ...gateway].sort(compareProviderParamSpecs);
+  }
+
+  /** Params of a registered local server's model, from its runtime and last probe. */
+  private async getLocalServerSpecs(
+    providerId: string,
+    model: string | undefined,
+    tenantId: string | undefined,
+  ): Promise<readonly ProviderParamSpec[]> {
+    if (!model) return [];
+    const server = await this.localServer(providerId.slice(CUSTOM_PREFIX.length));
+    if (!server?.local_type || (tenantId !== undefined && server.tenant_id !== tenantId)) return [];
+    const name = model.startsWith(`${providerId}/`) ? model.slice(providerId.length + 1) : model;
+    const entry = server.models?.find((m) => m.model_name === name);
+    if (!entry) return [];
+    return localRuntimeParams(server.local_type, entry)
+      .map((param) => ({ provider: providerId, authType: 'local' as const, model, ...param }))
+      .sort(compareProviderParamSpecs);
+  }
+
+  /** Read on every attempt to a local route, so it is cached like the routing tables. */
+  private localServer(id: string): Promise<CustomProvider | null> {
+    const cached = this.localServers.get(id);
+    if (cached && cached.expiresAt > Date.now()) return cached.row;
+    const row = this.customProviders?.findOne({ where: { id } }) ?? Promise.resolve(null);
+    if (this.localServers.size >= LOCAL_SERVER_CACHE_MAX) this.localServers.clear();
+    const entry = { row, expiresAt: Date.now() + LOCAL_SERVER_CACHE_TTL_MS };
+    this.localServers.set(id, entry);
+    row.catch(() => {
+      if (this.localServers.get(id) === entry) this.localServers.delete(id);
+    });
+    return row;
   }
 
   private async getCatalogSpecs(

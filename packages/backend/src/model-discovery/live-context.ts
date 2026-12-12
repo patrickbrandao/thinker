@@ -91,6 +91,13 @@ export class LiveContextService {
     else this.targets.delete(providerKey);
   }
 
+  /** The server was just read again: its next window comes from it, not from the cache. */
+  expire(providerKey: string): void {
+    const target = this.targets.get(providerKey);
+    const entry = target && this.entries.get(propsUrl(target.rootUrl));
+    if (entry) entry.nextAt = 0;
+  }
+
   /**
    * The catalog with each llama.cpp model's window lowered to the server's
    * live `n_ctx` when that is smaller. Waits at most the fetch timeout for a

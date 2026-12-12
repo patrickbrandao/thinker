@@ -62,7 +62,11 @@ const PASSTHROUGH_PARAMS = new Set([
   'web_search_options',
 ]);
 
-const RENAMED_PARAMS: Record<string, string> = { stop_sequences: 'stop' };
+const RENAMED_PARAMS: Record<string, string> = {
+  stop_sequences: 'stop',
+  // Local runtimes; the proxy translates the OpenRouter name back (local-runtime-wire.ts).
+  repeat_penalty: 'repetition_penalty',
+};
 
 /** A spec path without the `extra_body.` wrapper some providers use. */
 function bareRoot(path: string): string {
@@ -93,13 +97,21 @@ export function modelFacts(
   const entry = resolved.modelsDevEntry;
   const hasSpecs = specs.length > 0;
   const maxTokensSpec = specs.find((s) => MAX_TOKEN_PATHS.has(s.path));
-  const effortSpec = specs.find(isEffortSpec);
   const thinkingSpec = specs.find((s) => s.path === 'thinking.type');
-  const reasoning = hasSpecs
-    ? specs.some((s) => s.group === 'reasoning')
-    : (entry?.reasoning ?? null);
-  const tools = entry?.toolCall ?? (resolved.capabilities?.includes('tools') ? true : null);
-  const structuredOutputs = entry?.structuredOutput ?? null;
+  // A local server knows its own build and model file; the catalogs describe
+  // the original model (a text-only GGUF of a multimodal one, for instance).
+  const runtime = model.runtimeFacts;
+  // A level offered while the server has not said the model reasons is a guess.
+  const unknownReasoning = runtime !== undefined && runtime.reasoning === undefined;
+  const effortSpec = unknownReasoning ? undefined : specs.find(isEffortSpec);
+  const reasoning =
+    runtime?.reasoning ??
+    (hasSpecs && !unknownReasoning
+      ? specs.some((s) => s.group === 'reasoning')
+      : (entry?.reasoning ?? null));
+  const tools =
+    runtime?.tools ?? entry?.toolCall ?? (resolved.capabilities?.includes('tools') ? true : null);
+  const structuredOutputs = runtime?.structuredOutputs ?? entry?.structuredOutput ?? null;
   const inputModalities = resolved.inputModalities ?? model.inputModalities;
 
   let supportedParameters: string[] | null = null;
@@ -128,11 +140,11 @@ export function modelFacts(
   return {
     maxOutputTokens: positive(entry?.maxOutputTokens) ?? positive(maxTokensSpec?.range?.max),
     supportedParameters,
-    efforts: hasSpecs ? (stringValues(effortSpec) ?? []) : null,
+    efforts: hasSpecs && !unknownReasoning ? (stringValues(effortSpec) ?? []) : null,
     defaultEffort: typeof effortDefault === 'string' ? effortDefault : null,
     thinkingTypes: hasSpecs ? (stringValues(thinkingSpec) ?? []) : null,
     reasoning,
-    imageInput: inputModalities ? inputModalities.includes('image') : null,
+    imageInput: runtime?.imageInput ?? (inputModalities ? inputModalities.includes('image') : null),
     structuredOutputs,
     tools,
   };

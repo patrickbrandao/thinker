@@ -25,6 +25,8 @@ import {
   type ProviderUrlConnection,
 } from '../provider-urls/provider-urls';
 import { applyParamPolicy } from './param-policy';
+import type { ProviderParamSpec } from 'thinker-shared';
+import { applyLocalRuntimeWire, keepEchoedReasoning } from './local-runtime-wire';
 import { fitParamsToRoute } from './param-fit';
 import { validatePublicUrl } from '../../common/utils/url-validation';
 import { ssrfSafeFetch } from '../../common/utils/ssrf-safe-fetch';
@@ -522,6 +524,7 @@ export class ProviderClient {
           opts.apiMode === 'responses' ? responsesToolNames(body.tools) : undefined,
       };
     }
+    const wireChanges: string[] = [];
     const { url, headers, requestBody } = this.buildRequest({
       endpoint,
       endpointKey,
@@ -543,6 +546,8 @@ export class ProviderClient {
       sessionKey: opts.sessionKey,
       providerCacheKey: opts.providerCacheKey,
       modelMaxOutputTokens: opts.modelMaxOutputTokens,
+      paramSpecs: opts.paramFit?.specs,
+      wireChanges,
     });
     const policyApplied = applyParamPolicy(requestBody, {
       endpointKey,
@@ -556,7 +561,10 @@ export class ProviderClient {
       );
     }
     if (opts.paramFit) {
-      const adjusted = fitParamsToRoute(requestBody, opts.paramFit.specs, opts.paramFit.effortFit);
+      const adjusted = [
+        ...wireChanges,
+        ...fitParamsToRoute(requestBody, opts.paramFit.specs, opts.paramFit.effortFit),
+      ];
       if (adjusted.length > 0) {
         if (opts.attempt) opts.attempt.paramAdjustments = adjusted;
         this.logger.debug(`Param fit for ${endpointKey}/${bareModel}: ${adjusted.join('; ')}`);
@@ -897,6 +905,9 @@ export class ProviderClient {
     sessionKey?: string;
     providerCacheKey?: string;
     modelMaxOutputTokens?: number;
+    paramSpecs?: readonly ProviderParamSpec[];
+    /** Filled with what the endpoint's dialect dropped or changed. */
+    wireChanges: string[];
   }): BuiltProviderRequest {
     const { endpoint, endpointKey, bareModel, apiKey, authType, body, chatBody, stream } = ctx;
     // Native matching targets read `body` directly. Cross-protocol targets
@@ -1096,7 +1107,8 @@ export class ProviderClient {
     const isBedrockRuntimeGpt =
       isBedrockProvider(ctx.provider) &&
       getBedrockRuntimeCapabilities(ctx.model)?.chatTokenParameter === 'max_completion_tokens';
-    const sanitized = sanitizeOpenAiBody(requestSource, endpointKey, ctx.model, {
+    const chatSource = endpoint.localType ? keepEchoedReasoning(requestSource) : requestSource;
+    const sanitized = sanitizeOpenAiBody(chatSource, endpointKey, ctx.model, {
       // GPT models on Bedrock Runtime reject `max_tokens`, and reject function
       // tools next to their default reasoning effort (mnfst/llm-gateway#3065).
       requireMaxCompletionTokens: isBedrockRuntimeGpt,
@@ -1110,7 +1122,16 @@ export class ProviderClient {
           : {};
       sanitized.stream_options = { ...existing, include_usage: true };
     }
-    const requestBody = { ...sanitized, model: bareModel, stream };
+    const requestBody: Record<string, unknown> = { ...sanitized, model: bareModel, stream };
+    if (endpoint.localType) {
+      ctx.wireChanges.push(
+        ...applyLocalRuntimeWire(requestBody, {
+          type: endpoint.localType,
+          specs: ctx.paramSpecs ?? [],
+          ...(ctx.apiMode === 'messages' ? { messagesBody: body } : {}),
+        }),
+      );
+    }
     if (endpointKey === 'openai') {
       if (ctx.apiMode === 'messages') {
         applyAnthropicUserIdForOpenAi(requestBody);

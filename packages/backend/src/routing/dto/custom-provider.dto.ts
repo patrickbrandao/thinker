@@ -17,6 +17,7 @@ import {
   IsInt,
   Max,
   ValidateIf,
+  IsObject,
 } from 'class-validator';
 import { Transform, Type } from 'class-transformer';
 import {
@@ -24,6 +25,7 @@ import {
   CUSTOM_PROVIDER_ALIAS_MESSAGE,
   CUSTOM_PROVIDER_ALIAS_PATTERN,
   normalizeCustomProviderAlias,
+  EFFORT_SCALE,
 } from 'thinker-shared';
 import {
   MAX_STREAM_WARMUP_OVERRIDE_MS,
@@ -99,6 +101,20 @@ export const CUSTOM_PROVIDER_API_KINDS = ['openai', 'anthropic'] as const;
 export type CustomProviderApiKindDto = (typeof CUSTOM_PROVIDER_API_KINDS)[number];
 export const CUSTOM_PROVIDER_MODEL_LIMIT = 500;
 
+const LOCAL_CAPABILITIES = ['tools', 'vision', 'reasoning'] as const;
+type LocalCapabilityDto = (typeof LOCAL_CAPABILITIES)[number];
+
+export class LocalModelReasoningDto {
+  @IsArray()
+  @ArrayMaxSize(EFFORT_SCALE.length)
+  @IsIn(EFFORT_SCALE, { each: true })
+  efforts!: string[];
+
+  @IsOptional()
+  @IsIn(EFFORT_SCALE)
+  default?: string;
+}
+
 export class CustomProviderModelDto {
   @IsString()
   @IsNotEmpty()
@@ -129,8 +145,35 @@ export class CustomProviderModelDto {
 
   @IsOptional()
   @IsArray()
-  @IsIn(['tools', 'vision', 'reasoning'], { each: true })
-  capabilities?: ('tools' | 'vision' | 'reasoning')[];
+  @IsIn(LOCAL_CAPABILITIES, { each: true })
+  capabilities?: LocalCapabilityDto[];
+
+  /** Local servers: capabilities the server says the model lacks. */
+  @IsOptional()
+  @IsArray()
+  @IsIn(LOCAL_CAPABILITIES, { each: true })
+  unsupported?: LocalCapabilityDto[];
+
+  /** Local servers: the reasoning levels reported by the probe. */
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => LocalModelReasoningDto)
+  reasoning?: LocalModelReasoningDto;
+
+  /** Local servers: the server's own sampling values; unknown names are dropped. */
+  @IsOptional()
+  @IsObject()
+  params?: Record<string, number>;
+
+  @IsOptional()
+  @IsIn(['loaded', 'max'])
+  context_source?: 'loaded' | 'max';
+
+  /** Local servers: fields the user typed, which a refresh never overwrites. */
+  @IsOptional()
+  @IsArray()
+  @IsIn(['context_window', 'capabilities'], { each: true })
+  manual?: ('context_window' | 'capabilities')[];
 }
 
 export class CreateCustomProviderDto {

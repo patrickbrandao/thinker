@@ -29,7 +29,11 @@ describe('ResolveService', () => {
   let discoveryService: jest.Mocked<
     Pick<
       ModelDiscoveryService,
-      'getModelForAgent' | 'getModelsForAgent' | 'invalidate' | 'invalidateTenant'
+      | 'getModelForAgent'
+      | 'getModelsForAgent'
+      | 'invalidate'
+      | 'invalidateTenant'
+      | 'onLocalServerChanged'
     >
   >;
   let routingCache: {
@@ -57,6 +61,7 @@ describe('ResolveService', () => {
       getModelsForAgent: jest.fn().mockResolvedValue([]),
       invalidate: jest.fn(),
       invalidateTenant: jest.fn(),
+      onLocalServerChanged: jest.fn(),
     };
     routingCache = { addInvalidationListener: jest.fn(), addTenantInvalidationListener: jest.fn() };
 

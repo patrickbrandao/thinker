@@ -1433,14 +1433,13 @@ describe('sanitizeOpenAiBody with a native reasoning_effort (llama.cpp)', () => 
 });
 
 describe('buildCustomEndpoint for local servers', () => {
-  it('marks only llama.cpp as implementing reasoning_effort', () => {
-    expect(
-      buildCustomEndpoint('http://llama:9931/v1', 'openai', { localType: 'llamacpp' })
-        .nativeReasoningEffort,
-    ).toBe(true);
-    expect(
-      buildCustomEndpoint('http://lms:1234/v1', 'openai', { localType: 'lmstudio' })
-        .nativeReasoningEffort,
-    ).toBeUndefined();
+  it('marks every registered local server as implementing reasoning_effort', () => {
+    for (const localType of ['llamacpp', 'lmstudio', 'ollama']) {
+      expect(buildCustomEndpoint('http://host:9931/v1', 'openai', { localType })).toMatchObject({
+        nativeReasoningEffort: true,
+        localType,
+      });
+    }
+    expect(buildCustomEndpoint('http://host/v1', 'openai', {}).localType).toBeUndefined();
   });
 });

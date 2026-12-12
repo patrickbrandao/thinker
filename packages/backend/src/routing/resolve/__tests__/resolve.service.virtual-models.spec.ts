@@ -64,6 +64,7 @@ describe('ResolveService.resolveVirtualModel (ADR 0004)', () => {
         getModelForAgent: jest.fn(),
         invalidate: jest.fn(),
         invalidateTenant: jest.fn(),
+        onLocalServerChanged: jest.fn(),
       } as unknown as ModelDiscoveryService,
       {
         addInvalidationListener: jest.fn(),

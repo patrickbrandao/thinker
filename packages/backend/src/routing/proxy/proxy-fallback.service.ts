@@ -1568,6 +1568,14 @@ export class ProxyFallbackService {
         : customEndpoint
           ? 'custom'
           : resolveEndpointKey(provider);
+    // Per-route param fit (param-fit.ts): the provider client fits the final
+    // wire body to this route's param catalog.
+    const fitSpecs = authType
+      ? await this.providerParamSpecs.getSpecs(provider, authType as AuthType, opts.model)
+      : [];
+    // A local server tells whether the model reasons, so its name is not asked.
+    const localReasons =
+      !!customProvider?.local_type && fitSpecs.some((s) => s.path === 'reasoning_effort');
     let resolvedChatBody: Promise<Record<string, unknown>> | undefined;
     const resolveChatBody = opts.resolveChatBody
       ? () => {
@@ -1586,6 +1594,7 @@ export class ProxyFallbackService {
               opts.reasoningCacheKey ?? opts.sessionKey,
               reasoningEndpointKey,
               forwardModel,
+              localReasons,
             );
             return resolved;
           })();
@@ -1597,6 +1606,7 @@ export class ProxyFallbackService {
       opts.reasoningCacheKey ?? opts.sessionKey,
       reasoningEndpointKey,
       forwardModel,
+      localReasons,
     );
 
     // For Gemini OAuth, the OAuth blob's `u` field is the
@@ -1604,12 +1614,6 @@ export class ProxyFallbackService {
     // CodeAssist envelope wrap can include it.
     const providerResource =
       authType === 'subscription' && provider.toLowerCase() === 'gemini' ? resourceUrl : undefined;
-
-    // Per-route param fit (param-fit.ts): the provider client fits the final
-    // wire body to this route's param catalog.
-    const fitSpecs = authType
-      ? await this.providerParamSpecs.getSpecs(provider, authType as AuthType, opts.model)
-      : [];
 
     const attempt = opts.startProviderAttempt?.({
       provider,

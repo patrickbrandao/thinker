@@ -144,8 +144,13 @@ export class ReasoningContentCache {
     sessionKey: string,
     endpointKey: string | null,
     model: string,
+    /** The route is known to read past reasoning, whatever its name suggests. */
+    reasons = false,
   ): Promise<Record<string, unknown>> {
-    if (!endpointKey || !supportsReasoningContent(endpointKey, model, this.modelCatalog)) {
+    if (
+      !endpointKey ||
+      (!reasons && !supportsReasoningContent(endpointKey, model, this.modelCatalog))
+    ) {
       return body;
     }
     const messages = body.messages;

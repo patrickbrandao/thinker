@@ -248,6 +248,14 @@ const ptBR: Catalog<typeof en> = {
     reachable: 'Acessível em {{ url }}',
     reachableVersion: 'Acessível em {{ url }} (versão {{ version }})',
     ctx: '{{ n }} ctx',
+    ctxMax: 'até {{ n }} ctx',
+    ctxMaxHint:
+      'O máximo que o modelo aceita. O servidor pode usar uma janela menor; atualize com o modelo carregado para ler a real.',
+    efforts: 'Esforço: {{ levels }}',
+    manual: 'Editado à mão',
+    followServer: 'Usar os valores do servidor',
+    followServerHint:
+      'Esquece o que foi digitado aqui; a próxima atualização lê os valores do servidor.',
     loaded: 'Carregado',
     cap: { tools: 'Ferramentas', vision: 'Visão', reasoning: 'Raciocínio' },
     remove: 'Remover servidor',
@@ -268,6 +276,7 @@ const ptBR: Catalog<typeof en> = {
     modelName: 'Nome do modelo',
     modelNameHint: 'Exatamente como o servidor identifica o modelo.',
     contextWindow: 'Janela de contexto (tokens)',
+    contextWindowHint: 'Deixe vazio para usar o que o servidor informar.',
     capabilities: 'Recursos',
     editModel: 'Editar modelo {{ name }}',
     removeModel: 'Remover modelo {{ name }}',

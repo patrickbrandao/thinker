@@ -61,6 +61,14 @@ export interface LongContextPricing {
   cacheWritePricePerToken?: number;
 }
 
+/** Yes/no facts a local server reports about a model; null = it did not say. */
+export interface RuntimeModelFacts {
+  reasoning: boolean | null;
+  tools: boolean | null;
+  imageInput: boolean | null;
+  structuredOutputs: boolean | null;
+}
+
 export interface DiscoveredModel {
   id: string;
   displayName: string;
@@ -93,6 +101,8 @@ export interface DiscoveredModel {
   authType?: AuthType;
   /** Labels of the connections (accounts) whose cached list holds this model, by priority. */
   keyLabels?: string[];
+  /** Local servers only: what the server itself reports; it outranks the public catalogs. */
+  runtimeFacts?: RuntimeModelFacts;
   /** Custom providers only: the display name the user gave the provider. */
   providerName?: string;
   /**

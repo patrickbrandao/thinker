@@ -36,6 +36,9 @@ const CONTEXT_ERROR_PATTERNS: readonly RegExp[] = [
   /\b(?:exceed|exceeds|exceeded|exceeding)\b[^.\n]{0,120}\bcontext (?:length|window|size|limit)\b/i,
   /\binput length\b[^.\n]{0,80}\bexceed/i,
   /\bmaximum input length\b/i,
+  // LM Studio (local-lmstudio G10).
+  /\bdoes not fit in (?:the )?context (?:length|window|size)\b/i,
+  /\bgreater than the context (?:length|window|size)\b/i,
   /\b(?:prompt|input|request) is too (?:long|large)\b/i,
   /\binput too long\b/i,
   /\binput token count\b[^.\n]{0,80}\bexceed/i,

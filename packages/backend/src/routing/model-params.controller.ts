@@ -36,8 +36,13 @@ export class ModelParamsController {
     @Param() params: AgentNameParamDto,
     @Query() query: ModelParamSpecsQueryDto,
   ): Promise<readonly ProviderParamSpec[]> {
-    await this.resolveAgentService.resolve(ctx.tenantId, params.agentName);
-    return this.providerParamSpecs.getSpecs(query.provider, query.authType, query.model);
+    const agent = await this.resolveAgentService.resolve(ctx.tenantId, params.agentName);
+    return this.providerParamSpecs.getSpecs(
+      query.provider,
+      query.authType,
+      query.model,
+      agent.tenant_id,
+    );
   }
 
   /**
@@ -92,6 +97,7 @@ export class ModelParamsController {
   ) {
     const agent = await this.resolveAgentService.resolve(ctx.tenantId, params.agentName);
     const sanitized = await this.assertCompatibleParams(
+      agent.tenant_id,
       body.provider,
       body.authType,
       body.model,
@@ -137,12 +143,13 @@ export class ModelParamsController {
   }
 
   private async assertCompatibleParams(
+    tenantId: string,
     provider: string,
     authType: AuthType,
     model: string,
     params: RequestParamDefaults,
   ): Promise<RequestParamDefaults> {
-    const specs = await this.providerParamSpecs.getSpecs(provider, authType, model);
+    const specs = await this.providerParamSpecs.getSpecs(provider, authType, model, tenantId);
     return sanitizeModelParams(provider, params, specs);
   }
 }
