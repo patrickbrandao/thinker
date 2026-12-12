@@ -140,8 +140,7 @@ describe('VirtualModelModal', () => {
     pickerModel = 'gpt-5.5';
     pick('+ Add fallback (0/9)');
     expect(screen.getByText('Fallback 1')).toBeTruthy();
-    fireEvent.click(screen.getByRole('switch', { name: 'Continue on Default' }));
-    fireEvent.click(screen.getByRole('switch', { name: 'Stream mode' }));
+    // Continue on the default model and stream mode are on by default.
     fireEvent.click(screen.getByText('Create virtual model', { selector: 'button' }));
     await waitFor(() => expect(onSaved).toHaveBeenCalledWith(saved));
     expect(mockCreate).toHaveBeenCalledWith('demo', {
@@ -167,6 +166,8 @@ describe('VirtualModelModal', () => {
   it('blocks stream mode when a chosen model cannot stream', () => {
     pickerModel = 'old';
     renderModal();
+    // Stream mode starts on (the picker then lists only streaming models).
+    fireEvent.click(screen.getByRole('switch', { name: 'Stream mode' }));
     pick('+ Choose primary model');
     const stream = screen.getByRole('switch', { name: 'Stream mode' }) as HTMLButtonElement;
     expect(stream.disabled).toBe(true);
@@ -213,7 +214,7 @@ describe('VirtualModelModal', () => {
     expect(screen.getByText('Edit virtual model')).toBeTruthy();
     expect(screen.queryByText('+ Choose primary model')).toBeNull();
     expect(screen.getByText('Shadows a real model')).toBeTruthy();
-    fireEvent.click(screen.getByRole('switch', { name: 'Continue on Default' }));
+    fireEvent.click(screen.getByRole('switch', { name: 'Continue on the default model auto' }));
     fireEvent.click(screen.getByText('Save changes'));
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
     expect(mockUpdate).toHaveBeenCalledWith('demo', 'vm-1', { continue_on_default: true });

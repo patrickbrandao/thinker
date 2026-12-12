@@ -104,6 +104,7 @@ export default {
     subscription: 'Subscription',
     usageBased: 'Usage-based',
     local: 'Local',
+    localTab: 'Local',
     freeOnly: 'Free models only',
     colModel: 'Model',
     colCapabilities: 'Capabilities',
@@ -142,8 +143,6 @@ export default {
     create: 'Create virtual model',
     descEdit:
       'Rename the virtual model or change how it routes. The primary model and fallbacks are managed on the card.',
-    descCreate:
-      'A virtual model is a model name this harness can send in the "model" field. It routes through its own primary model and fallbacks, with no header needed.',
     name: 'Name',
     nameHint:
       'Letters, numbers, dots, underscores, colons, hyphens and single slashes, up to {{ max }} characters. "auto" is reserved.',
@@ -152,10 +151,10 @@ export default {
     choosePrimary: '+ Choose primary model',
     addFallback: '+ Add fallback ({{ count }}/{{ max }})',
     noModelsHint:
-      'Optional. Without models, requests for this name fail with M301 unless Continue on Default is on.',
+      'Optional. Without models, requests for this name fail with M301 unless "Continue on the default model auto" is on.',
     active: 'Active',
     activeDesc: 'List it in /v1/models and route requests that send this name.',
-    continueOnDefault: 'Continue on Default',
+    continueOnDefault: 'Continue on the default model',
     continueDesc:
       "When every model of this chain is unavailable or fails, continue with the Default tier's models.",
     streamMode: 'Stream mode',

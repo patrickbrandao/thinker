@@ -1,5 +1,12 @@
 import { ProviderWizard } from '../../components/ProviderWizard.js';
-import { useEffect, useMemo, useState, type KeyboardEvent, type SyntheticEvent } from 'react';
+import {
+  useEffect,
+  useMemo,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+  type SyntheticEvent,
+} from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import { LayoutGrid, List, Pencil, Plus, Shapes } from 'lucide-react';
 import {
@@ -198,26 +205,36 @@ const localServerUrl = (cp: CustomProviderData): string => {
 function LocalServersTable({
   servers,
   connectionFor,
+  renderConnection,
   canManage,
   onEdit,
   onOpen,
 }: {
   servers: CustomProviderData[];
-  connectionFor: (cp: CustomProviderData) => { id: string; is_active: boolean } | undefined;
+  connectionFor: (
+    cp: CustomProviderData,
+  ) => { id: string; is_active: boolean; label: string } | undefined;
+  /** The Connection cell of a server: its label, renamed in place. */
+  renderConnection: (
+    cp: CustomProviderData,
+    connection: { id: string; label: string },
+  ) => ReactNode;
   canManage: boolean;
   onEdit: (cp: CustomProviderData) => void;
   onOpen: (connectionId: string) => void;
 }) {
   const { sorted, sort, toggle } = useTableSort(
     servers,
-    (cp, key: 'name' | 'url' | 'models' | 'status') =>
+    (cp, key: 'name' | 'connection' | 'url' | 'models' | 'status') =>
       key === 'name'
         ? cp.name
-        : key === 'url'
-          ? localServerUrl(cp)
-          : key === 'models'
-            ? cp.models.length
-            : statusRank(connectionFor(cp)?.is_active ?? false),
+        : key === 'connection'
+          ? (connectionFor(cp)?.label ?? '')
+          : key === 'url'
+            ? localServerUrl(cp)
+            : key === 'models'
+              ? cp.models.length
+              : statusRank(connectionFor(cp)?.is_active ?? false),
   );
   return (
     <div className="table-wrap mb-6">
@@ -226,6 +243,9 @@ function LocalServersTable({
           <tr>
             <SortableTh sortKey="name" sort={sort} onSort={toggle}>
               {t('providers.page.colName')}
+            </SortableTh>
+            <SortableTh sortKey="connection" sort={sort} onSort={toggle}>
+              {t('providers.page.colConnection')}
             </SortableTh>
             <SortableTh sortKey="url" sort={sort} onSort={toggle}>
               {t('providers.page.colUrl')}
@@ -245,7 +265,7 @@ function LocalServersTable({
             return (
               <tr
                 key={cp.id}
-                className={connection ? 'cursor-pointer' : undefined}
+                className={cx('group/row', connection && 'cursor-pointer')}
                 onClick={() => connection && onOpen(connection.id)}
               >
                 <td>
@@ -253,6 +273,9 @@ function LocalServersTable({
                     <ProviderMark providerId={cp.local_type ?? cp.id} name={cp.name} />
                     <span className="row-title">{cp.name}</span>
                   </span>
+                </td>
+                <td className="text-muted" onClick={(e) => e.stopPropagation()}>
+                  {connection ? renderConnection(cp, connection) : null}
                 </td>
                 <td className="font-mono text-xs text-muted">{localServerUrl(cp)}</td>
                 <td className="num">{cp.models.length}</td>
@@ -294,7 +317,7 @@ function LocalServersTable({
           })}
           {servers.length === 0 ? (
             <tr>
-              <td colSpan={5} className="py-6 text-center text-muted">
+              <td colSpan={6} className="py-6 text-center text-muted">
                 {t('providers.page.noLocalServers')}
               </td>
             </tr>
@@ -520,6 +543,61 @@ export default function ProviderConnectionsPage({
     }
   };
 
+  /** The Connection cell: the label, renamed in place (same on every provider page). */
+  const renderConnectionLabel = (
+    provider: string,
+    connection: { id: string; label: string },
+    authType: string,
+  ) =>
+    renamingId === connection.id ? (
+      <>
+        <div className="flex items-center gap-1.5">
+          <input
+            type="text"
+            className="field h-7 w-32"
+            aria-invalid={renameError ? true : undefined}
+            value={renameValue}
+            autoFocus
+            onChange={(e) => {
+              setRenameValue(e.currentTarget.value);
+              setRenameError('');
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') void submitRename(provider, connection.label, authType, e);
+              if (e.key === 'Escape') cancelRename(e);
+            }}
+          />
+          <Button
+            size="sm"
+            disabled={renameBusy}
+            onClick={(e) => void submitRename(provider, connection.label, authType, e)}
+          >
+            {t('common.save')}
+          </Button>
+          <Button variant="ghost" size="sm" onClick={cancelRename}>
+            {t('common.cancel')}
+          </Button>
+        </div>
+        {renameError ? <div className="mt-0.5 text-xs text-danger">{renameError}</div> : null}
+      </>
+    ) : (
+      <span className="inline-flex cursor-default items-center gap-1.5">
+        {connection.label}
+        {canManage ? (
+          <button
+            type="button"
+            className="inline-flex cursor-pointer items-center rounded-control border-0 bg-transparent p-0.5 text-muted opacity-0 transition-opacity group-hover/row:opacity-100 hover:text-ink focus-visible:opacity-100"
+            onClick={(e) => startRename(connection.id, connection.label, e)}
+            aria-label={t('providers.page.renameAria', {
+              label: connection.label,
+            })}
+          >
+            <Pencil size={13} aria-hidden="true" />
+          </button>
+        ) : null}
+      </span>
+    );
+
   // Picking a provider in the catalog always sets up a new connection; the
   // existing ones are managed on their own records. The page's auth type picks
   // the flow (e.g. Subscriptions opens OAuth rather than the API-key form).
@@ -607,6 +685,9 @@ export default function ProviderConnectionsPage({
         <LocalServersTable
           servers={(customProviders.data ?? []).filter((cp) => cp.local_type)}
           connectionFor={(cp) => connectedByProvider.get(`custom:${cp.id}`)?.connections[0]}
+          renderConnection={(cp, connection) =>
+            renderConnectionLabel(`custom:${cp.id}`, connection, 'local')
+          }
           canManage={canManage}
           onEdit={(cp) => setLocalEditor({ type: cp.local_type as LocalServerType, editData: cp })}
           onOpen={goToConnection}
@@ -688,71 +769,7 @@ export default function ProviderConnectionsPage({
                         </span>
                       </td>
                       <td className="text-muted" onClick={(e) => e.stopPropagation()}>
-                        {renamingId === row.connection.id ? (
-                          <>
-                            <div className="flex items-center gap-1.5">
-                              <input
-                                type="text"
-                                className="field h-7 w-32"
-                                aria-invalid={renameError ? true : undefined}
-                                value={renameValue}
-                                autoFocus
-                                onChange={(e) => {
-                                  setRenameValue(e.currentTarget.value);
-                                  setRenameError('');
-                                }}
-                                onKeyDown={(e) => {
-                                  if (e.key === 'Enter')
-                                    void submitRename(
-                                      row.summary.provider,
-                                      row.connection.label,
-                                      authType,
-                                      e,
-                                    );
-                                  if (e.key === 'Escape') cancelRename(e);
-                                }}
-                              />
-                              <Button
-                                size="sm"
-                                disabled={renameBusy}
-                                onClick={(e) =>
-                                  void submitRename(
-                                    row.summary.provider,
-                                    row.connection.label,
-                                    authType,
-                                    e,
-                                  )
-                                }
-                              >
-                                {t('common.save')}
-                              </Button>
-                              <Button variant="ghost" size="sm" onClick={cancelRename}>
-                                {t('common.cancel')}
-                              </Button>
-                            </div>
-                            {renameError ? (
-                              <div className="mt-0.5 text-xs text-danger">{renameError}</div>
-                            ) : null}
-                          </>
-                        ) : (
-                          <span className="inline-flex cursor-default items-center gap-1.5">
-                            {row.connection.label}
-                            {canManage ? (
-                              <button
-                                type="button"
-                                className="inline-flex cursor-pointer items-center rounded-control border-0 bg-transparent p-0.5 text-muted opacity-0 transition-opacity group-hover/row:opacity-100 hover:text-ink focus-visible:opacity-100"
-                                onClick={(e) =>
-                                  startRename(row.connection.id, row.connection.label, e)
-                                }
-                                aria-label={t('providers.page.renameAria', {
-                                  label: row.connection.label,
-                                })}
-                              >
-                                <Pencil size={13} aria-hidden="true" />
-                              </button>
-                            ) : null}
-                          </span>
-                        )}
+                        {renderConnectionLabel(row.summary.provider, row.connection, authType)}
                       </td>
                       <td className="num">{row.connection.cached_model_count}</td>
                       <td>

@@ -638,11 +638,11 @@ export default function ModelPickerModal(props: Props) {
       icon: <Layers className="size-3.5" aria-hidden="true" />,
     },
   ];
-  if (hasSubscription)
+  if (hasLocal)
     tabItems.push({
-      key: 'subscription',
-      label: t('models.picker.subscription'),
-      icon: <User className="size-3.5" aria-hidden="true" />,
+      key: 'local',
+      label: t('models.picker.localTab'),
+      icon: <Server className="size-3.5" aria-hidden="true" />,
     });
   if (hasApiKey)
     tabItems.push({
@@ -650,17 +650,17 @@ export default function ModelPickerModal(props: Props) {
       label: t('models.picker.usageBased'),
       icon: <KeyRound className="size-3.5" aria-hidden="true" />,
     });
+  if (hasSubscription)
+    tabItems.push({
+      key: 'subscription',
+      label: t('models.picker.subscription'),
+      icon: <User className="size-3.5" aria-hidden="true" />,
+    });
   if (hasApiKey || hasUsageBilledLogin)
     tabItems.push({
       key: 'free',
       label: t('models.picker.freeTab'),
       icon: <Gift className="size-3.5" aria-hidden="true" />,
-    });
-  if (hasLocal)
-    tabItems.push({
-      key: 'local',
-      label: t('models.picker.local'),
-      icon: <Server className="size-3.5" aria-hidden="true" />,
     });
 
   const emptyMessage = search.trim()

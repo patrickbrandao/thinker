@@ -71,6 +71,9 @@ type PickerTarget = 'primary' | 'fallback' | null;
 
 const NO_ERRORS: VirtualModelFormErrors = { invalidModels: [] };
 
+/** The reserved model name of the default chain. */
+const AUTO_MODEL = 'auto'; // i18n-ignore
+
 /**
  * Create or edit a virtual model (ADR 0004). Create takes the whole chain;
  * edit changes the name and the switches (active, continue on default,
@@ -82,12 +85,12 @@ export default function VirtualModelModal(props: Props) {
   const [name, setName] = useState(editing?.name ?? '');
   const [touched, setTouched] = useState(false);
   const [enabled, setEnabled] = useState(editing?.enabled ?? true);
-  const [continueOnDefault, setContinueOnDefault] = useState(editing?.continue_on_default ?? false);
+  const [continueOnDefault, setContinueOnDefault] = useState(editing?.continue_on_default ?? true);
   const [capabilityMode, setCapabilityMode] = useState<CapabilityMode>(
     editing?.capability_mode ?? DEFAULT_CAPABILITY_MODE,
   );
   const [effortFit, setEffortFit] = useState<EffortFit>(editing?.effort_fit ?? DEFAULT_EFFORT_FIT);
-  const [streamMode, setStreamMode] = useState(editing?.response_mode === 'stream');
+  const [streamMode, setStreamMode] = useState(editing ? editing.response_mode === 'stream' : true);
   const [primary, setPrimary] = useState<VirtualModelRouteInput | null>(null);
   const [fallbacks, setFallbacks] = useState<VirtualModelRouteInput[]>([]);
   const [picker, setPicker] = useState<PickerTarget>(null);
@@ -275,7 +278,7 @@ export default function VirtualModelModal(props: Props) {
         onClose={() => {
           if (picker === null) props.onClose();
         }}
-        label={title}
+        title={title}
       >
         <div
           className="virtual-model-modal"
@@ -286,24 +289,7 @@ export default function VirtualModelModal(props: Props) {
             }
           }}
         >
-          <div className="mb-1 flex items-center gap-2">
-            <h2
-              className="flex-1 text-[15px] font-semibold text-ink"
-              id="virtual-model-modal-title"
-            >
-              {title}
-            </h2>
-            <IconButton
-              className="virtual-model-modal__close"
-              label={t('common.close')}
-              onClick={props.onClose}
-            >
-              <X aria-hidden="true" />
-            </IconButton>
-          </div>
-          <p className="text-sm text-dim">
-            {editing ? t('models.vmModal.descEdit') : t('models.vmModal.descCreate')}
-          </p>
+          {editing ? <p className="text-sm text-dim">{t('models.vmModal.descEdit')}</p> : null}
 
           <label className="label mt-4" htmlFor="virtual-model-name">
             {t('models.vmModal.name')}
@@ -429,7 +415,8 @@ export default function VirtualModelModal(props: Props) {
           <div className="virtual-model-modal__switch-row mt-4 flex items-start justify-between gap-3">
             <div>
               <span className="text-sm font-medium text-ink">
-                {t('models.vmModal.continueOnDefault')}
+                {t('models.vmModal.continueOnDefault')}{' '}
+                <strong className="font-mono font-bold">{AUTO_MODEL}</strong>
               </span>
               <p className="hint mt-0.5">{t('models.vmModal.continueDesc')}</p>
             </div>
@@ -437,7 +424,7 @@ export default function VirtualModelModal(props: Props) {
               type="button"
               role="switch"
               aria-checked={continueOnDefault}
-              aria-label={t('models.vmModal.continueOnDefault')}
+              aria-label={`${t('models.vmModal.continueOnDefault')} ${AUTO_MODEL}`}
               className={cx(
                 'switch routing-switch shrink-0',
                 continueOnDefault && 'routing-switch--on',
