@@ -11,7 +11,7 @@ describe('ProviderModelFetcherService', () => {
   });
 
   afterEach(() => {
-    fetchSpy.mockRestore();
+    jest.restoreAllMocks();
   });
 
   /* ── PROVIDER_CONFIGS sanity ── */
@@ -806,7 +806,12 @@ describe('ProviderModelFetcherService', () => {
       });
 
       const result = await service.fetch('openai', 'sk-test');
-      expect(result.map((m) => m.id)).toEqual(['gpt-4o', 'gpt-4.1']);
+      expect(result.map((m) => [m.id, m.outputModalities])).toEqual([
+        ['gpt-4o', undefined],
+        ['gpt-4.1', undefined],
+        ['text-embedding-3-small', ['embeddings']],
+        ['whisper-1', ['transcription']],
+      ]);
     });
 
     it('should keep GPT-5.6 models returned by OpenAI', async () => {
@@ -831,6 +836,8 @@ describe('ProviderModelFetcherService', () => {
     });
 
     it('should keep Responses-only chat models (Codex/-pro/o1-pro/deep-research) so the proxy can route them to /v1/responses', async () => {
+      // Before gpt-5, gpt-5-pro and o3 were retired (2026-12-11).
+      jest.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-12-01T00:00:00Z'));
       fetchSpy.mockResolvedValue({
         ok: true,
         json: async () => ({
@@ -1661,13 +1668,15 @@ describe('ProviderModelFetcherService', () => {
       });
 
       const result = await service.fetch('groq', 'gsk_test');
-      // whisper filtered by universal filter; prompt-guard, orpheus and
+      // whisper is kept for /v1/audio/transcriptions; prompt-guard, orpheus and
       // every compound variant (start-of-string, slash-prefixed, hyphen-
       // prefixed) filtered by groq-specific filter. gpt-oss-safeguard-20b
       // is a real chat model and must NOT be filtered.
       expect(result.map((m) => m.id)).toEqual([
         'llama-3.3-70b-versatile',
         'llama-3.1-8b-instant',
+        'whisper-large-v3',
+        'whisper-large-v3-turbo',
         'openai/gpt-oss-20b',
         'openai/gpt-oss-safeguard-20b',
       ]);
@@ -1834,6 +1843,7 @@ describe('ProviderModelFetcherService', () => {
         'deepseek-ai/deepseek-v4-pro',
         'nvidia/nemotron-3-super-120b-a12b',
         'openai/gpt-oss-20b',
+        'nvidia/embed-qa-4',
       ]);
       expect(result.every((m) => m.provider === 'nvidia')).toBe(true);
     });
@@ -3254,17 +3264,23 @@ describe('ProviderModelFetcherService', () => {
       expect(result[0].id).toBe('devstral-medium-2507');
     });
 
-    it('should filter out embed models', async () => {
+    it('should keep embed models, typed as embeddings', async () => {
       fetchSpy.mockResolvedValue({
         ok: true,
         json: async () => ({
-          data: [{ id: 'mistral-embed' }, { id: 'mistral-large-latest' }],
+          data: [
+            { id: 'mistral-embed', capabilities: { completion_chat: false } },
+            { id: 'mistral-tts', capabilities: { completion_chat: false } },
+            { id: 'mistral-large-latest' },
+          ],
         }),
       });
 
       const result = await service.fetch('mistral', 'key');
-      expect(result).toHaveLength(1);
-      expect(result[0].id).toBe('mistral-large-latest');
+      expect(result.map((m) => [m.id, m.outputModalities])).toEqual([
+        ['mistral-embed', ['embeddings']],
+        ['mistral-large-latest', undefined],
+      ]);
     });
 
     it('should filter out all OCR variants', async () => {
@@ -3341,24 +3357,28 @@ describe('ProviderModelFetcherService', () => {
       expect(result[0].id).toBe('gpt-4o');
     });
 
-    it('should filter out transcribe models', async () => {
+    it('should keep transcribe models, except the realtime ones', async () => {
       fetchSpy.mockResolvedValue({
         ok: true,
         json: async () => ({
           data: [
             { id: 'gpt-4o-audio-transcribe' },
-            { id: 'gpt-4o-mini-audio-transcribe' },
+            { id: 'gpt-live-transcribe' },
             { id: 'gpt-4o' },
           ],
         }),
       });
 
       const result = await service.fetch('openai', 'sk-test');
-      expect(result).toHaveLength(1);
-      expect(result[0].id).toBe('gpt-4o');
+      expect(result.map((m) => [m.id, m.outputModalities])).toEqual([
+        ['gpt-4o-audio-transcribe', ['transcription']],
+        ['gpt-4o', undefined],
+      ]);
     });
 
     it('should filter out sora models', async () => {
+      // Before gpt-5, gpt-5-pro and o3 were retired (2026-12-11).
+      jest.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-12-01T00:00:00Z'));
       fetchSpy.mockResolvedValue({
         ok: true,
         json: async () => ({
@@ -3394,6 +3414,8 @@ describe('ProviderModelFetcherService', () => {
     });
 
     it('should keep gpt-5 -pro variants alongside gpt-5-chat-latest (proxy routes -pro to /v1/responses)', async () => {
+      // Before gpt-5, gpt-5-pro and o3 were retired (2026-12-11).
+      jest.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-12-01T00:00:00Z'));
       fetchSpy.mockResolvedValue({
         ok: true,
         json: async () => ({

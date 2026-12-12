@@ -34,7 +34,7 @@ import ModelCapabilityBadges, {
   ModelModalityBadges,
 } from './ModelCapabilityBadges.js';
 import VirtualList from './VirtualList.js';
-import { isDecisionOnly } from '../lib/route-catalog.js';
+import { servesChat } from '../lib/route-catalog.js';
 import { beginRouteDrag } from './route-drag.js';
 import { Button, Modal, Tabs, cx, type TabItem } from './ui.js';
 
@@ -352,7 +352,7 @@ export default function ModelPickerModal(props: Props) {
   const selectedAccount = accountOptions.find((o) => o.id === accountId) ?? null;
 
   // Every chain this picker fills serves chat, which a decision model refuses.
-  const chatModels = useMemo(() => props.models.filter((m) => !isDecisionOnly(m)), [props.models]);
+  const chatModels = useMemo(() => props.models.filter(servesChat), [props.models]);
 
   const groupedModels = useMemo(() => {
     const match = searchMatcher(search);

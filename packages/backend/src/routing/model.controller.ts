@@ -25,6 +25,7 @@ import {
   RemoveProviderQueryDto,
 } from './dto/routing.dto';
 import { MinRole } from '../common/decorators/roles.decorator';
+import { serviceOutputOf } from '../model-discovery/service-models';
 
 function formatModelSlug(slug: string): string {
   return slug.replace(/[-_]/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
@@ -184,7 +185,11 @@ export class ModelController {
           capability_code: m.capabilityCode,
           ...(modelCapabilities ? { capabilities: modelCapabilities } : {}),
           input_modalities: inputModalities,
-          output_modalities: outputModalities?.includes('decisions') ? outputModalities : ['text'],
+          output_modalities:
+            outputModalities &&
+            (outputModalities.includes('decisions') || serviceOutputOf({ outputModalities }))
+              ? outputModalities
+              : ['text'],
           quality_score: m.qualityScore,
           ...(m.retiresAt ? { retires_at: m.retiresAt } : {}),
           display_name: isCustom

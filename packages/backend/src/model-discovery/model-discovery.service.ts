@@ -11,6 +11,7 @@ import { ProxyEgressService } from '../proxy-servers/proxy-egress.service';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { type AuthType, type ModelModality } from 'thinker-shared';
+import { asServiceModel, serviceOutputOf } from './service-models';
 import { OPENCODE_FREE_KEY } from '../common/constants/subscription-clients';
 import { TenantProvider } from '../entities/tenant-provider.entity';
 import { AgentEnabledProvider } from '../entities/agent-enabled-provider.entity';
@@ -379,17 +380,20 @@ export class ModelDiscoveryService {
           })
         : enriched;
 
-    // Drop models that Thinker cannot serve: no text in (speech recognition,
-    // video analysis), or neither text nor decisions out (video, image, speech
-    // generation). Decision models are served by /v1/systemone and /v1/decisions. Modalities are the ones enrichment resolved from the
+    // Drop models that Thinker cannot serve: no text in (video analysis), or
+    // neither text nor decisions out (video, image, speech generation).
+    // Decision models are served by /v1/systemone and /v1/decisions; the
+    // embedding, rerank and transcription models that got this far have a
+    // route too (`filterNonChatModels`). Modalities are the ones enrichment resolved from the
     // provider's own /models response, models.dev, or the curated list; a
     // model no source describes is kept. Tool support is deliberately NOT a
     // criterion: routes are user-chosen, and a tool-less chat model (Groq's
     // allam-2-7b, #2963) still serves requests that send no tools.
     const filtered = reconciled.filter(
       (model) =>
-        carriesText(model.inputModalities) &&
-        (carriesText(model.outputModalities) || supportsDecisionModality(model)),
+        serviceOutputOf(model) !== null ||
+        (carriesText(model.inputModalities) &&
+          (carriesText(model.outputModalities) || supportsDecisionModality(model))),
     );
 
     const previousCachedCount = Array.isArray(provider.cached_models)
@@ -792,6 +796,13 @@ export class ModelDiscoveryService {
    * every source.
    */
   private enrichModel(model: DiscoveredModel, providerId: string): DiscoveredModel {
+    const service = serviceOutputOf(model);
+    if (service) {
+      // Only embeddings are billed per token, the unit the catalogs price in.
+      return service === 'embeddings'
+        ? asServiceModel(this.enrichFromCatalogs(model, providerId), service)
+        : model;
+    }
     const known = lookupKnownModalities(providerId, model.id);
     if (!known) return this.enrichFromCatalogs(model, providerId);
     const enriched = this.enrichFromCatalogs(

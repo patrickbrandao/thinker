@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, fireEvent, screen, waitFor } from '@testing-library/react';
 import { Suspense } from 'react';
+import type { ModelModality } from 'thinker-shared';
 import { useResource } from '../../src/lib/use-resource';
 
 // ModelCapabilityBadges belongs to another area of the React port; this stand-in
@@ -206,8 +207,8 @@ const tiers: TierAssignment[] = [
 ];
 
 describe('ModelPickerModal', () => {
-  it('leaves out models that only serve decisions', () => {
-    const row = (model_name: string, output_modalities: ('text' | 'decisions')[]) => ({
+  it('leaves out models that do not answer chat', () => {
+    const row = (model_name: string, output_modalities: ModelModality[]) => ({
       ...baseModels.find((m) => m.provider.toLowerCase() === 'openai')!,
       model_name,
       display_name: model_name,
@@ -217,7 +218,12 @@ describe('ModelPickerModal', () => {
       <ModelPickerModal
         tierId="default"
         agentName="demo-agent"
-        models={[row('gpt-6-luna', ['text', 'decisions']), row('jev-1.14', ['decisions'])]}
+        models={[
+          row('gpt-6-luna', ['text', 'decisions']),
+          row('jev-1.14', ['decisions']),
+          row('text-embedding-3-small', ['embeddings']),
+          row('whisper-1', ['transcription']),
+        ]}
         tiers={[]}
         connectedProviders={apiKeyOnly}
         onSelect={vi.fn()}
@@ -225,7 +231,9 @@ describe('ModelPickerModal', () => {
       />,
     );
     expect(screen.queryAllByText('gpt-6-luna').length).toBeGreaterThan(0);
-    expect(screen.queryAllByText('jev-1.14')).toHaveLength(0);
+    for (const id of ['jev-1.14', 'text-embedding-3-small', 'whisper-1']) {
+      expect(screen.queryAllByText(id)).toHaveLength(0);
+    }
   });
 
   beforeEach(() => {

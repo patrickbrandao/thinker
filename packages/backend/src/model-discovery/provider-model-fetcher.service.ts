@@ -6,6 +6,14 @@ import {
   contextWindowFields,
 } from './model-fetcher';
 import { parseModalities } from './model-capabilities';
+import {
+  asServiceModel,
+  providerServes,
+  SERVICE_OUTPUTS,
+  serviceOutputFromId,
+  serviceOutputOf,
+  type ServiceOutput,
+} from './service-models';
 import { OLLAMA_CLOUD_HOST, OLLAMA_HOST } from '../common/constants/ollama';
 import {
   CODEX_CLI_ORIGINATOR,
@@ -573,7 +581,6 @@ export const PROVIDER_BLOCKLIST: Record<string, ReadonlySet<string>> = {
   ]),
 };
 
-/** Filter models that are not compatible with chat completions. */
 /**
  * True once a model's announced retirement date passed (`KNOWN_MODEL_RETIREMENTS`
  * in thinker-shared): the id answers 404, so discovery stops offering it.
@@ -586,20 +593,29 @@ function isRetired(configKey: string, modelId: string, now = Date.now()): boolea
   return !!date && Date.parse(date) <= now;
 }
 
+/**
+ * Drop the models no Thinker route serves. Embedding, rerank and transcription
+ * models stay, typed by `outputModalities`, where their route reaches the
+ * provider (`service-models.ts`).
+ */
 export function filterNonChatModels(
   models: DiscoveredModel[],
   configKey: string,
 ): DiscoveredModel[] {
   const providerFilter = PROVIDER_NON_CHAT[configKey];
   const blocklist = PROVIDER_BLOCKLIST[configKey];
-  return models.filter((m) => {
+  return models.flatMap((m) => {
     // Decision models are first-class citizens routed via /v1/systemone and /v1/decisions.
-    if (m.outputModalities?.includes('decisions')) return true;
-    if (UNIVERSAL_NON_CHAT_RE.test(m.id)) return false;
-    if (isRetired(configKey, m.id)) return false;
-    if (providerFilter && providerFilter.test(m.id)) return false;
-    if (blocklist && blocklist.has(m.id)) return false;
-    return true;
+    if (m.outputModalities?.includes('decisions')) return [m];
+    if (isRetired(configKey, m.id)) return [];
+    if (blocklist && blocklist.has(m.id)) return [];
+    const stated = serviceOutputOf(m);
+    if (stated) return providerServes(configKey, stated) ? [asServiceModel(m, stated)] : [];
+    const named = serviceOutputFromId(configKey, m.id);
+    if (named) return [asServiceModel(m, named)];
+    if (UNIVERSAL_NON_CHAT_RE.test(m.id)) return [];
+    if (providerFilter && providerFilter.test(m.id)) return [];
+    return [m];
   });
 }
 
@@ -638,7 +654,9 @@ const parseMistral = createModelParser<MistralModelEntry>({
       const retiresAt = Date.parse(String(entry.deprecation));
       if (!Number.isFinite(retiresAt) || retiresAt <= Date.now()) return false;
     }
-    if (entry.capabilities && entry.capabilities.completion_chat === false) return false;
+    if (entry.capabilities && entry.capabilities.completion_chat === false) {
+      return serviceOutputFromId('mistral', entry.id) !== null;
+    }
     return true;
   },
   getId: (entry) => entry.id,
@@ -796,7 +814,8 @@ function parseOpenRouter(body: unknown, provider: string): DiscoveredModel[] {
       if (
         output &&
         output.length > 0 &&
-        !output.every((o) => o === 'text' || o === 'decisions' || o === 'decision')
+        !output.every((o) => o === 'text' || o === 'decisions' || o === 'decision') &&
+        !(output.length === 1 && (SERVICE_OUTPUTS as readonly string[]).includes(output[0]!))
       ) {
         return false;
       }
@@ -804,8 +823,11 @@ function parseOpenRouter(body: unknown, provider: string): DiscoveredModel[] {
     })
     .map((m: unknown) => {
       const entry = m as OpenRouterModelEntry;
-      const prompt = entry.pricing?.prompt ? Number(entry.pricing.prompt) : null;
-      const completion = entry.pricing?.completion ? Number(entry.pricing.completion) : null;
+      // Some rerankers are billed per call, with token prices of zero: not free.
+      const perCall = Number(entry.pricing?.request) > 0 && Number(entry.pricing?.prompt) === 0;
+      const prompt = entry.pricing?.prompt && !perCall ? Number(entry.pricing.prompt) : null;
+      const completion =
+        entry.pricing?.completion && !perCall ? Number(entry.pricing.completion) : null;
       const inputModalities = parseModalities(entry.architecture?.input_modalities);
       const outputModalities = parseModalities(entry.architecture?.output_modalities);
       return {
@@ -832,6 +854,8 @@ function parseOpenRouter(body: unknown, provider: string): DiscoveredModel[] {
 interface OpenRouterStylePricing {
   prompt?: string;
   completion?: string;
+  /** Price per call. */
+  request?: string;
   input_cache_read?: string;
   input_cache_write?: string;
 }
@@ -1462,6 +1486,42 @@ function parseRequestyDecision(body: unknown, provider: string): DiscoveredModel
         capabilityCode: false,
         inputModalities,
         outputModalities: ['decisions'],
+        qualityScore: 3,
+      },
+    ];
+  });
+}
+
+/**
+ * Requesty `GET /v1/models/embedding` and `/v1/models/transcription`: same
+ * envelope as the chat list, with `pricing` as an object of unit prices
+ * (`input_text` per token, `input_second` per second).
+ */
+function parseRequestyService(
+  body: unknown,
+  provider: string,
+  output: ServiceOutput,
+): DiscoveredModel[] {
+  const data = (body as { data?: unknown })?.data;
+  if (!Array.isArray(data)) return [];
+  const api = output === 'embeddings' ? 'embedding' : output;
+  return data.flatMap((raw): DiscoveredModel[] => {
+    const entry = raw as { id?: unknown; api?: unknown; pricing?: Record<string, unknown> };
+    if (typeof entry.id !== 'string' || entry.id.length === 0 || entry.api !== api) return [];
+    return [
+      {
+        id: entry.id,
+        displayName: entry.id,
+        provider,
+        ...contextWindowFields(null),
+        inputPricePerToken: nonNegativePrice(entry.pricing?.input_text),
+        outputPricePerToken: 0,
+        capabilityReasoning: false,
+        capabilityCode: false,
+        inputModalities: (['text', 'image', 'audio', 'video'] as const).filter(
+          (modality) => modality === 'text' || entry.pricing?.[`input_${modality}`] !== undefined,
+        ),
+        outputModalities: [output],
         qualityScore: 3,
       },
     ];
@@ -2128,11 +2188,23 @@ export class ProviderModelFetcherService {
     resolved?: ResolvedProviderUrl,
   ): Promise<DiscoveredModel[]> {
     const decisionUrl = url.replace(/\/models(?:\?.*)?$/, '/models/decision');
-    const [chatBody, decisionBody] = await Promise.all([
+    const serviceUrl = (kind: string) => decisionUrl.replace(/decision$/, kind);
+    const [chatBody, decisionBody, embeddingBody, transcriptionBody] = await Promise.all([
       this.requestModelsJson(url, headers, apiKey, providerId, resolved),
       this.requestModelsJson(decisionUrl, headers, apiKey, providerId),
+      this.requestModelsJson(serviceUrl('embedding'), headers, apiKey, providerId),
+      this.requestModelsJson(serviceUrl('transcription'), headers, apiKey, providerId),
     ]);
-    const chatModels = chatBody !== undefined ? config.parse(chatBody, providerId) : [];
+    const parsedChat = chatBody !== undefined ? config.parse(chatBody, providerId) : [];
+    // Without the chat list the fetch failed: report nothing rather than half a catalog.
+    const chatModels =
+      parsedChat.length === 0
+        ? []
+        : [
+            ...parsedChat,
+            ...parseRequestyService(embeddingBody, providerId, 'embeddings'),
+            ...parseRequestyService(transcriptionBody, providerId, 'transcription'),
+          ];
     const decisionModels =
       decisionBody !== undefined && decisionBody !== chatBody
         ? parseRequestyDecision(decisionBody, providerId)

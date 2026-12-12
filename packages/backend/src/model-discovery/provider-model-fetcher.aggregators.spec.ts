@@ -228,6 +228,36 @@ describe('ProviderModelFetcherService aggregators', () => {
   });
 
   describe('requesty', () => {
+    it('adds the embedding and transcription lists to the chat one', async () => {
+      const lists: Record<string, unknown[]> = {
+        models: [{ api: 'chat', id: 'openai/gpt-6-luna' }],
+        decision: [],
+        embedding: [
+          {
+            api: 'embedding',
+            id: 'vertex/google/gemini-embedding-2',
+            pricing: { input_text: 2e-7, input_image: 4.5e-7 },
+          },
+        ],
+        transcription: [
+          { api: 'transcription', id: 'openai/whisper-1', pricing: { input_second: 1e-4 } },
+        ],
+      };
+      fetchSpy.mockImplementation(async (url: unknown) => ({
+        ok: true,
+        json: async () => ({ data: lists[String(url).split('/').pop()!] }),
+      }));
+
+      const result = await service.fetch('requesty', 'rq-test-key');
+
+      expect(result.map((m) => [m.id, m.outputModalities, m.inputPricePerToken])).toEqual([
+        ['openai/gpt-6-luna', ['text'], null],
+        ['vertex/google/gemini-embedding-2', ['embeddings'], 2e-7],
+        ['openai/whisper-1', ['transcription'], null],
+      ]);
+      expect(result[1]!.inputModalities).toEqual(['text', 'image']);
+    });
+
     it('parses numeric per-token prices, cache read/write, tiers and supports_* flags', async () => {
       const now = Math.floor(Date.now() / 1000);
       respond({
@@ -290,7 +320,7 @@ describe('ProviderModelFetcherService aggregators', () => {
             input_price: 5e-7,
             output_price: 3e-6,
           },
-          { api: 'embedding', id: 'openai/text-embedding-3-small', input_price: 2e-8 },
+          { api: 'speech', id: 'openai/gpt-4o-mini-tts', input_price: 2e-8 },
         ],
       });
 
