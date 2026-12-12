@@ -51,7 +51,7 @@ Módulos do backend (`packages/backend/src/`):
 | `entities/` | Entidades TypeORM |
 | `common/` | Guards, DTOs, filtros, erros (`M###`), cifragem, validação de URL/SSRF, serviços de gravação |
 | `routing/` | Provedores, tiers, resolução, proxy (`/v1/*`), decisões (`/v1/systemone`, `/typesafe/v1/*`, `/v1/decisions`, `/v1/evaluate`), fallback, OAuth de assinaturas, provedores customizados, modelos virtuais |
-| `model-discovery/`, `model-prices/` | Descoberta de modelos por provedor e preços |
+| `model-discovery/`, `model-prices/` | Descoberta de modelos por provedor e preços. Ficam no catálogo os modelos com saída `text` ou `decisions` (`discoverModels`); os só de decisão aparecem em `/v1/models` e na página de modelos, mas não nos seletores de chat nem no formato Anthropic |
 | `analytics/` | Análises do dashboard (visão geral, tokens, custos, requisições) |
 | `notifications/` | Regras de limite (alerta e bloqueio); a entrega vai pelos gatilhos |
 | `triggers/` | Gatilhos de eventos: cadastro, vínculos, fila, worker e envio (e-mail, webhook, Telegram, Syslog) |

@@ -16,7 +16,7 @@ import {
 } from './local-model-facts';
 import { classifyProbeError } from './probe-error';
 
-/** One chat-capable model a local server reported. */
+/** One chat or decision model a local server reported. */
 export interface LocalProbeModel extends LocalModelReport {
   model_name: string;
   /** Other ids the server answers the same model by (an instance, a variant). */
@@ -131,6 +131,15 @@ function contextFields(running: number | undefined, max: number | undefined) {
   return max !== undefined ? { context_window: max, context_source: 'max' as const } : {};
 }
 
+function decisionOutput(chats: boolean): Pick<LocalProbeModel, 'output_modalities'> {
+  return { output_modalities: chats ? ['text', 'decisions'] : ['decisions'] };
+}
+
+/** llama.cpp `output_modalities`: `decisions`. */
+function servesDecisions(outputs: string[] | undefined): boolean {
+  return outputs?.some((o) => o === 'decisions' || o === 'decision') === true;
+}
+
 async function mapLimited<T, R>(
   items: T[],
   limit: number,
@@ -216,7 +225,9 @@ async function probeOllama(ctx: ProbeCtx): Promise<LocalProbeResult> {
     const tag = tagged.get(rawName);
     const capabilities = show?.capabilities ?? tag?.capabilities;
     // `/api/show` says what the model can do; without it, fall back on the name.
-    if (capabilities ? !capabilities.includes('completion') : EMBEDDING_NAME.test(rawName)) return;
+    const decides = capabilities?.includes('decision') === true;
+    const chats = capabilities?.includes('completion') === true;
+    if (capabilities ? !chats && !decides : EMBEDDING_NAME.test(rawName)) return;
     const ctxKey = Object.keys(show?.model_info ?? {}).find((k) => k.endsWith('.context_length'));
     const model_name = ollamaModelName(rawName);
     // Ollama truncates silently to the window it runs with, not the model's
@@ -254,6 +265,7 @@ async function probeOllama(ctx: ProbeCtx): Promise<LocalProbeResult> {
           }
         : {}),
       ...(params ? { params } : {}),
+      ...(decides ? decisionOutput(chats) : {}),
       loaded: ps ? loaded.has(model_name) : undefined,
     });
   });
@@ -297,7 +309,7 @@ async function probeLmStudio(ctx: ProbeCtx): Promise<LocalProbeResult> {
       models: v1.models
         .filter(
           (m) =>
-            m.type === 'llm' &&
+            (m.type === 'llm' || m.type === 'decision') &&
             typeof m.key === 'string' &&
             m.key &&
             !NON_CHAT_ARCH.test(m.architecture ?? ''),
@@ -329,6 +341,7 @@ async function probeLmStudio(ctx: ProbeCtx): Promise<LocalProbeResult> {
                 })
               : {}),
             ...(reasoning ? { reasoning } : {}),
+            ...(m.type === 'decision' ? decisionOutput(false) : {}),
             ...(aliases.length > 0 ? { aliases } : {}),
             loaded: Array.isArray(m.loaded_instances) ? m.loaded_instances.length > 0 : undefined,
           };
@@ -397,7 +410,9 @@ async function probeLlamaCpp(ctx: ProbeCtx): Promise<LocalProbeResult> {
         !EMBEDDING_NAME.test(m.id) &&
         // Speech models answer 501 to chat.
         !(
-          m.architecture?.output_modalities && !m.architecture.output_modalities.includes('text')
+          m.architecture?.output_modalities &&
+          !m.architecture.output_modalities.includes('text') &&
+          !servesDecisions(m.architecture.output_modalities)
         ) &&
         // Router mode lists models still downloading; they cannot serve yet.
         m.status?.value !== 'downloading' &&
@@ -438,6 +453,9 @@ async function probeLlamaCpp(ctx: ProbeCtx): Promise<LocalProbeResult> {
         }),
         ...(template.levels ? { reasoning: template.levels } : {}),
         ...(params ? { params } : {}),
+        ...(servesDecisions(m.architecture?.output_modalities)
+          ? decisionOutput(m.architecture!.output_modalities!.includes('text'))
+          : {}),
         loaded: m.status?.value ? m.status.value === 'loaded' : entries.length === 1 || undefined,
       };
     }),
@@ -452,7 +470,7 @@ const PROBES: Record<LocalServerType, (ctx: ProbeCtx) => Promise<LocalProbeResul
 
 /**
  * Test a local server with the endpoints its own software exposes and list
- * the chat models it serves. The API key travels only in the Authorization
+ * the chat and decision models it serves. The API key travels only in the Authorization
  * header and never appears in an error message.
  */
 export async function probeLocalServer(

@@ -390,6 +390,7 @@ export type {
   LocalContextSource,
   LocalManualField,
   LocalModelFacts,
+  LocalModelOutput,
   LocalModelReasoning,
   LocalModelReport,
 } from './local-model';

@@ -34,6 +34,7 @@ import ModelCapabilityBadges, {
   ModelModalityBadges,
 } from './ModelCapabilityBadges.js';
 import VirtualList from './VirtualList.js';
+import { isDecisionOnly } from '../lib/route-catalog.js';
 import { beginRouteDrag } from './route-drag.js';
 import { Button, Modal, Tabs, cx, type TabItem } from './ui.js';
 
@@ -350,6 +351,9 @@ export default function ModelPickerModal(props: Props) {
   }, [props.connectedProviders, props.customProviders, activeTab]);
   const selectedAccount = accountOptions.find((o) => o.id === accountId) ?? null;
 
+  // Every chain this picker fills serves chat, which a decision model refuses.
+  const chatModels = useMemo(() => props.models.filter((m) => !isDecisionOnly(m)), [props.models]);
+
   const groupedModels = useMemo(() => {
     const match = searchMatcher(search);
     const labels = new Map<string, string>();
@@ -410,7 +414,7 @@ export default function ModelPickerModal(props: Props) {
       }
     }
 
-    for (const m of props.models) {
+    for (const m of chatModels) {
       // Filter by the model's own auth_type to prevent subscription models
       // from leaking into the API Keys tab and vice versa (e.g. when the
       // same provider is connected with both auth types and they have
@@ -526,7 +530,7 @@ export default function ModelPickerModal(props: Props) {
     showFreeOnly,
     requiredCapabilities,
     showTabs,
-    props.models,
+    chatModels,
     props.customProviders,
     props.connectedProviders,
   ]);
@@ -591,7 +595,7 @@ export default function ModelPickerModal(props: Props) {
 
   const totalVisibleModels = groupedModels.reduce((sum, g) => sum + g.models.length, 0);
   /** Total models available (ignoring search) — used to decide whether to show search bar */
-  const totalAvailableModels = search ? props.models.length : totalVisibleModels;
+  const totalAvailableModels = search ? chatModels.length : totalVisibleModels;
   const showSearch = totalAvailableModels > 5;
 
   useEffect(() => {

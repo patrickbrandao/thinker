@@ -39,6 +39,7 @@ import { ThoughtSignatureCache } from './thought-signature-cache';
 import { ThinkingBlockCache } from './thinking-block-cache';
 import { ReasoningContentCache } from './reasoning-content-cache';
 import { ModelDiscoveryService } from '../../model-discovery/model-discovery.service';
+import { isDecisionOnlyModel } from '../../model-discovery/model-capabilities';
 import { ModelsDevSyncService } from '../../database/models-dev-sync.service';
 import { ProviderParamSpecService } from '../routing-core/provider-param-spec.service';
 import type { ModelRoute } from 'thinker-shared';
@@ -138,6 +139,8 @@ interface ModelListEntry {
   entry: OpenAiModelObject;
   displayName: string;
   facts: ModelFacts;
+  /** Serves decisions only, never chat. */
+  decisionOnly?: boolean;
 }
 
 interface OpenAiModelCost {
@@ -228,7 +231,8 @@ function toAnthropicModel({ entry, displayName, facts }: ModelListEntry) {
 
 /** `/v1/models` in Anthropic's list shape (harness-anthropic-sdk G2). */
 function toAnthropicModelList(entries: ModelListEntry[]) {
-  const models = entries.map(toAnthropicModel);
+  // Claude Code offers every entry for chat, which decision models refuse (M304).
+  const models = entries.filter((e) => !e.decisionOnly).map(toAnthropicModel);
   return {
     data: models,
     has_more: false,
@@ -426,7 +430,12 @@ export class ProxyController {
         const modelCost = openAiModelCost(model.inputPricePerToken, model.outputPricePerToken);
         if (modelCost) entry.cost = modelCost;
       }
-      data.push({ entry, displayName: model.displayName || id, facts: factsOf(model) });
+      data.push({
+        entry,
+        displayName: model.displayName || id,
+        facts: factsOf(model),
+        ...(isDecisionOnlyModel(model) ? { decisionOnly: true } : {}),
+      });
     }
     return data;
   }

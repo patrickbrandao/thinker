@@ -161,6 +161,9 @@ function localModelFields(model: CustomProviderModel): Partial<CustomProviderMod
       ? { reasoning: model.reasoning }
       : {}),
     ...(params ? { params } : {}),
+    ...(model.output_modalities?.length
+      ? { output_modalities: [...new Set(model.output_modalities)] }
+      : {}),
     ...(model.context_source && model.context_window !== undefined
       ? { context_source: model.context_source }
       : {}),
@@ -211,6 +214,7 @@ function withStoredFacts(
       unsupported: model.unsupported ?? known.unsupported,
       reasoning: model.reasoning ?? known.reasoning,
       params: model.params ?? known.params,
+      output_modalities: model.output_modalities ?? known.output_modalities,
       manual: model.manual ?? typedFields(model, known),
       context_source:
         model.context_source ??

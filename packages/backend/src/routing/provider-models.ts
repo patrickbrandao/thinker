@@ -110,7 +110,7 @@ export function buildProviderModels(
           input_modalities: custom.local_type
             ? ['text', ...(m.capabilities?.includes('vision') ? ['image'] : [])]
             : [],
-          output_modalities: custom.local_type ? ['text'] : [],
+          output_modalities: custom.local_type ? [...(m.output_modalities ?? ['text'])] : [],
           supported_endpoints: [],
           long_context_pricing: null,
           retires_at: null,

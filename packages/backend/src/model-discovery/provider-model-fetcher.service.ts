@@ -463,8 +463,18 @@ const parseMeta = createModelParser<OpenAIModelEntry>({
 /** Date-suffixed snapshots returned by OpenAI (e.g. gpt-4o-mini-2024-07-18). */
 const OPENAI_DATE_SUFFIX_RE = /-\d{4}-\d{2}-\d{2}$/;
 
+/**
+ * OpenAI chat models that also answer `POST /v1/decisions`. `GET /v1/models`
+ * has no field for it; the decisions guide names this one only.
+ */
+const OPENAI_DECISION_MODELS: ReadonlySet<string> = new Set(['gpt-6-luna']);
+
 function parseOpenAIDeduped(body: unknown, provider: string): DiscoveredModel[] {
-  const parsed = parseOpenAI(body, provider);
+  const parsed = parseOpenAI(body, provider).map((m) =>
+    OPENAI_DECISION_MODELS.has(m.id)
+      ? { ...m, outputModalities: ['text', 'decisions'] as const }
+      : m,
+  );
   // Deduplicate: if both an alias (gpt-4o-mini) and a dated snapshot
   // (gpt-4o-mini-2024-07-18) exist, keep only the alias.
   const ids = new Set(parsed.map((m) => m.id));
@@ -691,6 +701,8 @@ interface GeminiModelEntry {
 }
 
 const GEMINI_VERSION_SUFFIX_RE = /-\d{3}$/;
+/** Served by `/v1beta/decisions`, not by `generateContent`. */
+const GEMINI_DECISION_RE = /^models\/gemini-decision-/;
 
 function parseGemini(body: unknown, provider: string): DiscoveredModel[] {
   const models = (body as { models?: unknown[] })?.models;
@@ -699,6 +711,7 @@ function parseGemini(body: unknown, provider: string): DiscoveredModel[] {
     .filter((m: unknown) => {
       const entry = m as GeminiModelEntry;
       if (typeof entry.name !== 'string') return false;
+      if (GEMINI_DECISION_RE.test(entry.name)) return true;
       const methods = entry.supportedGenerationMethods;
       return Array.isArray(methods) && methods.includes('generateContent');
     })
@@ -706,7 +719,14 @@ function parseGemini(body: unknown, provider: string): DiscoveredModel[] {
       const entry = m as GeminiModelEntry;
       // name is like "models/gemini-2.5-pro" — strip prefix
       const id = entry.name.replace(/^models\//, '');
+      const isDecision = GEMINI_DECISION_RE.test(entry.name);
       return {
+        ...(isDecision
+          ? {
+              inputModalities: ['text', 'image', 'audio', 'video'] as const,
+              outputModalities: ['decisions'] as const,
+            }
+          : {}),
         id,
         displayName: entry.displayName || id,
         provider,

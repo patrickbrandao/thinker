@@ -137,6 +137,53 @@ describe('probeLocalServer', () => {
     ]);
   });
 
+  it('lists the decision models of each runtime', async () => {
+    const outputs = async (type: 'ollama' | 'lmstudio' | 'llamacpp', routes: Routes) => {
+      const { models } = await probeLocalServer(type, config(1), undefined, fakeFetch(routes).fn);
+      return models.map((m) => [m.model_name, m.output_modalities]);
+    };
+    expect(
+      await outputs('lmstudio', {
+        'GET /api/v1/models': {
+          body: {
+            models: [
+              { type: 'decision', key: 'clef' },
+              { type: 'embedding', key: 'nomic' },
+            ],
+          },
+        },
+      }),
+    ).toEqual([['clef', ['decisions']]]);
+    expect(
+      await outputs('ollama', {
+        'GET /api/tags': {
+          body: {
+            models: [
+              { name: 'clef:27b', capabilities: ['decision'] },
+              { name: 'granite', capabilities: ['completion', 'decision'] },
+              { name: 'nomic', capabilities: ['embedding'] },
+            ],
+          },
+        },
+      }),
+    ).toEqual([
+      ['clef:27b', ['decisions']],
+      ['granite', ['text', 'decisions']],
+    ]);
+    expect(
+      await outputs('llamacpp', {
+        'GET /v1/models': {
+          body: {
+            data: [
+              { id: 'kev', architecture: { output_modalities: ['decisions'] } },
+              { id: 'voice', architecture: { output_modalities: ['audio'] } },
+            ],
+          },
+        },
+      }),
+    ).toEqual([['kev', ['decisions']]]);
+  });
+
   it('falls back to LM Studio /api/v0/models, then to /v1/models', async () => {
     const v0 = fakeFetch({
       'GET /api/v0/models': {
