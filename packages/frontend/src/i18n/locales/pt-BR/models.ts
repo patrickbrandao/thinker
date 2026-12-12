@@ -106,6 +106,7 @@ const ptBR: Catalog<typeof en> = {
     subscription: 'Assinatura',
     usageBased: 'Por uso',
     local: 'Local',
+    localTab: 'Locais',
     freeOnly: 'Só modelos gratuitos',
     colModel: 'Modelo',
     colCapabilities: 'Capacidades',
@@ -148,8 +149,6 @@ const ptBR: Catalog<typeof en> = {
     create: 'Criar modelo virtual',
     descEdit:
       'Renomeie o modelo virtual ou mude como ele roteia. O modelo principal e os fallbacks são gerenciados no card.',
-    descCreate:
-      'Um modelo virtual é um nome de modelo que este harness pode enviar no campo "model". Ele roteia pelo próprio modelo principal e pelos fallbacks, sem precisar de header.',
     name: 'Nome',
     nameHint:
       'Letras, números, pontos, sublinhados, dois-pontos, hifens e barras simples, até {{ max }} caracteres. "auto" é reservado.',
@@ -158,10 +157,10 @@ const ptBR: Catalog<typeof en> = {
     choosePrimary: '+ Escolher modelo principal',
     addFallback: '+ Adicionar fallback ({{ count }}/{{ max }})',
     noModelsHint:
-      'Opcional. Sem modelos, as requisições para este nome falham com M301, a menos que Continuar no Padrão esteja ativado.',
+      'Opcional. Sem modelos, as requisições para este nome falham com M301, a menos que "Continuar no modelo padrão auto" esteja ativado.',
     active: 'Ativo',
     activeDesc: 'Lista em /v1/models e roteia as requisições que enviam este nome.',
-    continueOnDefault: 'Continuar no Padrão',
+    continueOnDefault: 'Continuar no modelo padrão',
     continueDesc:
       'Quando todos os modelos desta cadeia estiverem indisponíveis ou falharem, continua com os modelos do nível Padrão.',
     streamMode: 'Modo stream',
