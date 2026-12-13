@@ -52,6 +52,11 @@ import {
   isBedrockRegion,
   normalizeBedrockMantleBaseUrl,
 } from '../routing/bedrock-region';
+import { authorizeCloudRequest } from '../routing/cloud-credentials/authorize-request';
+import {
+  cloudSafeHeaders,
+  isCloudCredential,
+} from '../routing/cloud-credentials/cloud-credentials';
 import { getBedrockRuntimeSupportedEndpoints } from '../routing/bedrock-runtime-capabilities';
 import {
   getXiaomiTokenPlanBaseUrl,
@@ -1794,7 +1799,7 @@ export const PROVIDER_CONFIGS: Record<string, FetcherConfig> = {
   },
   bedrock: {
     endpoint: `${getBedrockMantleBaseUrl()}/v1/models`,
-    buildHeaders: bearerHeaders,
+    buildHeaders: cloudSafeHeaders(bearerHeaders),
     parse: parseOpenAI,
   },
   gemini: {
@@ -2184,7 +2189,12 @@ export class ProviderModelFetcherService {
 
       // A URL the connection set gets the proxy's SSRF guard: revalidated,
       // pinned to the validated address and no redirects (fetchProviderUrl).
-      const init: RequestInit = { headers, signal: controller.signal };
+      const init: RequestInit = {
+        headers: isCloudCredential(apiKey)
+          ? await authorizeCloudRequest(apiKey, { method: 'GET', url, headers })
+          : headers,
+        signal: controller.signal,
+      };
       const res = await fetchProviderUrl(resolved ?? builtInProviderUrl(url), init, url);
       clearTimeout(timeout);
 
@@ -2382,7 +2392,11 @@ export class ProviderModelFetcherService {
   ): Promise<DiscoveredModel[]> {
     try {
       const res = await fetchProviderUrl(profiles, {
-        headers: bearerHeaders(apiKey),
+        headers: await authorizeCloudRequest(apiKey, {
+          method: 'GET',
+          url: profiles.url,
+          headers: cloudSafeHeaders(bearerHeaders)(apiKey),
+        }),
         signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);

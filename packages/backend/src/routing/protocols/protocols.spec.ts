@@ -197,6 +197,11 @@ describe('route matching', () => {
     expect(resolve('POST', '/cohere/v2/rerank')).toBe('/v2/rerank');
   });
 
+  it('answers the telemetry of Antigravity without running a request', async () => {
+    const res = await post('/v1beta:reportMetrics', { anything: 1 });
+    expect([res.status, await res.json()]).toEqual([200, {}]);
+  });
+
   it('leaves the /v1 routes and the dashboard alone', () => {
     expect(resolveProtocol({ method: 'GET', pathname: '/v1/models', headers: {} }).call).toBeNull();
     expect(resolve('GET', '/v1/models/gpt:x')).toBe('/v1/models/gpt:x');

@@ -128,7 +128,14 @@ export function buildLocalServerHeaders(apiKey: string): Record<string, string> 
  * custom provider row with `local_type` set, so every server gets its own
  * base URL, API key, timeouts and display name.
  */
-export const LOCAL_SERVER_TYPES = ['ollama', 'lmstudio', 'llamacpp'] as const;
+export const LOCAL_SERVER_TYPES = [
+  'ollama',
+  'lmstudio',
+  'llamacpp',
+  'vllm',
+  'sglang',
+  'generic',
+] as const;
 export type LocalServerType = (typeof LOCAL_SERVER_TYPES)[number];
 
 export function isLocalServerType(value: unknown): value is LocalServerType {
@@ -176,6 +183,12 @@ export interface LocalServerTypeDefaults {
  *   use 8080). `--api-prefix`, `--api-key` (Bearer), public `GET /health`,
  *   `GET /props` (n_ctx, modalities), `GET /v1/models` (router mode lists every
  *   model with `status.value`) — tools/server/README.md.
+ * - vLLM `vllm serve`: every interface, port 8000; `--api-key` (Bearer) guards
+ *   `/v1` only, so `/version` and `/openapi.json` stay public.
+ * - SGLang `sglang serve`: binds 127.0.0.1:30000; `--api-key` (Bearer) guards
+ *   everything but `/health`.
+ * - generic: any other server with OpenAI's `/v1/models` and
+ *   `/v1/chat/completions`.
  */
 export const LOCAL_SERVER_TYPE_DEFAULTS: Readonly<
   Record<LocalServerType, LocalServerTypeDefaults>
@@ -202,6 +215,30 @@ export const LOCAL_SERVER_TYPE_DEFAULTS: Readonly<
     env: 'THINKER_LLAMACPP_BASE_URL',
     defaultPort: 9931,
     healthPath: '/health',
+    modelsPath: '/v1/models',
+  },
+  vllm: {
+    type: 'vllm',
+    displayName: 'vLLM',
+    env: 'THINKER_VLLM_BASE_URL',
+    defaultPort: 8000,
+    healthPath: '/version',
+    modelsPath: '/v1/models',
+  },
+  sglang: {
+    type: 'sglang',
+    displayName: 'SGLang',
+    env: 'THINKER_SGLANG_BASE_URL',
+    defaultPort: 30000,
+    healthPath: '/model_info',
+    modelsPath: '/v1/models',
+  },
+  generic: {
+    type: 'generic',
+    displayName: 'OpenAI-compatible',
+    env: 'THINKER_LOCAL_OPENAI_BASE_URL',
+    defaultPort: 8080,
+    healthPath: '/v1/models',
     modelsPath: '/v1/models',
   },
 };

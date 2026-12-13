@@ -852,3 +852,49 @@ export const DEFAULT_STAGE: StageDef = {
 };
 
 export { getProvider, getModelLabel } from './provider-utils.js';
+
+/**
+ * Local runtimes that are only a server type: they have no shared provider,
+ * which would reserve their names as model prefixes.
+ */
+function localRuntime(id: string, name: string, initial: string, color: string): ProviderDef {
+  return {
+    id,
+    name,
+    color,
+    initial,
+    get subtitle() {
+      return tMaybe(`providerSetup.catalog.subtitles.${id}`) ?? '';
+    },
+    models: [],
+    keyPrefix: '',
+    minKeyLength: 0,
+    keyPlaceholder: '',
+    noKeyRequired: true,
+    localOnly: true,
+  };
+}
+
+/** Every local server type that can be added. */
+export const LOCAL_PROVIDERS: ProviderDef[] = [
+  ...PROVIDERS.filter((provider) => provider.localOnly),
+  localRuntime('vllm', 'vLLM', 'vL', '#30a2ff'),
+  localRuntime('sglang', 'SGLang', 'SG', '#d55816'),
+  localRuntime('generic', 'OpenAI-compatible', 'AI', '#6b7280'),
+];
+
+/**
+ * Azure OpenAI and Azure AI Foundry. Each resource has its own address and
+ * its own deployments, so a connection is stored as a custom provider.
+ */
+export const AZURE_PROVIDER: ProviderDef = {
+  id: 'azure',
+  name: 'Azure OpenAI / Foundry',
+  color: '#0078d4',
+  initial: 'Az',
+  subtitle: 'GPT, Claude, DeepSeek, Mistral via Microsoft Azure',
+  models: [],
+  keyPrefix: '',
+  minKeyLength: 0,
+  keyPlaceholder: '',
+};

@@ -87,9 +87,12 @@ services:
       # Defaults to the host-installed Ollama. Override in .env if your
       # Ollama runs elsewhere (e.g. on another host on your LAN).
       - OLLAMA_HOST=${OLLAMA_HOST:-http://host.docker.internal:11434}
-      # Built-in LM Studio / llama.cpp servers. Empty uses the host default.
+      # Built-in local server types. Empty uses the host default.
       - THINKER_LMSTUDIO_BASE_URL=${THINKER_LMSTUDIO_BASE_URL:-}
       - THINKER_LLAMACPP_BASE_URL=${THINKER_LLAMACPP_BASE_URL:-}
+      - THINKER_VLLM_BASE_URL=${THINKER_VLLM_BASE_URL:-}
+      - THINKER_SGLANG_BASE_URL=${THINKER_SGLANG_BASE_URL:-}
+      - THINKER_LOCAL_OPENAI_BASE_URL=${THINKER_LOCAL_OPENAI_BASE_URL:-}
       # Who may use private/LAN provider URLs and local runners:
       # allow | admin-only (default) | deny.
       - THINKER_PROVIDER_PRIVATE_URLS=${THINKER_PROVIDER_PRIVATE_URLS:-}

@@ -279,6 +279,7 @@ describe('getClaudeCodeSettingsSnippet', () => {
       env: {
         ANTHROPIC_BASE_URL: 'http://localhost:38240',
         ANTHROPIC_AUTH_TOKEN: 'thk_key',
+        CLAUDE_CODE_MAX_CONTEXT_TOKENS: '128000',
       },
     });
     // No node command, no shell artifacts — pure JSON.

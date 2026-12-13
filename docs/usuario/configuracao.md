@@ -74,16 +74,19 @@ O Thinker grava o corpo das requisições e respostas dos provedores (por harnes
 | `THINKER_ALERTS_RETENTION_DAYS` | `90` | Dias que os alertas (página Alertas, tabela `system_events`) ficam guardados; uma limpeza diária apaga os mais antigos. |
 | `THINKER_GEMINI_STORE` | `false` | O Thinker manda `store: false` em toda requisição à API Gemini (chave do AI Studio), para o Google não guardar prompts e respostas nos projetos pagos novos, que guardam por padrão desde 26/10/2026. `true` deixa a decisão com a configuração do projeto. |
 | `THINKER_HTTP_PROXY` | (vazio) | Proxy HTTP de saída global (`http://[usuário:senha@]host:porta` ou `https://...`, TLS até o proxy). Vale para todo tráfego de saída que está em "Global" na Configuração de Proxy: provedores e conexões sem perfil, OAuth, catálogos públicos, provedores customizados, gatilhos e e-mail. Falha do proxy = falha da chamada (`provider_proxy_failed`, HTTP 502), nunca saída direta. URL inválida derruba o boot. |
-| `THINKER_NO_PROXY` | (vazio) | Hosts que não passam pelo proxy global: nomes, sufixos (`.empresa.com` ou `empresa.com`), IPs e CIDRs, separados por vírgula; `*` desliga o proxy global. Sempre inclui `localhost`, `127.0.0.1`, `::1` e os hosts de `OLLAMA_HOST`, `THINKER_LMSTUDIO_BASE_URL` e `THINKER_LLAMACPP_BASE_URL`. |
+| `THINKER_NO_PROXY` | (vazio) | Hosts que não passam pelo proxy global: nomes, sufixos (`.empresa.com` ou `empresa.com`), IPs e CIDRs, separados por vírgula; `*` desliga o proxy global. Sempre inclui `localhost`, `127.0.0.1`, `::1` e os hosts de `OLLAMA_HOST`, `THINKER_LMSTUDIO_BASE_URL`, `THINKER_LLAMACPP_BASE_URL`, `THINKER_VLLM_BASE_URL`, `THINKER_SGLANG_BASE_URL` e `THINKER_LOCAL_OPENAI_BASE_URL`. |
 
 ## Provedores locais
 
 | Variável | Padrão | Descrição |
 | --- | --- | --- |
-| `THINKER_PROVIDER_PRIVATE_URLS` | `admin-only` | Quem pode cadastrar provedor custom com URL privada/LAN e conectar Ollama, LM Studio e llama.cpp: `allow` (quem conecta provedores), `admin-only` (admin da instância e owner da organização) ou `deny` (ninguém). Também vale para a URL de gatilhos webhook: fora da política, ela precisa ser `https` em endereço público. Metadados de nuvem ficam bloqueados em qualquer modo, inclusive na entrega dos webhooks. A regra vale em toda requisição, não só no cadastro: uma URL salva por quem não podia usar destino privado nunca chega à rede interna, mesmo que o DNS dela mude depois. Veja [Organizações](organizacoes.md). |
+| `THINKER_PROVIDER_PRIVATE_URLS` | `admin-only` | Quem pode cadastrar provedor custom com URL privada/LAN e conectar servidores locais: `allow` (quem conecta provedores), `admin-only` (admin da instância e owner da organização) ou `deny` (ninguém). Também vale para a URL de gatilhos webhook: fora da política, ela precisa ser `https` em endereço público. Metadados de nuvem ficam bloqueados em qualquer modo, inclusive na entrega dos webhooks. A regra vale em toda requisição, não só no cadastro: uma URL salva por quem não podia usar destino privado nunca chega à rede interna, mesmo que o DNS dela mude depois. Veja [Organizações](organizacoes.md). |
 | `OLLAMA_HOST` | `http://host.docker.internal:11434` (compose) | Pré-preenche esquema, host e porta de um **novo** servidor Ollama (aceita `host`, `host:porta` ou URL; `0.0.0.0` vira o host do container). Na atualização para a versão com servidores locais, as conexões Ollama existentes viram um servidor neste endereço. |
 | `THINKER_LMSTUDIO_BASE_URL` | vazio | Pré-preenche um novo servidor LM Studio (URL `http(s)` absoluta, com ou sem `/v1`). Valor inválido é ignorado. |
 | `THINKER_LLAMACPP_BASE_URL` | vazio | Pré-preenche um novo servidor llama.cpp, com as mesmas regras (padrão sem a variável: porta 9931). |
+| `THINKER_VLLM_BASE_URL` | vazio | O mesmo para um servidor vLLM (porta 8000). |
+| `THINKER_SGLANG_BASE_URL` | vazio | O mesmo para um servidor SGLang (porta 30000). |
+| `THINKER_LOCAL_OPENAI_BASE_URL` | vazio | O mesmo para o tipo OpenAI-compatible (porta 8080). |
 
 Cada servidor local guarda a própria configuração (host, porta, prefixo, chave, timeouts); essas variáveis não são configuração global escondida. Fora do Docker o host padrão é `localhost` (e `host.containers.internal` no Podman).
 
@@ -93,7 +96,7 @@ Cada servidor local guarda a própria configuração (host, porta, prefixo, chav
 | --- | --- | --- |
 | `PROVIDER_TIMEOUT_MS` | `180000` | Tempo máximo, por tentativa, de uma chamada ao provedor. Deixe abaixo do timeout do cliente para o fallback ter tempo de rodar. |
 | `STREAM_WARMUP_MS` | `15000` | Espera pelo primeiro trecho de uma resposta em streaming antes de tentar o fallback. |
-| `THINKER_LOCAL_STREAM_WARMUP_MS` | `60000` | A mesma espera para provedores locais (Ollama, LM Studio, llama.cpp), que demoram para carregar um modelo frio. Nunca fica abaixo de `STREAM_WARMUP_MS`. |
+| `THINKER_LOCAL_STREAM_WARMUP_MS` | `60000` | A mesma espera para provedores locais, que demoram para carregar um modelo frio. Nunca fica abaixo de `STREAM_WARMUP_MS`. |
 | `THINKER_EMPTY_RESPONSE_FALLBACK` | `true` | Uma resposta 200 sem streaming, sem conteúdo e com zero tokens (comum em modelos gratuitos do OpenRouter) vira falha e aciona o fallback. `false` desliga. |
 | `THINKER_EMBEDDED_ERROR_CHECK` | `true` | Uma resposta 200 sem streaming cujo corpo só traz `error` (o OpenRouter devolve assim as falhas do provedor) vira o status real do erro, aciona o fallback e é registrada como falha. |
 | `THINKER_STREAM_ERROR_PEEK` | `all` | Em streaming, o que fazer com um erro que chega antes do primeiro conteúdo (depois de keepalives): `all` trata qualquer erro como falha da tentativa (fallback e nova tentativa), `context` só erro de janela de contexto, `off` repassa ao cliente. |

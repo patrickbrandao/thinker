@@ -18,6 +18,8 @@ export type { AgentCategory, AgentPlatform, ApiSurface } from './agent-type';
 export {
   getOpenClawSnippet,
   getClaudeCodeSettingsSnippet,
+  getClaudeCodeLoginSnippet,
+  getCodexLoginConfigSnippet,
   getNanobotConfigSnippet,
   getCodexConfigSnippet,
   getCodexKeyExportSnippet,
@@ -385,7 +387,7 @@ export type {
   DecisionProviderSupportStatus,
   DecisionProviderEligibility,
 } from './decision-capabilities';
-export { LOCAL_DEFAULT_CONTEXT_WINDOW, mergeLocalModel } from './local-model';
+export { LOCAL_DEFAULT_CONTEXT_WINDOW, LOCAL_MODEL_OUTPUTS, mergeLocalModel } from './local-model';
 export type {
   LocalContextSource,
   LocalManualField,

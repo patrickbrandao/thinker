@@ -67,6 +67,7 @@ vi.mock('../../src/services/providers.js', () => {
       'Sign in to OpenCode Go, copy your API key, then paste it below. OpenCode Go is currently in beta.',
   };
   return {
+    LOCAL_PROVIDERS: [],
     PROVIDERS: [opencodeGoProvider],
     validateApiKey: () => ({ valid: true }),
     validateSubscriptionKey: (_p: unknown, key: string) =>

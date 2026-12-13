@@ -58,6 +58,7 @@ import {
   GatewayConversationItem,
 } from '../src/entities/gateway-conversation.entity';
 import { GatewayFile } from '../src/entities/gateway-file.entity';
+import { HarnessLogin } from '../src/entities/harness-login.entity';
 import {
   AgentTrigger,
   Trigger,
@@ -131,6 +132,7 @@ const entities = [
   GatewayConversation,
   GatewayConversationItem,
   GatewayFile,
+  HarnessLogin,
   ProxyServer,
   ProxyBinding,
   ProxyProfile,

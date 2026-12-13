@@ -126,18 +126,32 @@ openclaw gateway restart`;
  * `env` keys from settings.json on every startup, so this is the persistent
  * configuration path — no shell rc edits, no Node required, no command-line
  * gymnastics. Pin the default model to Thinker's `auto` route so Claude
- * Code does not send its built-in Anthropic model IDs to the gateway.
+ * Code does not send its built-in Anthropic model IDs to the gateway, and
+ * declare the window behind it: for an id it does not know it assumes 1M.
  * Anthropic SDK auto-appends /v1/messages to baseURL, so we strip a trailing
  * /v1 from the rendered URL.
  */
-export function getClaudeCodeSettingsSnippet(baseUrl: string, apiKey: string): string {
+export function getClaudeCodeSettingsSnippet(
+  baseUrl: string,
+  apiKey: string,
+  contextWindow: number = SNIPPET_CONTEXT_WINDOW,
+): string {
   const url = stripV1Suffix(baseUrl);
   return `{
   "model": "auto",
   "env": {
     "ANTHROPIC_BASE_URL": "${url}",
-    "ANTHROPIC_AUTH_TOKEN": "${apiKey}"
+    "ANTHROPIC_AUTH_TOKEN": "${apiKey}",
+    "CLAUDE_CODE_MAX_CONTEXT_TOKENS": "${contextWindow}"
   }
+}`;
+}
+
+/** `~/.claude/settings.json` for `/login` against the gateway (no key on disk). */
+export function getClaudeCodeLoginSnippet(baseUrl: string): string {
+  return `{
+  "forceLoginMethod": "gateway",
+  "forceLoginGatewayUrl": "${stripV1Suffix(baseUrl)}/claude-code"
 }`;
 }
 
@@ -167,9 +181,9 @@ export function getNanobotConfigSnippet(baseUrl: string, apiKey: string): string
 export function getCodexConfigSnippet(baseUrl: string): string {
   return `model = "auto"
 model_provider = "thinker"
-# Codex does not read Thinker's /v1/models: for "auto" and virtual models it
-# assumes a 272K window and compacts too late on smaller routes. Set this to
-# the smallest context window behind the model (harness Models tab).
+# Without Thinker's model catalog (plain HTTP, or Codex before 0.174) Codex
+# assumes a 272K window for "auto" and compacts too late on smaller routes. Set
+# this to the smallest context window behind the model (harness Models tab).
 model_context_window = ${SNIPPET_CONTEXT_WINDOW}
 
 [model_providers.thinker]
@@ -177,6 +191,18 @@ name = "Thinker"
 base_url = "${baseUrl}"
 env_key = "THINKER_AGENT_KEY"
 wire_api = "responses"`;
+}
+
+/** The same block with a browser login (`gateway_oauth`) in place of the key. */
+export function getCodexLoginConfigSnippet(baseUrl: string): string {
+  const origin = stripV1Suffix(baseUrl);
+  return `${getCodexConfigSnippet(baseUrl).replace('env_key = "THINKER_AGENT_KEY"\n', '')}
+
+[model_providers.thinker.gateway_oauth]
+authorization_url = "${origin}/connect"
+token_url = "${origin}/connect/oauth/token"
+device_authorization_url = "${origin}/connect/oauth/device_authorization"
+client_id = "codex"`;
 }
 
 export function getCodexKeyExportSnippet(apiKey: string): string {
@@ -481,13 +507,19 @@ function getChatwootSnippet(baseUrl: string, apiKey: string): string {
  * Claude Desktop third-party inference in gateway mode. Model discovery only
  * shows Claude ids, so `auto` and the virtual models are declared in
  * `inferenceModels`; `behavesAs` lends them that model's Effort controls and
- * context window.
+ * context window, so it is a 1M model only when every route takes 1M, and a
+ * 200K one otherwise.
  */
 export function getClaudeAppConfigSnippet(
   baseUrl: string,
   apiKey: string,
   virtualModels: readonly string[] = [],
+  details: readonly SnippetModelDetail[] = [],
 ): string {
+  const behavesAs = (name: string) =>
+    (details.find((detail) => detail.id === name)?.contextWindow ?? 0) >= 1_000_000
+      ? 'claude-sonnet-5-5'
+      : 'claude-haiku-4-5';
   return JSON.stringify(
     {
       inferenceProvider: 'gateway',
@@ -497,7 +529,7 @@ export function getClaudeAppConfigSnippet(
       inferenceModels: modelIds(virtualModels).map((name) => ({
         name,
         labelOverride: `Thinker ${name}`,
-        behavesAs: 'claude-sonnet-5-5',
+        behavesAs: behavesAs(name),
       })),
     },
     null,
@@ -550,7 +582,7 @@ export const PLATFORM_SETUP_SNIPPETS: Readonly<
   Record<string, (baseUrl: string, apiKey: string) => string>
 > = {
   openclaw: (baseUrl, apiKey) => getOpenClawSnippet(baseUrl, apiKey),
-  'claude-code': getClaudeCodeSettingsSnippet,
+  'claude-code': (baseUrl, apiKey) => getClaudeCodeSettingsSnippet(baseUrl, apiKey),
   'claude-app': getClaudeAppSnippet,
   nanobot: getNanobotConfigSnippet,
   codex: getCodexSnippet,

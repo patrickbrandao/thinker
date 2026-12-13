@@ -12,6 +12,7 @@ import {
   createProxyBodyBudgetMiddleware,
   createProxyPreAuthMiddleware,
   proxyPreAuth,
+  skipPassthroughBodies,
   skipRefusedProxyBodies,
 } from './body-parser-limits';
 
@@ -231,6 +232,24 @@ describe('body parser limits', () => {
 
     expect(next).toHaveBeenCalledWith(err);
     expect(res.status).not.toHaveBeenCalled();
+  });
+});
+
+describe('skipPassthroughBodies', () => {
+  it('leaves passthrough bodies on the wire and parses the rest', async () => {
+    const app = express();
+    app.use(skipPassthroughBodies(express.json()));
+    app.use((req: Request, res: Response) => {
+      if (req.body) return void res.json({ parsed: req.body });
+      let raw = '';
+      req.on('data', (chunk: Buffer) => (raw += chunk.toString()));
+      req.on('end', () => res.json({ raw }));
+    });
+    const body = { a: 1 };
+    const passed = await request(app).post('/passthrough/openai/v1/x').send(body);
+    expect(passed.body).toEqual({ raw: '{"a":1}' });
+    const parsed = await request(app).post('/api/v1/x').send(body);
+    expect(parsed.body).toEqual({ parsed: body });
   });
 });
 

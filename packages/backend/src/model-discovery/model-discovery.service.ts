@@ -41,6 +41,8 @@ import {
 } from '../database/models-dev-sync.service';
 import { parseOAuthTokenBlob } from '../routing/oauth/core';
 import { isBedrockProvider } from '../routing/bedrock-region';
+import { isServiceAccountKey } from '../routing/cloud-credentials/cloud-credentials';
+import { vertexEndpointKey } from '../routing/vertex-deployment';
 import { CopilotTokenService } from '../routing/proxy/copilot-token.service';
 import {
   findOpenRouterPrefix,
@@ -61,10 +63,10 @@ import {
 } from './model-capabilities';
 import { LiveContextService } from './live-context';
 import { LocalServerRefreshService } from './local-server-refresh.service';
-import { localServerRootUrl } from '../common/constants/local-servers';
+import { localServerRootUrl, type LocalServerType } from '../common/constants/local-servers';
 // Import static helpers directly to avoid circular dependency with RoutingModule
 /** What a local server said its model does; null = it did not say. */
-function localRuntimeFacts(model: CustomProviderModel): RuntimeModelFacts {
+function localRuntimeFacts(type: LocalServerType, model: CustomProviderModel): RuntimeModelFacts {
   const fact = (capability: LocalModelCapability): boolean | null =>
     model.capabilities?.includes(capability)
       ? true
@@ -75,8 +77,8 @@ function localRuntimeFacts(model: CustomProviderModel): RuntimeModelFacts {
     reasoning: fact('reasoning'),
     tools: fact('tools'),
     imageInput: fact('vision'),
-    // Ollama, LM Studio and llama-server all constrain output to a JSON schema.
-    structuredOutputs: true,
+    // Every known runtime constrains output to a JSON schema; another server may not.
+    structuredOutputs: type === 'generic' ? null : true,
   };
 }
 
@@ -290,6 +292,10 @@ export class ModelDiscoveryService {
       // The free OpenCode key reaches only the models without a price.
       if (lowerProvider === 'opencode' && apiKey === OPENCODE_FREE_KEY) {
         return models.filter((m) => m.inputPricePerToken === 0 && m.outputPricePerToken === 0);
+      }
+      // Google serves Claude and the other partners to access tokens only.
+      if (lowerProvider === 'vertex' && !isServiceAccountKey(apiKey)) {
+        return models.filter((m) => vertexEndpointKey(m.id) === 'vertex');
       }
       if (lowerProvider !== 'opencode-go') return models;
       // OpenCode Go is a subscription: its quota cost is recorded per request
@@ -745,7 +751,7 @@ export class ModelDiscoveryService {
           outputPricePerToken: outputPerToken,
           capabilityReasoning: m.capabilities?.includes('reasoning') === true,
           capabilityCode: false,
-          ...(cp.local_type ? { runtimeFacts: localRuntimeFacts(m) } : {}),
+          ...(cp.local_type ? { runtimeFacts: localRuntimeFacts(cp.local_type, m) } : {}),
           // Local servers report tools/vision at probe time.
           ...(m.capabilities?.includes('tools')
             ? { capabilities: ['text', 'tools'] as const }

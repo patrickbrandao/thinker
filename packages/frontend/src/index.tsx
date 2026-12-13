@@ -54,6 +54,7 @@ const Playground = lazyReload(() => import('./pages/Playground.jsx'));
 const Limits = lazyReload(() => import('./pages/Limits.jsx'));
 const Account = lazyReload(() => import('./pages/Account.jsx'));
 const CliAuth = lazyReload(() => import('./pages/CliAuth.jsx'));
+const ConnectHarness = lazyReload(() => import('./pages/ConnectHarness.jsx'));
 const Consent = lazyReload(() => import('./pages/Consent.jsx'));
 const OauthError = lazyReload(() => import('./pages/OauthError.jsx'));
 const Login = lazyReload(() => import('./pages/Login.jsx'));
@@ -522,6 +523,9 @@ function AppRoutes() {
             </Lazy>
           }
         />
+      </Route>
+      <Route path="connect" element={<GuardedOutlet />}>
+        <Route index element={<ConnectHarness />} />
       </Route>
       <Route path="cli/auth" element={<GuardedOutlet />}>
         <Route index element={<CliAuth />} />

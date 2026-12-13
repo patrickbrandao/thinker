@@ -28,6 +28,9 @@ export const LOCAL_SERVER_TYPE_NAMES: Record<LocalServerType, string> = {
   ollama: 'Ollama',
   lmstudio: 'LM Studio',
   llamacpp: 'llama.cpp',
+  vllm: 'vLLM',
+  sglang: 'SGLang',
+  generic: 'OpenAI-compatible',
 };
 
 interface Props {
@@ -631,6 +634,13 @@ export default function LocalServerForm(props: Props) {
                   {'loaded' in m && m.loaded ? (
                     <Badge tone="ok">{t('providerSetup.localServer.loaded')}</Badge>
                   ) : null}
+                  {m.output_modalities
+                    ?.filter((kind) => kind !== 'text')
+                    .map((kind) => (
+                      <Badge key={kind} tone="outline">
+                        {t(`providerSetup.localServer.out.${kind}` as const)}
+                      </Badge>
+                    ))}
                   {m.capabilities?.map((c) => (
                     <Badge key={c} tone="outline">
                       {t(`providerSetup.localServer.cap.${c}` as const)}
@@ -672,6 +682,13 @@ export default function LocalServerForm(props: Props) {
           )}
         </Badge>
       ) : null}
+      {m.output_modalities
+        ?.filter((kind) => kind !== 'text')
+        .map((kind) => (
+          <Badge key={kind} tone="outline">
+            {t(`providerSetup.localServer.out.${kind}` as const)}
+          </Badge>
+        ))}
       {m.capabilities?.map((c) => (
         <Badge key={c} tone="outline">
           {t(`providerSetup.localServer.cap.${c}` as const)}

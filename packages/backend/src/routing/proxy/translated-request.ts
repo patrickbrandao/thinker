@@ -1,6 +1,7 @@
 import type { ProviderEndpoint } from './provider-endpoints';
 import { anthropicToolsetNames, hostedToolTypes, type AnthropicToolsetNames } from './client-tools';
 import { customToolsToFunctions } from './chat-custom-tools';
+import { rawCustomTools } from './cursor-chat';
 import { hoistGeneratedImages, wantsImageOutput } from './media-parts';
 import type { ProxyApiMode } from './proxy-types';
 
@@ -34,7 +35,12 @@ export interface TranslatedRequest {
   /** Types of the hosted tools this route cannot run. */
   droppedTools: string[];
   /** What the answer needs to give the caller its own tool shapes back. */
-  restore: { chatCustomTools?: ReadonlySet<string>; anthropicToolsetNames?: AnthropicToolsetNames };
+  restore: {
+    chatCustomTools?: ReadonlySet<string>;
+    /** Same, but the calls stay functions with the bare input (Cursor). */
+    rawCustomTools?: ReadonlySet<string>;
+    anthropicToolsetNames?: AnthropicToolsetNames;
+  };
   /** An image in the answer is one SSE event of several megabytes. */
   largeEvents: boolean;
 }
@@ -69,7 +75,10 @@ export function prepareTranslatedRequest(req: {
   // OpenRouter takes a caller's own assistant images back.
   let source = req.chatBody ?? body;
   if (!isChat || endpointKey !== 'openrouter') source = hoistGeneratedImages(source);
-  if (isChat && !CUSTOM_TOOL_ENDPOINTS.has(endpointKey)) {
+  const raw = isChat ? rawCustomTools(body) : undefined;
+  if (raw) {
+    out.restore.rawCustomTools = raw;
+  } else if (isChat && !CUSTOM_TOOL_ENDPOINTS.has(endpointKey)) {
     const converted = customToolsToFunctions(source);
     source = converted.body;
     if (converted.names) out.restore.chatCustomTools = converted.names;

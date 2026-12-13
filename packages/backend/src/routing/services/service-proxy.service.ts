@@ -37,6 +37,8 @@ import {
   resolveEndpointKey,
 } from '../proxy/provider-endpoints';
 import { ProxyService } from '../proxy/proxy.service';
+import { authorizeCloudRequest } from '../cloud-credentials/authorize-request';
+import { CloudCredentialError } from '../cloud-credentials/cloud-credentials';
 import { resolvePassthroughTarget } from '../proxy/passthrough';
 import type { CallerAttribution } from '../proxy/caller-classifier';
 import type {
@@ -526,17 +528,23 @@ export class ServiceProxyService {
           headers['Content-Type'] = encoded.headers.get('content-type') ?? 'multipart/form-data';
           body = Buffer.from(await encoded.arrayBuffer());
         }
-        const init: RequestInit = {
-          method: 'POST',
-          headers,
-          body: body as BodyInit,
-          signal: controller.signal,
-        };
-        response = await runWithOutboundScope(credentials.egressScope, () =>
-          resolved.resolved.overridden
+        response = await runWithOutboundScope(credentials.egressScope, async () => {
+          const init: RequestInit = {
+            method: 'POST',
+            headers: await authorizeCloudRequest(credentials.apiKey, {
+              method: 'POST',
+              url: upstream.url,
+              headers,
+              body,
+              region: credentials.providerRegion,
+            }),
+            body: body as BodyInit,
+            signal: controller.signal,
+          };
+          return resolved.resolved.overridden
             ? fetchProviderUrl(resolved.resolved, init, upstream.url)
-            : outboundFetch(upstream.url, init),
-        );
+            : outboundFetch(upstream.url, init);
+        });
       } catch (err) {
         if (input.signal?.aborted) {
           await cancelled();
@@ -544,6 +552,9 @@ export class ServiceProxyService {
             ok: false,
             failure: { status: 499, message: 'Client disconnected.', stop: true },
           };
+        }
+        if (err instanceof CloudCredentialError) {
+          return failAttempt({ status: err.status, message: err.message }, false);
         }
         this.logger.warn(`${def.label} to ${route.provider} failed: ${(err as Error).message}`);
         return failAttempt(

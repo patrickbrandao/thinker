@@ -85,6 +85,17 @@ export function skipRefusedProxyBodies(parser: express.RequestHandler): express.
   };
 }
 
+/**
+ * Keeps a body parser away from `/passthrough/`, which streams the request
+ * body to the provider as it arrives. Routes match in any case.
+ */
+export function skipPassthroughBodies(parser: express.RequestHandler): express.RequestHandler {
+  return (req, res, next) => {
+    if (/^\/passthrough\//i.test(req.path)) next();
+    else parser(req, res, next);
+  };
+}
+
 function budgetOwner(req: express.Request): string | undefined {
   const ctx = (req as express.Request & { ingestionContext?: { keyId?: string; agentId?: string } })
     .ingestionContext;

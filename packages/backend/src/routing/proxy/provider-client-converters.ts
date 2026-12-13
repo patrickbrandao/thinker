@@ -150,6 +150,7 @@ const REASONING_EFFORT_ENDPOINTS = new Set([
   'minimax',
   'huggingface',
   'mistral',
+  'vertex-openapi',
   'ollama',
   'ollama-cloud',
 ]);
@@ -173,6 +174,9 @@ const THINKING_AS_EFFORT: Record<string, 'high' | null> = {
   ollama: null,
   'ollama-cloud': null,
 };
+/** Vertex partners: neither `thinking` nor an effort derived from it is documented. */
+const NO_THINKING_ENDPOINTS = new Set(['vertex-mistral', 'vertex-openapi']);
+
 const MISTRAL_TOOL_CALL_ID_REGEX = /^[A-Za-z0-9]{9}$/;
 
 /**
@@ -365,7 +369,7 @@ function normalizeOpenAiMessages(rawMessages: unknown, endpointKey: string): unk
     ? stripIncompleteToolCallBlocks(rawMessages)
     : rawMessages;
 
-  const isMistral = endpointKey === 'mistral';
+  const isMistral = endpointKey === 'mistral' || endpointKey === 'vertex-mistral';
   const mistralIdMap = new Map<string, string>();
   const reservedMistralIds = new Set<string>();
   let generatedMistralIdCounter = 0;
@@ -561,6 +565,7 @@ export function sanitizeOpenAiBody(
     // Ollama's and Mistral's OpenAI-compatible endpoints do not accept the
     // Anthropic-style `thinking` block (it becomes an effort below); other
     // non-passthrough providers receive it unchanged.
+    if (key === 'thinking' && NO_THINKING_ENDPOINTS.has(endpointKey)) continue;
     if (key === 'thinking' && Object.hasOwn(THINKING_AS_EFFORT, endpointKey.toLowerCase()))
       continue;
     if (key === 'max_completion_tokens') {

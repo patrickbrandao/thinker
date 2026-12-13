@@ -20,6 +20,7 @@ export const LOCAL_SAMPLING_PARAMS = [
   'min_p',
   'typical_p',
   'repeat_penalty',
+  'repetition_penalty',
   'repeat_last_n',
   'presence_penalty',
   'frequency_penalty',

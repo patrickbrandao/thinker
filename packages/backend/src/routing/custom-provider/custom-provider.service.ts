@@ -28,7 +28,11 @@ import {
 import type { TenantProvider } from '../../entities/tenant-provider.entity';
 import { ProviderService } from '../routing-core/provider.service';
 import { RoutingCacheService } from '../routing-core/routing-cache.service';
-import { CreateCustomProviderDto, UpdateCustomProviderDto } from '../dto/custom-provider.dto';
+import {
+  CreateCustomProviderDto,
+  CUSTOM_PROVIDER_MODEL_LIMIT,
+  UpdateCustomProviderDto,
+} from '../dto/custom-provider.dto';
 import { validatePublicUrl } from '../../common/utils/url-validation';
 import { ssrfSafeFetch } from '../../common/utils/ssrf-safe-fetch';
 import { decryptWithAny, getDecryptionSecrets } from '../../common/utils/crypto.util';
@@ -47,6 +51,7 @@ import {
   type LocalServerType,
 } from '../../common/constants/local-servers';
 import { samplingParams } from './local-model-facts';
+import { providerTemplate, templateModel, type ProviderTemplate } from './provider-templates';
 import { LocalProbeError, probeLocalServer, type LocalProbeResult } from './local-server-probe';
 
 const PROBE_TIMEOUT_MS = 5000;
@@ -299,6 +304,42 @@ export class CustomProviderService {
   ) {}
 
   /**
+   * Providers of the models.dev catalog that can be added as custom providers.
+   * Reads what the sync (or the build snapshot) already loaded; never fetches.
+   */
+  listTemplates(): ProviderTemplate[] {
+    return (this.modelsDevSync?.listCatalogProviders() ?? [])
+      .flatMap((p) => providerTemplate(p) ?? [])
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  /**
+   * One template with its models. `azure` carries no base URL (each resource
+   * has its own): its models are the ones a deployment can serve.
+   */
+  getTemplate(id: string) {
+    const provider = this.modelsDevSync?.getCatalogProvider(id);
+    const template = provider ? providerTemplate(provider) : null;
+    if (!provider || (!template && id !== 'azure')) {
+      throw new NotFoundException('Provider template not found');
+    }
+    return {
+      ...(template ?? {
+        id,
+        name: provider.name,
+        base_url: null,
+        api_kind: 'azure' as const,
+        doc_url: null,
+        model_count: provider.modelCount,
+      }),
+      models: this.modelsDevSync!.getCatalogModels(id)
+        .filter((m) => m.id.length <= 100)
+        .slice(0, CUSTOM_PROVIDER_MODEL_LIMIT)
+        .map(templateModel),
+    };
+  }
+
+  /**
    * Custom providers are tenant-global, so a create/update/delete from one agent
    * changes the list every other agent sees. Emit a `routing` SSE so
    * already-open clients (sibling agents, other tabs) drop their cached
@@ -508,7 +549,10 @@ export class CustomProviderService {
       decision_path: dto.decision_path ?? null,
       local_type: localType,
       local_config: localConfig,
-      models: this.enrichCustomProviderModels(dto.name, dto.models, { local: !!localType }),
+      models: this.enrichCustomProviderModels(dto.name, dto.models, {
+        local: !!localType,
+        azure: !localType && dto.api_kind === 'azure',
+      }),
       created_at: new Date().toISOString(),
     });
     // A custom provider is two rows that must exist together: the
@@ -632,7 +676,7 @@ export class CustomProviderService {
       cp.models = this.enrichCustomProviderModels(
         cp.name,
         cp.local_type ? withStoredFacts(dto.models, cp.models) : dto.models,
-        { local: !!cp.local_type },
+        { local: !!cp.local_type, azure: cp.api_kind === 'azure' },
       );
     }
 
@@ -860,7 +904,7 @@ export class CustomProviderService {
       return this.enrichCustomProviderModels(
         providerName,
         filtered.map((m) => ({ model_name: m.id })),
-        { defaultContextWindow: false },
+        { defaultContextWindow: false, azure: apiKind === 'azure' },
       );
     } catch (err) {
       if (err instanceof BadRequestException) throw err;
@@ -936,7 +980,7 @@ export class CustomProviderService {
   private enrichCustomProviderModels(
     providerName: string | undefined,
     models: readonly CustomProviderModel[],
-    options: { defaultContextWindow?: boolean; local?: boolean } = {},
+    options: { defaultContextWindow?: boolean; local?: boolean; azure?: boolean } = {},
   ): CustomProviderModel[] {
     // Local inference is never billed: prices are pinned to zero whatever the
     // client sent, and no catalogue price is looked up.
@@ -949,15 +993,19 @@ export class CustomProviderService {
         ...localModelFields(model),
       }));
     }
+    // An Azure resource is priced at Azure's rates of the deployed model,
+    // whatever the connection and the deployment are called.
+    const catalogName = options.azure ? 'azure' : providerName;
     return models.map((model) => {
+      const baseModel = options.azure ? model.base_model : undefined;
       const modelsDevMatch =
-        providerName && this.modelsDevSync
-          ? this.modelsDevSync.lookupCustomProviderModel(providerName, model.model_name)
+        catalogName && this.modelsDevSync
+          ? this.modelsDevSync.lookupCustomProviderModel(catalogName, baseModel ?? model.model_name)
           : null;
       const modelOnlyMatch =
         !modelsDevMatch && this.modelsDevSync
           ? ((this.modelsDevSync as Partial<ModelsDevSyncService>).lookupModelAcrossProviders?.(
-              model.model_name,
+              baseModel ?? model.model_name,
             ) ?? null)
           : null;
       const priceSource = modelsDevMatch ?? modelOnlyMatch;
@@ -982,6 +1030,7 @@ export class CustomProviderService {
 
       const enriched: CustomProviderModel = {
         model_name: model.model_name,
+        ...(baseModel ? { base_model: baseModel } : {}),
       };
       if (inputPrice !== undefined) enriched.input_price_per_million_tokens = inputPrice;
       if (outputPrice !== undefined) enriched.output_price_per_million_tokens = outputPrice;

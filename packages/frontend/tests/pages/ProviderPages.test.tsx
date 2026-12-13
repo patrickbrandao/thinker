@@ -87,6 +87,7 @@ vi.mock('../../src/services/providers.js', async (importOriginal) => ({
     { id: 'groq', name: 'Groq' },
     { id: 'ollama', name: 'Ollama', localOnly: true },
   ],
+  LOCAL_PROVIDERS: [{ id: 'ollama', name: 'Ollama', localOnly: true }],
 }));
 
 vi.mock('../../src/services/formatters.js', () => ({

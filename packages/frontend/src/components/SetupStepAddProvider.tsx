@@ -124,13 +124,15 @@ function harnessGuide(
     case 'n8n':
       return <N8nSetup {...props} />;
     case 'claude-code':
-      return <ClaudeCodeSetup {...props} />;
+      return <ClaudeCodeSetup {...props} modelDetails={modelDetails} />;
     case 'opencode':
       return <OpenCodeSetup {...props} virtualModels={virtualModels} modelDetails={modelDetails} />;
     case 'codex':
       return <CodexSetup {...props} />;
     case 'claude-app':
-      return <ClaudeAppSetup {...props} virtualModels={virtualModels} />;
+      return (
+        <ClaudeAppSetup {...props} virtualModels={virtualModels} modelDetails={modelDetails} />
+      );
     case 'copilot-cli':
       return <CopilotCliSetup {...props} virtualModels={virtualModels} />;
     case 'pi':

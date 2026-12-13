@@ -217,6 +217,12 @@ export default {
     editCustomProvider: 'Edit custom provider',
   },
   customForm: {
+    template: 'Start from a provider',
+    templateNone: 'None: fill in by hand',
+    templateHint: 'Fills in the address, the format and the models; only the key is left.',
+    templateModels: (n: number) => `${n} model${n === 1 ? '' : 's'}`,
+    templateDocs: '{{ name }} documentation',
+    templateFailed: 'Failed to load the provider',
     estimatedPrice: 'Estimated price. This may not be accurate.',
     enterBaseUrl: 'Enter a base URL first',
     baseUrlOnUrlsTab: 'Enter the base URL on the URLs tab.',

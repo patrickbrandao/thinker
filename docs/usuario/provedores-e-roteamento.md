@@ -8,7 +8,7 @@ Em **Providers** no dashboard:
 | --- | --- |
 | **Usage-based** | Chave de API do provedor (OpenAI, Anthropic, Google, DeepSeek, Mistral, OpenRouter e outros). As chaves ficam cifradas com `THINKER_ENCRYPTION_KEY`. |
 | **Subscriptions** | Reaproveita um plano pago (ChatGPT Plus/Pro, Claude Max/Pro, Copilot, planos de código de Kimi, GLM, MiniMax e outros) por OAuth, código de dispositivo ou token. Veja [Provedores por assinatura](../providers/subscription-based-providers.md). |
-| **Local** | Ollama, LM Studio e llama.cpp. |
+| **Local** | Ollama, LM Studio, llama.cpp, vLLM, SGLang e qualquer outro servidor compatível com a OpenAI. |
 | **Custom** | Qualquer endpoint compatível com `/v1/chat/completions` ou `/v1/messages`. |
 
 Ao salvar a conexão, o Thinker busca a lista de modelos na API do próprio provedor; se ela falhar ou vier vazia, usa o catálogo público do OpenRouter como apoio (desligado com `THINKER_CATALOG_SYNC=false`, quando valem só os dados embutidos). Cada harness habilita os provedores que pode usar.
@@ -17,16 +17,20 @@ Ao salvar a conexão, o Thinker busca a lista de modelos na API do próprio prov
 
 ### Modelos locais
 
-Em Providers, **Local**, cada tipo (Ollama, LM Studio, llama.cpp) lista os seus **servidores**, e cada tipo aceita vários: por exemplo "Ollama GPU-1" em `192.168.1.20:11434`, "Ollama GPU-2" em `192.168.1.21:11434` e "llama.cpp Mac Studio" em `192.168.1.30:9931`. **Add server** abre o formulário já preenchido com os padrões do tipo; todos os campos podem ser alterados: nome, esquema (`http`/`https`), host, porta, prefixo de caminho (proxy reverso ou `--api-prefix` do llama-server), chave de API opcional (enviada como `Authorization: Bearer`, guardada cifrada), timeout da requisição (padrão 600 s, porque a primeira chamada pode esperar o modelo carregar) e timeout do teste (padrão 10 s). **Test connection** usa os endpoints do próprio software e mostra os modelos com contexto, capacidades (ferramentas, visão, raciocínio) e se estão carregados; escolha os que entram no roteamento e salve. **Edit** muda as configurações, os modelos ou remove o servidor.
+Em Providers, **Local**, cada tipo (Ollama, LM Studio, llama.cpp, vLLM, SGLang, OpenAI-compatible) lista os seus **servidores**, e cada tipo aceita vários: por exemplo "Ollama GPU-1" em `192.168.1.20:11434`, "Ollama GPU-2" em `192.168.1.21:11434` e "llama.cpp Mac Studio" em `192.168.1.30:9931`. **Add server** abre o formulário já preenchido com os padrões do tipo; todos os campos podem ser alterados: nome, esquema (`http`/`https`), host, porta, prefixo de caminho (proxy reverso ou `--api-prefix` do llama-server), chave de API opcional (enviada como `Authorization: Bearer`, guardada cifrada), timeout da requisição (padrão 600 s, porque a primeira chamada pode esperar o modelo carregar) e timeout do teste (padrão 10 s). **Test connection** usa os endpoints do próprio software e mostra os modelos com contexto, capacidades (ferramentas, visão, raciocínio) e se estão carregados; escolha os que entram no roteamento e salve. **Edit** muda as configurações, os modelos ou remove o servidor.
 
-O nome distingue os servidores no seletor de modelos, nas rotas e nos logs. Modelos locais nunca são tarifados (preço zero). O host padrão de um servidor novo é o do container (`host.docker.internal`, `host.containers.internal` no Podman, `localhost` fora de container); `OLLAMA_HOST`, `THINKER_LMSTUDIO_BASE_URL` e `THINKER_LLAMACPP_BASE_URL`, quando definidas, só pré-preenchem o formulário.
+O nome distingue os servidores no seletor de modelos, nas rotas e nos logs. Modelos locais nunca são tarifados (preço zero). O host padrão de um servidor novo é o do container (`host.docker.internal`, `host.containers.internal` no Podman, `localhost` fora de container); `OLLAMA_HOST`, `THINKER_LMSTUDIO_BASE_URL`, `THINKER_LLAMACPP_BASE_URL`, `THINKER_VLLM_BASE_URL`, `THINKER_SGLANG_BASE_URL` e `THINKER_LOCAL_OPENAI_BASE_URL`, quando definidas, só pré-preenchem o formulário.
 
 Do lado do servidor (ligue-o em `0.0.0.0`, não em `127.0.0.1`, senão o Thinker não o enxerga):
 
 - **Ollama:** `OLLAMA_HOST=0.0.0.0:11434 ollama serve` e `ollama pull llama3.1:8b`. Porta padrão 11434. O Ollama roda cada modelo com uma janela de contexto própria (4096 tokens por padrão) e **corta o prompt sem erro** quando ele passa disso; o máximo do modelo não vale. Suba a janela com `OLLAMA_CONTEXT_LENGTH=32768 ollama serve` ou com `PARAMETER num_ctx` num Modelfile. O teste de conexão mostra a janela efetiva quando o modelo está carregado (ou o `num_ctx` do Modelfile), e é ela que o Thinker usa para o roteamento ciente de contexto.
 - **LM Studio:** ligue "Serve on Local Network" (ou `lms server start --bind 0.0.0.0 --port 1234 --cors`). Porta padrão 1234; com "Require Authentication", informe o token como chave de API.
 - **llama.cpp:** `./llama-server -m modelo.gguf --host 0.0.0.0` (porta padrão 9931 nas versões a partir de outubro de 2026; builds antigos e as imagens Docker de exemplo usam 8080). `--api-key` vira a chave de API do servidor.
-- **Outro servidor OpenAI-compatível (vLLM e similares):** **Add custom provider**, informe a URL (por exemplo `http://host.docker.internal:8000/v1`) e use **Fetch models**.
+- **vLLM:** `vllm serve <modelo> --host 0.0.0.0` (porta padrão 8000). Chamadas de ferramenta exigem `--enable-auto-tool-choice --tool-call-parser <parser>`, e o raciocínio separado exige `--reasoning-parser <parser>`. `--api-key` vira a chave do servidor.
+- **SGLang:** `python -m sglang.launch_server --model-path <modelo> --host 0.0.0.0` (porta padrão 30000), com `--tool-call-parser` e `--reasoning-parser` para ferramentas e raciocínio.
+- **OpenAI-compatible:** qualquer servidor que responda `GET /v1/models` e `POST /v1/chat/completions` (porta sugerida 8080). O contexto só aparece quando o servidor o informa na listagem; senão, digite-o no modelo.
+
+No vLLM, no SGLang e no tipo genérico, os modelos de embeddings, rerank e transcrição que o servidor identifica entram com esse tipo e atendem `/v1/embeddings`, `/v1/rerank` e `/v1/audio/transcriptions`, fora das listas de chat.
 
 Provedores customizados aceitam URLs `http://`, de LAN e de loopback; só precisam resolver de dentro do container (no Podman, o host é `host.containers.internal`). Endereços de metadata de nuvem (como `169.254.169.254`) são sempre recusados, e uma URL recusada falha a tentativa com HTTP 502 e `error.code: "provider_url_blocked"`, sem impedir os fallbacks.
 
@@ -40,15 +44,28 @@ Provedores customizados aceitam URLs `http://`, de LAN e de loopback; só precis
 | Google | `<base>/v1beta/models/{modelo}:generateContent` (API nativa do Gemini) | `x-goog-api-key` |
 | Azure OpenAI | `<recurso>/openai/v1/chat/completions`; informe só a URL do recurso (`https://nome.openai.azure.com`) | `api-key` |
 
+**Começar de um provedor.** Ao criar um provedor customizado, **Start from a provider** traz os provedores do models.dev que falam um destes formatos e não são nativos do Thinker. A escolha preenche nome, URL, formato e modelos (com preço e contexto); falta só a chave. A lista vem do catálogo já sincronizado (ou do embutido na imagem, com `THINKER_CATALOG_SYNC=false`); nada é buscado ao abrir o formulário, e sem catálogo o campo não aparece.
+
 **Cabeçalho da chave.** Em **Key header** dá para trocar como a chave é enviada: `Authorization: Bearer` (padrão), `Authorization: Key`, `api-key`, `x-api-key`, `x-goog-api-key` ou um cabeçalho com o nome que você informar (letras, números, `-` e `_`). Serve para gateways e proxies corporativos que esperam a chave em outro lugar.
 
 **API de decisão.** Um provedor customizado que hospeda modelos de decisão no formato da TypeSafe (System One) é marcado em **Decision API**, com o caminho da rota quando não é o padrão.
 
 Cada provedor customizado tem um **alias**, o prefixo que seus modelos mostram em `GET /v1/models` (por exemplo `meu-vllm/qwen-3-14b`). O campo `model` aceita o alias.
 
+### Azure OpenAI e Azure AI Foundry
+
+Em **Usage-based**, o cartão **Azure OpenAI / Foundry** pede a URL do recurso (`https://nome.openai.azure.com` ou `https://nome.services.ai.azure.com`; o caminho é ignorado), a chave de API e as **implantações**. A chave do recurso não lista implantações, então cada uma é digitada: o nome que você deu a ela e o modelo que ela serve. O modelo define o contexto, o preço e a API usada: Claude vai para `/anthropic/v1/messages`, os modelos da OpenAI para Chat Completions ou Responses (conforme o modelo e o pedido) e os demais para Chat Completions. Sem modelo informado, vale o nome da implantação. Cada recurso é uma conexão própria, guardada como provedor customizado do formato Azure; um modelo novo entra em **Edit custom provider**. Login pelo Entra ID ainda não é aceito.
+
+### AWS Bedrock e Vertex AI com credenciais da nuvem
+
+- **Bedrock** aceita a chave de API do Bedrock ou uma **chave de acesso** da AWS (ID e segredo, com token de sessão e ARN de uma role opcionais). Com a chave de acesso, o Thinker assina cada requisição (SigV4) e, se houver role, a assume pelo STS e renova a credencial temporária. A identidade precisa de permissão para invocar e listar os modelos.
+- **Vertex AI** aceita a chave de API (express ou projeto) ou o JSON de uma **conta de serviço**, com `projeto/localização` (padrão `<projeto>/global`). Só a conta de serviço atende os modelos de parceiros no Vertex: **Claude**, **Mistral** (em `us-central1` ou `europe-west4`), **Grok** e os abertos (Llama, DeepSeek, GLM, gpt-oss), cada um habilitado antes no Model Garden; a chave de API só atende o Gemini. A conta precisa do papel Vertex AI User.
+
+Essas credenciais são cifradas como as chaves de API, e o painel não as revela depois de salvas.
+
 ### Várias chaves em um provedor customizado (key pool)
 
-Cada conexão recebe um nome `<provedor>-N` (`anthropic-1`, `opencode-2`; `custom-N` nos provedores customizados), com o menor N livre entre as conexões daquele provedor, em todos os tipos de autenticação. Removida a `anthropic-1`, a próxima conexão volta a ser `anthropic-1`. O nome pode ser trocado no formulário. Os runners locais (Ollama, LM Studio, llama.cpp) ficam com `Default`, porque têm uma conexão só. Na atualização, as conexões com os nomes gerados antes (`Default`, `Key N`) são renomeadas para o padrão, junto com as rotas fixadas nelas e o histórico de requisições.
+Cada conexão recebe um nome `<provedor>-N` (`anthropic-1`, `opencode-2`; `custom-N` nos provedores customizados), com o menor N livre entre as conexões daquele provedor, em todos os tipos de autenticação. Removida a `anthropic-1`, a próxima conexão volta a ser `anthropic-1`. O nome pode ser trocado no formulário. Os servidores locais ficam com `Default`, porque têm uma conexão só. Na atualização, as conexões com os nomes gerados antes (`Default`, `Key N`) são renomeadas para o padrão, junto com as rotas fixadas nelas e o histórico de requisições.
 
 Um provedor customizado com chave de API aceita até 5 chaves, cada uma com um rótulo, todas cifradas com `THINKER_ENCRYPTION_KEY` e restritas à organização. No dashboard, abra o provedor (**Edit custom provider**) e use **Add another key**, as setas para reordenar e a lixeira para remover.
 
@@ -227,6 +244,24 @@ O Codex envia `web_search` em quase toda requisição. Em uma cadeia que mistura
 | Imagem na resposta | Peça com `modalities: ["text", "image"]` (e, se quiser, `image_config`) a um modelo de imagem do Gemini ou do OpenRouter. No Chat ela chega em `message.images[]` (`delta.images[]` no stream); na Responses, como item `image_generation_call`; na Messages, como bloco `image` com `source` em base64, porque a API da Anthropic não define imagem na resposta. |
 
 A imagem gerada pode voltar no histórico: o Thinker a move para a próxima mensagem do usuário, onde todos os provedores a leem.
+
+## Passthrough: a API nativa do provedor
+
+`/passthrough/{provedor}/<caminho>` repassa a chamada para a API do próprio provedor, sem tradução, com a chave guardada no Thinker. Serve para recursos que as rotas `/v1` não cobrem (batches, files, cached contents, `converse` do Bedrock) e para SDKs nativos. Autentique com a chave `thk_` do harness, no cabeçalho que o cliente já usa (`Authorization`, `x-api-key` ou `api-key`), e escreva o caminho como na documentação do provedor:
+
+```bash
+curl http://localhost:2099/passthrough/openai/v1/batches -H "Authorization: Bearer thk_..."
+curl http://localhost:2099/passthrough/anthropic/v1/messages/count_tokens \
+  -H "x-api-key: thk_..." -H "anthropic-version: 2023-06-01" -H "content-type: application/json" \
+  -d '{"model":"claude-haiku-4-5","messages":[{"role":"user","content":"oi"}]}'
+curl http://localhost:2099/passthrough/gemini/v1beta/models -H "Authorization: Bearer thk_..."
+```
+
+- `{provedor}` é o id ou apelido de um provedor nativo, ou o alias de um provedor customizado ou servidor local (ou `custom:<id>`). Nestes, o caminho é somado à URL cadastrada, sem o `/v1` do fim.
+- Só entram conexões por **chave de API** habilitadas no harness; assinaturas, nunca.
+- O corpo e a resposta passam em streaming. A chave do cliente, cookies e cabeçalhos de conta são retirados; o host é sempre o da conexão e redirecionamentos são recusados.
+- Caminhos de administração (organização, usuários, chaves, projetos, cobrança, créditos, uso, tokens temporários) respondem 403. `DELETE` só vale para arquivos, batches, respostas e dados parecidos. Em servidores locais, também ficam de fora baixar, carregar ou apagar modelos.
+- A requisição entra no log com `api_mode` `passthrough`, conta nos limites do harness e tem tokens e custo quando a resposta de um `POST` traz o uso. Não há roteamento, fallback nem modelos virtuais.
 
 ## Cabeçalhos de resposta X-Thinker
 

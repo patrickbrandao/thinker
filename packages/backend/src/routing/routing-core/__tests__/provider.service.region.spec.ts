@@ -118,4 +118,37 @@ describe('ProviderService — Qwen region resolution', () => {
     detectQwenRegion.mockResolvedValue(null);
     await expect(resolve('auto', 'sk-xxx')).rejects.toThrow('Could not auto-detect');
   });
+
+  describe('Vertex AI', () => {
+    const vertex = (
+      region: string | undefined,
+      apiKey?: string,
+      existing: Partial<TenantProvider> | null = null,
+    ) =>
+      (
+        svc as unknown as {
+          resolveProviderRegion: (...args: unknown[]) => Promise<string | null>;
+        }
+      ).resolveProviderRegion('vertex', 'api_key', region, apiKey, existing);
+    const serviceAccount = JSON.stringify({
+      type: 'service_account',
+      project_id: 'my-project',
+      client_email: 'bot@my-project.iam.gserviceaccount.com',
+      private_key: '-----BEGIN PRIVATE KEY-----\nAA==\n-----END PRIVATE KEY-----\n',
+    });
+
+    it('stores project/location and keeps it when only the key changes', async () => {
+      expect(await vertex('my-project/us-central1')).toBe('my-project/us-central1');
+      expect(await vertex(undefined, 'AQ.x', { region: 'my-project/us-central1' })).toBe(
+        'my-project/us-central1',
+      );
+      await expect(vertex('nowhere')).rejects.toThrow('project/location');
+    });
+
+    it('leaves express keys without a region and gives a service account its own project', async () => {
+      expect(await vertex('express', 'AQ.x')).toBeNull();
+      expect(await vertex(undefined, serviceAccount)).toBe('my-project/global');
+      expect(await vertex('express', serviceAccount)).toBe('my-project/global');
+    });
+  });
 });

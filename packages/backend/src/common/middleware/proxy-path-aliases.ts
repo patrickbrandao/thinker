@@ -8,6 +8,8 @@ import type * as express from 'express';
  *   `/openai/v1/<op>` and `/openai/<op>` (`AzureOpenAI` in the OpenAI SDKs,
  *   Copilot CLI `type: azure`, n8n, Langflow, LangChain, Open WebUI). The
  *   deployment is the model; `api-version` is ignored.
+ * - Claude Code signed in to the gateway: `/claude-code/v1/<op>`, except the
+ *   telemetry routes (`routing/client-login/`).
  * - Cohere v2 rerank: `/v2/rerank` (n8n, LangChain). Its body is a subset of
  *   what `/v1/rerank` accepts.
  *
@@ -29,10 +31,15 @@ export interface ProxyAlias {
 const AZURE_PREFIX = '/openai/';
 const AZURE_DEPLOYMENTS_PREFIX = '/openai/deployments/';
 const AZURE_V1_PREFIX = '/openai/v1/';
+export const CLAUDE_CODE_PREFIX = '/claude-code/v1/';
 
 /** The `/v1` route `pathname` is an alias of, or null when it is not one. */
 export function resolveProxyAlias(pathname: string): ProxyAlias | null {
   if (pathname === '/v2/rerank') return { path: '/v1/rerank' };
+  if (pathname.startsWith(CLAUDE_CODE_PREFIX)) {
+    const op = pathname.slice(CLAUDE_CODE_PREFIX.length);
+    return ['metrics', 'logs', 'traces'].includes(op) ? null : { path: `/v1/${op}` };
+  }
   if (pathname === '/openai/v1') return { path: '/v1' };
   if (!pathname.startsWith(AZURE_PREFIX)) return null;
 

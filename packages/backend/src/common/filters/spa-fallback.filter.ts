@@ -20,13 +20,16 @@ const NON_SPA_PREFIXES = [
   '/model/',
   '/anthropic/',
   '/bedrock/',
+  '/claude-code/',
   '/cohere/',
+  '/connect/oauth/',
   '/elevenlabs/',
   '/gemini/',
   '/lmstudio/',
   '/mistral/',
   '/ollama/',
   '/vertex/',
+  '/passthrough/',
 ];
 
 @Catch(NotFoundException)

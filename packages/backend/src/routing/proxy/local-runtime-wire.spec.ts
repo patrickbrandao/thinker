@@ -36,6 +36,26 @@ const graded = {
   reasoning: { efforts: ['none', 'low', 'high', 'xhigh'], default: 'high' },
 };
 
+describe('vLLM, SGLang and generic servers', () => {
+  it('let the effort through while nothing is known about the reasoning', () => {
+    for (const type of ['vllm', 'sglang', 'generic'] as const) {
+      expect(wire(type, {}, { reasoning_effort: 'high' })).toEqual({ reasoning_effort: 'high' });
+      expect(wire(type, {}, { chat_template_kwargs: { enable_thinking: false } })).toEqual({
+        reasoning_effort: 'none',
+      });
+    }
+  });
+
+  it('name the repetition penalty the way each runtime reads it', () => {
+    for (const type of ['vllm', 'sglang'] as const) {
+      expect(wire(type, {}, { repeat_penalty: 1.1 })).toEqual({ repetition_penalty: 1.1 });
+      expect(wire(type, {}, { repetition_penalty: 1.1 })).toEqual({ repetition_penalty: 1.1 });
+    }
+    expect(wire('generic', {}, { repeat_penalty: 1.1 })).toEqual({ repeat_penalty: 1.1 });
+    expect(wire('llamacpp', {}, { repetition_penalty: 1.1 })).toEqual({ repeat_penalty: 1.1 });
+  });
+});
+
 describe('reasoning effort on the wire', () => {
   it('moves the effort to a level the model has', () => {
     expect(wire('lmstudio', onOff, { reasoning_effort: 'max' })).toEqual({

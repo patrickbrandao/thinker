@@ -1,5 +1,7 @@
 import { RerankProxyService } from '../rerank/rerank-proxy.service';
 import { ServiceProxyService } from '../services/service-proxy.service';
+import { PassthroughController } from '../passthrough/passthrough.controller';
+import { PassthroughService } from '../passthrough/passthrough.service';
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { Agent } from '../../entities/agent.entity';
@@ -72,6 +74,7 @@ import { ResponsesStoreService } from '../responses-state/responses-store.servic
     GatewayStateController,
     GatewayFilesController,
     DecisionsController,
+    PassthroughController,
   ],
   providers: [
     ProxyService,
@@ -99,6 +102,7 @@ import { ResponsesStoreService } from '../responses-state/responses-store.servic
     AsyncJobsService,
     ResponsesSocketService,
     RealtimeRelayService,
+    PassthroughService,
   ],
   exports: [ProviderClient, DecisionProxyService],
 })

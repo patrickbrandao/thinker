@@ -371,6 +371,25 @@ export function updateHostedToolsPolicy(agentName: string, policy: HostedToolsPo
   });
 }
 
+export interface ClaudeCodeSettingsConfig {
+  settings: Record<string, unknown> | null;
+}
+
+export function getClaudeCodeSettings(agentName: string) {
+  return fetchJson<ClaudeCodeSettingsConfig>(routingPath(agentName, 'claude-code-settings'));
+}
+
+export function updateClaudeCodeSettings(
+  agentName: string,
+  settings: Record<string, unknown> | null,
+) {
+  return fetchMutate<ClaudeCodeSettingsConfig>(routingPath(agentName, 'claude-code-settings'), {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ settings }),
+  });
+}
+
 /* -- Routing: Tier Assignments -- */
 
 /**
@@ -611,9 +630,34 @@ export interface CustomProviderModel extends LocalModelFacts<LocalModelCapabilit
   input_price_per_million_tokens?: number;
   output_price_per_million_tokens?: number;
   price_estimated?: boolean;
+  /** Model an Azure deployment serves: its limits and prices apply. */
+  base_model?: string;
 }
 
-export type LocalServerType = 'ollama' | 'lmstudio' | 'llamacpp';
+/** A models.dev provider that becomes a custom provider with a key. */
+export interface ProviderTemplate {
+  id: string;
+  name: string;
+  /** Null where every account has its own address (Azure). */
+  base_url: string | null;
+  api_kind: CustomProviderApiKind;
+  doc_url: string | null;
+  model_count: number;
+}
+
+/** Empty when the public catalog was never loaded (THINKER_CATALOG_SYNC=false). */
+export async function getProviderTemplates(agentName: string): Promise<ProviderTemplate[]> {
+  const path = routingPath(agentName, 'custom-providers/templates');
+  return (await fetchJson<{ templates: ProviderTemplate[] }>(path)).templates;
+}
+
+export function getProviderTemplate(agentName: string, id: string) {
+  return fetchJson<ProviderTemplate & { models: CustomProviderModel[] }>(
+    routingPath(agentName, `custom-providers/templates/${encodeURIComponent(id)}`),
+  );
+}
+
+export type LocalServerType = 'ollama' | 'lmstudio' | 'llamacpp' | 'vllm' | 'sglang' | 'generic';
 export type LocalModelCapability = 'tools' | 'vision' | 'reasoning';
 
 /** Connection settings of one local server (all user-editable). */
@@ -654,7 +698,7 @@ export interface CustomProviderData {
   /** Decision API the endpoint serves natively (System One or OpenAI Decisions). */
   decision_api_format?: 'systemone' | 'openai_decisions' | null;
   decision_path?: string | null;
-  /** Set for local servers (Ollama, LM Studio, llama.cpp). */
+  /** Set for local servers (Ollama, LM Studio, llama.cpp, vLLM, SGLang, any compatible one). */
   local_type?: LocalServerType | null;
   local_config?: LocalServerConfig | null;
   has_api_key: boolean;

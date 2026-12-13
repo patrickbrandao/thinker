@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, fireEvent } from '@testing-library/react';
+import { render, fireEvent, screen } from '@testing-library/react';
 
 vi.stubGlobal('navigator', {
   clipboard: { writeText: vi.fn().mockResolvedValue(undefined) },
@@ -27,11 +27,21 @@ describe('ClaudeCodeSetup', () => {
     expect(labels).toContain('auto');
   });
 
-  it('explains how to get a 1M context window through the gateway', () => {
-    const { container } = render(<ClaudeCodeSetup {...baseProps} />);
+  it('declares the window behind auto, since Claude Code assumes 1M', () => {
+    const modelDetails = [{ id: 'auto', contextWindow: 200_000 }];
+    const { container } = render(<ClaudeCodeSetup {...baseProps} modelDetails={modelDetails} />);
     const text = container.textContent ?? '';
-    expect(text).toContain('assumes a 200k context window');
-    expect(text).toContain('/model claude-opus-5-5[1m]');
+    expect(text).toContain('assumes a 1M context window');
+    expect(text).toContain('"CLAUDE_CODE_MAX_CONTEXT_TOKENS": "200000"');
+  });
+
+  it('offers the browser login, which carries no key', () => {
+    const { container } = render(<ClaudeCodeSetup {...baseProps} />);
+    fireEvent.click(screen.getByRole('tab', { name: 'Browser login' }));
+    const text = container.textContent ?? '';
+    expect(text).toContain('"forceLoginMethod": "gateway"');
+    expect(text).toContain('/claude-code"');
+    expect(text).not.toContain('ANTHROPIC_AUTH_TOKEN');
   });
 
   it('renders the JSON settings block with Thinker auto model and ANTHROPIC vars', () => {

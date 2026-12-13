@@ -16,6 +16,7 @@ import { Button, Modal, Panel } from '../components/ui.js';
 import SettingsRecordingSection from './SettingsRecordingSection.js';
 import SettingsModelListingSection from './SettingsModelListingSection.js';
 import SettingsHostedToolsSection from './SettingsHostedToolsSection.js';
+import SettingsClaudeCodeSection from './SettingsClaudeCodeSection.js';
 import SettingsRow from './SettingsRow.js';
 import { me, roleCan } from '../services/session-store.js';
 import { agentDisplayNameSignal } from '../services/agent-display-name.js';
@@ -181,6 +182,11 @@ export default function Settings() {
 
           {/* -- Hosted tools policy ----------------------- */}
           <SettingsHostedToolsSection agentName={agentName} />
+
+          {/* -- Claude Code settings ---------------------- */}
+          {currentPlatform === 'claude-code' ? (
+            <SettingsClaudeCodeSection agentName={agentName} />
+          ) : null}
 
           {/* -- Danger zone -------------------------------- */}
           <section className="panel border-danger">

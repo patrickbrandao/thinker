@@ -259,6 +259,8 @@ Os três protocolos servidos seguem as seções canônicas ([Chat Completions e 
 
 ## Como o Thinker implementa hoje
 
+- **Chave de acesso da AWS** (2026-12-13): a conexão aceita access key e segredo (token de sessão e role opcionais) no lugar da chave de API e assina com SigV4 nos mesmos endpoints (`routing/cloud-credentials/`): serviço `bedrock-mantle` no Mantle e `bedrock` no Runtime e no plano de controle. Assinatura conferida só com os vetores de teste da AWS.
+
 Estado conferido contra `main` em `ee8669e6` (2026-12-09):
 
 - **Provedor**: `id: 'bedrock'`, nome "AWS Bedrock", aliases `aws-bedrock`/`amazon-bedrock`, placeholder `ABSK...`, tamanho mínimo 100 (`packages/shared/src/providers.ts:118-129`).

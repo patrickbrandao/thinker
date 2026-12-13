@@ -221,6 +221,12 @@ const ptBR: Catalog<typeof en> = {
     editCustomProvider: 'Editar provedor personalizado',
   },
   customForm: {
+    template: 'Começar de um provedor',
+    templateNone: 'Nenhum: preencher à mão',
+    templateHint: 'Preenche o endereço, o formato e os modelos; só falta a chave.',
+    templateModels: (n: number) => `${n} modelo${n === 1 ? '' : 's'}`,
+    templateDocs: 'Documentação de {{ name }}',
+    templateFailed: 'Falha ao carregar o provedor',
     estimatedPrice: 'Preço estimado. Pode não ser exato.',
     enterBaseUrl: 'Informe uma URL base primeiro',
     baseUrlOnUrlsTab: 'Informe a URL base na guia URLs.',

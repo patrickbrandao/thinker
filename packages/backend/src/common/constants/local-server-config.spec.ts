@@ -48,6 +48,9 @@ describe('local server config', () => {
     });
     expect(defaultLocalServerConfig('lmstudio').port).toBe(1234);
     expect(defaultLocalServerConfig('llamacpp').port).toBe(9931);
+    expect(defaultLocalServerConfig('vllm').port).toBe(8000);
+    expect(defaultLocalServerConfig('sglang').port).toBe(30000);
+    expect(defaultLocalServerConfig('generic').port).toBe(8080);
   });
 
   it('pre-fills from the env vars, including OLLAMA_HOST host:port and bind-all forms', () => {

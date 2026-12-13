@@ -118,6 +118,9 @@ describe('LOCAL_SERVER_TYPE_NAMES', () => {
       ollama: 'Ollama',
       lmstudio: 'LM Studio',
       llamacpp: 'llama.cpp',
+      vllm: 'vLLM',
+      sglang: 'SGLang',
+      generic: 'OpenAI-compatible',
     });
   });
 });

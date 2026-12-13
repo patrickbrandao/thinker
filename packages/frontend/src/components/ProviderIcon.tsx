@@ -1,4 +1,5 @@
 import type { CSSProperties, ReactNode } from 'react';
+import { Server } from 'lucide-react';
 import { SHARED_PROVIDER_BY_ID_OR_ALIAS, normalizeProviderName } from 'thinker-shared';
 import { THINKER_MARK_URL } from '../services/thinker-links.js';
 
@@ -745,6 +746,13 @@ export function providerIcon(id: string, size: number = 20): ReactNode {
           </svg>
         </>
       );
+
+    case 'azure':
+      return <img src="/icons/azure.svg" alt="" width={size} height={size} style={s} />;
+
+    /* ── Any OpenAI-compatible local server ─────────── */
+    case 'generic':
+      return <Server size={size} style={s} aria-hidden="true" />;
 
     default:
       return null;

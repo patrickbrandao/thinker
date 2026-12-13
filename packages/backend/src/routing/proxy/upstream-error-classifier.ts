@@ -36,6 +36,8 @@ const CONTEXT_ERROR_PATTERNS: readonly RegExp[] = [
   /\b(?:exceed|exceeds|exceeded|exceeding)\b[^.\n]{0,120}\bcontext (?:length|window|size|limit)\b/i,
   /\binput length\b[^.\n]{0,80}\bexceed/i,
   /\bmaximum input length\b/i,
+  // SGLang (local-sglang G2) and vLLM (local-vllm G3).
+  /\blonger than the (?:model's context length|maximum model length)\b/i,
   // LM Studio (local-lmstudio G10).
   /\bdoes not fit in (?:the )?context (?:length|window|size)\b/i,
   /\bgreater than the context (?:length|window|size)\b/i,

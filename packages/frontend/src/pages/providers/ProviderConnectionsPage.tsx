@@ -25,12 +25,19 @@ import { renameProviderKey } from '../../services/api/routing.js';
 import { getPlaygroundAgent } from '../../services/api/playground.js';
 import type { AuthType, CustomProviderData, RoutingProvider } from '../../services/api.js';
 import type { ProviderDeepLink } from '../../services/routing-params.js';
-import { PROVIDERS, subscriptionCatalog, type ProviderDef } from '../../services/providers.js';
+import {
+  AZURE_PROVIDER,
+  LOCAL_PROVIDERS,
+  PROVIDERS,
+  subscriptionCatalog,
+  type ProviderDef,
+} from '../../services/providers.js';
 import { providerIcon } from '../../components/ProviderIcon.jsx';
 import { toast } from '../../services/toast-store.js';
 import { t } from '../../i18n/index.js';
 import { me, roleCan } from '../../services/session-store.js';
 import ProviderSelectContent from '../../components/ProviderSelectContent.jsx';
+import AzureProviderForm from '../../components/AzureProviderForm.js';
 import CustomProviderForm from '../../components/CustomProviderForm.jsx';
 import LocalServerForm from '../../components/LocalServerForm.jsx';
 import type { LocalServerType } from '../../services/api.js';
@@ -116,12 +123,15 @@ const providerListForKind = (
   // Console / Go choice, so the separate OpenCode Go card is hidden.
   if (kind === 'subscriptions')
     return subscriptionCatalog(PROVIDERS, hasConnection).filter((p) => p.id !== 'opencode-go');
-  if (kind === 'local') return PROVIDERS.filter((provider) => provider.localOnly);
-  return PROVIDERS.filter((provider) => !provider.subscriptionOnly && !provider.localOnly);
+  if (kind === 'local') return LOCAL_PROVIDERS;
+  return [
+    ...PROVIDERS.filter((provider) => !provider.subscriptionOnly && !provider.localOnly),
+    AZURE_PROVIDER,
+  ];
 };
 
 const standardProviderName = (providerId: string, subscription = false): string | null => {
-  const def = PROVIDERS.find((provider) => provider.id === providerId);
+  const def = [...PROVIDERS, ...LOCAL_PROVIDERS].find((provider) => provider.id === providerId);
   if (!def) return null;
   return (subscription ? def.subscriptionName : undefined) ?? def.name;
 };
@@ -347,6 +357,7 @@ export default function ProviderConnectionsPage({
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const [showCustomModal, setShowCustomModal] = useState(false);
+  const [showAzureModal, setShowAzureModal] = useState(false);
   // Local page: the server being added (no editData) or edited.
   const [localEditor, setLocalEditor] = useState<{
     type: LocalServerType;
@@ -489,9 +500,17 @@ export default function ProviderConnectionsPage({
       false,
   );
 
-  const activeConnectionCount = (providerId: string) =>
-    connectedByProvider.get(providerId)?.connections.filter((connection) => connection.is_active)
-      .length ?? 0;
+  const activeConnectionCount = (providerId: string): number => {
+    if (providerId === AZURE_PROVIDER.id) {
+      return (customProviders.data ?? [])
+        .filter((cp) => cp.api_kind === 'azure')
+        .reduce((sum, cp) => sum + activeConnectionCount(`custom:${cp.id}`), 0);
+    }
+    return (
+      connectedByProvider.get(providerId)?.connections.filter((connection) => connection.is_active)
+        .length ?? 0
+    );
+  };
 
   const startRename = (connectionId: string, currentLabel: string, e: SyntheticEvent) => {
     e.stopPropagation();
@@ -602,6 +621,10 @@ export default function ProviderConnectionsPage({
   // existing ones are managed on their own records. The page's auth type picks
   // the flow (e.g. Subscriptions opens OAuth rather than the API-key form).
   const openNewConnection = (providerId: string) => {
+    if (providerId === AZURE_PROVIDER.id) {
+      setShowAzureModal(true);
+      return;
+    }
     setDeepLink({ providerId, authType: copy.authType });
     void modalProviders.reload();
   };
@@ -629,6 +652,7 @@ export default function ProviderConnectionsPage({
 
   const handleCustomModalClose = () => {
     setShowCustomModal(false);
+    setShowAzureModal(false);
     void refetchGlobalProviders();
     void customProviders.reload();
   };
@@ -995,6 +1019,21 @@ export default function ProviderConnectionsPage({
           onCreated={handleCustomModalClose}
           onBack={handleCustomModalClose}
           embedded
+        />
+      </FloatingWindow>
+
+      <FloatingWindow
+        open={showAzureModal && !!firstAgentName}
+        onClose={handleCustomModalClose}
+        className="floating-window--fit"
+        title={t('providerSetup.shared.newConnectionFor', { name: AZURE_PROVIDER.name })}
+        icon={<ProviderMark providerId={AZURE_PROVIDER.id} name="" />}
+      >
+        <AzureProviderForm
+          agentName={firstAgentName}
+          takenNames={(customProviders.data ?? []).map((cp) => cp.name)}
+          onCreated={handleCustomModalClose}
+          onCancel={handleCustomModalClose}
         />
       </FloatingWindow>
     </div>

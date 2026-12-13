@@ -67,6 +67,10 @@ export class Agent {
   @Column('varchar', { default: 'drop' })
   hosted_tools_policy!: HostedToolsPolicy;
 
+  /** Claude Code settings delivered to sessions signed in to this harness. */
+  @Column('jsonb', { nullable: true })
+  claude_code_settings!: object | null;
+
   @ManyToOne(() => Tenant, (t) => t.agents, { onDelete: 'CASCADE' })
   @JoinColumn({ name: 'tenant_id' })
   tenant!: Tenant;

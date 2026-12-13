@@ -463,8 +463,21 @@ describe('parsing', () => {
       OLLAMA_HOST: 'http://ollama.lan:11434',
       THINKER_LMSTUDIO_BASE_URL: 'http://studio.lan:1234/v1',
       THINKER_LLAMACPP_BASE_URL: 'http://llama.lan:8080',
+      THINKER_VLLM_BASE_URL: 'http://vllm.lan:8000',
+      THINKER_SGLANG_BASE_URL: 'http://sglang.lan:30000',
+      THINKER_LOCAL_OPENAI_BASE_URL: 'http://other.lan:8080',
     })!;
-    for (const host of ['localhost', '127.0.0.1', '::1', 'ollama.lan', 'studio.lan', 'llama.lan']) {
+    for (const host of [
+      'localhost',
+      '127.0.0.1',
+      '::1',
+      'ollama.lan',
+      'studio.lan',
+      'llama.lan',
+      'vllm.lan',
+      'sglang.lan',
+      'other.lan',
+    ]) {
       expect(config.noProxy.matches(host)).toBe(true);
     }
     expect(config.display).toBe('http://proxy:3128');

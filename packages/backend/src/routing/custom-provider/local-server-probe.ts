@@ -1,3 +1,4 @@
+import type { LocalModelOutput } from 'thinker-shared';
 import {
   buildLocalServerHeaders,
   localServerRootUrl,
@@ -16,7 +17,7 @@ import {
 } from './local-model-facts';
 import { classifyProbeError } from './probe-error';
 
-/** One chat or decision model a local server reported. */
+/** One model a local server reported: chat, decisions or a service Thinker routes. */
 export interface LocalProbeModel extends LocalModelReport {
   model_name: string;
   /** Other ids the server answers the same model by (an instance, a variant). */
@@ -52,6 +53,10 @@ const START_HINT: Record<LocalServerType, (port: number) => string> = {
   lmstudio: (port) =>
     `Start it with \`lms server start --port ${port}\`, or turn on the server in LM Studio's Developer tab.`,
   llamacpp: (port) => `Start it with \`llama-server -m <model.gguf> --port ${port}\`.`,
+  vllm: (port) => `Start it with \`vllm serve <model> --port ${port}\`.`,
+  sglang: (port) =>
+    `Start it with \`sglang serve --model-path <model> --host 0.0.0.0 --port ${port}\` (without --host it only answers on its own machine).`,
+  generic: () => 'Check that the server is running and listens on this address.',
 };
 
 interface ProbeCtx {
@@ -462,15 +467,157 @@ async function probeLlamaCpp(ctx: ProbeCtx): Promise<LocalProbeResult> {
   };
 }
 
+/* ── vLLM, SGLang and other OpenAI-compatible servers ───────────────────── */
+
+interface OpenAiCompatibleModels {
+  data?: {
+    id?: string;
+    /** A LoRA adapter names its base model, whose window it shares. */
+    parent?: string | null;
+    max_model_len?: number | null;
+    context_length?: number;
+    context_window?: number;
+    max_context_length?: number;
+    meta?: { n_ctx?: number } | null;
+  }[];
+}
+interface SglangModelInfo {
+  is_generation?: boolean;
+  architectures?: string[] | null;
+  has_image_understanding?: boolean;
+  reasoning_parser?: string | null;
+  tool_call_parser?: string | null;
+  preferred_sampling_params?: unknown;
+}
+
+const RERANK_NAME = /rerank/i;
+
+/** What a model serves when only its name tells. */
+function outputFromName(name: string): LocalModelOutput {
+  if (RERANK_NAME.test(name)) return 'rerank';
+  if (EMBEDDING_NAME.test(name)) return 'embeddings';
+  return 'text';
+}
+
+const outputFields = (output: LocalModelOutput): Pick<LocalProbeModel, 'output_modalities'> =>
+  output === 'text' ? {} : { output_modalities: [output] };
+
+/** `/v1/models`, the only listing these servers share, with the window each entry runs with. */
+async function listOpenAiCompatible(
+  ctx: ProbeCtx,
+): Promise<{ model_name: string; window: number | undefined }[]> {
+  const list = await getJson<OpenAiCompatibleModels>(ctx, '/v1/models');
+  const entries = (list?.data ?? []).filter(
+    (m): m is typeof m & { id: string } => typeof m?.id === 'string' && m.id.length > 0,
+  );
+  const windowOf = (m: (typeof entries)[number] | undefined) =>
+    positiveInt(m?.max_model_len) ??
+    positiveInt(m?.context_length) ??
+    positiveInt(m?.context_window) ??
+    positiveInt(m?.max_context_length) ??
+    positiveInt(m?.meta?.n_ctx);
+  return entries.map((m) => ({
+    model_name: m.id,
+    window:
+      windowOf(m) ?? (m.parent ? windowOf(entries.find((b) => b.id === m.parent)) : undefined),
+  }));
+}
+
+async function probeVllm(ctx: ProbeCtx): Promise<LocalProbeResult> {
+  const version = await getJson<{ version?: string }>(ctx, '/version', { optional: true });
+  const entries = await listOpenAiCompatible(ctx);
+  // One process serves one task, and only its routes are registered.
+  const paths = (await getJson<{ paths?: unknown }>(ctx, '/openapi.json', { optional: true }))
+    ?.paths;
+  const serves = (path: string) => paths != null && typeof paths === 'object' && path in paths;
+  // Null: a task no Thinker route reaches. An embedding model answers `/rerank`
+  // too, by cosine similarity.
+  const task: LocalModelOutput | null = serves('/v1/chat/completions')
+    ? 'text'
+    : serves('/v1/embeddings')
+      ? 'embeddings'
+      : serves('/v1/rerank')
+        ? 'rerank'
+        : serves('/v1/audio/transcriptions')
+          ? 'transcription'
+          : null;
+  if (paths && !task) return { version: version?.version, models: [] };
+  return {
+    version: version?.version,
+    models: entries.map(({ model_name, window }) => ({
+      model_name,
+      ...contextFields(window, undefined),
+      ...outputFields(task ?? outputFromName(model_name)),
+      loaded: true,
+    })),
+  };
+}
+
+/** The task SGLang runs, read from `/model_info`; null when no Thinker route reaches it. */
+function sglangOutput(info: SglangModelInfo | null, name: string): LocalModelOutput | null {
+  const arch = (info?.architectures ?? []).join(' ');
+  if (/whisper/i.test(arch)) return 'transcription';
+  // Qwen3-Reranker runs as a generator.
+  if (info?.is_generation !== false) {
+    return info && !RERANK_NAME.test(name) ? 'text' : outputFromName(name);
+  }
+  if (/ForSequenceClassification/i.test(arch)) return 'rerank';
+  return /Reward/i.test(arch) ? null : 'embeddings';
+}
+
+async function probeSglang(ctx: ProbeCtx): Promise<LocalProbeResult> {
+  // Not `/health`: by default it generates a token and takes a second or more.
+  const entries = await listOpenAiCompatible(ctx);
+  const info = await getJson<SglangModelInfo>(ctx, '/model_info', { optional: true });
+  const server = await getJson<{ version?: string }>(ctx, '/server_info', { optional: true });
+  const params = samplingParams(info?.preferred_sampling_params);
+  const models: LocalProbeModel[] = [];
+  for (const { model_name, window } of entries) {
+    const output = sglangOutput(info, model_name);
+    if (!output) continue;
+    models.push({
+      model_name,
+      ...contextFields(window, undefined),
+      ...(output === 'text'
+        ? {
+            // Without a parser the model may still reason or call tools, as plain text.
+            ...capabilityLists({
+              tools: info?.tool_call_parser ? true : undefined,
+              vision: info?.has_image_understanding,
+              reasoning: info?.reasoning_parser ? true : undefined,
+            }),
+            ...(params ? { params } : {}),
+          }
+        : outputFields(output)),
+      loaded: true,
+    });
+  }
+  return { version: server?.version, models };
+}
+
+async function probeGeneric(ctx: ProbeCtx): Promise<LocalProbeResult> {
+  const entries = await listOpenAiCompatible(ctx);
+  return {
+    models: entries.map(({ model_name, window }) => ({
+      model_name,
+      ...contextFields(window, undefined),
+      ...outputFields(outputFromName(model_name)),
+    })),
+  };
+}
+
 const PROBES: Record<LocalServerType, (ctx: ProbeCtx) => Promise<LocalProbeResult>> = {
   ollama: probeOllama,
   lmstudio: probeLmStudio,
   llamacpp: probeLlamaCpp,
+  vllm: probeVllm,
+  sglang: probeSglang,
+  generic: probeGeneric,
 };
 
 /**
  * Test a local server with the endpoints its own software exposes and list
- * the chat and decision models it serves. The API key travels only in the Authorization
+ * the models it serves. The API key travels only in the Authorization
  * header and never appears in an error message.
  */
 export async function probeLocalServer(

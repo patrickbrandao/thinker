@@ -65,8 +65,15 @@ export function customToolsToFunctions(body: JsonRecord): {
   return { body: next, ...(names.size > 0 ? { names } : {}) };
 }
 
-/** Turns the function calls of a chat completion back into custom calls, in place. */
-export function restoreCustomToolCalls(body: unknown, names: ReadonlySet<string>): void {
+/**
+ * Turns the function calls of a chat completion back into custom calls, in
+ * place. `raw` keeps them function calls with the bare input as `arguments`.
+ */
+export function restoreCustomToolCalls(
+  body: unknown,
+  names: ReadonlySet<string>,
+  raw = false,
+): void {
   if (!isRecord(body) || !Array.isArray(body.choices)) return;
   for (const choice of body.choices) {
     const message = isRecord(choice) && isRecord(choice.message) ? choice.message : null;
@@ -76,7 +83,10 @@ export function restoreCustomToolCalls(body: unknown, names: ReadonlySet<string>
       const name = String(call.function.name);
       if (!names.has(name)) return call;
       const args = typeof call.function.arguments === 'string' ? call.function.arguments : '';
-      return { id: call.id, type: 'custom', custom: { name, input: customToolInput(args) } };
+      const input = customToolInput(args);
+      return raw
+        ? { ...call, function: { name, arguments: input } }
+        : { id: call.id, type: 'custom', custom: { name, input } };
     });
   }
 }
@@ -90,7 +100,10 @@ interface PendingCall {
  * Same for a chat completion stream. The input is JSON-escaped inside the
  * function arguments, so it is held until the call ends and sent whole.
  */
-export function createCustomToolStreamTransformer(names: ReadonlySet<string>): {
+export function createCustomToolStreamTransformer(
+  names: ReadonlySet<string>,
+  raw = false,
+): {
   transform: (chunk: string) => string | null;
   finalize: () => string;
 } {
@@ -100,8 +113,11 @@ export function createCustomToolStreamTransformer(names: ReadonlySet<string>): {
   const flush = (): string => {
     let out = '';
     for (const [index, call] of custom) {
+      const input = customToolInput(call.arguments);
       const delta = {
-        tool_calls: [{ index, custom: { input: customToolInput(call.arguments) } }],
+        tool_calls: [
+          { index, ...(raw ? { function: { arguments: input } } : { custom: { input } }) },
+        ],
       };
       out += `data: ${JSON.stringify({
         ...call.template,
@@ -143,7 +159,11 @@ export function createCustomToolStreamTransformer(names: ReadonlySet<string>): {
         if (!pending && name !== undefined && names.has(name)) {
           pending = { arguments: '', template: { ...data, usage: undefined } };
           custom.set(index, pending);
-          kept.push({ index, id, type: 'custom', custom: { name, input: '' } });
+          kept.push(
+            raw
+              ? { index, id, type: 'function', function: { name, arguments: '' } }
+              : { index, id, type: 'custom', custom: { name, input: '' } },
+          );
         }
         if (!pending) {
           kept.push(call);
@@ -156,6 +176,17 @@ export function createCustomToolStreamTransformer(names: ReadonlySet<string>): {
         if (kept.length > 0) delta.tool_calls = kept;
         else delete delta.tool_calls;
       }
+    }
+    if (touched && choice.finish_reason && delta?.tool_calls) {
+      // The whole call came with the end of the turn: its name goes out first,
+      // then the input, then the end.
+      const opening = {
+        ...data,
+        usage: undefined,
+        choices: [{ index: 0, delta, finish_reason: null }],
+      };
+      data.choices = [{ ...choice, delta: {} }];
+      return `data: ${JSON.stringify(opening)}\n\n${flush()}data: ${JSON.stringify(data)}\n\n`;
     }
     const tail = choice.finish_reason ? flush() : '';
     const isEmpty =

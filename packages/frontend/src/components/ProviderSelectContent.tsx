@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { PROVIDERS } from '../services/providers.js';
+import { LOCAL_PROVIDERS, PROVIDERS } from '../services/providers.js';
 import {
   type AuthType,
   type CustomProviderData,
@@ -52,14 +52,16 @@ export default function ProviderSelectContent(props: ProviderSelectContentProps)
 
   // Deep-link derived initial state is captured once, like the Solid version.
   const deepLink = useRef(props.providerDeepLink).current;
-  const deepLinkProv = deepLink ? PROVIDERS.find((p) => p.id === deepLink.providerId) : null;
+  const deepLinkProv = deepLink
+    ? [...PROVIDERS, ...LOCAL_PROVIDERS].find((p) => p.id === deepLink.providerId)
+    : null;
   // A `custom:<id>` deep link can't resolve to a standard PROVIDERS entry; it
   // targets a custom provider whose editor we open directly (see the effect below).
   const deepLinkCustomId = deepLink?.providerId.startsWith('custom:')
     ? deepLink.providerId.slice('custom:'.length)
     : null;
 
-  // A deep link to Ollama / LM Studio / llama.cpp adds a server of that type.
+  // A deep link to a local runtime adds a server of that type.
   const [selectedProvider, setSelectedProvider] = useState<string | null>(
     deepLinkProv && !deepLinkProv.localOnly ? deepLinkProv.id : null,
   );
@@ -153,7 +155,7 @@ export default function ProviderSelectContent(props: ProviderSelectContentProps)
 
   return (
     <>
-      {/* -- Local server (Ollama, LM Studio, llama.cpp): add or edit -- */}
+      {/* -- Local server: add or edit -- */}
       {localServerType && noFormOpen ? (
         <div className={VIEW_CLASS}>
           <LocalServerForm
