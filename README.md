@@ -94,6 +94,11 @@ O Thinker conecta dezenas de provedores embutidos e qualquer endpoint customizad
 | [**OpenCode**](https://opencode.ai/)                                                     |       ✅        | —                            | Pay-as-you-go Claude, GPT, Gemini and free models (no key)      |
 | [**Kilo**](https://kilo.ai/)                                                             |       ✅        | —                            | Kilo Gateway catalog                                            |
 | [**Cerebras**](https://www.cerebras.ai/)                                                 |       ✅        | —                            | GPT-OSS, GLM, Gemma on Cerebras inference                       |
+| [**Cohere**](https://cohere.com/)                                                        |       ✅        | —                            | Command (chat), Embed, Rerank, Transcribe                       |
+| [**Deepgram**](https://deepgram.com/)                                                    |       ✅        | —                            | Nova (transcription) and Aura (voices); no chat                 |
+| [**ElevenLabs**](https://elevenlabs.io/)                                                 |       ✅        | —                            | Text to speech and Scribe transcription; no chat                |
+| [**Jina AI**](https://jina.ai/)                                                          |       ✅        | —                            | Embeddings, rerankers, classify and segment; no chat            |
+| [**Voyage AI**](https://www.voyageai.com/)                                               |       ✅        | —                            | Embeddings and rerankers; no chat                               |
 | [**Fireworks AI**](https://fireworks.ai/)                                                |       ✅        | —                            | DeepSeek V4, Kimi K2.7, Qwen 3.7, Nemotron                      |
 | [**Groq**](https://groq.com/)                                                            |       ✅        | —                            | Llama 4, Qwen 3.6, GPT-OSS, Gemma                               |
 | [**Hugging Face**](https://huggingface.co/docs/inference-providers/)                     |       ✅        | —                            | Open models through Hugging Face Inference Providers            |

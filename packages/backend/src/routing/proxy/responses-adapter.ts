@@ -52,15 +52,26 @@ function toChatContent(content: unknown, role: string): unknown {
   if (typeof content === 'string') return content;
   if (!Array.isArray(content)) return content;
 
-  const converted = content.filter(isRecord).map((part) => {
-    if (typeof part.text === 'string') return { type: 'text', text: part.text };
+  const converted = content.filter(isRecord).map((part): JsonRecord => {
+    // OpenAI's explicit cache breakpoint rides on the part in both protocols
+    // (harness-openai-sdk G9); hosts without it get it removed on the way out.
+    const breakpoint =
+      part.prompt_cache_breakpoint !== undefined
+        ? { prompt_cache_breakpoint: part.prompt_cache_breakpoint }
+        : {};
+    if (typeof part.text === 'string') return { type: 'text', text: part.text, ...breakpoint };
     if (part.type === 'input_image' && typeof part.image_url === 'string') {
-      return { type: 'image_url', image_url: { url: part.image_url } };
+      return { type: 'image_url', image_url: { url: part.image_url }, ...breakpoint };
     }
     return part;
   });
 
-  if (converted.length === 1 && converted[0]?.type === 'text' && role !== 'assistant') {
+  if (
+    converted.length === 1 &&
+    converted[0]?.type === 'text' &&
+    converted[0].prompt_cache_breakpoint === undefined &&
+    role !== 'assistant'
+  ) {
     return converted[0].text;
   }
   return converted;
@@ -243,6 +254,10 @@ export function toChatCompletionsRequest(body: JsonRecord): JsonRecord {
     chatBody.verbosity = body.text.verbosity;
   }
   if (typeof body.prompt_cache_key === 'string') chatBody.prompt_cache_key = body.prompt_cache_key;
+  // harness-openai-sdk G9: both exist in Chat Completions under the same name.
+  for (const key of ['prompt_cache_retention', 'prompt_cache_options']) {
+    if (body[key] !== undefined) chatBody[key] = body[key];
+  }
   const responseFormat = toChatResponseFormat(body.text);
   if (responseFormat) chatBody.response_format = responseFormat;
   if (Array.isArray(body.tools)) chatBody.tools = chatTools(body.tools, names);
@@ -305,9 +320,29 @@ export function toNativeResponsesRequest(
     inputList?: boolean;
     forceStream?: boolean;
     stripCodexUnsupported?: boolean;
+    /** Send `reasoning.summary: 'auto'` with a mapped `reasoning_effort`. */
+    mapReasoningSummary?: boolean;
+    /** Keep a mapped `max_completion_tokens` as `max_output_tokens`; otherwise it is dropped. */
+    mapMaxOutputTokens?: boolean;
   },
 ): JsonRecord {
   const request: JsonRecord = { ...body, model };
+  // Saved route params are keyed by provider and model, not by API mode, so
+  // they are merged into a Responses body under their Chat Completions names
+  // (#558). Neither name belongs to the Responses API: translate them, with
+  // the precedence the merge gave them over the caller's own fields.
+  if (typeof request.reasoning_effort === 'string') {
+    request.reasoning = {
+      ...(opts?.mapReasoningSummary ? { summary: 'auto' } : {}),
+      ...(isRecord(request.reasoning) ? request.reasoning : {}),
+      effort: request.reasoning_effort,
+    };
+  }
+  delete request.reasoning_effort;
+  if (opts?.mapMaxOutputTokens && typeof request.max_completion_tokens === 'number') {
+    request.max_output_tokens = request.max_completion_tokens;
+  }
+  delete request.max_completion_tokens;
   if (opts?.stripCodexUnsupported) {
     for (const key of CODEX_SUBSCRIPTION_UNSUPPORTED_PARAMS) {
       delete request[key];

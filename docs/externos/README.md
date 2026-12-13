@@ -104,6 +104,11 @@ Cada pesquisador atualiza a própria linha (data da revisão, lacunas abertas e 
 | `api-typesafe` | API | TypeSafe AI (System One) | `typesafe` | [dossiê](api/api-typesafe.md) | 2026-12-09 | 3 | doc+sonda |
 | `api-zai` | API | Z.ai | `zai` | [dossiê](api/api-zai.md) | 2026-12-09 | 4 | doc+sonda |
 | `api-qwen` | API | Alibaba Cloud (Qwen / Model Studio) | `qwen` | [dossiê](api/api-qwen.md) | 2026-12-09 | 7 | doc+sonda |
+| `api-elevenlabs` | API | ElevenLabs | `elevenlabs` | [dossiê](api/api-elevenlabs.md) | 2026-12-13 | 6 | doc+sonda |
+| `api-deepgram` | API | Deepgram | `deepgram` | [dossiê](api/api-deepgram.md) | 2026-12-13 | 5 | doc+sonda |
+| `api-voyage` | API | Voyage AI | `voyage` | [dossiê](api/api-voyage.md) | 2026-12-13 | 5 | doc+sonda |
+| `api-jina` | API | Jina AI | `jina` | [dossiê](api/api-jina.md) | 2026-12-13 | 5 | doc+sonda |
+| `api-cohere` | API | Cohere | `cohere` | [dossiê](api/api-cohere.md) | 2026-12-13 | 7 | doc+sonda |
 | `sub-anthropic` | Assinatura | Claude Max / Pro | `anthropic` | [dossiê](assinatura/sub-anthropic.md) | 2026-12-09 | 5 | doc+sonda |
 | `sub-byteplus` | Assinatura | BytePlus ModelArk Coding Plan | `byteplus` | [dossiê](assinatura/sub-byteplus.md) | 2026-12-09 | 5 | doc+sonda |
 | `sub-openai` | Assinatura | ChatGPT Plus / Pro / Team (Codex) | `openai` | [dossiê](assinatura/sub-openai.md) | 2026-12-09 | 3 | doc+sonda |

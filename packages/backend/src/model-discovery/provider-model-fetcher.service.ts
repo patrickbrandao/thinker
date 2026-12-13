@@ -7,6 +7,13 @@ import {
 } from './model-fetcher';
 import { parseModalities } from './model-capabilities';
 import {
+  parseCohere,
+  parseDeepgram,
+  parseElevenLabs,
+  parseJina,
+  voyageModels,
+} from './media-provider-parsers';
+import {
   asServiceModel,
   providerServes,
   SERVICE_OUTPUTS,
@@ -1625,6 +1632,27 @@ export const PROVIDER_CONFIGS: Record<string, FetcherConfig> = {
     buildHeaders: bearerHeaders,
     parse: parseOpenAI,
   },
+  cohere: {
+    // Without `page_size` it answers 20 models and no next page token.
+    endpoint: 'https://api.cohere.com/v1/models?page_size=1000',
+    buildHeaders: bearerHeaders,
+    parse: parseCohere,
+  },
+  deepgram: {
+    endpoint: 'https://api.deepgram.com/v1/models',
+    buildHeaders: (key: string) => ({ Authorization: `Token ${key}` }),
+    parse: parseDeepgram,
+  },
+  elevenlabs: {
+    endpoint: 'https://api.elevenlabs.io/v1/models',
+    buildHeaders: (key: string) => ({ 'xi-api-key': key }),
+    parse: parseElevenLabs,
+  },
+  jina: {
+    endpoint: 'https://api.jina.ai/v1/models',
+    buildHeaders: bearerHeaders,
+    parse: parseJina,
+  },
   groq: {
     endpoint: 'https://api.groq.com/openai/v1/models',
     buildHeaders: bearerHeaders,
@@ -1871,7 +1899,13 @@ export function modelsConfigKey(providerId: string, authType?: string | null): s
     const sub = `${key}-subscription`;
     if (PROVIDER_CONFIGS[sub]) return sub;
   }
-  if (key === 'opencode' || key === 'opencode-go' || key === 'cline-pass' || key === 'kiro') {
+  if (
+    key === 'opencode' ||
+    key === 'opencode-go' ||
+    key === 'cline-pass' ||
+    key === 'kiro' ||
+    key === 'voyage'
+  ) {
     return key;
   }
   if (key === 'google') return 'gemini';
@@ -1998,7 +2032,7 @@ export function defaultModelsUrl(
   if (configKey === 'opencode' || configKey === 'opencode-go') {
     return OPENCODE_CATALOG_URLS[configKey];
   }
-  if (configKey === 'cline-pass') return null;
+  if (configKey === 'cline-pass' || configKey === 'voyage') return null;
   if (configKey === 'kiro') return KIRO_BASE_URL;
   return regionalModelsUrl(configKey, '', modelsRegionEndpoint(provider, authType, region));
 }
@@ -2032,6 +2066,9 @@ export class ProviderModelFetcherService {
       return this.fetchClinePassModels(options?.urls?.models_recommended);
     }
     if (configKey === 'kiro') return this.fetchKiroModels(apiKey, modelsUrl);
+    if (configKey === 'voyage') {
+      return filterNonChatModels(voyageModels(providerId), configKey);
+    }
     // Kimi Code documents a fixed subscription model catalog, and CodeAssist
     // (`cloudcode-pa.googleapis.com`) has no `/models` endpoint: the
     // discovery fallback chain fills them in.

@@ -132,6 +132,8 @@ const OPENAI_ONLY_FIELDS = new Set([
   'prediction',
   'reasoning_effort',
   'verbosity',
+  'prompt_cache_retention',
+  'prompt_cache_options',
 ]);
 
 /**
@@ -151,6 +153,16 @@ const REASONING_EFFORT_ENDPOINTS = new Set([
   'ollama',
   'ollama-cloud',
 ]);
+/**
+ * Chat endpoints that get the effort of a translated Messages request
+ * (`output_config.effort`) as `reasoning_effort` (#592). OpenAI and OpenRouter
+ * are left out: `max` is not an OpenAI level.
+ */
+const MESSAGES_EFFORT_ENDPOINTS = new Set(['minimax', 'xai', 'deepseek']);
+
+export function acceptsChatReasoningEffort(endpointKey: string): boolean {
+  return MESSAGES_EFFORT_ENDPOINTS.has(endpointKey);
+}
 /**
  * Endpoints that take no Anthropic `thinking` but do take `reasoning_effort`:
  * a disabled thinking becomes effort `none`, an enabled one `high` (Mistral)
@@ -331,6 +343,22 @@ function stripIncompleteToolCallBlocks(messages: unknown[]): unknown[] {
   return result;
 }
 
+/**
+ * Drops OpenAI's explicit cache breakpoint (`prompt_cache_breakpoint`) from
+ * content parts; no other host has it (harness-openai-sdk G9).
+ */
+function withoutCacheBreakpoints(content: unknown[]): unknown[] {
+  if (!content.some((part) => isJsonRecord(part) && 'prompt_cache_breakpoint' in part)) {
+    return content;
+  }
+  return content.map((part) => {
+    if (!isJsonRecord(part) || !('prompt_cache_breakpoint' in part)) return part;
+    const cleaned = { ...part };
+    delete cleaned.prompt_cache_breakpoint;
+    return cleaned;
+  });
+}
+
 function normalizeOpenAiMessages(rawMessages: unknown, endpointKey: string): unknown {
   if (!Array.isArray(rawMessages)) return rawMessages;
   const messages = STRICT_TOOL_SEQUENCE_ENDPOINTS.has(endpointKey)
@@ -411,6 +439,9 @@ function normalizeOpenAiMessages(rawMessages: unknown, endpointKey: string): unk
       delete normalized.reasoning_details;
     }
     delete normalized.reasoning_text;
+    if (!PASSTHROUGH_PROVIDERS.has(endpointKey) && Array.isArray(normalized.content)) {
+      normalized.content = withoutCacheBreakpoints(normalized.content);
+    }
 
     if (isMistral && Array.isArray(normalized.tool_calls)) {
       normalized.tool_calls = normalized.tool_calls.map((toolCall) => {

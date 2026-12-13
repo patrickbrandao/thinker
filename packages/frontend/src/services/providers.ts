@@ -285,6 +285,41 @@ const PROVIDER_UI: Record<string, ProviderUIOverlay> = {
     },
     models: [],
   },
+  cohere: {
+    initial: 'Co',
+    get subtitle() {
+      return t('providerSetup.catalog.subtitles.cohere');
+    },
+    models: [],
+  },
+  deepgram: {
+    initial: 'Dg',
+    get subtitle() {
+      return t('providerSetup.catalog.subtitles.deepgram');
+    },
+    models: [],
+  },
+  elevenlabs: {
+    initial: '11',
+    get subtitle() {
+      return t('providerSetup.catalog.subtitles.elevenlabs');
+    },
+    models: [],
+  },
+  jina: {
+    initial: 'Ji',
+    get subtitle() {
+      return t('providerSetup.catalog.subtitles.jina');
+    },
+    models: [],
+  },
+  voyage: {
+    initial: 'Vo',
+    get subtitle() {
+      return t('providerSetup.catalog.subtitles.voyage');
+    },
+    models: [],
+  },
   'cline-pass': {
     initial: 'CP',
     subtitle: 'GLM, Kimi, DeepSeek, MiMo, MiniMax, Qwen via ClinePass',
@@ -735,9 +770,12 @@ const PROVIDER_ORDER = [
   'byteplus',
   'cerebras',
   'cline-pass',
+  'cohere',
   'commandcode',
+  'deepgram',
   'deepseek',
   'edenai',
+  'elevenlabs',
   'pioneer',
   'fireworks',
   'copilot',
@@ -745,6 +783,7 @@ const PROVIDER_ORDER = [
   'vertex',
   'groq',
   'huggingface',
+  'jina',
   'kilo',
   'kiro',
   'llamacpp',
@@ -763,6 +802,7 @@ const PROVIDER_ORDER = [
   'openrouter',
   'requesty',
   'typesafe',
+  'voyage',
   'xai',
   'xiaomi',
   'zai',

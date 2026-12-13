@@ -60,6 +60,7 @@ import {
   toAnthropicRequest,
   toResponsesRequest,
   sanitizeOpenAiBody,
+  acceptsChatReasoningEffort,
   collectChatGptSseResponse as chatGptSseCollector,
   convertChatGptResponse as chatGptResponseConverter,
   createChatGptStreamTransformer as chatGptStreamTransformerFactory,
@@ -1018,6 +1019,27 @@ export class ProviderClient {
     }
 
     if (endpoint.format === 'chatgpt') {
+      // Only OpenAI infrastructure and Bedrock Runtime are known to accept
+      // reasoning.summary; other Responses backends may 400 on it. xAI takes
+      // `reasoning.effort` and reads the summary for compatibility (api-xai G2).
+      const mapReasoningEffort =
+        endpointKey === 'openai-subscription' ||
+        endpointKey === 'openai-responses' ||
+        endpointKey === 'xai-responses' ||
+        endpoint.acceptsReasoningSummary === true;
+      // The ChatGPT subscription backend rejects max_output_tokens with
+      // unsupported_parameter; only opt in for the API-key paths.
+      const mapMaxOutputTokens =
+        endpointKey === 'openai-responses' ||
+        endpointKey === 'copilot-responses' ||
+        endpointKey === 'xai-responses' ||
+        endpoint.acceptsMaxOutputTokens;
+      const thinkingLookup = ctx.thinkingLookup;
+      const reasoningRouteContext = ctx.thinkingRouteContext ?? {
+        provider: ctx.provider,
+        authType,
+        model: ctx.model,
+      };
       const requestBody =
         ctx.apiMode === 'responses'
           ? // ChatGPT subscription tokens hit the Codex Responses backend, which
@@ -1030,6 +1052,8 @@ export class ProviderClient {
               inputList: endpointKey === 'openai-subscription',
               forceStream: endpointKey === 'openai-subscription',
               stripCodexUnsupported: endpointKey === 'openai-subscription',
+              mapReasoningSummary: mapReasoningEffort,
+              mapMaxOutputTokens,
             })
           : toResponsesRequest(requestSource, bareModel, {
               // The subscription backend only serves SSE. Thinker buffers it
@@ -1042,25 +1066,20 @@ export class ProviderClient {
                       endpoint.forwardResponsesStream
                     ? ctx.stream
                     : undefined,
-              // The ChatGPT subscription backend rejects max_output_tokens with
-              // unsupported_parameter; only opt in for the API-key paths.
-              mapMaxOutputTokens:
-                endpointKey === 'openai-responses' ||
-                endpointKey === 'copilot-responses' ||
-                endpointKey === 'xai-responses' ||
-                endpoint.acceptsMaxOutputTokens,
+              mapMaxOutputTokens,
               // OpenAI and xAI /responses endpoints accept prompt_cache_key.
               // Other Responses-shaped backends may 400 on unknown params.
               forwardPromptCacheKey:
                 endpointKey === 'openai-subscription' ||
                 endpointKey === 'openai-responses' ||
                 endpointKey === 'xai-responses',
-              // Only OpenAI infrastructure and Bedrock Runtime are known to
-              // accept reasoning.summary; other Responses backends may 400 on it.
-              mapReasoningEffort:
-                endpointKey === 'openai-subscription' ||
-                endpointKey === 'openai-responses' ||
-                endpoint.acceptsReasoningSummary === true,
+              mapReasoningEffort,
+              mapVerbosity: mapReasoningEffort && endpointKey !== 'xai-responses',
+              // The reasoning items this same route returned with its tool
+              // calls, kept by the response handler under the call id (#516).
+              reasoningLookup: thinkingLookup
+                ? (callId) => thinkingLookup(callId, reasoningRouteContext)
+                : undefined,
             });
       if (endpointKey === 'xai-responses' || endpoint.acceptsPromptCacheKey) {
         applyHashedPromptCacheKey(requestBody, ctx.providerCacheKey);
@@ -1115,6 +1134,17 @@ export class ProviderClient {
       forwardReasoningEffort: isBedrockRuntimeGpt,
       nativeReasoningEffort: endpoint.nativeReasoningEffort === true,
     });
+    // The translated Chat body no longer carries the Messages `output_config`.
+    // Its effort comes back as `reasoning_effort` where the Chat API implements
+    // it, unless the resolved request already has one (#592).
+    if (
+      ctx.apiMode === 'messages' &&
+      acceptsChatReasoningEffort(endpointKey) &&
+      isRecord(body.output_config) &&
+      typeof body.output_config.effort === 'string'
+    ) {
+      sanitized.reasoning_effort ??= body.output_config.effort;
+    }
     if (stream && endpoint.streamUsageReporting === 'openai_stream_options') {
       const existing =
         typeof sanitized.stream_options === 'object' && sanitized.stream_options !== null

@@ -85,7 +85,7 @@ export function parseRerankRequest(body: unknown): RerankParseResult {
 }
 
 /** Upstream dialects Thinker speaks for rerank. */
-export type RerankDialect = 'openrouter' | 'qwen' | 'edenai' | 'llamacpp' | 'cohere';
+export type RerankDialect = 'openrouter' | 'qwen' | 'edenai' | 'llamacpp' | 'cohere' | 'voyage';
 
 /**
  * Which dialect a built-in provider route uses, or null when the provider has
@@ -98,6 +98,8 @@ export function builtInRerankDialect(provider: string, authType: string): Rerank
   if (key === 'edenai') return 'edenai';
   if (key === 'llamacpp') return 'llamacpp';
   if (key === 'qwen' && authType === 'api_key') return 'qwen';
+  if (key === 'cohere' || key === 'jina') return 'cohere';
+  if (key === 'voyage') return 'voyage';
   return null;
 }
 
@@ -130,6 +132,7 @@ export function rerankUrl(dialect: RerankDialect, inferenceBase: string): string
       return `${stripSuffix(stripSuffix(base, '/v1'), '/compatible-mode')}/compatible-api/v1/reranks`;
     case 'llamacpp':
     case 'cohere':
+    case 'voyage':
       return `${stripSuffix(base, '/v1')}/v1/rerank`;
   }
 }
@@ -145,7 +148,8 @@ export function rerankUpstreamBody(
     query: request.query,
     documents: request.documents,
   };
-  if (request.topN !== undefined) body.top_n = request.topN;
+  // Voyage calls it `top_k` and rejects unknown fields.
+  if (request.topN !== undefined) body[dialect === 'voyage' ? 'top_k' : 'top_n'] = request.topN;
   // OpenRouter has no return_documents (always returns them); llama-server
   // ignores it. The rest accept it.
   if (request.returnDocuments !== undefined && dialect !== 'openrouter' && dialect !== 'llamacpp') {
@@ -236,7 +240,10 @@ export function normalizeRerankResponse(raw: unknown): NormalizedRerank | null {
   >;
   const usage: RerankUsage = {};
   const promptTokens =
-    nonNegativeInt(usageObj.prompt_tokens) ?? nonNegativeInt(usageObj.input_tokens);
+    nonNegativeInt(usageObj.prompt_tokens) ??
+    nonNegativeInt(usageObj.input_tokens) ??
+    // Cohere's Rerank 5 bills tokens instead of searches.
+    nonNegativeInt(billed.input_tokens);
   const totalTokens = nonNegativeInt(usageObj.total_tokens);
   const searchUnits = nonNegativeInt(usageObj.search_units) ?? nonNegativeInt(billed.search_units);
   if (promptTokens !== undefined) usage.prompt_tokens = promptTokens;

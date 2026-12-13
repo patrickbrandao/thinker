@@ -277,6 +277,12 @@ const SPECS: Record<string, SlotSpec[]> = {
   'ollama-cloud': bothBasic,
   deepseek: apiKeyBasic,
   cerebras: apiKeyBasic,
+  cohere: apiKeyBasic,
+  deepgram: apiKeyBasic,
+  elevenlabs: apiKeyBasic,
+  jina: apiKeyBasic,
+  // No model listing: Thinker carries Voyage's documented models.
+  voyage: [['inference', A]],
   groq: apiKeyBasic,
   huggingface: apiKeyBasic,
   kilo: apiKeyBasic,

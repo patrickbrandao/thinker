@@ -833,7 +833,10 @@ describe('ProviderModelFetcherService', () => {
         ['gpt-4o', undefined],
         ['gpt-4.1', undefined],
         ['text-embedding-3-small', ['embeddings']],
+        ['tts-1', ['speech']],
+        ['tts-1-hd', ['speech']],
         ['whisper-1', ['transcription']],
+        ['dall-e-3', ['images']],
       ]);
     });
 
@@ -886,7 +889,7 @@ describe('ProviderModelFetcherService', () => {
       });
 
       const result = await service.fetch('openai', 'sk-test');
-      // Image-gen is not chat and stays filtered; everything else passes through
+      // Image models stay for /v1/images; everything else passes through
       // so the proxy can swap to openai-responses at forward time.
       expect(result.map((m) => m.id)).toEqual([
         'gpt-5-chat-latest',
@@ -899,13 +902,16 @@ describe('ProviderModelFetcherService', () => {
         'gpt-5.4-pro',
         'gpt-5.3-codex',
         'codex-mini-latest',
+        'gpt-image-1',
+        'gpt-image-1-mini',
+        'gpt-image-1.5',
         'o1-pro',
         'o4-mini-deep-research',
         'o3',
       ]);
     });
 
-    it('should drop image-generation models from discovery (not chat-compatible)', async () => {
+    it('should keep image-generation models, typed as images', async () => {
       fetchSpy.mockResolvedValue({
         ok: true,
         json: async () => ({
@@ -920,7 +926,8 @@ describe('ProviderModelFetcherService', () => {
       });
 
       const result = await service.fetch('openai', 'sk-test');
-      expect(result.map((m) => m.id)).toEqual(['gpt-4o']);
+      expect(result.filter((m) => !m.outputModalities).map((m) => m.id)).toEqual(['gpt-4o']);
+      expect(result.filter((m) => m.outputModalities?.includes('images'))).toHaveLength(4);
     });
 
     it('should not filter non-OpenAI providers with similar model names', async () => {
@@ -1696,7 +1703,7 @@ describe('ProviderModelFetcherService', () => {
       });
 
       const result = await service.fetch('groq', 'gsk_test');
-      // whisper is kept for /v1/audio/transcriptions; prompt-guard, orpheus and
+      // whisper and orpheus are kept for /v1/audio/*; prompt-guard and
       // every compound variant (start-of-string, slash-prefixed, hyphen-
       // prefixed) filtered by groq-specific filter. gpt-oss-safeguard-20b
       // is a real chat model and must NOT be filtered.
@@ -1707,6 +1714,7 @@ describe('ProviderModelFetcherService', () => {
         'whisper-large-v3-turbo',
         'openai/gpt-oss-20b',
         'openai/gpt-oss-safeguard-20b',
+        'canopylabs/orpheus-v1-english',
       ]);
     });
 
@@ -3307,6 +3315,7 @@ describe('ProviderModelFetcherService', () => {
       const result = await service.fetch('mistral', 'key');
       expect(result.map((m) => [m.id, m.outputModalities])).toEqual([
         ['mistral-embed', ['embeddings']],
+        ['mistral-tts', ['speech']],
         ['mistral-large-latest', undefined],
       ]);
     });

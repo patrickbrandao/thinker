@@ -753,7 +753,7 @@ describe('Overview', () => {
           agent_name: 'test-agent',
           model: 'custom:abc-123/my-llama',
           provider: 'custom:abc-123',
-          custom_provider_name: 'Cohere',
+          custom_provider_name: 'SiliconFlow',
           input_tokens: 100,
           output_tokens: 50,
           total_tokens: 150,
@@ -765,7 +765,7 @@ describe('Overview', () => {
         {
           model: 'custom:abc-123/my-llama',
           provider: 'custom:abc-123',
-          custom_provider_name: 'Cohere',
+          custom_provider_name: 'SiliconFlow',
           tokens: 30000,
           share_pct: 100,
           estimated_cost: 2.1,
@@ -778,7 +778,7 @@ describe('Overview', () => {
       mockGetOverview.mockResolvedValue(customOverview);
       const { container } = renderOverview();
       await vi.waitFor(() => {
-        const img = container.querySelector('img[alt="Cohere"]');
+        const img = container.querySelector('img[alt="SiliconFlow"]');
         expect(img).not.toBeNull();
       });
     });
@@ -796,7 +796,7 @@ describe('Overview', () => {
       mockGetOverview.mockResolvedValue(customOverview);
       const { container } = renderOverview();
       await vi.waitFor(() => {
-        const imgs = container.querySelectorAll('img[alt="Cohere"]');
+        const imgs = container.querySelectorAll('img[alt="SiliconFlow"]');
         // At least one in recent messages and one in cost by model
         expect(imgs.length).toBeGreaterThanOrEqual(2);
       });

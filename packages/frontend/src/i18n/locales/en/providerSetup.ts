@@ -350,6 +350,11 @@ export default {
     subtitles: {
       atlascloud: 'DeepSeek, Qwen, GLM, Kimi, Claude and more on one key',
       cerebras: 'GPT-OSS, GLM, Gemma on Cerebras inference',
+      cohere: 'Command chat, Embed, Rerank and transcription',
+      deepgram: 'Nova transcription and Aura voices',
+      elevenlabs: 'Text to speech and Scribe transcription',
+      jina: 'Embeddings, rerankers, classify and segment',
+      voyage: 'Embeddings and rerankers for search and code',
       edenai: 'EU-based gateway to OpenAI, Anthropic, Mistral, Google and more',
       pioneer: 'OpenAI-compatible inference and fine-tuned Fastino models (formerly Pioneer)',
       groq: 'Llama 4, Qwen, GPT-OSS. Fast inference',

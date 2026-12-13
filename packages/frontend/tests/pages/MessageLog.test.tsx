@@ -133,7 +133,7 @@ const mockGetProviderConnections = vi.fn().mockResolvedValue({
     {
       provider: 'custom:abc-123',
       auth_type: 'api_key',
-      display_name: 'Cohere',
+      display_name: 'SiliconFlow',
       connection_count: 1,
       total_models: 0,
       connections: [
@@ -1193,7 +1193,7 @@ describe('MessageLog', () => {
           agent_name: 'test-agent',
           model: 'custom:abc-123/my-llama',
           provider: 'custom:abc-123',
-          custom_provider_name: 'Cohere',
+          custom_provider_name: 'SiliconFlow',
           input_tokens: 100,
           output_tokens: 50,
           total_tokens: 150,
@@ -1207,14 +1207,14 @@ describe('MessageLog', () => {
       next_cursor: null,
       total_count: 1,
       providers: ['custom:abc-123'],
-      provider_labels: { 'custom:abc-123': 'Cohere' },
+      provider_labels: { 'custom:abc-123': 'SiliconFlow' },
     };
 
     it('renders custom provider icon in message rows', async () => {
       mockGetMessages.mockResolvedValue(customMessagesData);
       const { container } = render(<MessageLog />);
       await vi.waitFor(() => {
-        const img = container.querySelector('img[alt="Cohere"]');
+        const img = container.querySelector('img[alt="SiliconFlow"]');
         expect(img).not.toBeNull();
       });
     });
@@ -1232,7 +1232,7 @@ describe('MessageLog', () => {
       mockGetMessages.mockResolvedValue(customMessagesData);
       const { container } = render(<MessageLog />);
       await vi.waitFor(() => {
-        expect(connectionMultiselect(container)?.textContent).toContain('Cohere · Default');
+        expect(connectionMultiselect(container)?.textContent).toContain('SiliconFlow · Default');
       });
     });
 
@@ -1260,7 +1260,7 @@ describe('MessageLog', () => {
       mockGetMessages.mockResolvedValue(customMessagesData);
       const { container } = render(<MessageLog />);
       await vi.waitFor(() => {
-        expect(container.querySelector('img[alt="Cohere"]')).not.toBeNull();
+        expect(container.querySelector('img[alt="SiliconFlow"]')).not.toBeNull();
         expect(container.textContent).not.toContain('custom:abc-123/');
       });
     });

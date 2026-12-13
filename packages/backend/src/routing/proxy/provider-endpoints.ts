@@ -403,6 +403,47 @@ export const PROVIDER_ENDPOINTS: Record<string, ProviderEndpoint> = {
     format: 'openai',
     ...openaiStreamUsage,
   },
+  // Chat goes through Cohere's OpenAI compatibility API; the services use the
+  // native `/v2` routes of the same host (api-cohere).
+  cohere: {
+    baseUrl: 'https://api.cohere.com',
+    buildHeaders: openaiHeaders,
+    buildPath: () => '/compatibility/v1/chat/completions',
+    format: 'openai',
+    ...openaiStreamUsage,
+  },
+  // Deepgram, ElevenLabs, Jina and Voyage serve no chat: only the routed
+  // services (`routing/services/`, `/v1/rerank`) reach them.
+  deepgram: {
+    baseUrl: 'https://api.deepgram.com',
+    buildHeaders: (apiKey: string) => ({
+      Authorization: `Token ${apiKey}`,
+      'Content-Type': 'application/json',
+    }),
+    buildPath: openaiPath,
+    format: 'openai',
+  },
+  elevenlabs: {
+    baseUrl: 'https://api.elevenlabs.io',
+    buildHeaders: (apiKey: string) => ({
+      'xi-api-key': apiKey,
+      'Content-Type': 'application/json',
+    }),
+    buildPath: openaiPath,
+    format: 'openai',
+  },
+  jina: {
+    baseUrl: 'https://api.jina.ai',
+    buildHeaders: openaiHeaders,
+    buildPath: openaiPath,
+    format: 'openai',
+  },
+  voyage: {
+    baseUrl: 'https://api.voyageai.com',
+    buildHeaders: openaiHeaders,
+    buildPath: openaiPath,
+    format: 'openai',
+  },
   'cline-pass': {
     baseUrl: 'https://api.cline.bot',
     buildHeaders: openaiHeaders,
