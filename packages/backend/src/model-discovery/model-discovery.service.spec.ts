@@ -2063,12 +2063,15 @@ describe('ModelDiscoveryService', () => {
       expect(result.map((m) => m.id).sort()).toEqual([
         'claude-fable-5',
         'claude-fable-5-1',
-        'claude-haiku-4',
+        'claude-fable-5-2',
+        'claude-haiku-4-5',
         'claude-haiku-5-5',
-        'claude-opus-4',
+        'claude-opus-4-6',
+        'claude-opus-4-7',
+        'claude-opus-4-8',
         'claude-opus-5',
         'claude-opus-5-5',
-        'claude-sonnet-4',
+        'claude-sonnet-4-6',
         'claude-sonnet-5',
         'claude-sonnet-5-5',
       ]);
@@ -2468,16 +2471,19 @@ describe('ModelDiscoveryService', () => {
       );
 
       // Subscription membership comes only from the curated knownModels list.
-      expect(result).toHaveLength(10);
+      expect(result).toHaveLength(13);
       expect(result.map((m) => m.id).sort()).toEqual([
         'claude-fable-5',
         'claude-fable-5-1',
-        'claude-haiku-4',
+        'claude-fable-5-2',
+        'claude-haiku-4-5',
         'claude-haiku-5-5',
-        'claude-opus-4',
+        'claude-opus-4-6',
+        'claude-opus-4-7',
+        'claude-opus-4-8',
         'claude-opus-5',
         'claude-opus-5-5',
-        'claude-sonnet-4',
+        'claude-sonnet-4-6',
         'claude-sonnet-5',
         'claude-sonnet-5-5',
       ]);
@@ -2492,12 +2498,12 @@ describe('ModelDiscoveryService', () => {
     it('should apply subscription context windows to curated models', async () => {
       const orMap = new Map([
         [
-          'anthropic/claude-opus-4-20260301',
+          'anthropic/claude-haiku-4-5-20251001',
           {
             input: 0.000015,
             output: 0.000075,
             contextWindow: 1000000,
-            displayName: 'Claude Opus 4',
+            displayName: 'Claude Haiku 4.5',
           },
         ],
       ]);
@@ -2511,10 +2517,10 @@ describe('ModelDiscoveryService', () => {
         }),
       );
 
-      const model = result.find((m) => m.id === 'claude-opus-4');
+      const model = result.find((m) => m.id === 'claude-haiku-4-5');
       expect(model).toBeDefined();
       expect(model!.contextWindow).toBe(200000);
-      expect(result.map((m) => m.id)).not.toContain('claude-opus-4-20260301');
+      expect(result.map((m) => m.id)).not.toContain('claude-haiku-4-5-20251001');
     });
 
     it('should use only curated OpenAI models when no subscription token is available', async () => {
@@ -2680,16 +2686,19 @@ describe('ModelDiscoveryService', () => {
       );
 
       // Even without pricingSync, knownModels are returned directly
-      expect(result).toHaveLength(10);
+      expect(result).toHaveLength(13);
       expect(result.map((m) => m.id).sort()).toEqual([
         'claude-fable-5',
         'claude-fable-5-1',
-        'claude-haiku-4',
+        'claude-fable-5-2',
+        'claude-haiku-4-5',
         'claude-haiku-5-5',
-        'claude-opus-4',
+        'claude-opus-4-6',
+        'claude-opus-4-7',
+        'claude-opus-4-8',
         'claude-opus-5',
         'claude-opus-5-5',
-        'claude-sonnet-4',
+        'claude-sonnet-4-6',
         'claude-sonnet-5',
         'claude-sonnet-5-5',
       ]);
@@ -2984,16 +2993,14 @@ describe('ModelDiscoveryService', () => {
 
     it('should not add knownModel when a dated version already exists', () => {
       const raw: DiscoveredModel[] = [
-        makeModel({ id: 'claude-opus-4-20260301', provider: 'anthropic' }),
+        makeModel({ id: 'claude-haiku-4-5-20251001', provider: 'anthropic' }),
       ];
 
       const result = supplementWithKnownModels(raw, 'anthropic');
 
-      // claude-opus-4 is covered by claude-opus-4-20260301
-      expect(result.map((m) => m.id)).not.toContain('claude-opus-4');
-      // claude-sonnet-4 and claude-haiku-4 are NOT covered
-      expect(result.map((m) => m.id)).toContain('claude-sonnet-4');
-      expect(result.map((m) => m.id)).toContain('claude-haiku-4');
+      // claude-haiku-4-5 is covered by its dated id; the others are not.
+      expect(result.map((m) => m.id)).not.toContain('claude-haiku-4-5');
+      expect(result.map((m) => m.id)).toContain('claude-sonnet-4-6');
     });
 
     it('should return raw unchanged for non-subscription providers', () => {

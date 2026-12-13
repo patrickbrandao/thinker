@@ -262,6 +262,7 @@ export class ModelDiscoveryService {
 
     const fetchOptions: ProviderModelFetchOptions = {
       ...(options.forceRefresh ? { forceRefresh: true } : {}),
+      ...(provider.label ? { connectionLabel: provider.label } : {}),
       // Bedrock keeps its last discovered CRIS profiles if the control plane fails.
       ...(isBedrockProvider(provider.provider)
         ? { previousModels: provider.cached_models ?? [] }

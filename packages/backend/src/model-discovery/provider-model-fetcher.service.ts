@@ -36,6 +36,7 @@ import {
   isQwenResolvedEndpoint,
   normalizeQwenCompatibleBaseUrl,
 } from '../routing/qwen-region';
+import { errorMessageFrom } from '../live-session/live-wire';
 import { anthropicWorkspaceHeaders } from '../routing/anthropic-workspace';
 import {
   getBedrockControlPlaneBaseUrl,
@@ -1827,6 +1828,18 @@ export type ModelUrlOverrides = Partial<
   >
 >;
 
+const MAX_REFUSAL_REASON = 300;
+
+/** Why the provider refused, on one line and without credentials; '' when it did not say. */
+async function refusalReason(res: Response, hideKey: (text: string) => string): Promise<string> {
+  try {
+    const reason = errorMessageFrom(hideKey(await res.text())).replace(/\s+/g, ' ');
+    return reason.length > MAX_REFUSAL_REASON ? `${reason.slice(0, MAX_REFUSAL_REASON)}…` : reason;
+  } catch {
+    return '';
+  }
+}
+
 export interface ProviderModelFetchOptions {
   /**
    * The connection's overridden listing URLs (ADR 0012), resolved by
@@ -1837,6 +1850,8 @@ export interface ProviderModelFetchOptions {
   /** The connection's region (Bedrock CRIS profiles are listed in it). */
   region?: string | null;
   forceRefresh?: boolean;
+  /** The connection's label, named in the warning when its listing fails. */
+  connectionLabel?: string;
   /**
    * Bedrock only: the connection's last discovered models. Their CRIS profiles
    * are kept when the control plane can't be reached.
@@ -2052,13 +2067,14 @@ export class ProviderModelFetcherService {
         ? anthropicWorkspaceHeaders('anthropic', authType, options?.region)
         : undefined),
     };
+    const label = options?.connectionLabel;
 
     if (configKey === 'bedrock') {
       // Mantle lists no CRIS profiles, so they come from the control plane of
       // the connection's own region (never parsed back from a possibly
       // overridden Mantle host).
       const [mantleModels, crisProfiles] = await Promise.all([
-        this.fetchModelList(url, headers, config, apiKey, providerId, configKey, modelsUrl),
+        this.fetchModelList(url, headers, config, apiKey, providerId, configKey, modelsUrl, label),
         this.fetchBedrockCrisProfiles(
           apiKey,
           options?.urls?.cris_profiles ??
@@ -2089,7 +2105,16 @@ export class ProviderModelFetcherService {
       return this.fetchOllamaLocalModels(config, url, headers, apiKey, providerId, modelsUrl);
     }
 
-    return this.fetchModelList(url, headers, config, apiKey, providerId, configKey, modelsUrl);
+    return this.fetchModelList(
+      url,
+      headers,
+      config,
+      apiKey,
+      providerId,
+      configKey,
+      modelsUrl,
+      label,
+    );
   }
 
   private async fetchModelList(
@@ -2100,8 +2125,9 @@ export class ProviderModelFetcherService {
     providerId: string,
     configKey: string,
     resolved?: ResolvedProviderUrl,
+    label?: string,
   ): Promise<DiscoveredModel[]> {
-    const body = await this.requestModelsJson(url, headers, apiKey, providerId, resolved);
+    const body = await this.requestModelsJson(url, headers, apiKey, providerId, resolved, label);
     if (body === undefined) return [];
     return filterNonChatModels(config.parse(body, providerId), configKey);
   }
@@ -2113,6 +2139,7 @@ export class ProviderModelFetcherService {
     apiKey: string,
     providerId: string,
     resolved?: ResolvedProviderUrl,
+    label?: string,
   ): Promise<unknown> {
     try {
       const controller = new AbortController();
@@ -2125,8 +2152,11 @@ export class ProviderModelFetcherService {
       clearTimeout(timeout);
 
       if (!res.ok) {
+        const hideKey = (text: string) => (apiKey ? text.replaceAll(apiKey, '***') : text);
+        const connection = label ? ` (connection "${label}")` : '';
+        const reason = await refusalReason(res, hideKey);
         this.logger.warn(
-          `Provider ${providerId} returned ${res.status} from ${apiKey ? url.replace(apiKey, '***') : url}`,
+          `Provider ${providerId}${connection} returned ${res.status} from ${hideKey(url)}${reason && `: ${reason}`}`,
         );
         return undefined;
       }

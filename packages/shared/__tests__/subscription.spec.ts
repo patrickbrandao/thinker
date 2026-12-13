@@ -323,8 +323,8 @@ describe('getSubscriptionKnownModels', () => {
   it('returns known models for anthropic', () => {
     const models = getSubscriptionKnownModels('anthropic');
     expect(models).toContain('claude-fable-5');
-    expect(models).toContain('claude-opus-4');
-    expect(models).toContain('claude-sonnet-4');
+    expect(models).toContain('claude-opus-4-8');
+    expect(models).toContain('claude-sonnet-4-6');
     // claude-sonnet-5 (launched 2026-06-30) is served on the Claude plan.
     expect(models).toContain('claude-sonnet-5');
     // Opus 5.5 is a point release addressed directly by callers.
