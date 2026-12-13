@@ -90,6 +90,13 @@ describe('providerIcon', () => {
     expect(img!.getAttribute('height')).toBe('24');
   });
 
+  it('returns the TypeSafe mark in the text color for "typesafe"', () => {
+    const { container } = render(<div>{providerIcon('typesafe', 24)}</div>);
+    const svg = container.querySelector('svg');
+    expect(svg?.getAttribute('fill')).toBe('currentColor');
+    expect(svg?.getAttribute('viewBox')).toBe('0 0 128 128');
+  });
+
   it('returns the Cline mark in the text color for "cline-pass"', () => {
     const { container } = render(<div>{providerIcon('cline-pass', 24)}</div>);
     const svg = container.querySelector('svg');
