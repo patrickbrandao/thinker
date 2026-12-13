@@ -4,8 +4,9 @@ import { normalizeProviderName, SHARED_PROVIDER_BY_ID_OR_ALIAS } from './provide
 import type { JsonPrimitive, JsonValue } from './request-params';
 
 /**
- * `decisions`, `embeddings`, `rerank` and `transcription` are outputs only:
- * what a model answers on its own route instead of chat.
+ * `decisions`, `embeddings`, `rerank`, `transcription`, `moderation`, `ocr`,
+ * `speech` and `images` are outputs only: what a model answers on its own
+ * route instead of chat.
  */
 export const MODEL_MODALITIES = [
   'text',
@@ -16,6 +17,10 @@ export const MODEL_MODALITIES = [
   'embeddings',
   'rerank',
   'transcription',
+  'moderation',
+  'ocr',
+  'speech',
+  'images',
 ] as const;
 
 export type ModelModality = (typeof MODEL_MODALITIES)[number];

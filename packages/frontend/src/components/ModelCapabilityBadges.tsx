@@ -40,6 +40,18 @@ export const CAPABILITY_LABELS: Record<ModelCapability, string> = {
   get transcription() {
     return t('models.capability.transcription');
   },
+  get moderation() {
+    return t('models.capability.moderation');
+  },
+  get ocr() {
+    return t('models.capability.ocr');
+  },
+  get speech() {
+    return t('models.capability.speech');
+  },
+  get images() {
+    return t('models.capability.images');
+  },
 };
 
 export const CAPABILITY_ICONS: Record<ModelCapability, string> = {
@@ -62,6 +74,13 @@ export const CAPABILITY_ICONS: Record<ModelCapability, string> = {
     '<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" fill="currentColor" viewBox="0 0 24 24"><path d="M4 5h16v2H4zm0 6h11v2H4zm0 6h6v2H4z"/></svg>',
   transcription:
     '<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" fill="currentColor" viewBox="0 0 24 24"><path d="M4 9h2v6H4zm4-4h2v14H8zm4 3h2v8h-2zm4-5h2v18h-2z"/></svg>',
+  moderation:
+    '<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" fill="currentColor" viewBox="0 0 24 24"><path d="M12 2 4 5v6c0 5 3.4 9.7 8 11 4.6-1.300 8-6 8-11V5zm6 9c0 3.900-2.500 7.600-6 8.900-3.500-1.300-6-5-6-8.900V6.400l6-2.250 6 2.250z"/></svg>',
+  ocr: '<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" fill="currentColor" viewBox="0 0 24 24"><path d="M3 3h6v2H5v4H3zm12 0h6v6h-2V5h-4zM3 15h2v4h4v2H3zm16 0h2v6h-6v-2h4zM7 8h10v2H7zm0 3h10v2H7zm0 3h6v2H7z"/></svg>',
+  speech:
+    '<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" fill="currentColor" viewBox="0 0 24 24"><path d="M3 9v6h4l5 5V4L7 9zm13.500 3A4.500 4.500 0 0 0 14 8v8a4.500 4.500 0 0 0 2.500-4M14 3.200v2.100a7 7 0 0 1 0 13.400v2.100a9 9 0 0 0 0-17.600"/></svg>',
+  images:
+    '<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" fill="currentColor" viewBox="0 0 24 24"><path d="M19 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2m0 16H5V5h14zM8.500 11a1.500 1.500 0 1 0 0-3 1.500 1.500 0 0 0 0 3M6 17h12l-4-5-3 4-2-2.500z"/></svg>',
 };
 
 const DISPLAY_ORDER: readonly ModelCapability[] = [
@@ -69,6 +88,10 @@ const DISPLAY_ORDER: readonly ModelCapability[] = [
   'embeddings',
   'rerank',
   'transcription',
+  'moderation',
+  'ocr',
+  'speech',
+  'images',
   'stream',
   'tools',
   'image',
@@ -81,6 +104,10 @@ const MODALITY_ORDER: readonly ModelModality[] = [
   'embeddings',
   'rerank',
   'transcription',
+  'moderation',
+  'ocr',
+  'speech',
+  'images',
   'image',
   'audio',
   'video',

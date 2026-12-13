@@ -26,6 +26,8 @@ import {
   CUSTOM_PROVIDER_ALIAS_PATTERN,
   normalizeCustomProviderAlias,
   EFFORT_SCALE,
+  CUSTOM_PROVIDER_DECISION_FORMATS,
+  type CustomProviderDecisionFormat,
 } from 'thinker-shared';
 import {
   MAX_STREAM_WARMUP_OVERRIDE_MS,
@@ -97,9 +99,67 @@ function AliasField(): PropertyDecorator {
   };
 }
 
-export const CUSTOM_PROVIDER_API_KINDS = ['openai', 'anthropic'] as const;
+export const CUSTOM_PROVIDER_API_KINDS = [
+  'openai',
+  'anthropic',
+  'responses',
+  'google',
+  'azure',
+] as const;
+const API_KIND_MESSAGE = `api_kind must be one of: ${CUSTOM_PROVIDER_API_KINDS.join(', ')}`;
+
+/**
+ * How the key is sent: `bearer`, `authorization-key`, or the name of the
+ * header that carries the raw key. Empty or null restores the default of the
+ * provider's `api_kind`.
+ */
+function AuthHeaderField(): PropertyDecorator {
+  const decorators = [
+    IsOptional(),
+    Transform(({ value }) => (typeof value === 'string' && !value.trim() ? null : value)),
+    IsString(),
+    MaxLength(64),
+    Matches(/^[A-Za-z][A-Za-z0-9_-]*$/, {
+      message: 'auth_header must be "bearer", "authorization-key" or a header name',
+    }),
+  ];
+  return (target, propertyKey) => {
+    for (const decorator of decorators) decorator(target, propertyKey);
+  };
+}
 export type CustomProviderApiKindDto = (typeof CUSTOM_PROVIDER_API_KINDS)[number];
 export const CUSTOM_PROVIDER_MODEL_LIMIT = 500;
+
+const blankToNull = ({ value }: { value: unknown }) =>
+  typeof value === 'string' && !value.trim() ? null : value;
+
+/** Decision API the endpoint serves natively; empty or null means none. */
+function DecisionFormatField(): PropertyDecorator {
+  const decorators = [
+    IsOptional(),
+    Transform(blankToNull),
+    IsIn(CUSTOM_PROVIDER_DECISION_FORMATS, {
+      message: `decision_api_format must be one of: ${CUSTOM_PROVIDER_DECISION_FORMATS.join(', ')}`,
+    }),
+  ];
+  return (target, propertyKey) => {
+    for (const decorator of decorators) decorator(target, propertyKey);
+  };
+}
+
+/** Path of the decision route when it is not the format's default. */
+function DecisionPathField(): PropertyDecorator {
+  const decorators = [
+    IsOptional(),
+    Transform(blankToNull),
+    IsString(),
+    MaxLength(200),
+    Matches(/^\/[A-Za-z0-9._~\/:-]*$/, { message: 'decision_path must be a URL path' }),
+  ];
+  return (target, propertyKey) => {
+    for (const decorator of decorators) decorator(target, propertyKey);
+  };
+}
 
 const LOCAL_CAPABILITIES = ['tools', 'vision', 'reasoning'] as const;
 type LocalCapabilityDto = (typeof LOCAL_CAPABILITIES)[number];
@@ -214,8 +274,17 @@ export class CreateCustomProviderDto {
   local_config?: LocalServerConfigDto;
 
   @IsOptional()
-  @IsIn(CUSTOM_PROVIDER_API_KINDS, { message: 'api_kind must be "openai" or "anthropic"' })
+  @IsIn(CUSTOM_PROVIDER_API_KINDS, { message: API_KIND_MESSAGE })
   api_kind?: CustomProviderApiKindDto;
+
+  @AuthHeaderField()
+  auth_header?: string | null;
+
+  @DecisionFormatField()
+  decision_api_format?: CustomProviderDecisionFormat | null;
+
+  @DecisionPathField()
+  decision_path?: string | null;
 
   @IsOptional()
   @IsString()
@@ -253,8 +322,11 @@ export class ProbeCustomProviderDto {
   provider_name?: string;
 
   @IsOptional()
-  @IsIn(CUSTOM_PROVIDER_API_KINDS, { message: 'api_kind must be "openai" or "anthropic"' })
+  @IsIn(CUSTOM_PROVIDER_API_KINDS, { message: API_KIND_MESSAGE })
   api_kind?: CustomProviderApiKindDto;
+
+  @AuthHeaderField()
+  auth_header?: string | null;
 
   @IsOptional()
   @IsString()
@@ -293,8 +365,17 @@ export class UpdateCustomProviderDto {
   base_url?: string;
 
   @IsOptional()
-  @IsIn(CUSTOM_PROVIDER_API_KINDS, { message: 'api_kind must be "openai" or "anthropic"' })
+  @IsIn(CUSTOM_PROVIDER_API_KINDS, { message: API_KIND_MESSAGE })
   api_kind?: CustomProviderApiKindDto;
+
+  @AuthHeaderField()
+  auth_header?: string | null;
+
+  @DecisionFormatField()
+  decision_api_format?: CustomProviderDecisionFormat | null;
+
+  @DecisionPathField()
+  decision_path?: string | null;
 
   /** Local servers only: new connection settings (the type never changes). */
   @IsOptional()

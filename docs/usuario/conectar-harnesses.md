@@ -57,7 +57,18 @@ No terminal que inicia o Codex:
 export THINKER_AGENT_KEY="thk_SUA_CHAVE"
 ```
 
-O Codex não lê `GET /v1/models` de um provedor customizado. Para `auto` e para os modelos virtuais ele usa metadados de fallback (janela de 272 mil tokens e o aviso "Model metadata ... not found") e, sem `model_context_window`, compacta tarde demais quando a rota cai num modelo de contexto menor, e o provedor responde `context_length_exceeded`. O trecho fixa 128000, um valor seguro; troque pela menor janela de contexto por trás do modelo, que aparece na aba **Modelos** do harness. A chave fica no topo do arquivo, antes da tabela `[model_providers.thinker]`.
+**Catálogo de modelos (Codex 0.174 ou mais novo).** Quando o `base_url` é HTTPS, o Codex busca sozinho `GET {base_url}/models?client_version=...` e o Thinker responde no formato nativo dele: o seletor `/model` mostra o `auto`, os modelos virtuais e os modelos das conexões do harness, cada um com a janela de contexto real, os níveis de raciocínio e as modalidades de entrada. Com `base_url` em HTTP (só aceito em `localhost`), aponte o catálogo à mão, dentro de `[model_providers.thinker]`:
+
+```toml
+model_catalog_url = "http://localhost:2099/v1/models"
+usage_url = "http://localhost:2099/v1/usage/me"
+```
+
+- O catálogo que o Codex aceita tem no máximo 1 MiB, e cada modelo leva as instruções base do Codex. O Thinker lista, na ordem, o `auto`, os virtuais e os modelos das conexões até esse limite (algo perto de 40 modelos). Um modelo fora da lista continua funcionando com `-m`, com os metadados de fallback do Codex.
+- `usage_url` faz o `/status` do Codex mostrar o gasto do harness no mês e o limite mensal de custo, quando existe um limite com ação de bloqueio. As respostas de `/v1/responses` também levam os dois limites mais consumidos do harness nos cabeçalhos `x-thinker-primary-*` e `x-thinker-secondary-*`, que o Codex mostra no mesmo lugar.
+- Essas duas chaves não existem em versões antigas do Codex, que recusam chave desconhecida no `config.toml`: use só a partir da 0.174 (`model_catalog_url`) e da 0.175 (`usage_url`).
+
+Sem o catálogo (Codex antigo, ou HTTP sem `model_catalog_url`), o Codex usa metadados de fallback para `auto` e para os modelos virtuais (janela de 272 mil tokens e o aviso "Model metadata ... not found") e, sem `model_context_window`, compacta tarde demais quando a rota cai num modelo de contexto menor, e o provedor responde `context_length_exceeded`. O trecho fixa 128000, um valor seguro; troque pela menor janela de contexto por trás do modelo, que aparece na aba **Modelos** do harness. A chave fica no topo do arquivo, antes da tabela `[model_providers.thinker]`.
 
 ## OpenCode
 
@@ -458,12 +469,18 @@ O Thinker agrupa as requisições de uma conversa (cache de prompt e o menu Sess
 - **Nod:** a conexão OpenAI-compatible não manda id de sessão nem aceita cabeçalhos próprios, então todas as conversas ficam na sessão `default`.
 - **Cline:** o provedor OpenAI Compatible do Cline não manda id de sessão nem cabeçalhos por conversa. Dá para fixar `x-session-key` nos cabeçalhos do provedor, mas o valor vale para todas as conversas daquele perfil. Sem isso, as requisições do Cline ficam na sessão `default`.
 
-## Embeddings, rerank, transcrição e contagem de tokens
+## Embeddings, rerank, transcrição, OCR, moderação e outras rotas
 
-O `GET /v1/models` lista os modelos de embeddings, rerank e transcrição das suas conexões, com o tipo em `architecture.output_modalities` (`embeddings`, `rerank` ou `transcription`). Use o `id` listado. Modelos de servidores locais e de provedores personalizados ainda não são listados por tipo.
+O `GET /v1/models` lista os modelos de embeddings, rerank, transcrição, moderação e OCR das suas conexões, com o tipo em `architecture.output_modalities` (`embeddings`, `rerank`, `transcription`, `moderation` ou `ocr`). Use o `id` listado. Modelos de servidores locais e de provedores personalizados ainda não são listados por tipo.
 
 - `POST /v1/embeddings` e `POST /v1/audio/transcriptions` (multipart, campo `file`) vão direto ao provedor do modelo, sem roteamento: use o id com o provedor, por exemplo `openai/text-embedding-3-small` ou `groq/whisper-large-v3`, e tenha uma conexão desse provedor habilitada no harness. `auto` e modelos virtuais não valem aqui.
 - `POST /v1/rerank` reordena documentos por relevância no formato Cohere/Jina: `{"model", "query", "documents": ["..."] ou [{"text": "..."}], "top_n", "return_documents"}`, com resposta `{"id", "model", "results": [{"index", "relevance_score", "document"}], "usage"}`. O `model` é resolvido como no chat (`provedor/modelo`, nome nu único ou um modelo virtual cujas rotas sejam rerankers), nunca `auto`, e não cai para modelos de chat. Provedores: OpenRouter (`openrouter/cohere/rerank-v3.5`), Eden AI (`edenai/vertex/semantic-ranker-default-004`), Qwen com chave de API (`qwen/qwen3-rerank`), llama.cpp iniciado com `--reranking` e provedores custom OpenAI-compatíveis (repassado a `<base>/v1/rerank`). Cada chamada aparece em Requests com tokens e custo quando o provedor informa. Com llama.cpp, `relevance_score` é o valor bruto do modelo (pode ser negativo).
+- `POST /v1/completions` é a API de texto (legada) da OpenAI: `{"model", "prompt", "suffix", "max_tokens", "stream", ...}`. Serve autocompletar de código (Continue, Tabby, plugins de editor) e modelos de instrução. Na Mistral o Thinker fala a rota FIM (`codestral-latest`, com `suffix`) e devolve a resposta no formato `text_completion`; na DeepSeek usa a rota beta de FIM; nos demais provedores OpenAI-compatíveis (Fireworks, OpenRouter, Together, vLLM, llama.cpp, provedores customizados) repassa a `/completions`. A OpenAI aposentou os modelos dessa rota. Aceita streaming.
+- `POST /v1/moderations` classifica texto (e imagem, onde o modelo aceita) no formato da OpenAI. Sem `model`, usa `omni-moderation-latest`, que precisa de uma conexão OpenAI; com a Mistral, peça `mistral-moderation-latest`. A resposta sempre traz `results[].flagged`.
+- `POST /v1/ocr` extrai texto de documentos e imagens no formato da Mistral: `{"model": "mistral-ocr-latest", "document": {"type": "document_url", "document_url": "..."}}` ou `{"type": "image_url", "image_url": "data:image/png;base64,..."}`. Provedores: Mistral e provedores customizados OpenAI-compatíveis que tenham a rota `/ocr`. O custo é por página processada.
+- `POST /v1/audio/translations` (multipart, campo `file`) traduz fala em qualquer idioma para texto em inglês, como na OpenAI (`whisper-1`) e na Groq. O custo é por minuto de áudio.
+- Essas quatro rotas são roteadas: o `model` é resolvido como no chat (`provedor/modelo`, nome nu único ou um modelo virtual, com os fallbacks dele), nunca `auto`. Cada chamada aparece em Requests com seu tipo, tokens ou unidades (páginas, segundos) e custo, e a resposta leva `X-Thinker-Provider` e `X-Thinker-Cost-USD`.
+- `GET /v1/systemone/models` lista os modelos de decisão no formato da TypeSafe, o mesmo de `GET /v1/models` para clientes TypeSafe.
 - `POST /v1/messages/count_tokens` (SDK da Anthropic, Claude Code): com um modelo Claude e conexão Anthropic, o Thinker repassa à Anthropic; com `auto`, um virtual ou outro provedor, devolve uma estimativa (cerca de 4 caracteres por token).
 - `GET /v1/models` responde no formato da Anthropic quando o cliente manda `anthropic-version`, e `GET /v1/models/{id}` devolve um modelo só.
 

@@ -582,7 +582,7 @@ export function refreshPricing() {
 
 /* -- Routing: Custom Providers -- */
 
-export type CustomProviderApiKind = 'openai' | 'anthropic';
+export type CustomProviderApiKind = 'openai' | 'anthropic' | 'responses' | 'google' | 'azure';
 
 export interface CustomProviderModel extends LocalModelFacts<LocalModelCapability> {
   model_name: string;
@@ -627,6 +627,11 @@ export interface CustomProviderData {
   alias: string | null;
   base_url: string;
   api_kind: CustomProviderApiKind;
+  /** How the key is sent; null = the format's default. */
+  auth_header?: string | null;
+  /** Decision API the endpoint serves natively (System One or OpenAI Decisions). */
+  decision_api_format?: 'systemone' | 'openai_decisions' | null;
+  decision_path?: string | null;
   /** Set for local servers (Ollama, LM Studio, llama.cpp). */
   local_type?: LocalServerType | null;
   local_config?: LocalServerConfig | null;
@@ -688,6 +693,9 @@ export function createCustomProvider(
     /** Omitted for a local server: the backend builds it from `local_config`. */
     base_url?: string;
     api_kind?: CustomProviderApiKind;
+    auth_header?: string | null;
+    decision_api_format?: 'systemone' | 'openai_decisions' | null;
+    decision_path?: string | null;
     local_type?: LocalServerType;
     local_config?: Partial<LocalServerConfig>;
     apiKey?: string;
@@ -710,6 +718,7 @@ export function updateCustomProvider(
     alias?: string | null;
     base_url?: string;
     api_kind?: CustomProviderApiKind;
+    auth_header?: string | null;
     local_config?: Partial<LocalServerConfig>;
     /** Empty or null removes the stored key. */
     apiKey?: string | null;
@@ -736,12 +745,20 @@ export async function probeCustomProvider(
   // Edit-mode: forwarding the id lets the backend probe with the stored
   // key (the form never has plaintext). See ProbeCustomProviderDto.
   provider_id?: string,
+  auth_header?: string | null,
 ) {
   const res = await fetch(`${BASE_URL}${routingPath(agentName, 'custom-providers/probe')}`, {
     method: 'POST',
     credentials: 'include',
     headers: withOrganizationHeader({ 'Content-Type': 'application/json' }),
-    body: JSON.stringify({ base_url, apiKey, api_kind, provider_name, provider_id }),
+    body: JSON.stringify({
+      base_url,
+      apiKey,
+      api_kind,
+      provider_name,
+      provider_id,
+      ...(auth_header ? { auth_header } : {}),
+    }),
   });
   if (!res.ok) {
     const message = await parseErrorMessage(res);

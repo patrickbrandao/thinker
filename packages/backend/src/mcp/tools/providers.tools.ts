@@ -289,7 +289,7 @@ export function registerProviderTools(
           .regex(CUSTOM_PROVIDER_ALIAS_PATTERN)
           .nullable()
           .optional(),
-        api_kind: z.enum(['openai', 'anthropic']).optional(),
+        api_kind: z.enum(['openai', 'anthropic', 'responses', 'google', 'azure']).optional(),
         api_key: z.string().min(1).optional(),
         models: z.array(z.string().min(1).max(100)).max(500).optional(),
       }),

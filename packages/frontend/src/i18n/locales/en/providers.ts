@@ -242,6 +242,17 @@ export default {
     aliasHintEdit: ' Changing the alias changes the model ids your clients use.',
     apiFormat: 'API format',
     formatHelpCreate: 'Most providers use OpenAI format.',
+    decisionApi: 'Decision API',
+    decisionApiNone: 'None (decisions are emulated with chat)',
+    decisionPath: 'Decision route path',
+    decisionApiHint:
+      'Set it when the server answers decision requests natively. The path is only needed when it differs from the default.',
+    authHeader: 'Key header',
+    authHeaderDefault: 'Default of the format ({{ header }})',
+    authHeaderCustom: 'Other header…',
+    authHeaderName: 'Header name',
+    authHeaderHint:
+      'How the key is sent to the provider. A named header carries the raw key, with no scheme.',
     formatHelpEdit: "Format can't be changed after creation. Delete and recreate to switch.",
     baseUrl: 'Base URL',
     fetchModelsAnthropic: "Fetch models from the server's /v1/models endpoint",

@@ -1182,7 +1182,7 @@ describe('ProviderModelFetcherService', () => {
   /* ── Mistral-specific filter ── */
 
   describe('parseMistralChatOnly (via mistral provider)', () => {
-    it('should filter out OCR models', async () => {
+    it('should type OCR models for /v1/ocr instead of chat', async () => {
       fetchSpy.mockResolvedValue({
         ok: true,
         json: async () => ({
@@ -1197,7 +1197,9 @@ describe('ProviderModelFetcherService', () => {
       });
 
       const result = await service.fetch('mistral', 'key');
-      expect(result.map((m) => m.id)).toEqual(['mistral-large-latest', 'codestral-latest']);
+      const chat = result.filter((m) => !m.outputModalities?.includes('ocr'));
+      expect(chat.map((m) => m.id)).toEqual(['mistral-large-latest', 'codestral-latest']);
+      expect(result.filter((m) => m.outputModalities?.includes('ocr'))).toHaveLength(3);
     });
 
     it('should keep all regular Mistral chat models', async () => {
@@ -1249,7 +1251,10 @@ describe('ProviderModelFetcherService', () => {
       });
 
       const result = await service.fetch('mistral', 'key');
-      expect(result.map((m) => m.id)).toEqual(['mistral-large-latest']);
+      expect(result.map((m) => [m.id, m.outputModalities])).toEqual([
+        ['mistral-large-latest', undefined],
+        ['mistral-ocr-2503', ['ocr']],
+      ]);
     });
 
     it('should keep models when capabilities field is absent', async () => {
@@ -3306,7 +3311,7 @@ describe('ProviderModelFetcherService', () => {
       ]);
     });
 
-    it('should filter out all OCR variants', async () => {
+    it('should keep every OCR variant out of chat', async () => {
       fetchSpy.mockResolvedValue({
         ok: true,
         json: async () => ({
@@ -3320,8 +3325,9 @@ describe('ProviderModelFetcherService', () => {
       });
 
       const result = await service.fetch('mistral', 'key');
-      expect(result).toHaveLength(1);
-      expect(result[0].id).toBe('codestral-latest');
+      const chat = result.filter((m) => !m.outputModalities?.includes('ocr'));
+      expect(chat).toHaveLength(1);
+      expect(chat[0].id).toBe('codestral-latest');
     });
 
     it('should keep model with "ocr" in the middle of the name but not at start', async () => {

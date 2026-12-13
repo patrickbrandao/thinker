@@ -1356,7 +1356,7 @@ describe('CustomProviderForm — API format selector', () => {
   it('defaults to the OpenAI option and shows both paths', () => {
     render(<CustomProviderForm agentName="test-agent" onCreated={onCreated} onBack={onBack} />);
 
-    const openaiRadio = screen.getByRole('radio', { name: /OpenAI/ }) as HTMLInputElement;
+    const openaiRadio = screen.getByRole('radio', { name: /^OpenAI\s*\/v1\/chat/ }) as HTMLInputElement;
     const anthropicRadio = screen.getByRole('radio', { name: /Anthropic/ }) as HTMLInputElement;
     expect(openaiRadio.checked).toBe(true);
     expect(anthropicRadio.checked).toBe(false);
@@ -1464,7 +1464,7 @@ describe('CustomProviderForm — API format selector', () => {
     );
 
     const anthropicRadio = screen.getByRole('radio', { name: /Anthropic/ }) as HTMLInputElement;
-    const openaiRadio = screen.getByRole('radio', { name: /OpenAI/ }) as HTMLInputElement;
+    const openaiRadio = screen.getByRole('radio', { name: /^OpenAI\s*\/v1\/chat/ }) as HTMLInputElement;
     expect(anthropicRadio.checked).toBe(true);
     expect(anthropicRadio.disabled).toBe(true);
     expect(openaiRadio.disabled).toBe(true);

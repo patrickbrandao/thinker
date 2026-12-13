@@ -118,6 +118,7 @@ import { StreamLoopGuard1806900000003 } from './migrations/1806900000003-StreamL
 import { ProviderAdminKey1807000000000 } from './migrations/1807000000000-ProviderAdminKey';
 import { RemoveComplexityAndSpecificityRouting1807100000000 } from './migrations/1807100000000-RemoveComplexityAndSpecificityRouting';
 import { GlobalVirtualModels1807200000000 } from './migrations/1807200000000-GlobalVirtualModels';
+import { CustomProviderAuthHeader1807300000000 } from './migrations/1807300000000-CustomProviderAuthHeader';
 import { InitialSchema1771464895790 } from './migrations/1771464895790-InitialSchema';
 import { HashApiKeys1771500000000 } from './migrations/1771500000000-HashApiKeys';
 import { ModelPricingImprovements1771600000000 } from './migrations/1771600000000-ModelPricingImprovements';
@@ -484,4 +485,5 @@ export const migrations = [
   ProviderAdminKey1807000000000,
   RemoveComplexityAndSpecificityRouting1807100000000,
   GlobalVirtualModels1807200000000,
+  CustomProviderAuthHeader1807300000000,
 ];

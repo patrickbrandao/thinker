@@ -36,6 +36,7 @@ import { ModelPricingCacheService } from '../../model-prices/model-pricing-cache
 import { ModelsDevSyncService } from '../../database/models-dev-sync.service';
 import { IngestEventBusService } from '../../common/services/ingest-event-bus.service';
 import { classifyProbeError } from './probe-error';
+import { azureOpenAiV1Base, buildCustomEndpoint, googleApiRoot } from '../proxy/provider-endpoints';
 import {
   defaultLocalServerConfig,
   invalidLocalServerConfigReason,
@@ -123,6 +124,40 @@ function trimBaseUrl(baseUrl: string): string {
   let end = s.length;
   while (end > 0 && s.charCodeAt(end - 1) === 47 /* '/' */) end--;
   return s.slice(0, end);
+}
+
+/** Where each wire protocol lists its models. `trimmed` has no trailing slash. */
+function probeModelsUrl(trimmed: string, apiKind: CustomProviderApiKind): string {
+  if (apiKind === 'anthropic') return `${trimmed}/v1/models`;
+  if (apiKind === 'google') return `${googleApiRoot(trimmed)}/v1beta/models?pageSize=1000`;
+  if (apiKind === 'azure') return `${azureOpenAiV1Base(trimmed)}/models`;
+  return `${trimmed}/models`;
+}
+
+/** Headers a provider's key must never be sent in: they belong to the transport. */
+const RESERVED_AUTH_HEADERS = new Set([
+  'host',
+  'content-type',
+  'content-length',
+  'transfer-encoding',
+  'connection',
+  'cookie',
+  'accept',
+  'accept-encoding',
+  'user-agent',
+]);
+
+/** A stored `auth_header`: null for the default, else the scheme or header name. */
+export function normalizeAuthHeader(value: string | null | undefined): string | null {
+  const trimmed = value?.trim();
+  if (!trimmed) return null;
+  const lower = trimmed.toLowerCase();
+  if (RESERVED_AUTH_HEADERS.has(lower)) {
+    throw new BadRequestException(`auth_header cannot be "${trimmed}"`);
+  }
+  if (lower === 'bearer' || lower === 'authorization-key') return lower;
+  if (lower === 'authorization') return 'bearer';
+  return trimmed;
 }
 
 function authTypeForCustomProvider(name: string, localType?: LocalServerType | null): AuthType {
@@ -468,6 +503,9 @@ export class CustomProviderService {
       allow_private_destination: urlPolicy(urlOpts).allowPrivate,
       // Local servers speak OpenAI Chat Completions under `/v1`.
       api_kind: localType ? 'openai' : (dto.api_kind ?? 'openai'),
+      auth_header: localType ? null : normalizeAuthHeader(dto.auth_header),
+      decision_api_format: dto.decision_api_format ?? null,
+      decision_path: dto.decision_path ?? null,
       local_type: localType,
       local_config: localConfig,
       models: this.enrichCustomProviderModels(dto.name, dto.models, { local: !!localType }),
@@ -584,6 +622,11 @@ export class CustomProviderService {
     if (dto.api_kind !== undefined && !cp.local_type) {
       cp.api_kind = dto.api_kind;
     }
+    if (dto.auth_header !== undefined && !cp.local_type) {
+      cp.auth_header = normalizeAuthHeader(dto.auth_header);
+    }
+    if (dto.decision_api_format !== undefined) cp.decision_api_format = dto.decision_api_format;
+    if (dto.decision_path !== undefined) cp.decision_path = dto.decision_path;
 
     if (dto.models !== undefined) {
       cp.models = this.enrichCustomProviderModels(
@@ -754,6 +797,7 @@ export class CustomProviderService {
     apiKind: CustomProviderApiKind = 'openai',
     providerName?: string,
     urlOpts: CustomProviderUrlOptions = {},
+    authHeader?: string | null,
   ): Promise<CustomProviderModel[]> {
     try {
       await validatePublicUrl(baseUrl, urlPolicy(urlOpts));
@@ -762,16 +806,22 @@ export class CustomProviderService {
     }
 
     const trimmed = trimBaseUrl(baseUrl);
-    const url = apiKind === 'anthropic' ? `${trimmed}/v1/models` : `${trimmed}/models`;
+    const url = probeModelsUrl(trimmed, apiKind);
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), PROBE_TIMEOUT_MS);
     try {
-      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-      if (apiKind === 'anthropic') {
-        headers['anthropic-version'] = '2023-06-01';
-        if (apiKey) headers['x-api-key'] = apiKey;
-      } else if (apiKey) {
-        headers['Authorization'] = `Bearer ${apiKey}`;
+      const headers = buildCustomEndpoint(
+        trimmed,
+        apiKind,
+        undefined,
+        normalizeAuthHeader(authHeader),
+      ).buildHeaders(apiKey ?? '');
+      if (!apiKey) {
+        for (const name of Object.keys(headers)) {
+          if (/^(authorization|x-api-key|api-key|x-goog-api-key)$/i.test(name)) {
+            delete headers[name];
+          }
+        }
       }
       // User-controlled URL is intentional here — this endpoint exists to
       // connect to operator-chosen LLM servers. validatePublicUrl() above is
@@ -793,8 +843,16 @@ export class CustomProviderService {
       if (!contentType.includes('application/json')) {
         throw new BadRequestException(classifyProbeError({ url, contentType }).message);
       }
-      const body = (await res.json()) as { data?: { id?: string }[] };
-      const items = body?.data ?? [];
+      const body = (await res.json()) as {
+        data?: { id?: string }[];
+        models?: { name?: string; supportedGenerationMethods?: string[] }[];
+      };
+      const items =
+        apiKind === 'google'
+          ? (body?.models ?? [])
+              .filter((m) => m.supportedGenerationMethods?.includes('generateContent') !== false)
+              .map((m) => ({ id: m.name?.replace(/^models\//, '') }))
+          : (body?.data ?? []);
       const filtered = items.filter(
         (m): m is { id: string } =>
           typeof m.id === 'string' && m.id.length > 0 && !isEmbeddingModel(m.id),

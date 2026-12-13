@@ -3,15 +3,28 @@ import type { DiscoveredModel } from './model-fetcher';
 
 /**
  * Models that answer a Thinker route of their own instead of chat:
- * `/v1/embeddings`, `/v1/rerank` and `/v1/audio/transcriptions`.
+ * `/v1/embeddings`, `/v1/rerank`, `/v1/audio/transcriptions`,
+ * `/v1/moderations`, `/v1/ocr`, `/v1/audio/speech` and `/v1/images/*`.
  */
-export const SERVICE_OUTPUTS = ['embeddings', 'rerank', 'transcription'] as const;
+export const SERVICE_OUTPUTS = [
+  'embeddings',
+  'rerank',
+  'transcription',
+  'moderation',
+  'ocr',
+  'speech',
+  'images',
+] as const;
 
 export type ServiceOutput = (typeof SERVICE_OUTPUTS)[number];
 
 const EMBEDDINGS_RE = /embed/i;
 /** Speech recognition over HTTP: the realtime variants only answer a WebSocket. */
 const TRANSCRIPTION_RE = /^(?!.*(?:realtime|live)).*(?:whisper|transcribe)/i;
+const MODERATION_RE = /moderation/i;
+// `text-moderation-*` is the retired generation.
+const OPENAI_MODERATION_RE = /^omni-moderation/i;
+const MISTRAL_OCR_RE = /^mistral-ocr/i;
 
 /**
  * Which of those routes reach each provider (keys of `PROVIDER_CONFIGS`). A
@@ -24,10 +37,19 @@ const SERVED: Readonly<
 > = {
   fireworks: { embeddings: EMBEDDINGS_RE },
   groq: { transcription: TRANSCRIPTION_RE },
-  mistral: { embeddings: EMBEDDINGS_RE, transcription: TRANSCRIPTION_RE },
+  mistral: {
+    embeddings: EMBEDDINGS_RE,
+    transcription: TRANSCRIPTION_RE,
+    moderation: MODERATION_RE,
+    ocr: MISTRAL_OCR_RE,
+  },
   nous: { embeddings: true },
   nvidia: { embeddings: EMBEDDINGS_RE },
-  openai: { embeddings: EMBEDDINGS_RE, transcription: TRANSCRIPTION_RE },
+  openai: {
+    embeddings: EMBEDDINGS_RE,
+    transcription: TRANSCRIPTION_RE,
+    moderation: OPENAI_MODERATION_RE,
+  },
   openrouter: { embeddings: true, rerank: true, transcription: true },
   // The only two rerankers of the compatible path the proxy calls (api-qwen).
   qwen: { rerank: /^(?:qwen3-rerank|qwen3\.7-text-rerank)$/i },
@@ -64,7 +86,7 @@ export function providerServes(configKey: string, output: ServiceOutput): boolea
 /** The catalog entry of a service model: its type, and nothing that is about chat. */
 export function asServiceModel(model: DiscoveredModel, output: ServiceOutput): DiscoveredModel {
   const inputModalities: readonly ModelModality[] | undefined =
-    output === 'transcription' ? ['audio'] : model.inputModalities;
+    output === 'transcription' ? ['audio'] : output === 'ocr' ? ['image'] : model.inputModalities;
   return {
     ...model,
     capabilityReasoning: false,
@@ -72,7 +94,9 @@ export function asServiceModel(model: DiscoveredModel, output: ServiceOutput): D
     capabilities: [output],
     ...(inputModalities ? { inputModalities } : {}),
     outputModalities: [output],
-    // Billed per second or per call in most listings, never per token.
-    ...(output === 'transcription' ? { inputPricePerToken: null, outputPricePerToken: null } : {}),
+    // Billed per second, page or character in most listings, never per token.
+    ...(output === 'transcription' || output === 'ocr' || output === 'speech'
+      ? { inputPricePerToken: null, outputPricePerToken: null }
+      : {}),
   };
 }

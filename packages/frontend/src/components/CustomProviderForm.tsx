@@ -39,7 +39,33 @@ import { SectionTabs, type FormLayout, type WindowSection } from './TabbedWindow
 const BASE_URL_PLACEHOLDERS: Record<CustomProviderApiKind, string> = {
   openai: 'https://api.example.com/v1',
   anthropic: 'https://api.anthropic.com',
+  responses: 'https://api.example.com/v1',
+  google: 'https://generativelanguage.googleapis.com',
+  azure: 'https://my-resource.openai.azure.com',
 };
+
+/** Header each format sends the key in when none is chosen. */
+const DEFAULT_AUTH_HEADER: Record<CustomProviderApiKind, string> = {
+  openai: 'Authorization: Bearer',
+  anthropic: 'x-api-key',
+  responses: 'Authorization: Bearer',
+  google: 'x-goog-api-key',
+  azure: 'api-key',
+};
+
+const AUTH_HEADER_PRESETS = ['bearer', 'x-api-key', 'api-key', 'authorization-key'] as const;
+const AUTH_HEADER_PRESET_LABELS: Record<(typeof AUTH_HEADER_PRESETS)[number], string> = {
+  bearer: 'Authorization: Bearer',
+  'x-api-key': 'x-api-key',
+  'api-key': 'api-key',
+  'authorization-key': 'Authorization: Key',
+};
+
+function authHeaderMode(value: string | null | undefined): string {
+  if (!value) return '';
+  const lower = value.toLowerCase();
+  return (AUTH_HEADER_PRESETS as readonly string[]).includes(lower) ? lower : 'custom';
+}
 
 interface Props {
   agentName: string;
@@ -118,6 +144,15 @@ export default function CustomProviderForm(props: Props) {
     : 'custom:<provider-id>/<model>';
   const [baseUrl, setBaseUrl] = useState(initialData?.base_url ?? props.prefill?.baseUrl ?? '');
   const [apiKind, setApiKind] = useState<CustomProviderApiKind>(initialData?.api_kind ?? 'openai');
+  const [authMode, setAuthMode] = useState(() => authHeaderMode(initialData?.auth_header));
+  const [authCustom, setAuthCustom] = useState(() =>
+    authHeaderMode(initialData?.auth_header) === 'custom' ? (initialData?.auth_header ?? '') : '',
+  );
+  const authHeader = authMode === 'custom' ? authCustom.trim() || null : authMode || null;
+  const [decisionFormat, setDecisionFormat] = useState<string>(
+    initialData?.decision_api_format ?? '',
+  );
+  const [decisionPath, setDecisionPath] = useState(initialData?.decision_path ?? '');
   const [apiKey, setApiKey] = useState(props.prefill?.apiKey ?? '');
   const [editingKey, setEditingKey] = useState(false);
   const initialWarmupMs = initialData?.stream_warmup_ms ?? null;
@@ -218,6 +253,7 @@ export default function CustomProviderForm(props: Props) {
         apiKind,
         name.trim() || undefined,
         probeId,
+        ...(authHeader ? [authHeader] : []),
       );
       if (models.length === 0) {
         setProbeError(t('providers.customForm.noModels'));
@@ -290,6 +326,13 @@ export default function CustomProviderForm(props: Props) {
         alias: normalizedAlias,
         base_url: baseUrl.trim(),
         api_kind: apiKind,
+        ...(authHeader ? { auth_header: authHeader } : {}),
+        ...(decisionFormat
+          ? {
+              decision_api_format: decisionFormat as 'systemone' | 'openai_decisions',
+              ...(decisionPath.trim() ? { decision_path: decisionPath.trim() } : {}),
+            }
+          : {}),
         apiKey: apiKey.trim() || undefined,
         models: buildModels(),
       });
@@ -310,6 +353,14 @@ export default function CustomProviderForm(props: Props) {
       base_url: baseUrl.trim(),
       models: buildModels(),
     };
+    if ((initialData?.auth_header ?? null) !== authHeader) data.auth_header = authHeader ?? '';
+    if ((initialData?.decision_api_format ?? '') !== decisionFormat) {
+      data.decision_api_format = decisionFormat;
+    }
+    const nextDecisionPath = decisionFormat ? decisionPath.trim() : '';
+    if ((initialData?.decision_path ?? '') !== nextDecisionPath) {
+      data.decision_path = nextDecisionPath;
+    }
     if (editingKey) {
       data.apiKey = apiKey.trim() || undefined;
     }
@@ -384,6 +435,89 @@ export default function CustomProviderForm(props: Props) {
       </span>
       <span className="font-mono text-xs text-muted">{path}</span>
     </label>
+  );
+
+  const formatOptions = (
+    <>
+      {/* i18n-ignore: API path */}
+      {formatOption('openai', 'OpenAI', '/v1/chat/completions')}
+      {/* i18n-ignore: API path */}
+      {formatOption('anthropic', 'Anthropic', '/v1/messages')}
+      {/* i18n-ignore: API path */}
+      {formatOption('responses', 'OpenAI Responses', '/v1/responses')}
+      {/* i18n-ignore: API path */}
+      {formatOption('google', 'Google Gemini', '/v1beta/models/{model}:generateContent')}
+      {/* i18n-ignore: API path */}
+      {formatOption('azure', 'Azure OpenAI', '/openai/v1/chat/completions')}
+    </>
+  );
+
+  const authHeaderField = (
+    <div>
+      <label className="label" htmlFor="cp-auth-header">
+        {t('providers.customForm.authHeader')}
+      </label>
+      <div className="flex items-center gap-2">
+        <select
+          id="cp-auth-header"
+          className="field"
+          value={authMode}
+          onChange={(e) => setAuthMode(e.currentTarget.value)}
+        >
+          <option value="">
+            {t('providers.customForm.authHeaderDefault', { header: DEFAULT_AUTH_HEADER[apiKind] })}
+          </option>
+          {AUTH_HEADER_PRESETS.map((preset) => (
+            <option key={preset} value={preset}>
+              {AUTH_HEADER_PRESET_LABELS[preset]}
+            </option>
+          ))}
+          <option value="custom">{t('providers.customForm.authHeaderCustom')}</option>
+        </select>
+        {authMode === 'custom' ? (
+          <input
+            className="field font-mono"
+            type="text"
+            aria-label={t('providers.customForm.authHeaderName')}
+            placeholder="X-Custom-Key" // i18n-ignore: header name
+            maxLength={64}
+            value={authCustom}
+            onChange={(e) => setAuthCustom(e.currentTarget.value)}
+          />
+        ) : null}
+      </div>
+      <p className="hint">{t('providers.customForm.authHeaderHint')}</p>
+      <label className="label mt-4" htmlFor="cp-decision-format">
+        {t('providers.customForm.decisionApi')}
+      </label>
+      <div className="flex items-center gap-2">
+        <select
+          id="cp-decision-format"
+          className="field"
+          value={decisionFormat}
+          onChange={(e) => setDecisionFormat(e.currentTarget.value)}
+        >
+          <option value="">{t('providers.customForm.decisionApiNone')}</option>
+          {/* i18n-ignore: API name */}
+          <option value="systemone">System One (/v1/systemone)</option>
+          {/* i18n-ignore: API name */}
+          <option value="openai_decisions">OpenAI Decisions (/v1/decisions)</option>
+        </select>
+        {decisionFormat ? (
+          <input
+            className="field font-mono"
+            type="text"
+            aria-label={t('providers.customForm.decisionPath')}
+            // i18n-ignore: API path
+            placeholder={decisionFormat === 'systemone' ? '/v1/systemone' : '/v1/decisions'}
+            maxLength={200}
+            value={decisionPath}
+            onChange={(e) => setDecisionPath(e.currentTarget.value)}
+          />
+        ) : null}
+      </div>
+      <p className="hint">{t('providers.customForm.decisionApiHint')}</p>
+    </div>
   );
 
   // The base URL lives on the URLs tab (ADR 0012), with its model probe.
@@ -504,10 +638,7 @@ export default function CustomProviderForm(props: Props) {
             >
               <legend className="label">{t('providers.customForm.apiFormat')}</legend>
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2" role="radiogroup">
-                {/* i18n-ignore: API path */}
-                {formatOption('openai', 'OpenAI', '/v1/chat/completions')}
-                {/* i18n-ignore: API path */}
-                {formatOption('anthropic', 'Anthropic', '/v1/messages')}
+                {formatOptions}
               </div>
               <p id="cp-format-help" className="hint">
                 {isEdit
@@ -515,6 +646,8 @@ export default function CustomProviderForm(props: Props) {
                   : t('providers.customForm.formatHelpCreate')}
               </p>
             </fieldset>
+
+            {showKeyField ? authHeaderField : null}
 
             {showKeyField ? (
               <div>
@@ -931,10 +1064,7 @@ export default function CustomProviderForm(props: Props) {
                   >
                     <legend className="label">{t('providers.customForm.apiFormat')}</legend>
                     <div className="grid grid-cols-1 gap-2 sm:grid-cols-2" role="radiogroup">
-                      {/* i18n-ignore: API path */}
-                      {formatOption('openai', 'OpenAI', '/v1/chat/completions')}
-                      {/* i18n-ignore: API path */}
-                      {formatOption('anthropic', 'Anthropic', '/v1/messages')}
+                      {formatOptions}
                     </div>
                     <p id="cp-format-help" className="hint">
                       {isEdit
@@ -942,6 +1072,8 @@ export default function CustomProviderForm(props: Props) {
                         : t('providers.customForm.formatHelpCreate')}
                     </p>
                   </fieldset>
+
+                  {showKeyField ? authHeaderField : null}
 
                   {isEdit ? (
                     <div>

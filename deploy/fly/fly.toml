@@ -12,7 +12,7 @@ kill_signal = "SIGINT"
 kill_timeout = "30s"
 
 [build]
-  image = "docker.io/tmsoftbrasil/thinker:0.56"
+  image = "docker.io/tmsoftbrasil/thinker:0.57"
 
 [env]
   PORT = "2099"
