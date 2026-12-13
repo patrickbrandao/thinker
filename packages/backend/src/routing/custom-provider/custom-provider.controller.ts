@@ -61,6 +61,9 @@ function toResponse(cp: CustomProvider, tenantProviders: readonly TenantProvider
     alias: cp.alias,
     base_url: cp.base_url,
     api_kind: cp.api_kind,
+    auth_header: cp.auth_header ?? null,
+    decision_api_format: cp.decision_api_format ?? null,
+    decision_path: cp.decision_path ?? null,
     local_type: cp.local_type ?? null,
     local_config: cp.local_config ?? null,
     has_api_key: !!up?.api_key_encrypted,
@@ -181,6 +184,7 @@ export class CustomProviderController {
         body.api_kind,
         body.provider_name,
         { allowPrivate: canUsePrivateDestinations(ctx) },
+        ...(body.auth_header ? [body.auth_header] : []),
       ),
     );
     return { models };

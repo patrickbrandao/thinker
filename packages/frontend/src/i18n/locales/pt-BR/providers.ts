@@ -246,6 +246,17 @@ const ptBR: Catalog<typeof en> = {
     aliasHintEdit: ' Mudar o alias muda os IDs de modelo que os seus clientes usam.',
     apiFormat: 'Formato da API',
     formatHelpCreate: 'A maioria dos provedores usa o formato OpenAI.',
+    decisionApi: 'API de decisão',
+    decisionApiNone: 'Nenhuma (decisões são emuladas com chat)',
+    decisionPath: 'Caminho da rota de decisão',
+    decisionApiHint:
+      'Defina quando o servidor responde decisões nativamente. O caminho só é preciso quando difere do padrão.',
+    authHeader: 'Cabeçalho da chave',
+    authHeaderDefault: 'Padrão do formato ({{ header }})',
+    authHeaderCustom: 'Outro cabeçalho…',
+    authHeaderName: 'Nome do cabeçalho',
+    authHeaderHint:
+      'Como a chave é enviada ao provedor. Um cabeçalho com nome leva a chave pura, sem esquema.',
     formatHelpEdit:
       'O formato não pode ser mudado depois da criação. Exclua e crie de novo para trocar.',
     baseUrl: 'URL base',

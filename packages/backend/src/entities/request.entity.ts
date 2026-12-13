@@ -2,6 +2,7 @@ import { Column, Entity, Index, PrimaryColumn } from 'typeorm';
 import { timestampType } from '../common/utils/postgres-sql';
 import type { CallerAttribution } from '../routing/proxy/caller-classifier';
 import type { ProxyApiMode } from '../routing/proxy/proxy-types';
+import type { ServiceKind } from '../routing/services/service-types';
 import type { RequestTimeline } from '../routing/proxy/request-timeline';
 
 /**
@@ -86,7 +87,7 @@ export class ThinkerRequest {
    * (/v1/messages). NULL when the surface was not known at write time.
    */
   @Column('varchar', { nullable: true })
-  api_mode!: ProxyApiMode | null;
+  api_mode!: ProxyApiMode | ServiceKind | null;
 
   @Column('simple-json', { nullable: true })
   caller_attribution!: CallerAttribution | null;

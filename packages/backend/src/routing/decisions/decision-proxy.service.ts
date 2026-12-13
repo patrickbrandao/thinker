@@ -33,6 +33,7 @@ import { ModelPricingCacheService } from '../../model-prices/model-pricing-cache
 import { LimitCheckService } from '../../notifications/services/limit-check.service';
 import { ProviderKeyService } from '../routing-core/provider-key.service';
 import {
+  customAuthHeaders,
   PROVIDER_ENDPOINTS,
   resolveDecisionEndpoint,
   type DecisionProviderEndpoint,
@@ -948,7 +949,9 @@ export class DecisionProxyService {
             .replace(/\/v1$/, customPath.startsWith('/v1/') ? '' : '/v1'),
           buildPath: () => customPath,
           buildHeaders: (key: string) => ({
-            ...(key ? { Authorization: `Bearer ${key}` } : {}),
+            ...(key
+              ? customAuthHeaders(candidate.customProvider?.auth_header || 'bearer', key)
+              : {}),
             'Content-Type': 'application/json',
           }),
           wireFormat: defaultWireFormat,

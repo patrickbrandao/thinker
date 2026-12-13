@@ -17,6 +17,7 @@ import {
   buildEndpointOverride,
   resolveBedrockEndpointKey,
   resolveEndpointKey,
+  type CustomEndpointApiKind,
   type ProviderEndpoint,
 } from './provider-endpoints';
 import { CustomProviderService } from '../custom-provider/custom-provider.service';
@@ -42,7 +43,8 @@ const XIAOMI_MODEL_PREFIXES = ['xiaomi/', 'mimo/', 'xiaomi-mimo/'] as const;
 /** A custom provider's stored endpoint config (subset used for forwarding). */
 export interface CustomProviderEndpointConfig {
   base_url: string;
-  api_kind?: 'openai' | 'anthropic' | null;
+  api_kind?: CustomEndpointApiKind | null;
+  auth_header?: string | null;
   local_type?: string | null;
   local_config?: { request_timeout_ms?: number } | null;
   /** What the private-URL policy allowed whoever registered it (default true). */
@@ -143,6 +145,7 @@ export function resolveForwardEndpoint(
               localType: customProvider.local_type,
             }
           : undefined,
+        customProvider.auth_header,
       );
       customEndpoint.allowPrivateDestination = allowsPrivateDestination(
         customProvider.allow_private_destination,

@@ -28,6 +28,20 @@ Do lado do servidor (ligue-o em `0.0.0.0`, não em `127.0.0.1`, senão o Thinker
 
 Provedores customizados aceitam URLs `http://`, de LAN e de loopback; só precisam resolver de dentro do container (no Podman, o host é `host.containers.internal`). Endereços de metadata de nuvem (como `169.254.169.254`) são sempre recusados, e uma URL recusada falha a tentativa com HTTP 502 e `error.code: "provider_url_blocked"`, sem impedir os fallbacks.
 
+**Formato da API.** Um provedor customizado fala um destes formatos, escolhido no formulário:
+
+| Formato | O que o Thinker chama | Chave padrão |
+|---|---|---|
+| OpenAI | `<base>/chat/completions` | `Authorization: Bearer` |
+| Anthropic | `<base>/v1/messages` | `x-api-key` |
+| Responses | `<base>/v1/responses` (para servidores que só têm a API Responses) | `Authorization: Bearer` |
+| Google | `<base>/v1beta/models/{modelo}:generateContent` (API nativa do Gemini) | `x-goog-api-key` |
+| Azure OpenAI | `<recurso>/openai/v1/chat/completions`; informe só a URL do recurso (`https://nome.openai.azure.com`) | `api-key` |
+
+**Cabeçalho da chave.** Em **Key header** dá para trocar como a chave é enviada: `Authorization: Bearer` (padrão), `Authorization: Key`, `api-key`, `x-api-key`, `x-goog-api-key` ou um cabeçalho com o nome que você informar (letras, números, `-` e `_`). Serve para gateways e proxies corporativos que esperam a chave em outro lugar.
+
+**API de decisão.** Um provedor customizado que hospeda modelos de decisão no formato da TypeSafe (System One) é marcado em **Decision API**, com o caminho da rota quando não é o padrão.
+
 Cada provedor customizado tem um **alias**, o prefixo que seus modelos mostram em `GET /v1/models` (por exemplo `meu-vllm/qwen-3-14b`). O campo `model` aceita o alias.
 
 ### Várias chaves em um provedor customizado (key pool)

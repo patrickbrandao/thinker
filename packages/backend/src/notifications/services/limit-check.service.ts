@@ -17,6 +17,28 @@ interface BlockRule {
   period: 'hour' | 'day' | 'week' | 'month';
 }
 
+/** One hard limit of a harness and what it has consumed in the current period. */
+export interface LimitWindow {
+  metricType: 'tokens' | 'cost';
+  period: 'hour' | 'day' | 'week' | 'month';
+  threshold: number;
+  actual: number;
+  /** Local-time instant the period resets. */
+  resetAt: Date;
+}
+
+const PERIOD_MINUTES: Record<LimitWindow['period'], number> = {
+  hour: 60,
+  day: 1440,
+  week: 10080,
+  month: 43200,
+};
+
+export const limitWindowMinutes = (period: LimitWindow['period']): number =>
+  PERIOD_MINUTES[period] ?? 60;
+
+const LIMIT_WINDOW_TTL_MS = 30_000;
+
 export interface LimitExceeded {
   ruleId: string;
   metricType: 'tokens' | 'cost';
@@ -95,6 +117,76 @@ export class LimitCheckService {
     }
 
     return costExceeded;
+  }
+
+  private readonly windowCache = new Map<string, { at: number; windows: LimitWindow[] }>();
+
+  /**
+   * Every hard limit of the harness with its current consumption, the most
+   * consumed first. Informational (status headers), so it is cached for a
+   * short time; enforcement always goes through `checkLimits`.
+   */
+  async limitWindows(tenantId: string, agentName: string): Promise<LimitWindow[]> {
+    const key = `${tenantId}:${agentName}`;
+    const cached = this.windowCache.get(key);
+    if (cached && Date.now() - cached.at < LIMIT_WINDOW_TTL_MS) return cached.windows;
+    const rules = (await this.rulesService.getActiveBlockRules(tenantId, agentName)) as BlockRule[];
+    const consumption = new Map<string, number>();
+    const windows: LimitWindow[] = [];
+    for (const rule of rules) {
+      const { periodStart, periodEnd } = computePeriodBoundaries(rule.period);
+      const consumptionKey = `${rule.metric_type}:${rule.period}`;
+      let actual = consumption.get(consumptionKey);
+      if (actual === undefined) {
+        actual = await this.rulesService.getConsumption(
+          tenantId,
+          agentName,
+          rule.metric_type,
+          periodStart,
+          periodEnd,
+        );
+        consumption.set(consumptionKey, actual);
+      }
+      windows.push({
+        metricType: rule.metric_type,
+        period: rule.period,
+        threshold: Number(rule.threshold),
+        actual,
+        resetAt: new Date(computePeriodResetDate(rule.period).replace(' ', 'T')),
+      });
+    }
+    const used = (w: LimitWindow) => (w.threshold > 0 ? w.actual / w.threshold : 0);
+    windows.sort((a, b) => used(b) - used(a));
+    if (this.windowCache.size > 2000) this.windowCache.clear();
+    this.windowCache.set(key, { at: Date.now(), windows });
+    return windows;
+  }
+
+  /** What the harness spent this calendar month and its monthly cost limit (null: none). */
+  async monthlyCost(
+    tenantId: string,
+    agentName: string,
+  ): Promise<{ used: number; limit: number | null; periodStart: Date; periodEnd: Date }> {
+    const now = new Date();
+    const { periodStart, periodEnd } = computePeriodBoundaries('month');
+    const rules = (await this.rulesService.getActiveBlockRules(tenantId, agentName)) as BlockRule[];
+    const limits = rules
+      .filter((r) => r.metric_type === 'cost' && r.period === 'month')
+      .map((r) => Number(r.threshold))
+      .filter((n) => Number.isFinite(n) && n > 0);
+    const used = await this.rulesService.getConsumption(
+      tenantId,
+      agentName,
+      'cost',
+      periodStart,
+      periodEnd,
+    );
+    return {
+      used: Number(used) || 0,
+      limit: limits.length > 0 ? Math.min(...limits) : null,
+      periodStart: new Date(now.getFullYear(), now.getMonth(), 1),
+      periodEnd: new Date(now.getFullYear(), now.getMonth() + 1, 1),
+    };
   }
 
   private async notifyLimitExceeded(

@@ -792,10 +792,68 @@ function opencodeEndpoints(id: string, base: string): Record<string, ProviderEnd
   };
 }
 
+export type CustomEndpointApiKind = 'openai' | 'anthropic' | 'responses' | 'google' | 'azure';
+
+/** Header names a custom provider's default key transport may use. */
+const DEFAULT_AUTH_HEADERS = new Set(['authorization', 'x-api-key', 'api-key', 'x-goog-api-key']);
+
+/**
+ * The header(s) a custom provider's `auth_header` setting sends the key in:
+ * `bearer` and `authorization-key` use `Authorization`, any other value is
+ * the header name that carries the raw key.
+ */
+export function customAuthHeaders(authHeader: string, apiKey: string): Record<string, string> {
+  const scheme = authHeader.trim();
+  const lower = scheme.toLowerCase();
+  if (lower === 'bearer') return { Authorization: `Bearer ${apiKey}` };
+  if (lower === 'authorization-key') return { Authorization: `Key ${apiKey}` };
+  return { [scheme]: apiKey };
+}
+
+function withCustomAuth(endpoint: ProviderEndpoint, authHeader?: string | null): ProviderEndpoint {
+  const scheme = authHeader?.trim();
+  if (!scheme) return endpoint;
+  const build = endpoint.buildHeaders;
+  return {
+    ...endpoint,
+    buildHeaders: (apiKey, authType, oauth) => {
+      const headers = build(apiKey, authType, oauth);
+      if (!apiKey) return headers;
+      for (const name of Object.keys(headers)) {
+        if (DEFAULT_AUTH_HEADERS.has(name.toLowerCase())) delete headers[name];
+      }
+      return { ...headers, ...customAuthHeaders(scheme, apiKey) };
+    },
+  };
+}
+
+/**
+ * Azure OpenAI's v1 surface of a resource: the endpoint as the portal shows
+ * it, with or without `/openai` or `/openai/v1`.
+ */
+export function azureOpenAiV1Base(baseUrl: string): string {
+  const base = baseUrl.replace(/\/+$/, '').replace(/\/openai(?:\/v1)?$/i, '');
+  return `${base}/openai/v1`;
+}
+
+/** Root of a Gemini-format server: the base without a trailing API version. */
+export function googleApiRoot(baseUrl: string): string {
+  return baseUrl.replace(/\/+$/, '').replace(/\/v1(?:beta|alpha)?\d*$/i, '');
+}
+
 /** Build a ProviderEndpoint for a custom provider with the given base URL. */
 export function buildCustomEndpoint(
   baseUrl: string,
-  apiKind: 'openai' | 'anthropic' = 'openai',
+  apiKind: CustomEndpointApiKind = 'openai',
+  local?: { timeoutMs?: number; localType?: string | null },
+  authHeader?: string | null,
+): ProviderEndpoint {
+  return withCustomAuth(buildCustomEndpointBase(baseUrl, apiKind, local), authHeader);
+}
+
+function buildCustomEndpointBase(
+  baseUrl: string,
+  apiKind: CustomEndpointApiKind,
   local?: { timeoutMs?: number; localType?: string | null },
 ): ProviderEndpoint {
   // Strip trailing /v1 (or /v1/) since both buildPath callbacks include /v1.
@@ -821,6 +879,43 @@ export function buildCustomEndpoint(
       buildHeaders: anthropicHeaders,
       buildPath: () => '/v1/messages',
       format: 'anthropic',
+      requiresSsrfRevalidation: true,
+    };
+  }
+  if (apiKind === 'responses') {
+    return {
+      baseUrl: normalized,
+      buildHeaders: openaiHeaders,
+      buildPath: () => '/v1/responses',
+      format: 'chatgpt',
+      forwardResponsesStream: true,
+      acceptsMaxOutputTokens: true,
+      requiresSsrfRevalidation: true,
+    };
+  }
+  if (apiKind === 'google') {
+    return {
+      baseUrl: googleApiRoot(baseUrl),
+      buildHeaders: (apiKey: string) => ({
+        'Content-Type': 'application/json',
+        ...(apiKey ? { 'x-goog-api-key': apiKey } : {}),
+      }),
+      buildPath: (model: string) => `/v1beta/models/${model}:generateContent`,
+      buildStreamPath: (model: string) => `/v1beta/models/${model}:streamGenerateContent`,
+      format: 'google',
+      requiresSsrfRevalidation: true,
+    };
+  }
+  if (apiKind === 'azure') {
+    return {
+      baseUrl: azureOpenAiV1Base(baseUrl),
+      buildHeaders: (apiKey: string) => ({
+        'Content-Type': 'application/json',
+        ...(apiKey ? { 'api-key': apiKey } : {}),
+      }),
+      buildPath: () => '/chat/completions',
+      format: 'openai',
+      ...openaiStreamUsage,
       requiresSsrfRevalidation: true,
     };
   }

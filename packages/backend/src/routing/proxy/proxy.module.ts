@@ -1,4 +1,5 @@
 import { RerankProxyService } from '../rerank/rerank-proxy.service';
+import { ServiceProxyService } from '../services/service-proxy.service';
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { AgentMessage } from '../../entities/agent-message.entity';
@@ -72,6 +73,7 @@ import { DecisionProxyService } from '../decisions/decision-proxy.service';
     ModelFactsService,
     DecisionProxyService,
     RerankProxyService,
+    ServiceProxyService,
   ],
   exports: [ProviderClient, DecisionProxyService],
 })

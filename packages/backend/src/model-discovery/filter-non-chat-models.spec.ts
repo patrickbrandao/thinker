@@ -227,20 +227,29 @@ describe('filterNonChatModels', () => {
   });
 
   describe('Mistral-specific patterns', () => {
-    it('filters mistral-ocr model', () => {
+    it('keeps the mistral-ocr model for /v1/ocr', () => {
       const models = [makeModel('mistral-ocr'), makeModel('mistral-large-latest')];
       const result = filterNonChatModels(models, 'mistral');
-      expect(result.map((m) => m.id)).toEqual(['mistral-large-latest']);
+      expect(result.map((m) => [m.id, m.outputModalities])).toEqual([
+        ['mistral-ocr', ['ocr']],
+        ['mistral-large-latest', undefined],
+      ]);
     });
 
-    it('filters mistral-moderation models', () => {
+    it('keeps mistral-moderation models for /v1/moderations', () => {
       const models = [
         makeModel('mistral-moderation-latest'),
         makeModel('mistral-moderation-2411'),
         makeModel('mistral-large-latest'),
       ];
       const result = filterNonChatModels(models, 'mistral');
-      expect(result.map((m) => m.id)).toEqual(['mistral-large-latest']);
+      expect(result.filter((m) => m.outputModalities?.includes('moderation'))).toHaveLength(2);
+      expect(result.map((m) => m.id)).toContain('mistral-large-latest');
+    });
+
+    it('drops OCR and moderation models of the Vibe subscription', () => {
+      const models = [makeModel('mistral-ocr'), makeModel('mistral-moderation-latest')];
+      expect(filterNonChatModels(models, 'mistral-subscription')).toEqual([]);
     });
 
     it('keeps voxtral transcribe models for /v1/audio/transcriptions', () => {

@@ -555,7 +555,7 @@ export class RerankProxyService {
       const cp = await this.customProviderRepo.findOne({
         where: { id: CustomProviderService.extractId(route.provider), tenant_id: tenantId },
       });
-      if (!cp || cp.api_kind === 'anthropic') return null;
+      if (!cp || (cp.api_kind !== 'openai' && cp.api_kind !== 'azure')) return null;
       const endpoint = buildCustomEndpoint(
         cp.base_url,
         'openai',

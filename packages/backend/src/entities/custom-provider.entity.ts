@@ -43,7 +43,12 @@ export interface CustomProviderModel {
 
 export type { LocalContextSource, LocalManualField, LocalModelOutput, LocalModelReasoning };
 
-export type CustomProviderApiKind = 'openai' | 'anthropic';
+/**
+ * Wire protocol the provider speaks: OpenAI Chat Completions, Anthropic
+ * Messages, OpenAI Responses, Google `generateContent`, or Azure OpenAI
+ * (Chat Completions under `/openai/v1`, the deployment as the model).
+ */
+export type CustomProviderApiKind = 'openai' | 'anthropic' | 'responses' | 'google' | 'azure';
 
 // Uniqueness is owned by the migration as a case-insensitive index on
 // (tenant_id, LOWER(name)) — which a column-list @Index can't express. Declaring a
@@ -86,6 +91,14 @@ export class CustomProvider {
 
   @Column('varchar', { default: 'openai' })
   api_kind!: CustomProviderApiKind;
+
+  /**
+   * How the key is sent. Null: the default of `api_kind`. `bearer` and
+   * `authorization-key` send `Authorization: Bearer|Key <key>`; any other
+   * value names the header that carries the raw key.
+   */
+  @Column('varchar', { nullable: true, default: null })
+  auth_header!: string | null;
 
   /** Optional decision API format for custom providers (vLLM, SGLang, Baseten, Laya, etc.). */
   @Column('varchar', { nullable: true, default: null })

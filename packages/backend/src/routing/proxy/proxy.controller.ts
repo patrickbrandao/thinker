@@ -108,6 +108,30 @@ import { LiveSessionHubService } from '../../live-session/live-session-hub.servi
 import { DecisionProxyService } from '../decisions/decision-proxy.service';
 import { anthropicWorkspaceHeaders } from '../anthropic-workspace';
 import { RerankProxyService } from '../rerank/rerank-proxy.service';
+import { codexModelCatalog } from './codex-model-catalog';
+import {
+  LimitCheckService,
+  limitWindowMinutes,
+} from '../../notifications/services/limit-check.service';
+import { ServiceProxyService } from '../services/service-proxy.service';
+import type {
+  ServiceDefinition,
+  ServiceParseResult,
+  ServiceRequest,
+} from '../services/service-types';
+import {
+  completionsService,
+  moderationsService,
+  ocrService,
+  parseCompletionsRequest,
+  parseModerationsRequest,
+  parseOcrRequest,
+} from '../services/text-services';
+import {
+  audioTranslationsService,
+  parseAudioFileRequest,
+  type UploadedAudio,
+} from '../services/audio-services';
 
 const MAX_SEEN_TENANTS = 10_000;
 const SEEN_TENANT_TTL_MS = 24 * 60 * 60 * 1000;
@@ -309,6 +333,10 @@ export class ProxyController {
     private readonly decisionProxy?: DecisionProxyService,
     @Optional()
     private readonly rerankProxy?: RerankProxyService,
+    @Optional()
+    private readonly serviceProxy?: ServiceProxyService,
+    @Optional()
+    private readonly limitCheck?: LimitCheckService,
   ) {}
 
   /**
@@ -334,6 +362,7 @@ export class ProxyController {
     @Query('capabilities') capabilities?: string,
     @Query('cost') cost?: string,
     @Query('route_metadata') routeMetadata?: string,
+    @Query('client_version') clientVersion?: string,
   ): Promise<OpenAiModelList> {
     if (isTypeSafeCaller(req) && this.decisionProxy) {
       const { tenantId, agentId } = req.ingestionContext;
@@ -347,6 +376,20 @@ export class ProxyController {
       cost: cost === 'true',
       routeMetadata: routeMetadata === 'true',
     });
+    // Only Codex sends `client_version`, and it takes only its own catalog shape.
+    if (clientVersion) {
+      return codexModelCatalog(
+        entries
+          .filter((e) => !e.notChat)
+          .map((e) => ({
+            id: e.entry.id,
+            displayName: e.displayName,
+            contextLength: e.entry.context_length ?? null,
+            facts: e.facts,
+            ...(e.entry.owned_by !== 'thinker' ? { group: e.entry.owned_by } : {}),
+          })),
+      ) as unknown as OpenAiModelList;
+    }
     if (isAnthropicCaller(req) && req.method === 'GET' && !req.params?.id) {
       return toAnthropicModelList(entries) as unknown as OpenAiModelList;
     }
@@ -354,6 +397,64 @@ export class ProxyController {
       object: 'list',
       data: entries.map((e) => e.entry),
     };
+  }
+
+  /**
+   * The harness's spend in the current calendar month, in the shape Codex
+   * reads from a gateway's `usage_url` and shows in `/status`.
+   */
+  @Get('usage/me')
+  async usageMe(@Req() req: Request & { ingestionContext: IngestionContext }) {
+    const { tenantId, agentName } = req.ingestionContext;
+    const now = new Date();
+    const month = this.limitCheck
+      ? await this.limitCheck.monthlyCost(tenantId, agentName)
+      : {
+          used: 0,
+          limit: null,
+          periodStart: new Date(now.getFullYear(), now.getMonth(), 1),
+          periodEnd: new Date(now.getFullYear(), now.getMonth() + 1, 1),
+        };
+    const usd = (amount: number) => ({ amount: Math.max(0, amount).toFixed(4), unit: 'usd' });
+    return {
+      reached: month.limit !== null && month.used >= month.limit,
+      usage_periods: [
+        {
+          period: 'month',
+          period_start: Math.floor(month.periodStart.getTime() / 1000),
+          period_end: Math.floor(month.periodEnd.getTime() / 1000),
+          current_usage_amount: usd(month.used),
+          effective_usage_limit: month.limit !== null ? usd(month.limit) : null,
+        },
+      ],
+    };
+  }
+
+  /**
+   * Codex reads a provider's limits from `x-<id>-primary-*` headers of every
+   * `/responses` answer: the harness's two most consumed hard limits go out
+   * as the `thinker` family. Best effort; never fails the request.
+   */
+  private async setLimitHeaders(
+    req: Request & { ingestionContext: IngestionContext },
+    res: ExpressResponse,
+  ): Promise<void> {
+    if (!this.limitCheck || typeof req.headers['originator'] !== 'string') return;
+    try {
+      const { tenantId, agentName } = req.ingestionContext;
+      const windows = await this.limitCheck.limitWindows(tenantId, agentName);
+      windows.slice(0, 2).forEach((w, i) => {
+        if (!(w.threshold > 0)) return;
+        const slot = i === 0 ? 'primary' : 'secondary';
+        const percent = Math.round((w.actual / w.threshold) * 1000) / 10;
+        res.setHeader(`x-thinker-${slot}-used-percent`, String(percent));
+        res.setHeader(`x-thinker-${slot}-window-minutes`, String(limitWindowMinutes(w.period)));
+        res.setHeader(`x-thinker-${slot}-reset-at`, String(Math.floor(w.resetAt.getTime() / 1000)));
+      });
+      if (windows.length > 0) res.setHeader('x-thinker-limit-name', 'Thinker');
+    } catch {
+      // Status headers are informational.
+    }
   }
 
   /**
@@ -525,6 +626,97 @@ export class ProxyController {
       abort.dispose();
       this.rateLimiter.releaseSlot(tenantId);
     }
+  }
+
+  /**
+   * Routed non-chat services: the model is resolved like `/v1/rerank` (a
+   * virtual model of the agent, then the explicit model), with fallback, one
+   * recorded request per call (`api_mode` = the service) and cost.
+   */
+  private async runService<R extends ServiceRequest>(
+    req: Request & { ingestionContext: IngestionContext },
+    res: ExpressResponse,
+    def: ServiceDefinition<R>,
+    parsed: ServiceParseResult<R>,
+  ): Promise<void> {
+    if (!this.serviceProxy) {
+      res.status(404).json(passthroughError(`${def.label} is not available.`, 404));
+      return;
+    }
+    if (!parsed.ok) {
+      res.status(400).json(passthroughError(parsed.message, 400));
+      return;
+    }
+    const { tenantId, agentId, agentName, userId } = req.ingestionContext;
+    this.rateLimiter.checkLimit(tenantId);
+    this.rateLimiter.checkIpLimit(req.ip ?? '');
+    this.rateLimiter.acquireSlot(tenantId);
+    const abort = passthroughAbort(res);
+    try {
+      await this.serviceProxy.execute(
+        {
+          tenantId,
+          agentId,
+          agentName,
+          userId: userId ?? null,
+          def,
+          request: parsed.request,
+          callerAttribution: classifyCaller(req.headers),
+          signal: abort.signal,
+        },
+        res,
+      );
+    } finally {
+      abort.dispose();
+      this.rateLimiter.releaseSlot(tenantId);
+    }
+  }
+
+  /**
+   * `POST /v1/completions`: text completions and fill-in-the-middle, on
+   * providers with a real route for them. Never emulated through chat.
+   */
+  @Post('completions')
+  async completions(
+    @Req() req: Request & { ingestionContext: IngestionContext },
+    @Res() res: ExpressResponse,
+  ): Promise<void> {
+    await this.runService(req, res, completionsService, parseCompletionsRequest(req.body));
+  }
+
+  /** `POST /v1/moderations` (OpenAI shape). */
+  @Post('moderations')
+  async moderations(
+    @Req() req: Request & { ingestionContext: IngestionContext },
+    @Res() res: ExpressResponse,
+  ): Promise<void> {
+    await this.runService(req, res, moderationsService, parseModerationsRequest(req.body));
+  }
+
+  /** `POST /v1/ocr` (Mistral OCR shape). */
+  @Post('ocr')
+  async ocr(
+    @Req() req: Request & { ingestionContext: IngestionContext },
+    @Res() res: ExpressResponse,
+  ): Promise<void> {
+    await this.runService(req, res, ocrService, parseOcrRequest(req.body));
+  }
+
+  /** `POST /v1/audio/translations` (multipart): speech to English text. */
+  @Post('audio/translations')
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 100 * 1024 * 1024 } }))
+  async audioTranslations(
+    @Req() req: Request & { ingestionContext: IngestionContext },
+    @Res() res: ExpressResponse,
+    @UploadedFile() file?: UploadedAudio,
+  ): Promise<void> {
+    const fields = (req.body ?? {}) as Record<string, unknown>;
+    await this.runService(
+      req,
+      res,
+      audioTranslationsService,
+      parseAudioFileRequest(fields, file, azureDeployment(req)),
+    );
   }
 
   /** `POST /v1/audio/transcriptions` (multipart): passthrough like embeddings. */
@@ -725,6 +917,7 @@ export class ProxyController {
     @Req() req: Request & { ingestionContext: IngestionContext },
     @Res() res: ExpressResponse,
   ): Promise<void> {
+    await this.setLimitHeaders(req, res);
     await this.handleProxyRequest(req, res, 'responses');
   }
 
