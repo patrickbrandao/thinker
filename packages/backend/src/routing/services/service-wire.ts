@@ -61,6 +61,17 @@ export function readOpenAiUsage(json: unknown): {
   };
 }
 
+/** Usage of a Gemini `generateContent` answer (`usageMetadata`). */
+export function readGeminiUsage(json: unknown): ServiceUsage {
+  const meta = (json as { usageMetadata?: Record<string, unknown> } | null)?.usageMetadata;
+  const input = meta?.promptTokenCount;
+  const output = meta?.candidatesTokenCount;
+  return {
+    ...(typeof input === 'number' ? { inputTokens: input } : {}),
+    ...(typeof output === 'number' ? { outputTokens: output } : {}),
+  };
+}
+
 function round10(value: number): number {
   return Math.round(value * 1e10) / 1e10;
 }

@@ -6,6 +6,9 @@ import type { ProviderEndpoint } from '../proxy/provider-endpoints';
  * Non-chat routes served by the routed-service engine. The value is recorded
  * as the request's `api_mode` and the attempt's `service_type`.
  */
+/** The request body of a provider call: JSON text, a multipart form or raw bytes. */
+export type ServiceUpstreamBody = string | FormData | Buffer;
+
 export type ServiceKind =
   | 'completions'
   | 'moderations'
@@ -14,7 +17,9 @@ export type ServiceKind =
   | 'embeddings'
   | 'transcriptions'
   | 'speech'
-  | 'images';
+  | 'images'
+  | 'classify'
+  | 'segment';
 
 export interface ServiceRequest {
   /** Model as the caller named it (virtual model, catalog id or bare id). */
@@ -46,7 +51,7 @@ export interface ServiceTarget {
 
 export interface ServiceUpstream {
   url: string;
-  body: string | FormData;
+  body: ServiceUpstreamBody;
   /** Merged over the connection's auth headers. */
   headers?: Record<string, string>;
   /** Free tag the definition reads back in `read` and `streamEvent`. */
@@ -70,6 +75,13 @@ export interface ServiceOutcome {
   description?: string;
   /** JSON sent to the caller instead of the provider's own body. */
   clientBody?: unknown;
+  /** Bytes sent to the caller instead of a JSON answer (audio decoded from JSON). */
+  clientBinary?: { contentType: string; body: Buffer };
+  /**
+   * SSE `data:` payloads sent to a caller that asked for a stream when the
+   * provider answered one JSON document; `[DONE]` is appended.
+   */
+  clientEvents?: unknown[];
 }
 
 export interface ServiceContext<R extends ServiceRequest> {
@@ -101,7 +113,7 @@ export interface ServiceDefinition<R extends ServiceRequest = ServiceRequest> {
     ctx: ServiceContext<R>,
   ): { usage?: ServiceUsage; reportedCostUsd?: number | null; client?: unknown } | null;
   /** Outcome of a binary answer (audio), from what was requested. */
-  readBinary?(ctx: ServiceContext<R>, bytes: number): ServiceOutcome;
+  readBinary?(ctx: ServiceContext<R>): ServiceOutcome;
   /** Cost in USD; undefined falls back to token pricing. */
   cost?(ctx: ServiceCostContext<R>): number | null | undefined;
 }

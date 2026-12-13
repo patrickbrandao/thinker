@@ -359,6 +359,11 @@ const ptBR: Catalog<typeof en> = {
     subtitles: {
       atlascloud: 'DeepSeek, Qwen, GLM, Kimi, Claude e mais com uma chave',
       cerebras: 'GPT-OSS, GLM, Gemma na inferência da Cerebras',
+      cohere: 'Chat Command, Embed, Rerank e transcrição',
+      deepgram: 'Transcrição Nova e vozes Aura',
+      elevenlabs: 'Texto para voz e transcrição Scribe',
+      jina: 'Embeddings, rerankers, classificação e segmentação',
+      voyage: 'Embeddings e rerankers para busca e código',
       edenai: 'Gateway europeu para OpenAI, Anthropic, Mistral, Google e mais',
       pioneer: 'Inferência compatível com OpenAI e modelos Fastino ajustados (antiga Pioneer)',
       groq: 'Llama 4, Qwen, GPT-OSS. Inferência rápida',

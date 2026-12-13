@@ -135,7 +135,8 @@ describe('customProviderLogo', () => {
     const img = container.querySelector('img');
     expect(img).not.toBeNull();
     expect(img!.getAttribute('src')).toBe('/icons/cohere.svg');
-    expect(img!.getAttribute('alt')).toBe('cohere');
+    // A built-in provider: the mark is decorative.
+    expect(img!.getAttribute('alt')).toBe('');
     expect(img!.getAttribute('width')).toBe('16');
     expect(img!.getAttribute('height')).toBe('16');
   });

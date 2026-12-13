@@ -416,6 +416,19 @@ export function providerIcon(id: string, size: number = 20): ReactNode {
         </svg>
       );
 
+    /* ── Cohere ───────────────────────────────────── */
+    case 'cohere':
+      return (
+        <img
+          src="/icons/cohere.svg"
+          alt=""
+          width={size}
+          height={size}
+          style={{ ...s, display: 'block', objectFit: 'contain', borderRadius: '4px' }}
+          aria-hidden="true"
+        />
+      );
+
     /* ── Fireworks AI ─────────────────────────────── */
     case 'fireworks':
       return (
@@ -784,7 +797,7 @@ const BASE_URL_TO_PROVIDER: [RegExp, string][] = [
   [/api\.cerebras\.ai/i, 'cerebras'],
   [/bytepluses\.com|byteplus\.com/i, 'byteplus'],
   [/api\.cloudflare\.com|workers\.ai/i, 'cloudflare workers ai'],
-  [/cohere\.ai/i, 'cohere'],
+  [/cohere\.(?:ai|com)/i, 'cohere'],
   [/commandcode\.ai/i, 'command code'],
   [/generativelanguage\.googleapis\.com/i, 'gemini'],
   [/models\.inference\.ai\.azure\.com/i, 'github models'],

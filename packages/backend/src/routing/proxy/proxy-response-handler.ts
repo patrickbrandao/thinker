@@ -41,6 +41,7 @@ import type {
   ThinkingBlockRouteContext,
 } from './thinking-block-cache';
 import type { ReasoningContentCache } from './reasoning-content-cache';
+import type { ExtractedReasoningItems } from './chatgpt-adapter';
 import {
   createGoogleStreamState,
   finishGoogleStream,
@@ -700,7 +701,10 @@ export async function handleStreamResponse(
   // transformer converts.
   if (forward.isChatGpt || forward.isResponses) {
     // Stateful: must be created once per stream and fed events in order.
-    const chatGptTransformer = providerClient.createChatGptStreamTransformer(meta.model);
+    const onReasoningItems = reasoningItemsStore(thinkingCache, sessionKey, meta);
+    const chatGptTransformer = onReasoningItems
+      ? providerClient.createChatGptStreamTransformer(meta.model, onReasoningItems)
+      : providerClient.createChatGptStreamTransformer(meta.model);
     return pipeStream(
       forward.response.body!,
       res,
@@ -763,6 +767,23 @@ export async function handleStreamResponse(
     ...relayOptions,
     ...passthroughCut,
   });
+}
+
+/**
+ * Keeps the Responses `reasoning` items of a tool turn for its next request
+ * (#516). They share the thinking-block cache: the same kind of entry, a
+ * provider-sealed reasoning prelude keyed by tool call id and replayed only
+ * to the route that produced it.
+ */
+function reasoningItemsStore(
+  thinkingCache: ThinkingBlockCache | undefined,
+  sessionKey: string | undefined,
+  meta: RoutingMeta,
+): ((callId: string, items: Record<string, unknown>[]) => void) | undefined {
+  if (!thinkingCache || !sessionKey) return undefined;
+  return (callId, items) => {
+    thinkingCache.store(sessionKey, callId, items as ThinkingBlock[], thinkingRouteContext(meta));
+  };
 }
 
 function loopGuardProtocol(apiMode: ProxyApiMode): LoopGuardProtocol {
@@ -919,6 +940,14 @@ export async function handleNonStreamResponse(
         meta.model,
       );
     }
+    const converted = responseBody as Record<string, unknown> | undefined;
+    const onReasoningItems = reasoningItemsStore(thinkingCache, sessionKey, meta);
+    const extracted = converted?._extractedReasoningItems as ExtractedReasoningItems[] | undefined;
+    if (extracted && onReasoningItems) {
+      for (const { callId, items } of extracted) onReasoningItems(callId, items);
+    }
+    // Always strip the internal side-channel, cache or not.
+    if (converted) delete converted._extractedReasoningItems;
   } else {
     responseBody = unwrapSuccessEnvelope(await forward.response.json());
     normalizeNonStreamReasoning(responseBody, meta);

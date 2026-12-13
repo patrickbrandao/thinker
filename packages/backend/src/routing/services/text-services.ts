@@ -273,3 +273,87 @@ export const ocrService: ServiceDefinition<OcrRequest> = {
     return round10(pages * rate);
   },
 };
+
+/* ------------------------------------------------------------------ */
+/* POST /v1/classify and /v1/segment (Jina shape)                      */
+/* ------------------------------------------------------------------ */
+
+export interface JsonServiceRequest extends ServiceRequest {
+  body: Record<string, unknown>;
+}
+
+export function parseClassifyRequest(raw: unknown): ServiceParseResult<JsonServiceRequest> {
+  if (!isPlainObject(raw)) return { ok: false, message: 'The body must be a JSON object.' };
+  const model = stringField(raw.model);
+  if (!model) return { ok: false, message: '`model` is required.' };
+  if (!Array.isArray(raw.input) || raw.input.length === 0) {
+    return { ok: false, message: '`input` must be a non-empty array.' };
+  }
+  if (!Array.isArray(raw.labels) || raw.labels.length === 0) {
+    return { ok: false, message: '`labels` must be a non-empty array.' };
+  }
+  return {
+    ok: true,
+    request: {
+      model,
+      stream: false,
+      body: raw,
+      params: { inputs: raw.input.length, labels: raw.labels.length },
+    },
+  };
+}
+
+/** Jina's segmenter needs no model; routing does, so it defaults to Jina's. */
+export const DEFAULT_SEGMENT_MODEL = 'jina/segmenter';
+
+export function parseSegmentRequest(raw: unknown): ServiceParseResult<JsonServiceRequest> {
+  if (!isPlainObject(raw)) return { ok: false, message: 'The body must be a JSON object.' };
+  if (typeof raw.content !== 'string' || !raw.content) {
+    return { ok: false, message: '`content` must be a non-empty string.' };
+  }
+  return {
+    ok: true,
+    request: {
+      model: stringField(raw.model) ?? DEFAULT_SEGMENT_MODEL,
+      stream: false,
+      body: raw,
+      params: { characters: raw.content.length },
+    },
+  };
+}
+
+function jinaStyleService(
+  kind: 'classify' | 'segment',
+  label: string,
+): ServiceDefinition<JsonServiceRequest> {
+  return {
+    kind,
+    label,
+    upstream(target, request) {
+      // Jina's own API, or a custom OpenAI-compatible server that mirrors it.
+      if (target.endpointKey !== 'jina' && !target.custom) return null;
+      if (target.format !== 'openai') return null;
+      const { model: _model, ...rest } = request.body;
+      return {
+        url: `${target.apiRoot}/${kind}`,
+        // The segmenter takes no `model`; classification does.
+        body: JSON.stringify(kind === 'segment' ? rest : { ...rest, model: target.model }),
+        headers: { 'Content-Type': 'application/json' },
+      };
+    },
+    read(json) {
+      const { usage, reportedCostUsd } = readOpenAiUsage(json);
+      const tokens = (json as { usage?: { tokens?: unknown } } | null)?.usage?.tokens;
+      return {
+        usage:
+          usage.inputTokens === undefined && typeof tokens === 'number'
+            ? { inputTokens: tokens }
+            : usage,
+        reportedCostUsd,
+      };
+    },
+  };
+}
+
+export const classifyService = jinaStyleService('classify', 'classification');
+export const segmentService = jinaStyleService('segment', 'segmentation');

@@ -25,6 +25,7 @@ const MODERATION_RE = /moderation/i;
 // `text-moderation-*` is the retired generation.
 const OPENAI_MODERATION_RE = /^omni-moderation/i;
 const MISTRAL_OCR_RE = /^mistral-ocr/i;
+const SPEECH_RE = /(?:^|[-/])tts(?:-|$)|orpheus/i;
 
 /**
  * Which of those routes reach each provider (keys of `PROVIDER_CONFIGS`). A
@@ -35,13 +36,20 @@ const MISTRAL_OCR_RE = /^mistral-ocr/i;
 const SERVED: Readonly<
   Record<string, Readonly<Partial<Record<ServiceOutput, RegExp | true>>> | undefined>
 > = {
+  cohere: { embeddings: true, rerank: true, transcription: true },
+  deepgram: { transcription: true, speech: true },
+  elevenlabs: { transcription: true, speech: true },
   fireworks: { embeddings: EMBEDDINGS_RE },
-  groq: { transcription: TRANSCRIPTION_RE },
+  jina: { embeddings: true, rerank: true },
+  // Gemini's image models also answer chat, so they stay chat models.
+  gemini: { speech: SPEECH_RE },
+  groq: { transcription: TRANSCRIPTION_RE, speech: SPEECH_RE },
   mistral: {
     embeddings: EMBEDDINGS_RE,
     transcription: TRANSCRIPTION_RE,
     moderation: MODERATION_RE,
     ocr: MISTRAL_OCR_RE,
+    speech: SPEECH_RE,
   },
   nous: { embeddings: true },
   nvidia: { embeddings: EMBEDDINGS_RE },
@@ -49,11 +57,15 @@ const SERVED: Readonly<
     embeddings: EMBEDDINGS_RE,
     transcription: TRANSCRIPTION_RE,
     moderation: OPENAI_MODERATION_RE,
+    speech: SPEECH_RE,
+    images: /^(?:gpt-image|dall-e)/i,
   },
   openrouter: { embeddings: true, rerank: true, transcription: true },
   // The only two rerankers of the compatible path the proxy calls (api-qwen).
   qwen: { rerank: /^(?:qwen3-rerank|qwen3\.7-text-rerank)$/i },
   requesty: { embeddings: true, transcription: true },
+  voyage: { embeddings: true, rerank: true },
+  xai: { images: /imagine-image/i },
 };
 
 /** The service a model was listed for, or null for chat and decision models. */

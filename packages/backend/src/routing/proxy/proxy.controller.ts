@@ -8,6 +8,7 @@ import {
   Req,
   Res,
   UploadedFile,
+  UploadedFiles,
   UseGuards,
   UseFilters,
   UseInterceptors,
@@ -15,16 +16,11 @@ import {
   HttpException,
   Optional,
 } from '@nestjs/common';
-import { FileInterceptor } from '@nestjs/platform-express';
+import { FileFieldsInterceptor, FileInterceptor } from '@nestjs/platform-express';
 import { outboundFetch, runWithOutboundScope } from '../../common/outbound/outbound-proxy';
 import { estimateRequestTokens } from './context-window-fit';
 import { applyParamPolicy } from './param-policy';
-import {
-  countTokensBody,
-  passthroughUrl,
-  resolvePassthroughTarget,
-  type PassthroughKind,
-} from './passthrough';
+import { countTokensBody, passthroughUrl, resolvePassthroughTarget } from './passthrough';
 import { Request, Response as ExpressResponse } from 'express';
 import { SkipThrottle } from '@nestjs/throttler';
 import { randomUUID } from 'node:crypto';
@@ -126,9 +122,22 @@ import {
   parseCompletionsRequest,
   parseModerationsRequest,
   parseOcrRequest,
+  classifyService,
+  segmentService,
+  parseClassifyRequest,
+  parseSegmentRequest,
 } from '../services/text-services';
+import { embeddingsService, parseEmbeddingsRequest } from '../services/embedding-services';
+import {
+  imagesService,
+  parseImageEditRequest,
+  parseImageGenerationRequest,
+  type UploadedImage,
+} from '../services/image-services';
+import { parseSpeechRequest, speechService } from '../services/speech-services';
 import {
   audioTranslationsService,
+  transcriptionsService,
   parseAudioFileRequest,
   type UploadedAudio,
 } from '../services/audio-services';
@@ -578,16 +587,17 @@ export class ProxyController {
     res.json(isAnthropicCaller(req) ? toAnthropicModel(found) : found.entry);
   }
 
-  /** `POST /v1/embeddings`: passthrough to the provider the model names. */
+  /**
+   * `POST /v1/embeddings`: routed like rerank (virtual model or explicit
+   * model, fallbacks, recorded with cost), translated for providers with
+   * their own embedding shape (ADR 0016).
+   */
   @Post('embeddings')
   async embeddings(
     @Req() req: Request & { ingestionContext: IngestionContext },
     @Res() res: ExpressResponse,
   ): Promise<void> {
-    const body = (req.body ?? {}) as Record<string, unknown>;
-    await this.passthrough(req, res, 'embeddings', body.model, (target) =>
-      JSON.stringify({ ...body, model: target.model }),
-    );
+    await this.runService(req, res, embeddingsService, parseEmbeddingsRequest(req.body));
   }
 
   /**
@@ -719,39 +729,94 @@ export class ProxyController {
     );
   }
 
-  /** `POST /v1/audio/transcriptions` (multipart): passthrough like embeddings. */
+  /**
+   * `POST /v1/audio/transcriptions` (multipart): routed like embeddings; a
+   * `stream=true` answer is relayed event by event (ADR 0016).
+   */
   @Post('audio/transcriptions')
   @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 100 * 1024 * 1024 } }))
   async transcriptions(
     @Req() req: Request & { ingestionContext: IngestionContext },
     @Res() res: ExpressResponse,
-    @UploadedFile() file?: { buffer: Buffer; originalname?: string; mimetype?: string },
+    @UploadedFile() file?: UploadedAudio,
   ): Promise<void> {
     const fields = (req.body ?? {}) as Record<string, unknown>;
-    if (!file) {
-      res.status(400).json(passthroughError('A `file` part is required.', 400));
-      return;
-    }
     // Multipart is parsed here, after the middleware that applies an Azure
     // deployment to JSON bodies.
-    const model = azureDeployment(req) ?? fields.model;
-    await this.passthrough(req, res, 'transcriptions', model, (target) => {
-      const form = new FormData();
-      form.append(
-        'file',
-        new Blob([new Uint8Array(file.buffer)], {
-          type: file.mimetype || 'application/octet-stream',
-        }),
-        file.originalname || 'audio',
-      );
-      for (const [key, value] of Object.entries(fields)) {
-        if (key === 'model' || value === undefined) continue;
-        if (Array.isArray(value)) value.forEach((v) => form.append(key, String(v)));
-        else form.append(key, String(value));
-      }
-      form.append('model', target.model);
-      return form;
-    });
+    await this.runService(
+      req,
+      res,
+      transcriptionsService,
+      parseAudioFileRequest(fields, file, azureDeployment(req)),
+    );
+  }
+
+  /** `POST /v1/audio/speech`: text to speech; the audio is relayed as it arrives. */
+  @Post('audio/speech')
+  async audioSpeech(
+    @Req() req: Request & { ingestionContext: IngestionContext },
+    @Res() res: ExpressResponse,
+  ): Promise<void> {
+    await this.runService(req, res, speechService, parseSpeechRequest(req.body));
+  }
+
+  /** `POST /v1/images/generations`: text to image. */
+  @Post('images/generations')
+  async imageGenerations(
+    @Req() req: Request & { ingestionContext: IngestionContext },
+    @Res() res: ExpressResponse,
+  ): Promise<void> {
+    await this.runService(req, res, imagesService, parseImageGenerationRequest(req.body));
+  }
+
+  /** `POST /v1/images/edits` (multipart): one or more source images and a prompt. */
+  @Post('images/edits')
+  @UseInterceptors(
+    FileFieldsInterceptor(
+      [
+        { name: 'image', maxCount: 16 },
+        { name: 'image[]', maxCount: 16 },
+        { name: 'mask', maxCount: 1 },
+      ],
+      { limits: { fileSize: 50 * 1024 * 1024 } },
+    ),
+  )
+  async imageEdits(
+    @Req() req: Request & { ingestionContext: IngestionContext },
+    @Res() res: ExpressResponse,
+    @UploadedFiles()
+    files?: { image?: UploadedImage[]; 'image[]'?: UploadedImage[]; mask?: UploadedImage[] },
+  ): Promise<void> {
+    const fields = (req.body ?? {}) as Record<string, unknown>;
+    await this.runService(
+      req,
+      res,
+      imagesService,
+      parseImageEditRequest(
+        fields,
+        [...(files?.image ?? []), ...(files?.['image[]'] ?? [])],
+        files?.mask?.[0],
+        azureDeployment(req),
+      ),
+    );
+  }
+
+  /** `POST /v1/classify` (Jina shape): zero-shot classification. */
+  @Post('classify')
+  async classify(
+    @Req() req: Request & { ingestionContext: IngestionContext },
+    @Res() res: ExpressResponse,
+  ): Promise<void> {
+    await this.runService(req, res, classifyService, parseClassifyRequest(req.body));
+  }
+
+  /** `POST /v1/segment` (Jina shape): splits a text into chunks. */
+  @Post('segment')
+  async segment(
+    @Req() req: Request & { ingestionContext: IngestionContext },
+    @Res() res: ExpressResponse,
+  ): Promise<void> {
+    await this.runService(req, res, segmentService, parseSegmentRequest(req.body));
   }
 
   /**
@@ -815,92 +880,6 @@ export class ProxyController {
       }
     } finally {
       abort.dispose();
-    }
-  }
-
-  private async passthrough(
-    req: Request & { ingestionContext: IngestionContext },
-    res: ExpressResponse,
-    kind: PassthroughKind,
-    model: unknown,
-    buildBody: (
-      target: NonNullable<ReturnType<typeof resolvePassthroughTarget>>,
-    ) => string | FormData,
-  ): Promise<void> {
-    const { agentId, tenantId } = req.ingestionContext;
-    const target = resolvePassthroughTarget(
-      model,
-      await this.modelDiscovery.getModelsForAgent(tenantId, agentId),
-    );
-    if (!target) {
-      res
-        .status(400)
-        .json(
-          passthroughError(
-            'Name the model with its provider (for example `openai/text-embedding-3-small`).',
-            400,
-          ),
-        );
-      return;
-    }
-    const url = passthroughUrl(target, kind);
-    if (!url) {
-      res
-        .status(400)
-        .json(
-          passthroughError(`Provider ${target.provider} has no ${kind} route in Thinker.`, 400),
-        );
-      return;
-    }
-    // Embeddings and transcriptions cost money like chat: same per-tenant,
-    // per-IP and concurrency limits (M201/M202/M203, rendered by the filter).
-    this.rateLimiter.checkLimit(tenantId);
-    this.rateLimiter.checkIpLimit(req.ip ?? '');
-    const credentials = await this.proxyService.resolvePassthroughCredentials(
-      agentId,
-      tenantId,
-      target.provider,
-    );
-    if (!credentials) {
-      res
-        .status(400)
-        .json(passthroughError(`This agent has no connection for ${target.provider}.`, 400));
-      return;
-    }
-    const body = buildBody(target);
-    const headers: Record<string, string> = {
-      ...target.endpoint.buildHeaders(credentials.apiKey, credentials.authType),
-      ...anthropicWorkspaceHeaders(
-        target.provider,
-        credentials.authType,
-        credentials.providerRegion,
-      ),
-    };
-    // fetch sets the multipart boundary itself.
-    if (typeof body !== 'string') {
-      for (const key of Object.keys(headers)) {
-        if (key.toLowerCase() === 'content-type') delete headers[key];
-      }
-    }
-    this.rateLimiter.acquireSlot(tenantId);
-    const abort = passthroughAbort(res);
-    try {
-      const upstream = await runWithOutboundScope(credentials.egressScope, () =>
-        outboundFetch(url, { method: 'POST', headers, body, signal: abort.signal }),
-      );
-      const contentType = upstream.headers.get('content-type') ?? 'application/json';
-      res
-        .status(upstream.status)
-        .type(contentType)
-        .send(Buffer.from(await upstream.arrayBuffer()));
-    } catch (err) {
-      this.logger.warn(`Passthrough ${kind} to ${target.provider} failed: ${String(err)}`);
-      if (!res.headersSent && !res.writableEnded) {
-        res.status(502).json(passthroughError(`Provider ${target.provider} did not answer.`, 502));
-      }
-    } finally {
-      abort.dispose();
-      this.rateLimiter.releaseSlot(tenantId);
     }
   }
 

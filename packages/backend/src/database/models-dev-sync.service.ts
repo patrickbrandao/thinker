@@ -29,6 +29,7 @@ import { outboundFetch } from '../common/outbound/outbound-proxy';
 const PROVIDER_ID_MAP: Readonly<Record<string, string>> = {
   anthropic: 'anthropic',
   cerebras: 'cerebras',
+  cohere: 'cohere',
   openai: 'openai',
   gemini: 'google',
   vertex: 'google-vertex',

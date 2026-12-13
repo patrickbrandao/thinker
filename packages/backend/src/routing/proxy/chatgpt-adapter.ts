@@ -61,6 +61,56 @@ export interface ToResponsesRequestOptions {
    * known to accept `reasoning.summary` (OpenAI infrastructure).
    */
   mapReasoningEffort?: boolean;
+  /**
+   * Forward `verbosity` as `text.verbosity`. Defaults to `mapReasoningEffort`;
+   * xAI takes the effort but does not document the verbosity (api-xai G2).
+   */
+  mapVerbosity?: boolean;
+  /**
+   * The `reasoning` items that came right before a function call in the turn
+   * that produced it (api-openai G7, #516). Chat Completions cannot carry
+   * their `encrypted_content`, so they are cached from the response and put
+   * back here, ahead of the call, as the Responses API asks of a stateless
+   * (`store: false`) tool loop.
+   */
+  reasoningLookup?: (callId: string) => Record<string, unknown>[] | null;
+}
+
+/**
+ * Reasoning items are passed on as the provider sent them. One without
+ * `encrypted_content` only has an id the stateless server cannot resolve.
+ */
+function isReplayableReasoningItem(item: Record<string, unknown>): boolean {
+  return (
+    item.type === 'reasoning' &&
+    typeof item.encrypted_content === 'string' &&
+    item.encrypted_content !== ''
+  );
+}
+
+/** The reasoning items that came right before one function call of a turn. */
+export interface ExtractedReasoningItems {
+  callId: string;
+  items: Record<string, unknown>[];
+}
+
+/** Receives the reasoning items of a streamed turn, per function call. */
+export type ReasoningItemsCallback = (callId: string, items: Record<string, unknown>[]) => void;
+
+function reasoningItemsByCall(output: Record<string, unknown>[]): ExtractedReasoningItems[] {
+  const extracted: ExtractedReasoningItems[] = [];
+  let pending: Record<string, unknown>[] = [];
+  for (const item of output) {
+    if (isReplayableReasoningItem(item)) {
+      pending.push(item);
+    } else if (item.type === 'function_call') {
+      if (pending.length > 0 && typeof item.call_id === 'string' && item.call_id) {
+        extracted.push({ callId: item.call_id, items: pending });
+      }
+      pending = [];
+    }
+  }
+  return extracted;
 }
 
 export function toResponsesRequest(
@@ -79,11 +129,19 @@ export function toResponsesRequest(
       Array.isArray(message.tool_calls) &&
       message.tool_calls.length > 0
     ) {
+      const calls = convertAssistantToolCalls(message.tool_calls);
+      const reasoningBefore = (call: Record<string, unknown>): Record<string, unknown>[] =>
+        (options.reasoningLookup?.(call.call_id as string) ?? []).filter(isReplayableReasoningItem);
+      // The first call's reasoning opened the turn, so it goes before the text.
+      if (calls.length > 0) input.push(...reasoningBefore(calls[0]));
       const assistantText = extractTextContent(message.content);
       if (assistantText) {
         input.push({ role: 'assistant', content: convertContent(assistantText, 'assistant') });
       }
-      input.push(...convertAssistantToolCalls(message.tool_calls));
+      calls.forEach((call, index) => {
+        if (index > 0) input.push(...reasoningBefore(call));
+        input.push(call);
+      });
       continue;
     }
 
@@ -138,7 +196,7 @@ export function toResponsesRequest(
     if (format) request.text = { format };
   }
   // Only OpenAI infrastructure knows `text.verbosity` (gated with the effort).
-  if (options.mapReasoningEffort && typeof body.verbosity === 'string') {
+  if ((options.mapVerbosity ?? options.mapReasoningEffort) && typeof body.verbosity === 'string') {
     request.text = {
       ...(isObjectRecord(request.text) ? request.text : {}),
       verbosity: body.verbosity,
@@ -260,6 +318,36 @@ interface ReasoningStreamState {
   argDeltaIndexes?: Set<number>;
   /** Responses `output_index` -> Chat Completions tool call index, in first-seen order. */
   toolCallIndex?: Map<number, number>;
+  /** Receives the reasoning items of the turn once it ends (#516). */
+  onReasoningItems?: ReasoningItemsCallback;
+  /** Finished reasoning and function call items, in stream order. */
+  doneItems?: Record<string, unknown>[];
+}
+
+/**
+ * The terminal event lists the whole output on the API; the ChatGPT backend
+ * may leave it empty, so the items of `response.output_item.done` stand in.
+ */
+function turnReasoningItems(
+  response: Record<string, unknown> | undefined,
+  doneItems: Record<string, unknown>[] | undefined,
+): ExtractedReasoningItems[] {
+  const output = responseOutputItems(response);
+  return reasoningItemsByCall(output.some(isReplayableReasoningItem) ? output : (doneItems ?? []));
+}
+
+function reportTurnReasoningItems(
+  response: Record<string, unknown> | undefined,
+  state: ReasoningStreamState | undefined,
+): void {
+  if (!state?.onReasoningItems) return;
+  for (const { callId, items } of turnReasoningItems(response, state.doneItems)) {
+    state.onReasoningItems(callId, items);
+  }
+}
+
+function isReasoningOrCallItem(item: unknown): item is Record<string, unknown> {
+  return isObjectRecord(item) && (item.type === 'reasoning' || item.type === 'function_call');
 }
 
 /**
@@ -303,8 +391,9 @@ function reasoningBackfillFrame(
 export function fromResponsesResponse(
   data: Record<string, unknown>,
   model: string,
-): Record<string, unknown> {
+): Record<string, unknown> & { _extractedReasoningItems?: ExtractedReasoningItems[] } {
   const output = (data.output ?? []) as Record<string, unknown>[];
+  const extracted = reasoningItemsByCall(responseOutputItems(data));
   let text = '';
   const reasoningParts: string[] = [];
   const toolCalls: { id: string; type: string; function: { name: string; arguments: string } }[] =
@@ -371,6 +460,8 @@ export function fromResponsesResponse(
       },
     ],
     usage: toChatUsage(usage),
+    // Internal side-channel for the response handler, never sent to the client.
+    ...(extracted.length > 0 ? { _extractedReasoningItems: extracted } : {}),
   };
 }
 
@@ -381,8 +472,11 @@ export function fromResponsesResponse(
  * and fed events in order) so the terminal event can backfill reasoning
  * summaries that never streamed as recognizable deltas.
  */
-export function createChatGptStreamTransformer(model: string): (chunk: string) => string | null {
-  const state: ReasoningStreamState = { streamed: false, sawToolCall: false };
+export function createChatGptStreamTransformer(
+  model: string,
+  onReasoningItems?: ReasoningItemsCallback,
+): (chunk: string) => string | null {
+  const state: ReasoningStreamState = { streamed: false, sawToolCall: false, onReasoningItems };
   return (chunk) => transformResponsesStreamChunk(chunk, model, state);
 }
 
@@ -481,6 +575,13 @@ export function transformResponsesStreamChunk(
     );
   }
 
+  if (eventType === 'response.output_item.done') {
+    if (!state?.onReasoningItems) return null;
+    const item = safeParse(dataStr)?.item;
+    if (isReasoningOrCallItem(item)) (state.doneItems ??= []).push(item);
+    return null;
+  }
+
   if (eventType === 'response.completed') {
     return handleCompletedEvent(dataStr, model, state);
   }
@@ -514,6 +615,7 @@ function handleCompletedEvent(
   const data = safeParse(dataStr);
   const response = isObjectRecord(data?.response) ? data.response : undefined;
   const responseOutput = responseOutputItems(response);
+  reportTurnReasoningItems(response, state);
   const hasFunctionCalls = responseOutput.some((item) => item.type === 'function_call');
   const sawToolCall = state?.sawToolCall ?? false;
   const finish = formatSSE(
@@ -538,6 +640,7 @@ function handleIncompleteEvent(
 ): string {
   const data = safeParse(dataStr);
   const response = isObjectRecord(data?.response) ? data.response : undefined;
+  reportTurnReasoningItems(response, state);
   const finish = formatSSE(
     { delta: {}, finish_reason: incompleteFinishReason(response) },
     model,
@@ -565,13 +668,17 @@ function extractResponseUsage(
 function toChatUsage(usage: Record<string, unknown>): Record<string, unknown> {
   const inputDetails = usage.input_tokens_details as Record<string, number> | undefined;
   const outputDetails = usage.output_tokens_details as Record<string, unknown> | undefined;
+  const cacheRead = inputDetails?.cached_tokens ?? 0;
+  const cacheCreation =
+    inputDetails?.cache_write_tokens ?? inputDetails?.cache_creation_input_tokens ?? 0;
   const chatUsage: Record<string, unknown> = {
     prompt_tokens: (usage.input_tokens as number) ?? 0,
     completion_tokens: (usage.output_tokens as number) ?? 0,
     total_tokens: (usage.total_tokens as number) ?? 0,
-    cache_read_tokens: inputDetails?.cached_tokens ?? 0,
-    cache_creation_tokens:
-      inputDetails?.cache_write_tokens ?? inputDetails?.cache_creation_input_tokens ?? 0,
+    // Where Chat Completions clients read the cache split (harness-vercel-ai-sdk G7).
+    prompt_tokens_details: { cached_tokens: cacheRead, cache_write_tokens: cacheCreation },
+    cache_read_tokens: cacheRead,
+    cache_creation_tokens: cacheCreation,
   };
   if (typeof outputDetails?.reasoning_tokens === 'number') {
     chatUsage.completion_tokens_details = { reasoning_tokens: outputDetails.reasoning_tokens };
@@ -608,8 +715,13 @@ function handleStreamErrorEvent(dataStr: string): string {
  * This function consumes the SSE text and builds a non-streaming
  * OpenAI Chat Completion response from the collected events.
  */
-export function collectChatGptSseResponse(sseText: string, model: string): Record<string, unknown> {
+export function collectChatGptSseResponse(
+  sseText: string,
+  model: string,
+): Record<string, unknown> & { _extractedReasoningItems?: ExtractedReasoningItems[] } {
   let text = '';
+  const doneItems: Record<string, unknown>[] = [];
+  let extracted: ExtractedReasoningItems[] = [];
   // Map output_index → tool call to handle mixed output items correctly.
   // The output_index from the API refers to position in the full output array
   // (which can include non-function items like messages), so we cannot use a
@@ -653,6 +765,8 @@ export function collectChatGptSseResponse(sseText: string, model: string): Recor
           function: { name: (item.name as string) ?? '', arguments: '' },
         });
       }
+    } else if (eventType === 'response.output_item.done') {
+      if (isReasoningOrCallItem(data.item)) doneItems.push(data.item);
     } else if (eventType === 'response.function_call_arguments.delta') {
       const idx = typeof data.output_index === 'number' ? data.output_index : 0;
       const tc = toolCallMap.get(idx);
@@ -667,6 +781,7 @@ export function collectChatGptSseResponse(sseText: string, model: string): Recor
       }
     } else if (eventType === 'response.completed') {
       const response = isObjectRecord(data.response) ? data.response : undefined;
+      extracted = turnReasoningItems(response, doneItems);
       usage = extractResponseUsage(response) ?? usage;
       const output = responseOutputItems(response);
       hasFunctionCalls = output.some((item) => item.type === 'function_call');
@@ -675,6 +790,7 @@ export function collectChatGptSseResponse(sseText: string, model: string): Recor
       }
     } else if (eventType === 'response.incomplete') {
       const response = isObjectRecord(data.response) ? data.response : undefined;
+      extracted = turnReasoningItems(response, doneItems);
       usage = extractResponseUsage(response) ?? usage;
       finishReasonOverride = incompleteFinishReason(response);
       if (hasResponseOutput(response)) {
@@ -703,6 +819,7 @@ export function collectChatGptSseResponse(sseText: string, model: string): Recor
       },
     ],
     usage: usage ?? { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 },
+    ...(extracted.length > 0 ? { _extractedReasoningItems: extracted } : {}),
   };
 }
 

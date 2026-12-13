@@ -33,6 +33,7 @@ import {
   resolveEndpointKey,
 } from '../proxy/provider-endpoints';
 import { ProxyService } from '../proxy/proxy.service';
+import { resolvePassthroughTarget } from '../proxy/passthrough';
 import type { CallerAttribution } from '../proxy/caller-classifier';
 import type {
   ServiceContext,
@@ -332,7 +333,26 @@ export class ServiceProxyService {
       input.tenantId,
       model,
     );
-    return { routes: route ? [route] : [], virtualModel: null };
+    if (route) return { routes: [route], virtualModel: null };
+    // A bare id of a model not listed yet (`text-embedding-3-small`,
+    // `whisper-1`): the provider its name implies, when the agent reaches it.
+    const implied = resolvePassthroughTarget(model);
+    if (implied) {
+      const credentials = await this.proxyService.resolvePassthroughCredentials(
+        input.agentId,
+        input.tenantId,
+        implied.provider,
+      );
+      if (credentials) {
+        return {
+          routes: [
+            { provider: implied.provider, authType: credentials.authType, model: implied.model },
+          ],
+          virtualModel: null,
+        };
+      }
+    }
+    return { routes: [], virtualModel: null };
   }
 
   private async attempt<R extends ServiceRequest>(
@@ -453,7 +473,7 @@ export class ServiceProxyService {
           ...(upstream.headers ?? {}),
         };
         let body: string | Buffer;
-        if (typeof upstream.body === 'string') {
+        if (typeof upstream.body === 'string' || Buffer.isBuffer(upstream.body)) {
           body = upstream.body;
         } else {
           // Sent as bytes: the pinned fetch of an overridden base (npm undici)
@@ -561,16 +581,30 @@ export class ServiceProxyService {
         outcome = def.read ? def.read(json, ctx) : {};
         const cost = this.costOf(def, ctx, outcome, route);
         if (cost !== null) res.setHeader('X-Thinker-Cost-USD', formatCostHeader(cost));
-        res.status(status).type('application/json');
-        if (outcome.clientBody !== undefined) res.json(outcome.clientBody);
-        else res.send(text);
+        if (outcome.clientEvents) {
+          res.status(status).setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+          res.setHeader('Cache-Control', 'no-cache');
+          for (const event of outcome.clientEvents) res.write(`data: ${JSON.stringify(event)}\n\n`);
+          res.end('data: [DONE]\n\n');
+        } else if (outcome.clientBinary) {
+          res.status(status).type(outcome.clientBinary.contentType).send(outcome.clientBinary.body);
+        } else {
+          res.status(status).type('application/json');
+          if (outcome.clientBody !== undefined) res.json(outcome.clientBody);
+          else res.send(text);
+        }
       } else {
-        const bytes = await this.relayBinary(response, res, contentType).catch((err) => {
+        // What a binary answer bills (characters) is known before its bytes:
+        // the cost header has to go out ahead of the body.
+        if (def.readBinary) {
+          const expected = this.costOf(def, ctx, def.readBinary(ctx), route);
+          if (expected !== null) res.setHeader('X-Thinker-Cost-USD', formatCostHeader(expected));
+        }
+        await this.relayBinary(response, res, contentType).catch((err) => {
           aborted = true;
           this.logger.warn(`${def.label} body from ${route.provider} broke: ${String(err)}`);
-          return 0;
         });
-        outcome = def.readBinary ? def.readBinary(ctx, bytes) : {};
+        outcome = def.readBinary ? def.readBinary(ctx) : {};
       }
 
       if (aborted && input.signal?.aborted) {
@@ -702,33 +736,30 @@ export class ServiceProxyService {
     return outcome;
   }
 
-  /** Relays a binary answer (audio, images) as it arrives; returns its size. */
+  /** Relays a binary answer (audio, images) as it arrives. */
   private async relayBinary(
     response: globalThis.Response,
     res: ExpressResponse,
     contentType: string,
-  ): Promise<number> {
+  ): Promise<void> {
     res.status(response.status);
     res.setHeader('Content-Type', contentType);
     const disposition = response.headers.get('content-disposition');
     if (disposition) res.setHeader('Content-Disposition', disposition);
     const reader = response.body?.getReader();
-    let bytes = 0;
     if (!reader) {
       res.end();
-      return bytes;
+      return;
     }
     try {
       for (;;) {
         const { done, value } = await reader.read();
         if (done) break;
-        bytes += value.byteLength;
         res.write(Buffer.from(value));
       }
     } finally {
       res.end();
     }
-    return bytes;
   }
 
   /** The connection of a route, as the service definitions address it. */

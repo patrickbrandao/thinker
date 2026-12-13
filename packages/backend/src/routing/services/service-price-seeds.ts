@@ -143,17 +143,15 @@ export const SERVICE_PRICE_SEEDS: readonly ServicePriceSeed[] = [
   // Deepgram: deepgram.com/pricing (pay as you go).
   { provider: 'deepgram', model: /^nova-3/i, perAudioMinute: 0.0043 },
   { provider: 'deepgram', model: /^nova/i, perAudioMinute: 0.0043 },
-  { provider: 'deepgram', model: /^aura/i, perCharacter: per1kChars(0.03) },
+  { provider: 'deepgram', model: /^whisper/i, perAudioMinute: 0.0048 },
+  { provider: 'deepgram', model: /^aura-2/i, perCharacter: per1kChars(0.03) },
+  { provider: 'deepgram', model: /^aura/i, perCharacter: per1kChars(0.015) },
 
   // Voyage AI: docs.voyageai.com/docs/pricing.
-  { provider: 'voyage', model: /^voyage-(?:3\.5|4)-lite/i, perMillionInputTokens: 0.02 },
-  { provider: 'voyage', model: /^voyage-(?:3\.5|4)$/i, perMillionInputTokens: 0.06 },
-  {
-    provider: 'voyage',
-    model: /^voyage-(?:4-large|context-4|code-4)/i,
-    perMillionInputTokens: 0.12,
-  },
-  { provider: 'voyage', model: /^voyage-/i, perMillionInputTokens: 0.18 },
+  { provider: 'voyage', model: /^voyage-(?:3(?:\.5)?|4)-lite$/i, perMillionInputTokens: 0.02 },
+  { provider: 'voyage', model: /^voyage-(?:3|3\.5|4)$/i, perMillionInputTokens: 0.06 },
+  { provider: 'voyage', model: /^voyage-(?:3-large|code-3)/i, perMillionInputTokens: 0.18 },
+  { provider: 'voyage', model: /^voyage-/i, perMillionInputTokens: 0.12 },
   { provider: 'voyage', model: /^rerank-.*lite/i, perMillionInputTokens: 0.02 },
   { provider: 'voyage', model: /^rerank-/i, perMillionInputTokens: 0.05 },
 

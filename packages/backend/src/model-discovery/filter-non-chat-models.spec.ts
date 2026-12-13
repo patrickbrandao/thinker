@@ -325,13 +325,19 @@ describe('filterNonChatModels', () => {
   });
 
   describe('xAI-specific patterns', () => {
-    const xaiNonChat = ['grok-imagine-image', 'grok-imagine-image-pro', 'grok-imagine-video'];
-
-    it.each(xaiNonChat)('filters out "%s" for xai config key', (modelId) => {
-      const models = [makeModel(modelId), makeModel('grok-3')];
+    it('filters out the video model for xai config key', () => {
+      const models = [makeModel('grok-imagine-video'), makeModel('grok-3')];
       const result = filterNonChatModels(models, 'xai');
       expect(result.map((m) => m.id)).toEqual(['grok-3']);
     });
+
+    it.each(['grok-imagine-image', 'grok-imagine-image-pro'])(
+      'types "%s" as an image model',
+      (modelId) => {
+        const [image] = filterNonChatModels([makeModel(modelId)], 'xai');
+        expect(image?.outputModalities).toEqual(['images']);
+      },
+    );
 
     it('keeps chat models for xai', () => {
       const models = [makeModel('grok-3'), makeModel('grok-3-mini')];

@@ -90,7 +90,7 @@ describe('chatgpt-helpers', () => {
 
     it('omits optional fields when absent', () => {
       const out = convertTools([{ type: 'function', function: { name: 'noop' } }]);
-      expect(out[0]).toEqual({ type: 'function', name: 'noop' });
+      expect(out[0]).toEqual({ type: 'function', name: 'noop', strict: false });
     });
 
     it('passes through non-function tools unchanged', () => {

@@ -813,7 +813,7 @@ export function fromAnthropicResponse(
           prompt_tokens: totalInput,
           completion_tokens: totalOutput,
           total_tokens: totalInput + totalOutput,
-          prompt_tokens_details: { cached_tokens: cacheRead },
+          prompt_tokens_details: { cached_tokens: cacheRead, cache_write_tokens: cacheCreation },
           cache_read_tokens: cacheRead,
           cache_creation_tokens: cacheCreation,
           ...(cacheCreation1h > 0 ? { cache_creation_1h_tokens: cacheCreation1h } : {}),
@@ -1053,7 +1053,10 @@ function handleMessageDelta(state: StreamState, data: Record<string, unknown>): 
     prompt_tokens: totalInput,
     completion_tokens: outputTokens,
     total_tokens: totalInput + outputTokens,
-    prompt_tokens_details: { cached_tokens: state.cacheReadTokens },
+    prompt_tokens_details: {
+      cached_tokens: state.cacheReadTokens,
+      cache_write_tokens: state.cacheCreationTokens,
+    },
     cache_read_tokens: state.cacheReadTokens,
     cache_creation_tokens: state.cacheCreationTokens,
     ...(state.cacheCreation1hTokens

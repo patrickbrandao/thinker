@@ -24,6 +24,24 @@ export const RERANK_PRICE_SEEDS: Readonly<
     'gte-rerank-v2': { perMillionTokens: 0.115 },
     'qwen3-vl-rerank': { perMillionTokens: 0.1 },
   },
+  // docs/externos/api/api-{cohere,voyage,jina}.md, 2026-12-13.
+  cohere: {
+    'rerank-v5.0-pro': { perMillionTokens: 0.05 },
+    'rerank-v5.0-fast': { perMillionTokens: 0.02 },
+    'rerank-v3.5': { perSearchUnit: 0.002 },
+  },
+  voyage: {
+    'rerank-3': { perMillionTokens: 0.05 },
+    'rerank-3-lite': { perMillionTokens: 0.02 },
+    'rerank-2.5': { perMillionTokens: 0.05 },
+    'rerank-2.5-lite': { perMillionTokens: 0.02 },
+  },
+  jina: {
+    'jina-reranker-v3.5': { perMillionTokens: 0.05 },
+    'jina-reranker-v3': { perMillionTokens: 0.05 },
+    'jina-reranker-m0': { perMillionTokens: 0.05 },
+    'jina-reranker-v2-base-multilingual': { perMillionTokens: 0.05 },
+  },
   openrouter: {
     'cohere/rerank-5-fast': { perMillionTokens: 0.02 },
     'cohere/rerank-5-pro': { perMillionTokens: 0.05 },
