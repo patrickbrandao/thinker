@@ -1887,8 +1887,9 @@ describe('ProviderClient', () => {
       });
 
       const sent = JSON.parse(mockFetch.mock.calls[0][1].body);
-      // Only the client tool the provider can actually run survives.
+      // Only the tools the client itself runs survive.
       expect(sent.tools).toEqual([
+        { type: 'function', function: { name: 'bash' } },
         { type: 'function', function: { name: 'lookup', parameters: { type: 'object' } } },
       ]);
       // tool_choice pinned to a dropped tool is relaxed to auto.
@@ -1924,7 +1925,7 @@ describe('ProviderClient', () => {
 
       const sent = JSON.parse(mockFetch.mock.calls[0][1].body);
       expect(sent).not.toHaveProperty('tools');
-      expect(sent.tool_choice).toBe('auto');
+      expect(sent).not.toHaveProperty('tool_choice');
     });
 
     it('still uses toAnthropicRequest for chat_completions inbound forwarded to an Anthropic upstream', async () => {

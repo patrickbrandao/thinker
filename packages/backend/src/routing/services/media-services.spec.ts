@@ -104,6 +104,30 @@ describe('embeddingsService', () => {
     expect(embeddingsService.upstream(google('gemini-embedding-001'), request)).toBeNull();
   });
 
+  it("says what a text is embedded for in the target's own words", () => {
+    const ask = (body: Record<string, unknown>, to: ServiceTarget) =>
+      JSON.stringify(
+        sent(
+          embeddingsService.upstream(
+            to,
+            parsed(parseEmbeddingsRequest({ model: 'm', input: 'hi', ...body })),
+          ),
+        ),
+      );
+    const fromCohere = { input_type: 'search_query' };
+    const fromGemini = { task_type: 'RETRIEVAL_QUERY' };
+    expect(ask(fromCohere, google('g'))).toContain('"taskType":"RETRIEVAL_QUERY"');
+    expect(ask(fromGemini, at('cohere', 'c', 'https://api.cohere.com'))).toContain(
+      '"input_type":"search_query"',
+    );
+    expect(ask(fromCohere, at('voyage', 'v', 'https://api.voyageai.com'))).toContain(
+      '"input_type":"query"',
+    );
+    for (const body of [fromCohere, fromGemini]) {
+      expect(ask(body, target())).toBe('{"model":"m","input":"hi"}');
+    }
+  });
+
   it('translates Cohere v2 embed and encodes base64 on request', () => {
     const request = parsed(
       parseEmbeddingsRequest({ model: 'c', input: 'hi', encoding_format: 'base64' }),

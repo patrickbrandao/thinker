@@ -68,6 +68,7 @@ function chatChoiceHasContent(choice: unknown): boolean {
     hasText(message['reasoning_content']) ||
     hasText(choice['text']) ||
     (Array.isArray(toolCalls) && toolCalls.length > 0) ||
+    (Array.isArray(message['images']) && message['images'].length > 0) ||
     isRecord(message['function_call'])
   );
 }

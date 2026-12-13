@@ -511,7 +511,7 @@ describe('Anthropic Messages adapter', () => {
       // chatBody.tools is also the literal wire payload forwarded to
       // non-Anthropic providers reached via the chat-completions wire format
       // (ProviderClient.forward's needsChatBody path). Anthropic server
-      // tools (web_search, bash, computer, etc.) carry no `input_schema`;
+      // tools (web_search, web_fetch, etc.) carry no `input_schema`;
       // some strict providers (e.g. MiniMax) reject any function tool with
       // no `parameters` field at all, so omitting it 400s the request even
       // though Thinker itself never executes the tool.
@@ -519,7 +519,7 @@ describe('Anthropic Messages adapter', () => {
         messages: [{ role: 'user', content: 'x' }],
         tools: [
           { type: 'web_search_20250305', name: 'web_search' },
-          { type: 'bash_20250124', name: 'bash' },
+          { type: 'web_fetch_20250910', name: 'web_fetch' },
           { type: 'mcp_toolset', name: 'mcp' },
         ],
       });
@@ -535,7 +535,7 @@ describe('Anthropic Messages adapter', () => {
         {
           type: 'function',
           function: {
-            name: 'bash',
+            name: 'web_fetch',
             parameters: { type: 'object', properties: {}, additionalProperties: false },
           },
         },
@@ -753,13 +753,13 @@ describe('Anthropic Messages adapter', () => {
       expect(result.tool_choice).toBe('auto');
     });
 
-    it('drops the tools array and a required choice when nothing remains', () => {
+    it('drops the tools array and the tool choice when nothing remains', () => {
       const result = dropUnsupportedAnthropicTools(
-        { tools: [{ type: 'function', function: { name: 'bash' } }], tool_choice: 'required' },
-        { tools: [{ type: 'bash_20250124', name: 'bash' }] },
+        { tools: [{ type: 'function', function: { name: 'web' } }], tool_choice: 'required' },
+        { tools: [{ type: 'web_search_20250305', name: 'web' }] },
       );
       expect(result).not.toHaveProperty('tools');
-      expect(result.tool_choice).toBe('auto');
+      expect(result).not.toHaveProperty('tool_choice');
     });
 
     it('leaves the body untouched when no unsupported tools are present', () => {

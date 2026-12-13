@@ -312,6 +312,8 @@ export interface RecordingConfig {
   retention_days: number | null;
   /** The organization's retention (or the instance default) in days. */
   global_retention_days: number;
+  /** Model that writes compaction summaries; null uses the request's own. */
+  compaction_model?: string | null;
 }
 
 export function getRecording(agentName: string) {
@@ -320,7 +322,7 @@ export function getRecording(agentName: string) {
 
 export function updateRecording(
   agentName: string,
-  body: { enabled?: boolean; retention_days?: number | null },
+  body: { enabled?: boolean; retention_days?: number | null; compaction_model?: string | null },
 ) {
   return fetchMutate<RecordingConfig>(routingPath(agentName, 'recording'), {
     method: 'PATCH',
@@ -346,6 +348,26 @@ export function updateModelListing(agentName: string, mode: ModelListingMode) {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ mode }),
+  });
+}
+
+/* -- Routing: hosted tools on translated routes -- */
+
+export type HostedToolsPolicy = 'drop' | 'strict';
+
+export interface HostedToolsConfig {
+  policy: HostedToolsPolicy;
+}
+
+export function getHostedToolsPolicy(agentName: string) {
+  return fetchJson<HostedToolsConfig>(routingPath(agentName, 'hosted-tools'));
+}
+
+export function updateHostedToolsPolicy(agentName: string, policy: HostedToolsPolicy) {
+  return fetchMutate<HostedToolsConfig>(routingPath(agentName, 'hosted-tools'), {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ policy }),
   });
 }
 

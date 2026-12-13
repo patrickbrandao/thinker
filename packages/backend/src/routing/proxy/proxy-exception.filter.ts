@@ -6,6 +6,7 @@ import {
   Injectable,
   Optional,
 } from '@nestjs/common';
+import { GATEWAY_TRANSPORT } from '../responses-state/detached-response';
 import { ConfigService } from '@nestjs/config';
 import { Request, Response as ExpressResponse } from 'express';
 import { formatThinkerError, ThinkerErrorCode } from '../../common/errors/error-codes';
@@ -64,6 +65,8 @@ const PASSTHROUGH_STATUSES = new Set([429]);
  * code instead of accepting a stub response as success.
  */
 export function isChatRenderingClient(req: Request): boolean {
+  // Background responses, async jobs and WebSockets carry errors in their own form.
+  if (GATEWAY_TRANSPORT in req) return false;
   const body = req.body as Record<string, unknown> | undefined;
   if (body && body['stream'] === true) return true;
   const accept = req.headers['accept'];

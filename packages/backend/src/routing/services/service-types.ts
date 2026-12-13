@@ -19,7 +19,9 @@ export type ServiceKind =
   | 'speech'
   | 'images'
   | 'classify'
-  | 'segment';
+  | 'segment'
+  /** One turn of a realtime session (`routing/realtime/`), not a routed POST. */
+  | 'realtime';
 
 export interface ServiceRequest {
   /** Model as the caller named it (virtual model, catalog id or bare id). */

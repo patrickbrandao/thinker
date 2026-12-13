@@ -90,6 +90,40 @@ const estimateTokens = (texts: readonly string[]): number =>
 const isVector = (value: unknown): value is number[] =>
   Array.isArray(value) && value.every((n) => typeof n === 'number');
 
+/**
+ * What the text is embedded for, in each vendor's words: a virtual model may
+ * hand a Cohere request to Google, which refuses the other's value.
+ */
+const PURPOSES: readonly Partial<Record<'google' | 'cohere' | 'voyage' | 'jina', string>>[] = [
+  {
+    google: 'RETRIEVAL_QUERY',
+    cohere: 'search_query',
+    voyage: 'query',
+    jina: 'retrieval.query',
+  },
+  {
+    google: 'RETRIEVAL_DOCUMENT',
+    cohere: 'search_document',
+    voyage: 'document',
+    jina: 'retrieval.passage',
+  },
+  { google: 'CLASSIFICATION', cohere: 'classification', jina: 'classification' },
+  { google: 'CLUSTERING', cohere: 'clustering', jina: 'separation' },
+];
+
+function purposeFor(
+  vendor: 'google' | 'cohere' | 'voyage' | 'jina',
+  body: Record<string, unknown>,
+): string | undefined {
+  const asked = stringField(body.task_type) ?? stringField(body.input_type);
+  if (!asked) return undefined;
+  const known = PURPOSES.find((purpose) =>
+    Object.values(purpose).some((name) => name.toLowerCase() === asked.toLowerCase()),
+  );
+  if (known) return known[vendor];
+  return vendor === 'google' ? asked.toUpperCase() : asked;
+}
+
 const jsonHeaders = { 'Content-Type': 'application/json' };
 
 export const embeddingsService: ServiceDefinition<EmbeddingsRequest> = {
@@ -101,7 +135,7 @@ export const embeddingsService: ServiceDefinition<EmbeddingsRequest> = {
       case 'google': {
         if (!texts) return null;
         const model = `models/${target.model}`;
-        const taskType = stringField(body.task_type) ?? stringField(body.input_type);
+        const taskType = purposeFor('google', body);
         return {
           url: `${target.base}/v1beta/${model}:batchEmbedContents`,
           body: JSON.stringify({
@@ -109,7 +143,7 @@ export const embeddingsService: ServiceDefinition<EmbeddingsRequest> = {
               model,
               content: { parts: [{ text }] },
               ...(dimensions ? { outputDimensionality: dimensions } : {}),
-              ...(taskType ? { taskType: taskType.toUpperCase() } : {}),
+              ...(taskType ? { taskType } : {}),
             })),
           }),
           headers: jsonHeaders,
@@ -123,7 +157,7 @@ export const embeddingsService: ServiceDefinition<EmbeddingsRequest> = {
           body: JSON.stringify({
             model: target.model,
             texts,
-            input_type: stringField(body.input_type) ?? 'search_document',
+            input_type: purposeFor('cohere', body) ?? 'search_document',
             embedding_types: ['float'],
             ...(dimensions ? { output_dimension: dimensions } : {}),
           }),
@@ -133,12 +167,13 @@ export const embeddingsService: ServiceDefinition<EmbeddingsRequest> = {
       }
       case 'voyage': {
         if (!texts) return null;
+        const inputType = purposeFor('voyage', body);
         return {
           url: `${target.apiRoot}/embeddings`,
           body: JSON.stringify({
             model: target.model,
             input: texts,
-            ...(stringField(body.input_type) ? { input_type: body.input_type } : {}),
+            ...(inputType ? { input_type: inputType } : {}),
             ...(dimensions ? { output_dimension: dimensions } : {}),
             ...(request.base64 ? { encoding_format: 'base64' } : {}),
           }),
@@ -146,24 +181,41 @@ export const embeddingsService: ServiceDefinition<EmbeddingsRequest> = {
         };
       }
       case 'jina': {
-        const { encoding_format: _encoding, user: _user, ...rest } = body;
+        const {
+          encoding_format: _encoding,
+          user: _user,
+          input_type: _inputType,
+          task_type: _taskType,
+          ...rest
+        } = body;
+        const task = stringField(body.task) ?? purposeFor('jina', body);
         return {
           url: `${target.apiRoot}/embeddings`,
           body: JSON.stringify({
             ...rest,
             model: target.model,
+            ...(task ? { task } : {}),
             ...(request.base64 ? { embedding_type: 'base64' } : {}),
           }),
           headers: jsonHeaders,
         };
       }
-      default:
+      default: {
         if (target.format !== 'openai') return null;
+        const { task_type: _taskType, input_type: inputType, ...rest } = body;
         return {
           url: `${target.apiRoot}/embeddings`,
-          body: JSON.stringify({ ...body, model: target.model }),
+          body: JSON.stringify({
+            ...rest,
+            // OpenAI refuses the field; some compatible hosts (NVIDIA) want it.
+            ...(inputType !== undefined && target.endpointKey !== 'openai'
+              ? { input_type: inputType }
+              : {}),
+            model: target.model,
+          }),
           headers: jsonHeaders,
         };
+      }
     }
   },
   read(json, ctx) {

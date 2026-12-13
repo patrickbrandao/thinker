@@ -17,6 +17,7 @@ import {
   isObjectRecord,
   safeParse,
 } from './chatgpt-helpers';
+import { chatImagePart, toDataUrl } from './media-parts';
 import { OpenAIMessage } from './proxy-types';
 import { deduplicateCallIds } from './responses-call-ids';
 
@@ -120,6 +121,7 @@ export function toResponsesRequest(
 ): Record<string, unknown> {
   const messages = (body.messages ?? []) as OpenAIMessage[];
   const input: Record<string, unknown>[] = [];
+  const customCallIds = new Set<unknown>();
 
   for (const message of messages) {
     if (message.role === 'system' || message.role === 'developer') continue;
@@ -130,6 +132,9 @@ export function toResponsesRequest(
       message.tool_calls.length > 0
     ) {
       const calls = convertAssistantToolCalls(message.tool_calls);
+      for (const call of calls) {
+        if (call.type === 'custom_tool_call') customCallIds.add(call.call_id);
+      }
       const reasoningBefore = (call: Record<string, unknown>): Record<string, unknown>[] =>
         (options.reasoningLookup?.(call.call_id as string) ?? []).filter(isReplayableReasoningItem);
       // The first call's reasoning opened the turn, so it goes before the text.
@@ -147,7 +152,9 @@ export function toResponsesRequest(
 
     if (message.role === 'tool' || message.role === 'function') {
       input.push({
-        type: 'function_call_output',
+        type: customCallIds.has(message.tool_call_id)
+          ? 'custom_tool_call_output'
+          : 'function_call_output',
         call_id: typeof message.tool_call_id === 'string' ? message.tool_call_id : randomUUID(),
         output: extractTextContent(message.content) ?? JSON.stringify(message.content ?? ''),
       });
@@ -231,6 +238,9 @@ function toResponsesToolChoice(choice: unknown): unknown {
     typeof choice.function.name === 'string'
   ) {
     return { type: 'function', name: choice.function.name };
+  }
+  if (isObjectRecord(choice) && choice.type === 'custom' && isObjectRecord(choice.custom)) {
+    return { type: 'custom', name: choice.custom.name };
   }
   return undefined;
 }
@@ -386,6 +396,32 @@ function reasoningBackfillFrame(
   return formatSSE({ delta: { reasoning_content: reasoning }, finish_reason: null }, model);
 }
 
+/** An `image_generation_call` item as a Chat image part (`message.images[]`). */
+function imageFromItem(item: unknown): Record<string, unknown> | null {
+  if (!isObjectRecord(item) || item.type !== 'image_generation_call') return null;
+  if (typeof item.result !== 'string' || !item.result) return null;
+  const format = typeof item.output_format === 'string' ? item.output_format : 'png';
+  return chatImagePart(toDataUrl({ mimeType: `image/${format}`, data: item.result }));
+}
+
+type ChatToolCall = {
+  id: string;
+  type: string;
+  function?: { name: string; arguments: string };
+  custom?: { name: string; input: string };
+};
+
+function customToolCall(item: Record<string, unknown>): ChatToolCall {
+  return {
+    id: typeof item.call_id === 'string' ? item.call_id : randomUUID(),
+    type: 'custom',
+    custom: {
+      name: typeof item.name === 'string' ? item.name : '',
+      input: typeof item.input === 'string' ? item.input : '',
+    },
+  };
+}
+
 /* ── Non-streaming response conversion ── */
 
 export function fromResponsesResponse(
@@ -396,10 +432,13 @@ export function fromResponsesResponse(
   const extracted = reasoningItemsByCall(responseOutputItems(data));
   let text = '';
   const reasoningParts: string[] = [];
-  const toolCalls: { id: string; type: string; function: { name: string; arguments: string } }[] =
-    [];
+  const toolCalls: ChatToolCall[] = [];
+  const images: Record<string, unknown>[] = [];
 
   for (const item of output) {
+    const image = imageFromItem(item);
+    if (image) images.push(image);
+    if (item.type === 'custom_tool_call') toolCalls.push(customToolCall(item));
     if (item.type === 'reasoning') {
       const reasoning = reasoningContentFromItem(item);
       if (reasoning) reasoningParts.push(reasoning);
@@ -439,6 +478,7 @@ export function fromResponsesResponse(
   if (toolCalls.length > 0) {
     message.tool_calls = toolCalls;
   }
+  if (images.length > 0) message.images = images;
 
   return {
     id: `chatcmpl-${randomUUID().replace(/-/g, '').slice(0, 29)}`,
@@ -548,10 +588,40 @@ export function transformResponsesStreamChunk(
     return toolArgumentsFrame(denseToolCallIndex(state, index), args, model);
   }
 
+  if (
+    eventType === 'response.custom_tool_call_input.delta' ||
+    eventType === 'response.custom_tool_call_input.done'
+  ) {
+    const data = safeParse(dataStr);
+    if (!data) return null;
+    const index = typeof data.output_index === 'number' ? data.output_index : 0;
+    const done = eventType.endsWith('.done');
+    if (done && (!state || state.argDeltaIndexes?.has(index))) return null;
+    const input = done ? data.input : data.delta;
+    if (typeof input !== 'string' || !input) return null;
+    if (state) (state.argDeltaIndexes ??= new Set()).add(index);
+    return formatSSE(
+      {
+        delta: { tool_calls: [{ index: denseToolCallIndex(state, index), custom: { input } }] },
+        finish_reason: null,
+      },
+      model,
+    );
+  }
+
   if (eventType === 'response.output_item.added') {
     const data = safeParse(dataStr);
     if (!data) return null;
     const item = isObjectRecord(data.item) ? data.item : undefined;
+    if (item?.type === 'custom_tool_call') {
+      if (state) state.sawToolCall = true;
+      const index = denseToolCallIndex(
+        state,
+        typeof data.output_index === 'number' ? data.output_index : 0,
+      );
+      const call = { index, ...customToolCall({ ...item, input: '' }) };
+      return formatSSE({ delta: { tool_calls: [call] }, finish_reason: null }, model);
+    }
     if (item?.type !== 'function_call') return null;
     if (state) state.sawToolCall = true;
     return formatSSE(
@@ -576,8 +646,14 @@ export function transformResponsesStreamChunk(
   }
 
   if (eventType === 'response.output_item.done') {
-    if (!state?.onReasoningItems) return null;
+    const isImage = dataStr.includes('"image_generation_call"');
+    if (!state?.onReasoningItems && !isImage) return null;
     const item = safeParse(dataStr)?.item;
+    const image = imageFromItem(item);
+    if (image) {
+      return formatSSE({ delta: { images: [image] }, finish_reason: null }, model);
+    }
+    if (!state?.onReasoningItems) return null;
     if (isReasoningOrCallItem(item)) (state.doneItems ??= []).push(item);
     return null;
   }
@@ -726,10 +802,8 @@ export function collectChatGptSseResponse(
   // The output_index from the API refers to position in the full output array
   // (which can include non-function items like messages), so we cannot use a
   // plain array indexed by push order.
-  const toolCallMap = new Map<
-    number,
-    { id: string; type: string; function: { name: string; arguments: string } }
-  >();
+  const toolCallMap = new Map<number, ChatToolCall>();
+  const images: Record<string, unknown>[] = [];
   let usage: Record<string, unknown> | undefined;
   let hasFunctionCalls = false;
   let finishReasonOverride: string | undefined;
@@ -767,16 +841,22 @@ export function collectChatGptSseResponse(
       }
     } else if (eventType === 'response.output_item.done') {
       if (isReasoningOrCallItem(data.item)) doneItems.push(data.item);
+      const image = imageFromItem(data.item);
+      if (image) images.push(image);
+      if (isObjectRecord(data.item) && data.item.type === 'custom_tool_call') {
+        const idx = typeof data.output_index === 'number' ? data.output_index : toolCallMap.size;
+        toolCallMap.set(idx, customToolCall(data.item));
+      }
     } else if (eventType === 'response.function_call_arguments.delta') {
       const idx = typeof data.output_index === 'number' ? data.output_index : 0;
       const tc = toolCallMap.get(idx);
-      if (tc) {
+      if (tc?.function) {
         tc.function.arguments += typeof data.delta === 'string' ? data.delta : '';
       }
     } else if (eventType === 'response.function_call_arguments.done') {
       const idx = typeof data.output_index === 'number' ? data.output_index : 0;
       const tc = toolCallMap.get(idx);
-      if (tc && !tc.function.arguments && typeof data.arguments === 'string') {
+      if (tc?.function && !tc.function.arguments && typeof data.arguments === 'string') {
         tc.function.arguments = data.arguments;
       }
     } else if (eventType === 'response.completed') {
@@ -803,6 +883,7 @@ export function collectChatGptSseResponse(
   const message: Record<string, unknown> = { role: 'assistant', content: text || null };
   if (reasoningContent) message.reasoning_content = reasoningContent;
   if (toolCalls.length > 0) message.tool_calls = toolCalls;
+  if (images.length > 0) message.images = images;
 
   return {
     id: `chatcmpl-${randomUUID().replace(/-/g, '').slice(0, 29)}`,

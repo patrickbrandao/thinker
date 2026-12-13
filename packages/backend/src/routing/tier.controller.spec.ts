@@ -154,6 +154,19 @@ describe('TierController', () => {
     expect(agentRepo.update).toHaveBeenLastCalledWith('agent-1', { log_retention_days: null });
   });
 
+  it('reads and updates the hosted tools policy', async () => {
+    agentRepo.findOne = jest
+      .fn()
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ hosted_tools_policy: 'strict' });
+    expect(await controller.getHostedToolsPolicy(ctx, 'demo')).toEqual({ policy: 'drop' });
+    expect(await controller.getHostedToolsPolicy(ctx, 'demo')).toEqual({ policy: 'strict' });
+    expect(await controller.updateHostedToolsPolicy(ctx, 'demo', { policy: 'strict' })).toEqual({
+      policy: 'strict',
+    });
+    expect(agentRepo.update).toHaveBeenCalledWith('agent-1', { hosted_tools_policy: 'strict' });
+  });
+
   it('PATCH recording with an empty body is a no-op', async () => {
     await controller.updateRecording(ctx, 'demo', {});
     expect(agentRepo.update).not.toHaveBeenCalled();

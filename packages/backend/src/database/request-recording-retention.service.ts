@@ -108,6 +108,35 @@ const DELETE_PROXY_LOGS_SQL = `
 `;
 
 /**
+ * Stored responses, chat completions and async results follow the retention of
+ * request logs: they hold the same prompts and answers (ADR 0021).
+ */
+const DELETE_STORED_RESPONSES_SQL = `
+  DELETE FROM stored_responses
+  WHERE id IN (
+    SELECT s.id FROM stored_responses s
+    LEFT JOIN agents a ON a.id = s.agent_id
+    LEFT JOIN tenants t ON t.id = s.tenant_id
+    WHERE s.created_at < CURRENT_TIMESTAMP - (${RETENTION_DAYS_SQL} * INTERVAL '1 day')
+    LIMIT ${LOG_PURGE_BATCH}
+  )
+  RETURNING id
+`;
+
+/** A conversation expires that long after it was last used. */
+const DELETE_CONVERSATIONS_SQL = `
+  DELETE FROM gateway_conversations
+  WHERE id IN (
+    SELECT c.id FROM gateway_conversations c
+    LEFT JOIN agents a ON a.id = c.agent_id
+    LEFT JOIN tenants t ON t.id = c.tenant_id
+    WHERE c.updated_at < CURRENT_TIMESTAMP - (${RETENTION_DAYS_SQL} * INTERVAL '1 day')
+    LIMIT ${LOG_PURGE_BATCH}
+  )
+  RETURNING id
+`;
+
+/**
  * Requests refused before the key resolved to a harness (#769) keep their own,
  * shorter retention in hours ($1): THINKER_INVALID_KEY_RETENTION_HOURS or the
  * instance setting. Rows are aggregates, so they are deleted outright.
@@ -207,6 +236,13 @@ export class RequestRecordingRetentionService implements OnApplicationBootstrap 
       const proxyLogs = await this.stripLogs(queryRunner, DELETE_PROXY_LOGS_SQL);
       if (proxyLogs > 0) {
         this.logger.log(`Deleted ${proxyLogs} expired proxy log(s)`);
+      }
+      const responses = await this.stripLogs(queryRunner, DELETE_STORED_RESPONSES_SQL);
+      const conversations = await this.stripLogs(queryRunner, DELETE_CONVERSATIONS_SQL);
+      if (responses + conversations > 0) {
+        this.logger.log(
+          `Deleted ${responses} expired stored response(s) and ${conversations} conversation(s)`,
+        );
       }
       return deleted;
     } catch (error) {

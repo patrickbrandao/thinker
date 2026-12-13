@@ -38,6 +38,12 @@ describe('isEmptySuccessBody (#129)', () => {
     ).toBe(false);
     expect(
       isEmptySuccessBody({
+        choices: [{ message: { content: '', images: [{ type: 'image_url' }] } }],
+        usage: zeroUsage,
+      }),
+    ).toBe(false);
+    expect(
+      isEmptySuccessBody({
         content: [{ type: 'tool_use', id: 't' }],
         usage: { input_tokens: 0, output_tokens: 0 },
       }),

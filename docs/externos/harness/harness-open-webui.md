@@ -118,7 +118,7 @@ Base: [OpenAI Chat Completions](../api/api-openai.md#formato-na-rede) (e Respons
 - `GET /v1/models` em `proxy.controller.ts:318`.
 - `include_usage` é forçado no upstream pelo Thinker (`provider-client.ts:1086`), então a ausência no pedido do Open WebUI não tira o custo.
 - Raciocínio: cache de `reasoning_content` por sessão e id de tool call repõe o campo quando o cliente não o reenvia (`reasoning-content-cache.ts`), o que cobre o Open WebUI com provider padrão (precisa de sessão, ou seja, do cabeçalho do snippet).
-- `/v1/responses` existe (`proxy.controller.ts:653`), mas `previous_response_id` e `conversation` dão 400 `M303` (`proxy.service.ts:641-646`).
+- `/v1/responses` aceita `previous_response_id` e `conversation`: o estado é guardado no gateway (ADR 0021).
 
 Pontos no código:
 
@@ -145,7 +145,7 @@ Pontos no código:
 | G3 | oportunidade | Requisições de fundo chegam como chats normais. `{{TASK}}` em cabeçalho customizado dá o nome da tarefa (`title_generation`, `tags_generation`, `follow_up_generation`, ...; vazio no chat) e permitiria marcá-las nos logs ou roteá-las para modelo barato. Depende de G5 para o cabeçalho chegar. | backend-dev | — | aberta |
 | G4 | oportunidade | Sem `User-Agent` próprio nem `X-Title`, o `caller-classifier.ts` não identifica o Open WebUI, e a sessão com `x-session-key` não é rotulada como Open WebUI (`live-wire.ts:53` só olha `x-openwebui-chat-id`). Correção mais barata: `"X-Title": "Open WebUI"` nos Headers recomendados (G5). | frontend-dev | [#728](https://github.com/patrickbrandao/thinker/issues/728) (mesma correção de G5) | aberta |
 | G5 | oportunidade | Snippet e guia: faltam `X-Title` e `X-OpenWebUI-Task: {{TASK}}` nos Headers; a dica usa `TASK_MODEL` (renomeado para System Model / `SYSTEM_MODEL` na v0.14.0, nome antigo ainda aceito); não diz para escolher "OpenAI-Compatible" no menu +. | frontend-dev | [#728](https://github.com/patrickbrandao/thinker/issues/728) | aberta |
-| G6 | quebra | Só com conexão Responses + `ENABLE_RESPONSES_API_STATEFUL=true`: a rodada de ferramenta seguinte manda `previous_response_id` e o Thinker responde 400 `M303` (`proxy.service.ts:641-646`). Sugestão: documentar no guia que a conexão deve ser Chat Completions, ou Responses sem esse modo. | frontend-dev | [#733](https://github.com/patrickbrandao/thinker/issues/733) | aberta |
+| G6 | quebra | Conexão Responses + `ENABLE_RESPONSES_API_STATEFUL=true`: a rodada de ferramenta seguinte manda `previous_response_id`, que era recusado com `M303`. O Thinker agora guarda as respostas (ADR 0021). | backend-dev | [#733](https://github.com/patrickbrandao/thinker/issues/733) | resolvida |
 
 ## Histórico
 

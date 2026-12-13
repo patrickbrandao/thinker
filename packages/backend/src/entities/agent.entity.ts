@@ -11,6 +11,13 @@ import { timestampType, timestampDefault } from '../common/utils/postgres-sql';
 export const MODEL_LISTING_MODES = ['closed', 'restricted', 'open'] as const;
 export type ModelListingMode = (typeof MODEL_LISTING_MODES)[number];
 
+/**
+ * Hosted tools (web search, code execution...) on a route that cannot run
+ * them: `drop` removes them and says so in the response, `strict` answers 400.
+ */
+export const HOSTED_TOOLS_POLICIES = ['drop', 'strict'] as const;
+export type HostedToolsPolicy = (typeof HOSTED_TOOLS_POLICIES)[number];
+
 @Entity('agents')
 @Index(['tenant_id', 'name'], { unique: true, where: '"deleted_at" IS NULL' })
 export class Agent {
@@ -44,6 +51,11 @@ export class Agent {
   @Column('integer', { nullable: true, default: null })
   log_retention_days!: number | null;
 
+  // Model that writes the summary of a remote compaction (Codex v2,
+  // /v1/responses/compact); NULL uses the model of the request.
+  @Column('varchar', { nullable: true, default: null })
+  compaction_model!: string | null;
+
   // Reserved Playground agent (the per-tenant "Playground" agent). Hidden
   // from the agent list / switcher / counts and not user-creatable/renamable.
   @Column('boolean', { default: false })
@@ -51,6 +63,9 @@ export class Agent {
 
   @Column('varchar', { default: 'open' })
   model_listing!: ModelListingMode;
+
+  @Column('varchar', { default: 'drop' })
+  hosted_tools_policy!: HostedToolsPolicy;
 
   @ManyToOne(() => Tenant, (t) => t.agents, { onDelete: 'CASCADE' })
   @JoinColumn({ name: 'tenant_id' })

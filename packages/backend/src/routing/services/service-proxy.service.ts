@@ -16,7 +16,11 @@ import { ThinkerRequest } from '../../entities/request.entity';
 import { VirtualModel } from '../../entities/virtual-model.entity';
 import { ProviderKeyService } from '../routing-core/provider-key.service';
 import { toSqlTimestamp } from '../../common/utils/postgres-sql';
-import { outboundFetch, runWithOutboundScope } from '../../common/outbound/outbound-proxy';
+import {
+  type EgressItem,
+  outboundFetch,
+  runWithOutboundScope,
+} from '../../common/outbound/outbound-proxy';
 import { allowsPrivateDestination } from '../../common/utils/private-url-policy';
 import { formatThinkerError } from '../../common/errors/error-codes';
 import { ModelPricingCacheService } from '../../model-prices/model-pricing-cache.service';
@@ -83,6 +87,16 @@ type RouteCredentials = Extract<
   Awaited<ReturnType<ProxyService['resolveRouteCredentialsFor']>>,
   { ok: true }
 >;
+
+/** One reachable route of a model, ready to be called. */
+export interface ServiceHop {
+  route: ModelRoute;
+  credentials: RouteCredentials;
+  target: ServiceTarget;
+  authHeaders: Record<string, string>;
+  /** Outbound profile of the connection; null or empty leaves directly. */
+  egress: readonly EgressItem[] | null;
+}
 
 function errorBody(message: string, status: number, code: string | null = null) {
   return {
@@ -296,6 +310,33 @@ export class ServiceProxyService {
       this.logger.error(`${def.label} request ${requestId} failed: ${(err as Error).message}`);
       await fail({ status: 500, message: `Internal error while serving ${def.label}.` }, true);
     }
+  }
+
+  /** The connections that serve `model`, in order, for transports of their own (realtime). */
+  async hops(
+    agent: { tenantId: string; agentId: string },
+    model: string,
+  ): Promise<{ hops: ServiceHop[]; virtualModel: { id: string; name: string } | null }> {
+    const { routes, virtualModel } = await this.resolveRoutes(agent, model);
+    const hops: ServiceHop[] = [];
+    for (const route of routes) {
+      const credentials = await this.proxyService.resolveRouteCredentialsFor(
+        agent.agentId,
+        agent.tenantId,
+        route,
+      );
+      if (!credentials.ok) continue;
+      const resolved = await this.resolveTarget(agent.tenantId, route, credentials);
+      if (!resolved) continue;
+      hops.push({
+        route,
+        credentials,
+        target: resolved.target,
+        authHeaders: resolved.authHeaders,
+        egress: credentials.egressScope?.chain ?? null,
+      });
+    }
+    return { hops, virtualModel };
   }
 
   /**

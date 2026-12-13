@@ -25,7 +25,7 @@ describe('requestNeeds', () => {
         reasoning_effort: 'high',
         response_format: { type: 'json_schema' },
       }),
-    ).toEqual({ image: true, tools: true, reasoning: true, jsonSchema: true });
+    ).toEqual({ image: true, audio: false, tools: true, reasoning: true, jsonSchema: true });
     expect(requestNeeds({ messages: [], reasoning_effort: 'none' }).reasoning).toBe(false);
     expect(requestNeeds({ thinking: { type: 'adaptive' } }).reasoning).toBe(true);
   });
@@ -49,6 +49,21 @@ describe('planCapabilityFit', () => {
     );
     expect(plan.routes.map((r) => r.model)).toEqual(['vision']);
     expect(plan.skipped.map((r) => r.model)).toEqual(['text-only']);
+  });
+
+  it('skips routes known to lack audio input', () => {
+    const body = { messages: [{ role: 'user', content: [{ type: 'input_audio' }] }] };
+    const audioFacts = (m: DiscoveredModel) => ({
+      ...UNKNOWN_FACTS,
+      audioInput: m.id === 'vision',
+    });
+    const plan = planCapabilityFit(
+      [route('text-only'), route('vision')],
+      body,
+      catalog,
+      audioFacts,
+    );
+    expect(plan.routes.map((r) => r.model)).toEqual(['vision']);
   });
 
   it('keeps the chain when no route has it, and unknown routes count as serving', () => {

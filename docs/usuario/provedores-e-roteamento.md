@@ -203,6 +203,31 @@ curl -i http://localhost:2099/v1/chat/completions \
 
 A resposta traz `X-Thinker-Reason: virtual-model` e `X-Thinker-Virtual-Model: deepseek/flash`. O modelo que vai ao provedor é sempre o da rota escolhida: o nome do virtual nunca chega ao upstream.
 
+## Ferramentas, arquivos, áudio e imagens em rotas traduzidas
+
+Quando o provedor da rota fala outra API (por exemplo, o Claude Code em `/v1/messages` atendido por um modelo da OpenAI), o Thinker traduz a requisição e a resposta, com e sem stream.
+
+**Ferramentas que o seu cliente executa** viram funções comuns no provedor, e a chamada volta no formato original: `bash_*`, `text_editor_*`, `memory_*`, `computer_*` e `computer_toolset_*` da Anthropic; `shell` (local), `local_shell`, `apply_patch`, `computer` e `custom` (com gramática) da OpenAI. A gramática vai na descrição da função: o modelo a vê, mas o provedor não a impõe.
+
+**Ferramentas hospedadas**, que só o provedor original executa (`web_search`, `web_fetch`, `code_execution`, `code_interpreter`, `file_search`, `image_generation`, `mcp`), não rodam em uma rota traduzida. O Thinker não as emula. Se a cadeia tem uma rota que recebe a requisição sem tradução, ela passa a ser a primeira. Fora dela vale a opção **Ferramentas hospedadas**, em **Configurações** de cada harness:
+
+| Opção | O que acontece |
+|---|---|
+| **Remover e avisar** (padrão) | A ferramenta sai da requisição, a resposta traz `X-Thinker-Dropped-Tools` com os tipos removidos e o registro da tentativa mostra `tool <tipo> removed`. |
+| **Recusar (400)** | Só as rotas que executam as ferramentas são usadas. Sem nenhuma, a resposta é [`M310`](../erros.md#m310). |
+
+O Codex envia `web_search` em quase toda requisição. Em uma cadeia que mistura provedores, isso leva as requisições dele para a rota com a API Responses nativa, mesmo que ela não seja a principal.
+
+**Arquivos, áudio e imagens geradas:**
+
+| Conteúdo | O que é traduzido |
+|---|---|
+| PDF em base64 | `file` (Chat), `input_file` (Responses) e `document` (Messages) entre si e para o Gemini. |
+| Áudio de entrada | `input_audio` (Chat e Responses) para o Gemini, a Responses e os provedores Chat. A Messages e o Kiro não têm áudio: essas rotas são puladas e, sem outra, a resposta é [`M311`](../erros.md#m311). |
+| Imagem na resposta | Peça com `modalities: ["text", "image"]` (e, se quiser, `image_config`) a um modelo de imagem do Gemini ou do OpenRouter. No Chat ela chega em `message.images[]` (`delta.images[]` no stream); na Responses, como item `image_generation_call`; na Messages, como bloco `image` com `source` em base64, porque a API da Anthropic não define imagem na resposta. |
+
+A imagem gerada pode voltar no histórico: o Thinker a move para a próxima mensagem do usuário, onde todos os provedores a leem.
+
 ## Cabeçalhos de resposta X-Thinker
 
 Toda resposta roteada pelo Thinker informa o que foi decidido. Os cabeçalhos valem para respostas normais e em streaming, e `thinker routing test` lê os mesmos.
@@ -221,6 +246,7 @@ Toda resposta roteada pelo Thinker informa o que foi decidido. Os cabeçalhos va
 | `X-Thinker-Fallback-Index` | Posição do fallback que respondeu (a partir de 0), junto com `Fallback-From`. |
 | `X-Thinker-Context-Skipped` | Modelos da cadeia pulados antes de qualquer tentativa porque o pedido estimado passa de 95% da janela de contexto deles (separados por vírgula). Só aparece quando algum outro modelo da cadeia comporta o pedido. |
 | `X-Thinker-Limit-Skipped` | Modelos da cadeia pulados antes de qualquer tentativa porque o harness passou de um limite de **custo** com bloqueio: só as rotas de custo zero (modelos locais e modelos com preço de entrada e saída US$ 0) continuam atendendo. Se não sobrar nenhuma, a requisição é bloqueada (`M200`). Limites de tokens bloqueiam tudo. |
+| `X-Thinker-Dropped-Tools` | Tipos das [ferramentas hospedadas](#ferramentas-arquivos-áudio-e-imagens-em-rotas-traduzidas) removidas porque a rota não as executa (separados por vírgula). |
 | `X-Thinker-Fallback-Exhausted` | `true` quando todas as tentativas falharam. O status HTTP e o erro são os do provedor **principal**, e o objeto `error` do corpo traz `primary_model`, `primary_provider` e a lista `attempted_fallbacks`, com uma entrada por tentativa. |
 
 Valores de `X-Thinker-Reason`:

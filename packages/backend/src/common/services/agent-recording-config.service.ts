@@ -11,6 +11,8 @@ export interface AgentLogSettings {
   retention_days: number | null;
   /** The organization's retention (or the environment default) in days. */
   global_retention_days: number;
+  /** Model that writes compaction summaries; null uses the request's own. */
+  compaction_model: string | null;
 }
 
 @Injectable()
@@ -42,7 +44,7 @@ export class AgentRecordingConfigService {
 
   async logSettings(agentId: string): Promise<AgentLogSettings> {
     const rows = (await this.agentRepo.manager.query(
-      `SELECT a.record_messages, a.log_retention_days, t.log_retention_days AS tenant_days
+      `SELECT a.record_messages, a.log_retention_days, a.compaction_model, t.log_retention_days AS tenant_days
          FROM agents a LEFT JOIN tenants t ON t.id = a.tenant_id
         WHERE a.id = $1`,
       [agentId],
@@ -50,12 +52,14 @@ export class AgentRecordingConfigService {
       record_messages: boolean;
       log_retention_days: number | null;
       tenant_days: number | null;
+      compaction_model: string | null;
     }>;
     const row = rows[0];
     return {
       enabled: row?.record_messages === true,
       retention_days: row?.log_retention_days ?? null,
       global_retention_days: row?.tenant_days ?? this.envRetentionDays(),
+      compaction_model: row?.compaction_model ?? null,
     };
   }
 }

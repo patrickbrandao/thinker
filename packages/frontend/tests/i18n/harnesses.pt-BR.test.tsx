@@ -30,6 +30,8 @@ vi.mock('../../src/services/api', () => ({
   updateRecording: vi.fn(),
   getModelListing: () => Promise.resolve({ mode: 'open' }),
   updateModelListing: vi.fn(),
+  getHostedToolsPolicy: () => Promise.resolve({ policy: 'drop' }),
+  updateHostedToolsPolicy: vi.fn(),
 }));
 
 vi.mock('../../src/services/api/virtual-models', () => ({
