@@ -23,7 +23,7 @@ variable "service_name" {
 variable "image_url" {
   description = "Thinker container image to deploy."
   type        = string
-  default     = "docker.io/tmsoftbrasil/thinker:0.59"
+  default     = "docker.io/tmsoftbrasil/thinker:0.60"
 }
 
 variable "database_tier" {
