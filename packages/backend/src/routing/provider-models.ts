@@ -51,6 +51,19 @@ function kindOf(row: Pick<TenantProvider, 'auth_type'>, custom?: CustomProvider)
   return row.auth_type === 'subscription' ? 'subscription' : 'api_key';
 }
 
+/**
+ * Capabilities the catalog shows and filters by. Deciding is something a model
+ * does, and most providers state it only as an output modality.
+ */
+function catalogCapabilities(
+  capabilities: readonly string[] | undefined,
+  outputModalities: readonly string[] | undefined,
+): string[] {
+  const out = new Set((capabilities ?? []).map(String));
+  if (outputModalities?.includes('decisions')) out.add('decisions');
+  return [...out];
+}
+
 export function buildProviderModels(
   rows: TenantProvider[],
   customProviders: CustomProvider[],
@@ -106,7 +119,10 @@ export function buildProviderModels(
           capability_reasoning: m.capabilities?.includes('reasoning') === true,
           capability_code: false,
           // Local servers: `vision` is an input modality and `reasoning` has its own field.
-          capabilities: (m.capabilities ?? []).filter((c) => c !== 'vision' && c !== 'reasoning'),
+          capabilities: catalogCapabilities(
+            (m.capabilities ?? []).filter((c) => c !== 'vision' && c !== 'reasoning'),
+            m.output_modalities,
+          ),
           input_modalities: custom.local_type
             ? ['text', ...(m.capabilities?.includes('vision') ? ['image'] : [])]
             : [],
@@ -141,7 +157,7 @@ export function buildProviderModels(
         context_window: m.contextWindow ?? null,
         capability_reasoning: !!m.capabilityReasoning,
         capability_code: !!m.capabilityCode,
-        capabilities: [...(m.capabilities ?? [])].map(String),
+        capabilities: catalogCapabilities(m.capabilities, m.outputModalities),
         input_modalities: [...(m.inputModalities ?? [])].map(String),
         output_modalities: [...(m.outputModalities ?? [])].map(String),
         supported_endpoints: [...(m.supportedEndpoints ?? [])],

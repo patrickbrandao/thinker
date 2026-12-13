@@ -48,6 +48,29 @@ describe('buildProviderModels', () => {
     ]);
   });
 
+  it('gives decision models the capability the catalog filters by', () => {
+    const decision = (id: string, over: object) => ({ ...model(id, 0.00000004), ...over });
+    const models = buildProviderModels(
+      [
+        row({
+          provider: 'typesafe',
+          cached_models: [
+            decision('jev-1.14.0', { outputModalities: ['decisions'] }),
+            decision('luna', { capabilities: ['tools'], outputModalities: ['text', 'decisions'] }),
+            decision('plain', { capabilities: ['tools'], outputModalities: ['text'] }),
+          ],
+        }),
+      ],
+      [],
+      false,
+    );
+    expect(models.map((m) => [m.id, m.capabilities])).toEqual([
+      ['jev-1.14.0', ['decisions']],
+      ['luna', ['tools', 'decisions']],
+      ['plain', ['tools']],
+    ]);
+  });
+
   it('skips inactive accounts unless asked', () => {
     const rows = [row({ is_active: false, cached_models: [model('gpt-4o', 1)] })];
     expect(buildProviderModels(rows, [], false)).toEqual([]);
