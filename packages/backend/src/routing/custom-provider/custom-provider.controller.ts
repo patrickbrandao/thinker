@@ -131,6 +131,27 @@ export class CustomProviderController {
     }));
   }
 
+  /** Catalog providers (models.dev, ADR 0003) to start a custom provider from. */
+  @Get(':agentName/custom-providers/templates')
+  async templates(@TenantCtx() ctx: TenantContext, @Param() params: AgentNameParamDto) {
+    await this.resolveAgentService.resolve(
+      ctx.tenantId,
+      params.agentName,
+      PROVIDER_CONNECTION_SCOPE,
+    );
+    return { templates: this.customProviderService.listTemplates() };
+  }
+
+  @Get(':agentName/custom-providers/templates/:id')
+  async template(
+    @TenantCtx() ctx: TenantContext,
+    @Param('agentName') agentName: string,
+    @Param('id') id: string,
+  ) {
+    await this.resolveAgentService.resolve(ctx.tenantId, agentName, PROVIDER_CONNECTION_SCOPE);
+    return this.customProviderService.getTemplate(id);
+  }
+
   @Post(':agentName/custom-providers/probe')
   async probe(
     @TenantCtx() ctx: TenantContext,

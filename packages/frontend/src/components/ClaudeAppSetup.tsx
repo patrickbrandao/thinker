@@ -1,4 +1,4 @@
-import { getClaudeAppConfigSnippet } from 'thinker-shared';
+import { getClaudeAppConfigSnippet, type SnippetModelDetail } from 'thinker-shared';
 import RichText from './RichText.jsx';
 import {
   CHIP,
@@ -18,10 +18,18 @@ interface Props {
   baseUrl: string;
   /** Active virtual models of the harness, declared after `auto`. */
   virtualModels?: readonly string[];
+  /** What Thinker publishes about each model: its window picks `behavesAs`. */
+  modelDetails?: readonly SnippetModelDetail[];
 }
 
 /** Claude Desktop in third-party inference (gateway) mode. */
-export default function ClaudeAppSetup({ apiKey, keyPrefix, baseUrl, virtualModels = [] }: Props) {
+export default function ClaudeAppSetup({
+  apiKey,
+  keyPrefix,
+  baseUrl,
+  virtualModels = [],
+  modelDetails,
+}: Props) {
   const key = useSetupKey(apiKey, keyPrefix);
   const origin = baseUrl.replace(/\/v1\/?$/, '');
 
@@ -57,8 +65,8 @@ export default function ClaudeAppSetup({ apiKey, keyPrefix, baseUrl, virtualMode
         />
       </SetupHint>
       <SnippetBlock
-        code={getClaudeAppConfigSnippet(baseUrl, key.shown, virtualModels)}
-        copyText={getClaudeAppConfigSnippet(baseUrl, key.copy, virtualModels)}
+        code={getClaudeAppConfigSnippet(baseUrl, key.shown, virtualModels, modelDetails)}
+        copyText={getClaudeAppConfigSnippet(baseUrl, key.copy, virtualModels, modelDetails)}
         language="json"
         reveal={key.reveal}
       />

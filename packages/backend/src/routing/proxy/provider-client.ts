@@ -96,6 +96,9 @@ import {
 import { ProviderModelRegistryService } from '../../model-discovery/provider-model-registry.service';
 import { qualifyChatGptResponse } from './chatgpt-response-qualifier';
 import { isBedrockProvider } from '../bedrock-region';
+import { vertexEndpointKey } from '../vertex-deployment';
+import { CloudCredentialError, isCloudCredential } from '../cloud-credentials/cloud-credentials';
+import { authorizeCloudRequest } from '../cloud-credentials/authorize-request';
 import {
   bedrockRuntimeChatNeedsResponses,
   getBedrockRuntimeCapabilities,
@@ -128,6 +131,8 @@ export interface ForwardResult {
   responsesToolNames?: ResponsesToolNames;
   /** Chat `custom` tools sent as functions: their calls go back as `custom`. */
   chatCustomTools?: ReadonlySet<string>;
+  /** Freeform tools whose calls go back as functions with the bare input (Cursor). */
+  rawCustomTools?: ReadonlySet<string>;
   /** Anthropic toolset members sent as functions, by function name. */
   anthropicToolsetNames?: AnthropicToolsetNames;
   /** A single SSE event may hold a whole generated image. */
@@ -549,12 +554,19 @@ export class ProviderClient {
       };
     }
     const wireChanges: string[] = [];
+    // A host that serves OpenAI's own models takes OpenAI's body rules.
+    const rulesKey =
+      endpoint.openAiModel === undefined
+        ? endpointKey
+        : endpoint.format === 'chatgpt'
+          ? 'openai-responses'
+          : 'openai';
     const { url, headers, requestBody } = this.buildRequest({
       endpoint,
-      endpointKey,
+      endpointKey: rulesKey,
       provider,
       bareModel,
-      model,
+      model: endpoint.openAiModel ?? model,
       apiKey,
       authType,
       body,
@@ -574,9 +586,9 @@ export class ProviderClient {
       wireChanges,
     });
     const policyApplied = applyParamPolicy(requestBody, {
-      endpointKey,
+      endpointKey: rulesKey,
       format: endpoint.format,
-      model: bareModel,
+      model: endpoint.openAiModel ?? bareModel,
       source: chatBody ?? body,
     });
     if (policyApplied.length > 0) {
@@ -665,6 +677,16 @@ export class ProviderClient {
       endpoint.requiresSsrfRevalidation === true,
       endpoint.timeoutMs,
       endpoint.allowPrivateDestination !== false,
+      isCloudCredential(apiKey)
+        ? (body) =>
+            authorizeCloudRequest(apiKey, {
+              method: 'POST',
+              url,
+              headers: finalHeaders,
+              body,
+              region: opts.urls?.region,
+            })
+        : undefined,
     );
     const result = {
       ...fetched,
@@ -756,7 +778,14 @@ export class ProviderClient {
       urls !== undefined &&
       !CustomProviderService.isCustom(provider) &&
       Object.keys(effectiveUrlOverrides(urls)).some((slot) => slot.startsWith('inference'));
-    if (customEndpoint && !ownInference) return this.regionEndpoint(customEndpoint, viaResponses);
+    if (customEndpoint && !ownInference) {
+      const variant = customEndpoint.variantFor?.(body);
+      if (variant) {
+        variant.allowPrivateDestination = customEndpoint.allowPrivateDestination;
+        return { endpoint: variant, endpointKey: 'custom' };
+      }
+      return this.regionEndpoint(customEndpoint, viaResponses);
+    }
     const native = await this.resolveNativeEndpointKey(
       provider,
       authType,
@@ -816,6 +845,7 @@ export class ProviderClient {
     if (resolved === 'bedrock') {
       resolved = resolveBedrockEndpointKey(model, viaResponses ? 'responses' : apiMode);
     }
+    if (resolved === 'vertex') resolved = vertexEndpointKey(model);
     if (resolved === 'qwen-subscription') {
       const bareQwenModel = stripVendorPrefix(model);
       if (apiMode === 'responses' || QWEN_TOKEN_PLAN_RESPONSES_RE.test(bareQwenModel)) {
@@ -1025,15 +1055,24 @@ export class ProviderClient {
         const outputConfig = (requestBody.output_config ?? {}) as Record<string, unknown>;
         requestBody.output_config = { effort: requestSource.reasoning_effort, ...outputConfig };
       }
-      requestBody.model = bareModel;
+      if (endpoint.anthropicBodyVersion) {
+        delete requestBody.model;
+        requestBody.anthropic_version = endpoint.anthropicBodyVersion;
+      } else {
+        requestBody.model = bareModel;
+      }
       if (stream) requestBody.stream = true;
       if (shouldApplyAnthropicAutomaticCacheControl(endpointKey)) {
         applyAnthropicAutomaticCacheControl(requestBody);
       } else if (shouldAddConversationCacheBreakpoint(bareModel, ctx.apiMode, body, requestBody)) {
         applyAnthropicLastMessageCacheControl(requestBody);
       }
+      const path =
+        stream && endpoint.buildStreamPath
+          ? endpoint.buildStreamPath(bareModel)
+          : endpoint.buildPath(bareModel);
       return {
-        url: `${endpoint.baseUrl}${endpoint.buildPath(bareModel)}`,
+        url: `${endpoint.baseUrl}${path}`,
         headers: withClientAnthropicBeta(
           endpoint.buildHeaders(apiKey, authType, ctx.oauthToken),
           // Native Messages traffic to Anthropic itself, and nothing else.
@@ -1052,7 +1091,9 @@ export class ProviderClient {
           // pointed the Anthropic provider there (a proxy, a simulator), and
           // without the flags Claude Code's beta-only fields are refused.
           ctx.apiMode === 'messages' &&
-            (isAnthropicHost(endpoint.baseUrl) || endpoint.anthropicAccountOverride === true)
+            (isAnthropicHost(endpoint.baseUrl) ||
+              endpoint.anthropicAccountOverride === true ||
+              endpoint.forwardsAnthropicBeta === true)
             ? ctx.clientAnthropicBeta
             : undefined,
         ),
@@ -1169,13 +1210,18 @@ export class ProviderClient {
       isBedrockProvider(ctx.provider) &&
       getBedrockRuntimeCapabilities(ctx.model)?.chatTokenParameter === 'max_completion_tokens';
     const chatSource = endpoint.localType ? keepEchoedReasoning(requestSource) : requestSource;
-    const sanitized = sanitizeOpenAiBody(chatSource, endpointKey, ctx.model, {
-      // GPT models on Bedrock Runtime reject `max_tokens`, and reject function
-      // tools next to their default reasoning effort (mnfst/llm-gateway#3065).
-      requireMaxCompletionTokens: isBedrockRuntimeGpt,
-      forwardReasoningEffort: isBedrockRuntimeGpt,
-      nativeReasoningEffort: endpoint.nativeReasoningEffort === true,
-    });
+    const sanitized = sanitizeOpenAiBody(
+      chatSource,
+      endpoint.chatDialect ?? endpointKey,
+      ctx.model,
+      {
+        // GPT models on Bedrock Runtime reject `max_tokens`, and reject function
+        // tools next to their default reasoning effort (mnfst/llm-gateway#3065).
+        requireMaxCompletionTokens: isBedrockRuntimeGpt,
+        forwardReasoningEffort: isBedrockRuntimeGpt,
+        nativeReasoningEffort: endpoint.nativeReasoningEffort === true,
+      },
+    );
     // The translated Chat body no longer carries the Messages `output_config`.
     // Its effort comes back as `reasoning_effort` where the Chat API implements
     // it, unless the resolved request already has one (#592).
@@ -1238,8 +1284,12 @@ export class ProviderClient {
         }
       }
     }
+    const chatPath =
+      stream && endpoint.buildStreamPath
+        ? endpoint.buildStreamPath(bareModel)
+        : endpoint.buildPath(bareModel);
     return {
-      url: `${endpoint.baseUrl}${endpoint.buildPath(bareModel)}`,
+      url: `${endpoint.baseUrl}${chatPath}`,
       headers: endpoint.buildHeaders(apiKey, authType, ctx.oauthToken),
       requestBody,
     };
@@ -1266,6 +1316,8 @@ export class ProviderClient {
     timeoutMs = PROVIDER_TIMEOUT_MS,
     // False: the pinned connection also refuses private/LAN addresses.
     allowPrivateDestination = true,
+    // Signs the exact body sent (AWS SigV4, Google service account).
+    authorize?: (body: string) => Promise<Record<string, string>>,
   ): Promise<ForwardResult> {
     let fetchSignal: AbortSignal;
     let timeout: ReturnType<typeof setTimeout> | undefined;
@@ -1287,10 +1339,11 @@ export class ProviderClient {
 
     let response: Response;
     try {
+      const body = JSON.stringify(requestBody);
       const init: RequestInit = {
         method: 'POST',
-        headers,
-        body: JSON.stringify(requestBody),
+        headers: authorize ? await authorize(body) : headers,
+        body,
         signal: fetchSignal,
         // Block redirect-based SSRF escalation: a hostile upstream could 302
         // to a private/metadata endpoint after our pre-fetch validation.
@@ -1302,6 +1355,17 @@ export class ProviderClient {
         : ((await fetchOverSocket(url, init, requestBody as Record<string, unknown>)) ??
           (await outboundFetch(url, init)));
     } catch (err) {
+      // Refused before the provider was called: answered like its own 401, so
+      // the key pool and the fallback chain react the same way.
+      if (err instanceof CloudCredentialError) {
+        return {
+          response: new Response(
+            JSON.stringify({ error: { message: err.message, type: 'authentication_error' } }),
+            { status: err.status, headers: { 'content-type': 'application/json' } },
+          ),
+          ...formatFlags,
+        };
+      }
       // Every proxy of the chain failed: its own transport error (502).
       if (isProviderProxyFailedError(err)) throw err;
       const errorLike =

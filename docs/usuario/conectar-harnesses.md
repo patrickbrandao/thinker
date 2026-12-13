@@ -24,16 +24,34 @@ O Claude Code usa a API Anthropic Messages. Em `~/.claude/settings.json`:
   "model": "auto",
   "env": {
     "ANTHROPIC_BASE_URL": "http://localhost:2099",
-    "ANTHROPIC_AUTH_TOKEN": "thk_SUA_CHAVE"
+    "ANTHROPIC_AUTH_TOKEN": "thk_SUA_CHAVE",
+    "CLAUDE_CODE_MAX_CONTEXT_TOKENS": "200000"
   }
 }
 ```
 
 A URL base **não** leva `/v1`: o cliente Anthropic acrescenta `/v1/messages`. Defina **só uma** variável de credencial: `ANTHROPIC_AUTH_TOKEN` (vira `Authorization: Bearer`) ou `ANTHROPIC_API_KEY` (vira `x-api-key`). Com as duas definidas e valores diferentes, o gateway responde `M006`.
 
-Por um gateway, o Claude Code assume contexto de 200k e compacta sessões longas cedo. Para trabalho com contexto longo, fixe um modelo de 1M em vez de `auto` (por exemplo `/model claude-opus-5-5[1m]`).
+Desde a versão 2.1.323 o Claude Code assume uma janela de 1M para nomes que não conhece, como `auto`. `CLAUDE_CODE_MAX_CONTEXT_TOKENS` declara a janela verdadeira, para ele compactar antes do estouro. O trecho do dashboard já traz a menor janela entre as rotas do `auto`; copie de novo se mudar as rotas.
 
 Um modelo fixado (no `/model`, em `ANTHROPIC_MODEL` ou nos subagentes, que pedem `claude-haiku-*`) é uma rota explícita e **não tem fallback**. Para manter a cascata num nome fixo, crie um modelo virtual com esse nome (veja [`model` explícito](provedores-e-roteamento.md#model-explícito)).
+
+### Login no navegador, sem copiar chave
+
+O Claude Code também entra no Thinker com `/login`. Em `~/.claude/settings.json` (2.1.295 ou mais novo):
+
+```json
+{
+  "forceLoginMethod": "gateway",
+  "forceLoginGatewayUrl": "http://localhost:2099/claude-code"
+}
+```
+
+Abra o Claude Code, execute `/login` e aprove no navegador: o dashboard mostra o código do terminal e pergunta de qual harness é a sessão. O Thinker cria uma chave extra nesse harness (`Login: Claude Code`, válida por 90 dias), que aparece na lista de chaves e pode ser revogada ali; `/logout` também a revoga.
+
+A sessão recebe as **configurações do Claude Code** do harness: o modelo `auto` com a janela real e o que você escrever em **Configurações → Configurações do Claude Code**, no formato do `managed-settings.json` (permissões, hooks, variáveis). `null` em uma chave remove o valor do Thinker.
+
+> **Só em rede local ou privada.** O próprio Claude Code recusa este login quando o endereço do gateway é público. Funciona em `localhost`, em rede privada ou por VPN; para um Thinker na internet, use a chave de API.
 
 ## Codex
 
@@ -69,6 +87,16 @@ usage_url = "http://localhost:2099/v1/usage/me"
 - Essas duas chaves não existem em versões antigas do Codex, que recusam chave desconhecida no `config.toml`: use só a partir da 0.174 (`model_catalog_url`) e da 0.175 (`usage_url`).
 
 Sem o catálogo (Codex antigo, ou HTTP sem `model_catalog_url`), o Codex usa metadados de fallback para `auto` e para os modelos virtuais (janela de 272 mil tokens e o aviso "Model metadata ... not found") e, sem `model_context_window`, compacta tarde demais quando a rota cai num modelo de contexto menor, e o provedor responde `context_length_exceeded`. O trecho fixa 128000, um valor seguro; troque pela menor janela de contexto por trás do modelo, que aparece na aba **Modelos** do harness. A chave fica no topo do arquivo, antes da tabela `[model_providers.thinker]`.
+
+**Login no navegador, sem `export` de chave.** Troque a linha `env_key` pela tabela abaixo e abra o `codex`: na primeira mensagem ele mostra um endereço e um código para aprovar no navegador (`codex login` é só para contas da OpenAI). O dashboard pergunta de qual harness é a sessão e o Thinker cria uma chave extra nele (`Login: Codex`, 90 dias). As versões antigas do Codex não conhecem `gateway_oauth`.
+
+```toml
+[model_providers.thinker.gateway_oauth]
+authorization_url = "http://localhost:2099/connect"
+token_url = "http://localhost:2099/connect/oauth/token"
+device_authorization_url = "http://localhost:2099/connect/oauth/device_authorization"
+client_id = "codex"
+```
 
 ## OpenCode
 
@@ -350,7 +378,32 @@ A descoberta de modelos por `GET /v1/models` só mostra ids reconhecidamente Cla
 }
 ```
 
-`behavesAs` empresta a `auto` os controles de Effort e a janela de contexto do modelo Claude citado; sem ele o app assume 200 mil tokens e esconde o Effort. Clique em Apply Changes e feche e reabra o app: a configuração só é lida na abertura.
+`behavesAs` empresta a `auto` os controles de Effort e a janela de contexto do modelo Claude citado; sem ele o app assume 200 mil tokens e esconde o Effort. Só use um modelo de 1M, como `claude-sonnet-5-5`, se todas as rotas tiverem essa janela: o trecho do dashboard escolhe sozinho entre ele e `claude-haiku-4-5` (200 mil). Clique em Apply Changes e feche e reabra o app: a configuração só é lida na abertura.
+
+## Cursor
+
+O Cursor chama o gateway a partir dos servidores dele. Por isso exige um Thinker **público em HTTPS**, um plano pago do Cursor e uma chave **sem restrição de IP** (não há lista de IPs de saída). A chave passa pelos servidores do Cursor: crie uma só para ele, com limite de gasto no harness.
+
+1. Crie um modelo virtual com nome próprio, por exemplo `meu-modelo`. O Cursor não manda ao gateway nomes que começam com `claude-` nem nomes iguais aos modelos dele.
+2. Em **Settings → Models → API Keys**, ligue **OpenAI API Key** e cole a chave `thk_`.
+3. Ligue **Override OpenAI Base URL** com `https://SEU-THINKER/v1`.
+4. Em **Add Custom Model**, adicione `meu-modelo`.
+
+O modo Agent do Cursor manda, na rota de chat, um corpo com campos da API Responses e ferramentas em outro formato. O Thinker aceita e converte. Isso foi feito a partir do código de outros gateways e de respostas da equipe do Cursor, sem teste com o Cursor real.
+
+Se o override não aparecer na sua versão, use **Azure OpenAI** na mesma tela: endpoint `https://SEU-THINKER`, a chave `thk_` e o nome do modelo virtual como deployment. A CLI `cursor-agent` não aceita gateway.
+
+## Antigravity
+
+O Antigravity (app, CLI e extensões) tem um modo de gateway, configurado por variáveis de ambiente:
+
+```bash
+export AGY_LLM_GATEWAY_URL="https://SEU-THINKER"
+export AGY_LLM_GATEWAY_API_KEY="thk_SUA_CHAVE"
+export AGY_LLM_GATEWAY_WIRE_PROTOCOL="genai"
+```
+
+`genai` usa a API nativa do Gemini e é o único aceito no JetBrains e no Zed; `openai` usa `/v1/chat/completions`. O Antigravity exige HTTPS em gateway remoto. Ainda não foi testado com o cliente real.
 
 ## Automação
 
@@ -503,6 +556,17 @@ O Thinker guarda o estado que a API Responses da OpenAI promete ([ADR 0021](../a
 - **WebSocket.** `ws(s)://<thinker>/v1/responses` aceita o modo WebSocket da OpenAI, com a chave em `Authorization`.
 - **Chat guardado.** `store: true` em `/v1/chat/completions` permite ler a conclusão depois em `GET /v1/chat/completions/{id}`.
 - **Arquivos.** `POST /v1/files` (multipart, `file` e `purpose`) entrega o arquivo à primeira conexão por chave entre OpenAI, Anthropic, Mistral e xAI, ou à do campo extra `provider`. Com o cabeçalho `anthropic-version`, o formato é o da Anthropic. O pedido que citar o `file_id` vai para o provedor que ficou com o arquivo; se a rota não tiver um modelo dele, o erro é o `M307`. Cada harness só vê os arquivos que enviou.
+
+## Voz em tempo real
+
+O Thinker repassa sessões de voz por WebSocket e grava cada turno com tokens e custo:
+
+| Endereço | Provedores | Formato |
+| --- | --- | --- |
+| `wss://SEU-THINKER/v1/realtime?model=...` | OpenAI e xAI | Realtime da OpenAI |
+| `wss://SEU-THINKER/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent` | Gemini | Gemini Live |
+
+A chave `thk_` vai em `Authorization: Bearer`, em `?key=` (Gemini) ou, no navegador, no subprotocolo `openai-insecure-api-key.thk_...`. O modelo é um `provedor/modelo`, um modelo virtual ou `auto`; a rota é escolhida na abertura da sessão e não muda depois. Não há tradução entre formatos: a rota precisa ser de um provedor que fale o formato pedido, por chave de API.
 
 ## Clientes Azure OpenAI e Cohere v2
 

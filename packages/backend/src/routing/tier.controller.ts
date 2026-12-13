@@ -23,6 +23,8 @@ import {
   responseModeFromDto,
   UpdateRecordingDto,
   UpdateHostedToolsPolicyDto,
+  UpdateClaudeCodeSettingsDto,
+  MAX_CLAUDE_CODE_SETTINGS,
   UpdateModelListingDto,
 } from './dto/routing.dto';
 import { Agent } from '../entities/agent.entity';
@@ -217,6 +219,34 @@ export class TierController {
     const agent = await this.resolveAgentService.resolve(ctx.tenantId, agentName);
     await this.agentRepo.update(agent.id, { hosted_tools_policy: body.policy });
     return { policy: body.policy };
+  }
+
+  @Get(':agentName/claude-code-settings')
+  async getClaudeCodeSettings(
+    @TenantCtx() ctx: TenantContext,
+    @Param('agentName') agentName: string,
+  ) {
+    const agent = await this.resolveAgentService.resolve(ctx.tenantId, agentName);
+    const row = await this.agentRepo.findOne({
+      where: { id: agent.id },
+      select: { id: true, claude_code_settings: true },
+    });
+    return { settings: row?.claude_code_settings ?? null };
+  }
+
+  @Patch(':agentName/claude-code-settings')
+  async updateClaudeCodeSettings(
+    @TenantCtx() ctx: TenantContext,
+    @Param('agentName') agentName: string,
+    @Body() body: UpdateClaudeCodeSettingsDto,
+  ) {
+    const settings = body.settings ?? null;
+    if (JSON.stringify(settings).length > MAX_CLAUDE_CODE_SETTINGS) {
+      throw new BadRequestException('The settings are too large');
+    }
+    const agent = await this.resolveAgentService.resolve(ctx.tenantId, agentName);
+    await this.agentRepo.update(agent.id, { claude_code_settings: settings as never });
+    return { settings };
   }
 
   private validateTier(tier: string): void {

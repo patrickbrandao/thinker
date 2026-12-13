@@ -1,11 +1,12 @@
 import type { ProviderParamSpec } from 'thinker-shared';
 import type { LocalServerType } from '../../common/constants/local-servers';
+import { takesAnyEffort } from '../routing-core/local-runtime-params';
 
 /**
  * Chat Completions body of a registered local server: the differences between
  * the OpenAI dialect clients speak and what each runtime takes. Runs on the
  * sanitized body, before the per-route fit moves the effort to a level the
- * model has. Sources: docs/externos/local/local-{lmstudio,ollama,llamacpp}.md.
+ * model has. Sources: docs/externos/local/local-{lmstudio,ollama,llamacpp,vllm,sglang}.md.
  */
 export interface LocalWireContext {
   type: LocalServerType;
@@ -48,10 +49,12 @@ export function applyLocalRuntimeWire(body: JsonRecord, ctx: LocalWireContext): 
   }
   applyEffort(body, ctx, changes);
 
-  // LM Studio and llama-server call it `repeat_penalty`; Ollama takes neither here.
-  if (ctx.type !== 'ollama' && body.repetition_penalty !== undefined) {
-    body.repeat_penalty ??= body.repetition_penalty;
-    delete body.repetition_penalty;
+  // LM Studio and llama-server call it `repeat_penalty`, vLLM and SGLang
+  // `repetition_penalty`; Ollama takes neither here.
+  if (ctx.type === 'lmstudio' || ctx.type === 'llamacpp') {
+    renameField(body, 'repetition_penalty', 'repeat_penalty');
+  } else if (ctx.type === 'vllm' || ctx.type === 'sglang') {
+    renameField(body, 'repeat_penalty', 'repetition_penalty');
   }
   if (ctx.type === 'lmstudio') applyLmStudioFormats(body, changes);
   if (ctx.type === 'ollama') applyOllamaFields(body, changes);
@@ -60,6 +63,12 @@ export function applyLocalRuntimeWire(body: JsonRecord, ctx: LocalWireContext): 
     body.messages = leadingSystem(body.messages).map((m) => historyMessage(m, ctx.type));
   }
   return changes;
+}
+
+function renameField(body: JsonRecord, from: string, to: string): void {
+  if (body[from] === undefined) return;
+  body[to] ??= body[from];
+  delete body[from];
 }
 
 function applyEffort(body: JsonRecord, ctx: LocalWireContext, changes: string[]): void {
@@ -78,9 +87,9 @@ function applyEffort(body: JsonRecord, ctx: LocalWireContext, changes: string[])
   const asked = [body.reasoning_effort, reasoning?.effort, outputConfig?.effort].find(
     (e) => typeof e === 'string',
   ) as string | undefined;
-  // llama-server takes levels it does not list; with no specs at all the model
+  // llama-server, vLLM and SGLang take levels they do not list; with no specs at all the model
   // is not one Thinker knows, and the level goes through.
-  if (!effortSpec && !(ctx.type === 'llamacpp' && ctx.specs.length === 0)) {
+  if (!effortSpec && !(takesAnyEffort(ctx.type) && ctx.specs.length === 0)) {
     // Nothing says this model takes a level. Ollama answers 400 to one it does
     // not, so it only goes out once the probe confirmed it.
     if (asked !== undefined) changes.push(`reasoning_effort ${asked} removed`);

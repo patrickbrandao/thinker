@@ -432,3 +432,12 @@ export class FallbacksBody {
   @Type(() => ModelRouteDto)
   routes?: ModelRouteDto[];
 }
+
+export const MAX_CLAUDE_CODE_SETTINGS = 64 * 1024;
+
+/** `managed-settings.json` of Claude Code, merged over what Thinker derives; null clears it. */
+export class UpdateClaudeCodeSettingsDto {
+  @IsOptional()
+  @IsObject()
+  settings?: Record<string, unknown> | null;
+}

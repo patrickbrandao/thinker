@@ -193,6 +193,18 @@ Pontos no código:
 
 Arquivos que citam `claude-code`: `packages/cli/src/agent-runtime.ts`, `packages/frontend/src/components/SetupStepAddProvider.tsx`, `packages/frontend/src/components/VirtualModelsHint.tsx`, `packages/frontend/src/pages/integrations/McpServer.tsx`, `packages/backend/src/routing/proxy/__tests__/proxy.service.claude-code-fallback.spec.ts`.
 
+### Login no gateway (`forceLoginMethod: "gateway"`)
+
+| Passo | Formato | Ao vivo |
+|---|---|---|
+| Configuração | `forceLoginMethod: "gateway"` e `forceLoginGatewayUrl`; até a 2.1.294 só em `managed-settings.json`, depois também em `~/.claude/settings.json`. HTTP só em loopback; endereço público é recusado, salvo blocos em `gatewayInternalNetworks` | captura 2026-12-13 (2.1.346, managed settings) |
+| Descoberta | `GET {url}/.well-known/oauth-authorization-server`: `device_authorization_endpoint`, `token_endpoint`, `revocation_endpoint?`, todos na mesma origem | captura 2026-12-13 |
+| Código | `POST` em formulário com `surface=claude_code`; a tela mostra `user_code` e `verification_uri` | captura 2026-12-13 |
+| Token | `{access_token, token_type, expires_in, refresh_token?, email?}`; em espera, `400 authorization_pending` | captura 2026-12-13 |
+| Configurações | `GET {url}/managed/settings` → `{uuid, checksum, settings}` com `ETag`; 304 com `If-None-Match`, 404 = nenhuma. Aplicadas ao abrir a sessão | captura 2026-12-13 |
+| Modelo | `{url}/v1/messages`, com a sessão em `Authorization: Bearer` | captura 2026-12-13 |
+| Fim da sessão | 401 com `x-should-retry: false`: a tela mostra "Please run /login" | captura 2026-12-13 |
+
 ## Lacunas
 
 | ID | Severidade | Lacuna | Dono | Issue | Status |
@@ -202,7 +214,7 @@ Arquivos que citam `claude-code`: `packages/cli/src/agent-runtime.ts`, `packages
 | G3 | oportunidade | Servir `POST /v1/messages/count_tokens`. | backend-dev | — | resolvida em `e52dfa9e` (#461; repasse à Anthropic ou estimativa) |
 | G4 | oportunidade | Snippet/docs: mapear `ANTHROPIC_DEFAULT_{OPUS,SONNET,HAIKU}_MODEL` para `auto` (ou ids Thinker) para que agentes com `model: haiku`/`sonnet` não enviem `claude-*-5-5` sem rota (rota explícita sem fallback). A parte da janela de 200K virou G6. `(não confirmado: depende de teste real)` | frontend-dev / backend-dev | — | aberta |
 | G5 | oportunidade | `/v1/models` em formato Anthropic para a descoberta. | backend-dev | — | resolvida em `e52dfa9e` (#461); resta que o filtro do cliente descarta `auto` e virtuais sem `claude` no nome (contornável com `ANTHROPIC_CUSTOM_MODEL_OPTION`/`modelPicker`, item de documentação) |
-| G6 | quebra | Desde 2.1.323 o Claude Code assume janela de **1M** para `auto` e modelos virtuais (antes 200K). Rotas do `auto` com janela menor estouram antes de qualquer compactação proativa; o CHANGELOG avisa que a sessão pode falhar a cada turno até `/clear`. O snippet (`setup-snippets.ts:133-142`) não declara janela e `docs/usuario/conectar-harnesses.md:34` ainda diz 200K. Correção: incluir `"CLAUDE_CODE_MAX_CONTEXT_TOKENS": "<SNIPPET_CONTEXT_WINDOW ou a menor janela do auto>"` no `env` do snippet (como já é feito com `model_context_window` no Codex) e corrigir a doc. | frontend-dev / backend-dev | [#738](https://github.com/patrickbrandao/thinker/issues/738) | aberta |
+| G6 | quebra | Desde 2.1.323 o Claude Code assume janela de **1M** para `auto` e modelos virtuais (antes 200K). Rotas do `auto` com janela menor estouram antes de qualquer compactação proativa; o CHANGELOG avisa que a sessão pode falhar a cada turno até `/clear`. O snippet (`setup-snippets.ts:133-142`) não declara janela e `docs/usuario/conectar-harnesses.md:34` ainda diz 200K. Correção: incluir `"CLAUDE_CODE_MAX_CONTEXT_TOKENS": "<SNIPPET_CONTEXT_WINDOW ou a menor janela do auto>"` no `env` do snippet (como já é feito com `model_context_window` no Codex) e corrigir a doc. | frontend-dev / backend-dev | [#738](https://github.com/patrickbrandao/thinker/issues/738) | resolvida (janela real em `CLAUDE_CODE_MAX_CONTEXT_TOKENS`, no snippet e em `managed/settings`) |
 | G7 | degradação | O Thinker reembrulha erros do provedor: (a) estouro de contexto vindo de provedor não Anthropic chega ao Claude Code com o texto do provedor (por exemplo `maximum context length`), que o cliente não reconhece, então não há compactação reativa; (b) `error.details.error_code` do upstream (`auto_mode_gateway_check_retired`, `spend_limit_reached`) é descartado. Correção: no modo `messages`, quando `classifyProviderError` der `context_length_exceeded`, prefixar a mensagem com `Prompt is too long` ou acrescentar `capability_rejected: prompt_too_long`; preservar `error.details` do corpo Anthropic (`proxy-response-handler.ts:185-219`, `proxy-error-sanitizer.ts:198-228`). | backend-dev | [#739](https://github.com/patrickbrandao/thinker/issues/739) | aberta |
 
 Observações transversais (não são lacunas deste dossiê): `sub-anthropic`: `CLAUDE_CODE_USER_AGENT` fixa `2.1.318`, versão atual 2.1.337 (`latest`)/2.1.340 (`next`). `api-anthropic`: novo beta `dangerous-tool-use-2026-09-03` com campo `safeguards` e resposta `safeguard_results`; o limite de 20 flags de `anthropic-beta.ts` pode cortar flags se a lista do Claude Code crescer.
@@ -212,3 +224,4 @@ Observações transversais (não são lacunas deste dossiê): `sub-anthropic`: `
 - 2026-11-03: esqueleto criado, sem pesquisa.
 - 2026-11-03: primeira revisão completa (claude-code v2.1.318). Cabeçalhos de sessão/subagente/dicas documentados; aberta G1 (#320); G2-G5 registradas como oportunidade.
 - 2026-12-09: revisão periódica (2.1.319 a 2.1.340). Janela assumida de 1M para id não reconhecido (2.1.323) e `CLAUDE_CODE_MAX_CONTEXT_TOKENS`; aliases em 5.5 e Fable 5.2; `ANTHROPIC_SMALL_FAST_MODEL` depreciado; par `dangerous-tool-use-2026-09-03`/`safeguards`/`safeguard_results`; effort por turno em entradas system; sonda de retentativa em 400 não reconhecido (2.1.334); `capability_rejected: prompt_too_long`; dica `x-claude-code-managed-settings-checksum`. G1, G3 e G5 marcadas resolvidas; abertas G6 (quebra, #738), G7 (degradação, #739) e issue para G2 (#737). Formato na rede escrito (nível `doc`).
+- 2026-12-13: login no gateway documentado e testado com a 2.1.346 real contra o Thinker; G6 resolvida.

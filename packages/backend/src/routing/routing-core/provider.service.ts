@@ -24,6 +24,7 @@ import { AgentMessage } from '../../entities/agent-message.entity';
 import { ModelPricingCacheService } from '../../model-prices/model-pricing-cache.service';
 import { RoutingCacheService } from './routing-cache.service';
 import { randomUUID } from 'crypto';
+import { PROVIDER_BY_ID_OR_ALIAS } from '../../common/constants/providers';
 import { isSharedFreeKey } from '../../common/constants/subscription-clients';
 import {
   encrypt,
@@ -63,6 +64,12 @@ import {
   MINIMAX_API_KEY_REGION_VALIDATION_MESSAGE,
   isMinimaxRegion,
 } from '../oauth/minimax/minimax-oauth-helpers';
+import {
+  normalizeSubmittedKey,
+  parseCloudCredential,
+  storedKeyPrefix,
+} from '../cloud-credentials/cloud-credentials';
+import { parseVertexDeployment } from '../vertex-deployment';
 import { isReconnectRequiredError } from '../oauth/core/oauth-reconnect';
 import { emitAlert } from '../../common/services/alert-sink';
 
@@ -466,6 +473,7 @@ export class ProviderService {
     manager?: EntityManager,
   ): Promise<{ provider: TenantProvider; isNew: boolean }> {
     const effectiveAuthType = authType ?? 'api_key';
+    if (apiKey) apiKey = normalizeSubmittedKey(provider, effectiveAuthType, apiKey);
     const trimmedLabel = this.normalizeLabel(label, effectiveAuthType);
     const repo = this.tenantProviderRepo(manager);
 
@@ -514,7 +522,7 @@ export class ProviderService {
       existing,
     );
     const apiKeyEncrypted = apiKey ? encrypt(apiKey, getEncryptionSecret()) : null;
-    const keyPrefix = apiKey ? apiKey.substring(0, 8) : null;
+    const keyPrefix = apiKey ? storedKeyPrefix(apiKey) : null;
 
     if (existing) {
       // Captured BEFORE mutation: a disconnected row being reconnected must
@@ -589,7 +597,7 @@ export class ProviderService {
       existing,
     );
     const apiKeyEncrypted = apiKey ? encrypt(apiKey, getEncryptionSecret()) : null;
-    const keyPrefix = apiKey ? apiKey.substring(0, 8) : null;
+    const keyPrefix = apiKey ? storedKeyPrefix(apiKey) : null;
 
     if (existing) {
       // Captured BEFORE mutation — see the same dance in upsertProvider.
@@ -769,7 +777,7 @@ export class ProviderService {
     }
     if (looksLikeTokenBlob(apiKey)) {
       throw new BadRequestException({
-        message: 'Subscription credentials cannot be revealed.',
+        message: 'Login tokens and cloud credentials cannot be revealed.',
         code: 'credential_not_revealable',
       });
     }
@@ -1049,6 +1057,23 @@ export class ProviderService {
       const detectedRegion = detectBedrockRegionFromApiKey(apiKey);
       if (detectedRegion) return detectedRegion;
       return isBedrockRegion(existing?.region) ? existing.region : DEFAULT_BEDROCK_REGION;
+    }
+
+    if (PROVIDER_BY_ID_OR_ALIAS.get(lower)?.id === 'vertex' && authType === 'api_key') {
+      if (requestedRegion && requestedRegion !== 'express') {
+        if (!parseVertexDeployment(requestedRegion)) {
+          throw new BadRequestException(
+            'Vertex AI needs project/location (for example my-project/us-central1) or express',
+          );
+        }
+        return requestedRegion;
+      }
+      if (requestedRegion === undefined && parseVertexDeployment(existing?.region)) {
+        return existing!.region;
+      }
+      // A service account has no express mode: it names its own project.
+      const credential = parseCloudCredential(apiKey);
+      return credential?.type === 'service_account' ? `${credential.project_id}/global` : null;
     }
 
     if (lower === 'anthropic' && authType === 'api_key') {

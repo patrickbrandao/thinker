@@ -196,7 +196,7 @@ Pontos no código:
 | G6 | oportunidade | `GET /v1/models/{id}` não existia. | backend-dev | [#372](https://github.com/patrickbrandao/thinker/issues/372) | resolvida em e52dfa9e (#461) |
 | G7 | oportunidade | O guia `conectar-harnesses.md:401-411` mostra só Python/Chat Completions; acrescentar TypeScript, Responses e `OPENAI_BASE_URL`/`OPENAI_API_KEY`, com o aviso de `/v1` na URL base. | docs-ptbr | — | aberta |
 | G8 | oportunidade | Responses WebSocket (opt-in) conecta em `ws(s)://<baseURL>/responses` e manda `{type:"response.create", ...}` (confirmado em v7.71.0); o Thinker não tem rota WebSocket e quem ligar o modo vê falha de conexão. | backend-dev | — | aberta |
-| G9 | degradação | `/v1/responses` descarta `prompt_cache_retention` (`24h`), `prompt_cache_options` (TTL `12h`), `prompt_cache_breakpoint` das partes, `safety_identifier` e `service_tier` ao converter para Chat (`responses-adapter.ts:140-200`); o cliente perde cache estendido e breakpoints explícitos mesmo com destino OpenAI. Sugestão: copiar os campos e removê-los via `OPENAI_ONLY_FIELDS` para provedores que não os aceitam. | backend-dev | [#718](https://github.com/patrickbrandao/thinker/issues/718) | aberta |
+| G9 | degradação | `/v1/responses` descarta `prompt_cache_retention` (`24h`), `prompt_cache_options` (TTL `12h`), `prompt_cache_breakpoint` das partes, `safety_identifier` e `service_tier` ao converter para Chat (`responses-adapter.ts:140-200`); o cliente perde cache estendido e breakpoints explícitos mesmo com destino OpenAI. Sugestão: copiar os campos e removê-los via `OPENAI_ONLY_FIELDS` para provedores que não os aceitam. | backend-dev | [#718](https://github.com/patrickbrandao/thinker/issues/718) | resolvida (2026-12-13, v0.58.0 a v0.60.0) |
 
 ## Histórico
 

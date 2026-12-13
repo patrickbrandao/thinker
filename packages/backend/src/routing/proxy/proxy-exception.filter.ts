@@ -24,6 +24,7 @@ import {
 import { ProxyMessageRecorder } from './proxy-message-recorder';
 import { recordedRequestHeaders } from './request-headers';
 import { getDashboardUrl, sendFriendlyResponse } from './proxy-friendly-response';
+import { CLAUDE_CODE_PREFIX } from '../../common/middleware/proxy-path-aliases';
 
 /** Guard-thrown messages that should become friendly chat responses. */
 const AUTH_ERROR_CODES: Record<string, ThinkerErrorCode> = {
@@ -66,13 +67,17 @@ const PASSTHROUGH_STATUSES = new Set([429]);
  */
 export function isChatRenderingClient(req: Request): boolean {
   // Background responses, async jobs and WebSockets carry errors in their own form.
-  if (GATEWAY_TRANSPORT in req) return false;
+  if (GATEWAY_TRANSPORT in req || isClaudeCodeSession(req)) return false;
   const body = req.body as Record<string, unknown> | undefined;
   if (body && body['stream'] === true) return true;
   const accept = req.headers['accept'];
   if (typeof accept === 'string' && accept.includes('text/event-stream')) return true;
   return false;
 }
+
+/** Signed in through `/login`: it asks for a new login on a 401, not on a chat reply. */
+const isClaudeCodeSession = (req: Request) =>
+  (req.originalUrl ?? '').startsWith(CLAUDE_CODE_PREFIX);
 
 @Injectable()
 @Catch(HttpException)
@@ -157,6 +162,7 @@ export class ProxyExceptionFilter implements ExceptionFilter {
       if (isChatClient) {
         sendFriendlyResponse(res, content, isStream);
       } else {
+        if (isClaudeCodeSession(req)) res.setHeader('x-should-retry', 'false');
         res.status(realStatus).json({
           error: { message: content, type: 'auth_error', code: 'thinker_auth' },
         });

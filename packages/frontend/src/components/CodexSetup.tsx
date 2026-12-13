@@ -2,10 +2,18 @@ import { useState } from 'react';
 import {
   getCodexConfigSnippet,
   getCodexKeyExportSnippet,
+  getCodexLoginConfigSnippet,
   SNIPPET_CONTEXT_WINDOW,
 } from 'thinker-shared';
 import RichText from './RichText.jsx';
-import { CHIP, RevealButton, SetupCard, SetupHint, SnippetBlock } from './setup-ui.jsx';
+import {
+  CHIP,
+  RevealButton,
+  SetupCard,
+  SetupHint,
+  SetupSegment,
+  SnippetBlock,
+} from './setup-ui.jsx';
 import { t } from '../i18n/index.js';
 
 interface Props {
@@ -18,14 +26,48 @@ const PLACEHOLDER_KEY = 'thk_YOUR_KEY';
 
 export default function CodexSetup({ apiKey, keyPrefix, baseUrl }: Props) {
   const [keyRevealed, setKeyRevealed] = useState(false);
+  const [access, setAccess] = useState<'key' | 'login'>('key');
 
   const masked = keyPrefix ? `${keyPrefix}...` : PLACEHOLDER_KEY;
   const copyKey = apiKey ?? PLACEHOLDER_KEY;
   const visibleKey = !apiKey ? PLACEHOLDER_KEY : keyRevealed ? apiKey : masked;
   const config = getCodexConfigSnippet(baseUrl);
 
+  const segment = (
+    <SetupSegment
+      full
+      label={t('harnesses.guides.access')}
+      value={access}
+      onChange={setAccess}
+      items={[
+        { key: 'key', label: t('harnesses.guides.accessKey') },
+        { key: 'login', label: t('harnesses.guides.accessLogin') },
+      ]}
+    />
+  );
+
+  if (access === 'login') {
+    const login = getCodexLoginConfigSnippet(baseUrl);
+    return (
+      <SetupCard>
+        {segment}
+        <SetupHint>
+          <RichText
+            text={t('harnesses.guides.codexLogin')}
+            parts={{
+              file: <code className={CHIP}>~/.codex/config.toml</code>,
+              cmd: <code className={CHIP}>codex</code>,
+            }}
+          />
+        </SetupHint>
+        <SnippetBlock code={login} copyText={login} language="toml" />
+      </SetupCard>
+    );
+  }
+
   return (
     <SetupCard>
+      {segment}
       <SetupHint>
         <RichText
           text={t('harnesses.guides.codexConfig')}

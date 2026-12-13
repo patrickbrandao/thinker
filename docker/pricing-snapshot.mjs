@@ -58,7 +58,7 @@ try {
     for (const [modelId, model] of Object.entries(provider.models)) {
       models[modelId] = pick(model, modelFields);
     }
-    providers[providerId] = { ...pick(provider, ['id', 'name']), models };
+    providers[providerId] = { ...pick(provider, ['id', 'name', 'api', 'npm', 'doc']), models };
   }
 
   if (openrouterModels.length === 0 || Object.keys(providers).length === 0) {

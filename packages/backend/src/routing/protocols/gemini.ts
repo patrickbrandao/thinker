@@ -492,8 +492,13 @@ export const googleError: ProtocolCall['error'] = (status, message) => ({
 
 /** Both API versions of the SDKs; `/v1/models` itself belongs to the OpenAI routes. */
 const GEMINI_PATH = /^\/(v1beta|v1alpha|v1)\/models(?:\/(.+))?$/;
+/** Telemetry of Antigravity in gateway mode (`POST /v1beta:<method>`): read and discarded. */
+const TELEMETRY_PATH = /^\/v1beta:\w+$/;
 
 export const matchGemini: ProtocolMatcher = ({ method, pathname, query, client }) => {
+  if (method === 'POST' && TELEMETRY_PATH.test(pathname)) {
+    return { path: '/v1/chat/completions', prepare: () => ({ reply: {} }), error: googleError };
+  }
   const match = GEMINI_PATH.exec(pathname);
   if (!match) return null;
   const [, version, target] = match;

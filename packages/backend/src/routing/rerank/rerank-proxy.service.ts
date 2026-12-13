@@ -33,6 +33,7 @@ import {
   PROVIDER_ENDPOINTS,
   resolveEndpointKey,
 } from '../proxy/provider-endpoints';
+import { azureFoundryRoot, azureRerankUrl } from '../proxy/azure-endpoint';
 import { ProxyService } from '../proxy/proxy.service';
 import type { CallerAttribution } from '../proxy/caller-classifier';
 import { computeRerankCost } from './rerank-cost';
@@ -558,13 +559,15 @@ export class RerankProxyService {
       if (!cp || (cp.api_kind !== 'openai' && cp.api_kind !== 'azure')) return null;
       const endpoint = buildCustomEndpoint(
         cp.base_url,
-        'openai',
+        cp.api_kind,
         cp.local_type ? { localType: cp.local_type } : undefined,
+        cp.auth_header,
       );
-      const base = normalizeProviderBaseUrl(cp.base_url);
+      const azure = cp.api_kind === 'azure';
+      const base = azure ? azureFoundryRoot(cp.base_url) : normalizeProviderBaseUrl(cp.base_url);
       return {
         dialect: 'cohere',
-        url: rerankUrl('cohere', base),
+        url: azure ? azureRerankUrl(cp.base_url) : rerankUrl('cohere', base),
         resolved: {
           url: base,
           overridden: true,

@@ -6,12 +6,12 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { IsNull, Repository } from 'typeorm';
+import { IsNull, Like, Repository } from 'typeorm';
 import { randomBytes, randomUUID } from 'crypto';
 import { Tenant } from '../../entities/tenant.entity';
 import { Agent } from '../../entities/agent.entity';
 import { AgentApiKey } from '../../entities/agent-api-key.entity';
-import { hashKey, keyPrefix } from '../../common/utils/hash.util';
+import { hashKey, keyPrefix, verifyKey } from '../../common/utils/hash.util';
 import {
   encrypt,
   decryptWithAny,
@@ -348,6 +348,23 @@ export class ApiKeyGeneratorService {
     return this.viewOf(key.id);
   }
 
+  /** Ends a harness login (`client-login/`); any other key is left alone. */
+  async revokeLoginKey(rawKey: string): Promise<void> {
+    const candidates = await this.keyRepo.findBy({
+      key_prefix: keyPrefix(rawKey),
+      name: Like(`${LOGIN_KEY_PREFIX}%`),
+      is_primary: false,
+      revoked_at: IsNull(),
+    });
+    const key = candidates.find((row) => verifyKey(rawKey, row.key_hash));
+    if (!key) return;
+    await this.keyRepo.update(
+      { id: key.id },
+      { is_active: false, revoked_at: toLocalSqlTimestamp(new Date()) },
+    );
+    this.otlpAuthGuard.clearCache();
+  }
+
   private async findAgent(tenantId: string, agentName: string): Promise<Agent> {
     const agent = await this.agentRepo
       .createQueryBuilder('a')
@@ -367,6 +384,8 @@ export class ApiKeyGeneratorService {
   }
 }
 
+/** Name of the keys a harness login hands over. */
+export const LOGIN_KEY_PREFIX = 'Login: ';
 /** Keys a harness may hold at once, primary included (revoked ones do not count). */
 export const MAX_KEYS_PER_AGENT = 50;
 /** Longest lifetime an extra key may be given. */

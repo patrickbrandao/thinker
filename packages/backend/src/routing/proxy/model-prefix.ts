@@ -29,6 +29,7 @@ export function stripModelPrefix(model: string, endpointKey: string): string {
   // "cline-pass/deepseek-v4-flash"). Stripping would mangle the name the upstream API expects.
   if (
     endpointKey === 'custom' ||
+    endpointKey === 'vertex-openapi' ||
     endpointKey === 'fireworks' ||
     endpointKey === 'groq' ||
     endpointKey === 'huggingface' ||

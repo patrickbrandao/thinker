@@ -28,6 +28,8 @@ import {
   EFFORT_SCALE,
   CUSTOM_PROVIDER_DECISION_FORMATS,
   type CustomProviderDecisionFormat,
+  LOCAL_MODEL_OUTPUTS,
+  type LocalModelOutput,
 } from 'thinker-shared';
 import {
   MAX_STREAM_WARMUP_OVERRIDE_MS,
@@ -77,7 +79,7 @@ export class LocalServerConfigDto {
   probe_timeout_ms?: number;
 }
 
-const LOCAL_TYPE_MESSAGE = 'local_type must be "ollama", "lmstudio" or "llamacpp"';
+const LOCAL_TYPE_MESSAGE = `local_type must be one of: ${LOCAL_SERVER_TYPES.join(', ')}`;
 
 /**
  * Public prefix of the provider's model ids (`<alias>/<model_name>`).
@@ -181,6 +183,15 @@ export class CustomProviderModelDto {
   @MaxLength(100)
   model_name!: string;
 
+  /** Azure: the model the deployment named by `model_name` serves. */
+  @IsOptional()
+  @Transform(({ value }) =>
+    typeof value === 'string' ? value.trim() || undefined : (value ?? undefined),
+  )
+  @IsString()
+  @MaxLength(100)
+  base_model?: string;
+
   @IsOptional()
   @IsNumber()
   @Min(0)
@@ -229,8 +240,8 @@ export class CustomProviderModelDto {
   @IsOptional()
   @IsArray()
   @ArrayMaxSize(2)
-  @IsIn(['text', 'decisions'], { each: true })
-  output_modalities?: ('text' | 'decisions')[];
+  @IsIn(LOCAL_MODEL_OUTPUTS, { each: true })
+  output_modalities?: LocalModelOutput[];
 
   @IsOptional()
   @IsIn(['loaded', 'max'])

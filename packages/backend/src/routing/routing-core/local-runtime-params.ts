@@ -69,6 +69,12 @@ const repeatPenalty: ModelParamDefinition = {
   range: { min: 0.1, max: 2, step: 0.01 },
   group: 'sampling',
 };
+/** The name vLLM and SGLang use, after Hugging Face's generation config. */
+const repetitionPenalty: ModelParamDefinition = {
+  ...repeatPenalty,
+  path: 'repetition_penalty',
+  label: 'Repetition penalty',
+};
 const seed: ModelParamDefinition = {
   path: 'seed',
   type: 'integer',
@@ -165,14 +171,32 @@ const RUNTIME_PARAMS: Readonly<Record<LocalServerType, readonly ModelParamDefini
     },
     seed,
   ],
+  vllm: [maxTokens, temperature, topP, topK, minP, repetitionPenalty, ...penalties, seed],
+  sglang: [maxTokens, temperature, topP, topK, minP, repetitionPenalty, ...penalties, seed],
+  generic: [
+    maxTokens,
+    temperature,
+    topP,
+    topK,
+    minP,
+    repeatPenalty,
+    repetitionPenalty,
+    ...penalties,
+    seed,
+  ],
 };
 
 /** Levels offered for a model the user marked as reasoning and the server says nothing about. */
 const GENERIC_EFFORTS = ['none', 'low', 'medium', 'high'] as const;
 
+/** Runtimes that take any level: they ignore the field for a model that does not reason. */
+export function takesAnyEffort(type: LocalServerType): boolean {
+  return type !== 'ollama' && type !== 'lmstudio';
+}
+
 /**
  * The params of one model of a local server. While nothing is known about its
- * reasoning (an older server, a router model never loaded), llama.cpp gets the
+ * reasoning (an older server, a router model never loaded), the model gets the
  * whole effort scale, so the client's level goes through as it is; Ollama and
  * LM Studio answer 400 to a level they do not take, and get none.
  */
@@ -186,7 +210,7 @@ export function localRuntimeParams(
     const value = model.params?.[param.path];
     return value === undefined ? param : { ...param, default: value };
   });
-  if (!reasons && !(unknown && type === 'llamacpp')) return out;
+  if (!reasons && !(unknown && takesAnyEffort(type))) return out;
 
   const efforts = unknown ? EFFORT_SCALE : (model.reasoning?.efforts ?? GENERIC_EFFORTS);
   if (efforts.length > 0) {

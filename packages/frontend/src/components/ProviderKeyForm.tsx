@@ -1,3 +1,4 @@
+import CloudCredentialFields, { type CloudCredentialKind } from './CloudCredentialFields.js';
 import { useProviderWizard } from './ProviderWizard.js';
 import { collectUrlOverrides, useUrlsScope } from './ConnectionUrlsScope.js';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -545,6 +546,7 @@ const ProviderKeyForm = (props: ProviderKeyFormProps) => {
         onCancel={wizard?.onBack}
         cancelLabel={wizard?.onBack ? t('providerSetup.wizard.back') : undefined}
         adminKey={adminKeySupported}
+        cloudCredential={preset.cloudCredential}
         bare
       />
     );
@@ -757,6 +759,8 @@ export interface AddAnotherKeyActionProps {
   /** Replaces closing the form (the wizard goes back to part 1). */
   onCancel?: () => void;
   cancelLabel?: string;
+  /** Ask for the fields of a cloud credential instead of one key. */
+  cloudCredential?: CloudCredentialKind;
 }
 
 /** @internal Exported for testing only. */
@@ -945,35 +949,49 @@ export function AddAnotherKeyAction(props: AddAnotherKeyActionProps) {
           />
         </>
       ) : null}
-      <label className="label mt-2" htmlFor="add-key-value">
-        {t('providerSetup.keyForm.credential', {
-          owner: props.credentialOwnerName,
-          noun: props.credentialNoun,
-        })}
-      </label>
-      <input
-        ref={apiKeyInputRef}
-        id="add-key-value"
-        className="field provider-detail__input--masked font-mono"
-        type="text"
-        autoComplete="off"
-        aria-label={t('providerSetup.keyForm.newCredential', {
-          owner: props.credentialOwnerName,
-          noun: props.credentialNoun,
-        })}
-        placeholder={props.placeholder}
-        value={apiKey}
-        onChange={(e) => setApiKey(e.currentTarget.value)}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter') void submit();
-        }}
-      />
-      {props.hint}
-      <KeyHelpLink
-        url={props.whereToGetUrl}
-        owner={props.credentialOwnerName}
-        noun={props.credentialNoun}
-      />
+      {props.cloudCredential ? (
+        <CloudCredentialFields
+          kind={props.cloudCredential}
+          disabled={props.busy}
+          onChange={(credential, projectId) => {
+            setApiKey(credential);
+            // The global endpoint serves every partner model.
+            if (projectId) setCustomEndpointUrl((current) => current || `${projectId}/global`);
+          }}
+        />
+      ) : (
+        <>
+          <label className="label mt-2" htmlFor="add-key-value">
+            {t('providerSetup.keyForm.credential', {
+              owner: props.credentialOwnerName,
+              noun: props.credentialNoun,
+            })}
+          </label>
+          <input
+            ref={apiKeyInputRef}
+            id="add-key-value"
+            className="field provider-detail__input--masked font-mono"
+            type="text"
+            autoComplete="off"
+            aria-label={t('providerSetup.keyForm.newCredential', {
+              owner: props.credentialOwnerName,
+              noun: props.credentialNoun,
+            })}
+            placeholder={props.placeholder}
+            value={apiKey}
+            onChange={(e) => setApiKey(e.currentTarget.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') void submit();
+            }}
+          />
+          {props.hint}
+          <KeyHelpLink
+            url={props.whereToGetUrl}
+            owner={props.credentialOwnerName}
+            noun={props.credentialNoun}
+          />
+        </>
+      )}
       {props.adminKey ? (
         <AdminKeyField
           id="add-key-admin-key"

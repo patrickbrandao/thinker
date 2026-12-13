@@ -594,8 +594,9 @@ export async function handleStreamResponse(
           toolNames: forward.responsesToolNames,
         })
       : null;
-  const customToolTransformer = forward.chatCustomTools
-    ? createCustomToolStreamTransformer(forward.chatCustomTools)
+  const customTools = forward.rawCustomTools ?? forward.chatCustomTools;
+  const customToolTransformer = customTools
+    ? createCustomToolStreamTransformer(customTools, !!forward.rawCustomTools)
     : null;
   const streamTransformer = messagesTransformer ?? responsesTransformer ?? customToolTransformer;
   const finalize = streamTransformer ? () => streamTransformer.finalize() : undefined;
@@ -983,8 +984,12 @@ export async function handleNonStreamResponse(
       meta.model,
       { toolsetNames: forward.anthropicToolsetNames },
     );
-  } else if (forward.chatCustomTools) {
-    restoreCustomToolCalls(responseBody, forward.chatCustomTools);
+  } else if (forward.rawCustomTools ?? forward.chatCustomTools) {
+    restoreCustomToolCalls(
+      responseBody,
+      (forward.rawCustomTools ?? forward.chatCustomTools)!,
+      !!forward.rawCustomTools,
+    );
   }
 
   const body = responseBody as Record<string, unknown> | undefined;

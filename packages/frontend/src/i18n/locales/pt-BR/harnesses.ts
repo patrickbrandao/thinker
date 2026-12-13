@@ -178,6 +178,12 @@ const ptBR: Catalog<typeof en> = {
       'Usa só rotas que executam as ferramentas da requisição e responde HTTP 400 quando não há nenhuma.',
     savedToast: 'Política de ferramentas hospedadas atualizada',
   },
+  claudeCode: {
+    title: 'Configurações do Claude Code',
+    desc: 'Um managed-settings.json entregue a toda sessão que entrou neste harness com /login. O Thinker já define o modelo como auto e a janela de contexto real; o que você escrever aqui prevalece, e null remove uma chave.',
+    invalid: 'Isto não é um objeto JSON.',
+    savedToast: 'Configurações do Claude Code atualizadas',
+  },
   help: {
     title: 'Ajuda e suporte',
     metaDescription: 'Ajuda com o Thinker: documentação e rastreador de issues.',
@@ -290,7 +296,16 @@ const ptBR: Catalog<typeof en> = {
     claudeSettings:
       'Adicione este bloco em {{ file }}. Toda execução do {{ cmd }} passará pelo Thinker com {{ auto }}.',
     claudeContext:
-      'Atrás de um gateway, o Claude Code assume uma janela de contexto de 200k e compacta sessões longas cedo. Para trabalhos com contexto longo, fixe um modelo de 1M em vez de {{ auto }}, por exemplo {{ example }}.',
+      'O Claude Code assume uma janela de contexto de 1M para {{ auto }}, então {{ field }} declara a menor janela entre as rotas dele. Copie de novo depois de mudar as rotas.',
+    access: 'Como ele entra',
+    accessKey: 'Chave de API',
+    accessLogin: 'Login no navegador',
+    claudeLogin:
+      'Adicione este bloco em {{ file }}, execute {{ cmd }} no Claude Code e aprove o login no navegador. Nenhuma chave é copiada, e as configurações deste harness chegam à sessão.',
+    claudeLoginNetwork:
+      'O Claude Code só aceita este login quando o gateway está nesta máquina ou em um endereço de rede privada. Para um gateway na internet pública, use a chave de API.',
+    codexLogin:
+      'Adicione este bloco ao seu {{ file }} global, abra o {{ cmd }}: na primeira mensagem ele pede a aprovação do login no navegador.',
     codexConfig:
       'Adicione este bloco ao seu {{ file }} global. O Codex CLI e o Desktop leem esse arquivo. Reinicie o Codex depois de salvar.',
     codexExport:

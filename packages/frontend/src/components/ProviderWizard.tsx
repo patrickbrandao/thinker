@@ -1,12 +1,13 @@
 import { createContext, useContext, useState, type ReactNode } from 'react';
 import type { AuthType } from 'thinker-shared';
 import { t } from '../i18n/index.js';
+import type { CloudCredentialKind } from './CloudCredentialFields.js';
 import { Button, WindowFooter, cx } from './ui.js';
 
 /**
  * Two-step "add provider" flow inside the floating window: part 1 picks the
  * provider's internal type when it has variants (OpenCode Zen/free,
- * OpenCode Console/Go, MiniMax login/token, Vertex express/project), part 2
+ * OpenCode Console/Go, MiniMax login/token, Vertex and Bedrock credentials), part 2
  * is the connection form. Providers without variants open on part 2.
  */
 
@@ -18,6 +19,8 @@ export interface ProviderWizardPreset {
   endpointRegion?: string;
   /** Subscription channel fixed by the variant (MiniMax login vs pasted token). */
   subscriptionMethod?: 'login' | 'token';
+  /** The credential is an AWS access key or a Google service account, not a key. */
+  cloudCredential?: CloudCredentialKind;
 }
 
 interface WizardContextValue {
@@ -69,6 +72,16 @@ export function providerVariants(providerId: string, authType: AuthType): Provid
     return [
       v('vertexExpress', 'vertex', { endpointRegion: 'express' }),
       v('vertexProject', 'vertex', { endpointRegion: 'project' }),
+      v('vertexServiceAccount', 'vertex', {
+        endpointRegion: 'project',
+        cloudCredential: 'google',
+      }),
+    ];
+  }
+  if (authType === 'api_key' && providerId === 'bedrock') {
+    return [
+      v('bedrockApiKey', 'bedrock'),
+      v('bedrockAccessKey', 'bedrock', { cloudCredential: 'aws' }),
     ];
   }
   return null;

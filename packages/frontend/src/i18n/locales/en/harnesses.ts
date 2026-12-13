@@ -170,6 +170,12 @@ export default {
       'Uses only routes that run the tools of the request, and answers HTTP 400 when there is none.',
     savedToast: 'Hosted tools policy updated',
   },
+  claudeCode: {
+    title: 'Claude Code settings',
+    desc: 'A managed-settings.json delivered to every session signed in to this harness with /login. Thinker already sets the model to auto and the real context window; what you write here wins, and null removes a key.',
+    invalid: 'This is not a JSON object.',
+    savedToast: 'Claude Code settings updated',
+  },
   help: {
     title: 'Help & Support',
     metaDescription: 'Get help with Thinker: documentation and issue tracker.',
@@ -280,7 +286,16 @@ export default {
     claudeSettings:
       'Add this block to {{ file }}. Every {{ cmd }} run will route through Thinker with {{ auto }}.',
     claudeContext:
-      'Through a gateway, Claude Code assumes a 200k context window and compacts long sessions early. For long-context work, pin a 1M model instead of {{ auto }}, for example {{ example }}.',
+      'Claude Code assumes a 1M context window for {{ auto }}, so {{ field }} declares the smallest window among the routes behind it. Copy this again after you change the routes.',
+    access: 'How it signs in',
+    accessKey: 'API key',
+    accessLogin: 'Browser login',
+    claudeLogin:
+      'Add this block to {{ file }}, then run {{ cmd }} in Claude Code and approve the login in the browser. No key is copied, and the settings of this harness are delivered to the session.',
+    claudeLoginNetwork:
+      'Claude Code only accepts this login when the gateway is on this machine or on a private network address. For a gateway on the public internet, use the API key.',
+    codexLogin:
+      'Add this block to your global {{ file }}, then open {{ cmd }}: the first message asks you to approve the login in the browser.',
     codexConfig:
       'Add this block to your global {{ file }}. Codex CLI and Desktop both read this file. Restart Codex after you save it.',
     codexExport:

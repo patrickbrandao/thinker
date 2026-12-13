@@ -12,6 +12,7 @@ import {
   type OutboundProxy,
   type OutboundScope,
 } from '../common/outbound/outbound-proxy';
+import { LOCAL_SERVER_TYPES } from '../common/constants/local-servers';
 import { groupLines, type ProfileLine } from './profile-lines';
 
 export const PROXY_TARGET_TYPES = ['provider', 'connection', 'trigger', 'email_config'] as const;
@@ -30,7 +31,7 @@ export function authKindOf(authType: string | null | undefined): ProviderAuthKin
 }
 
 /** Local server types; the default of every server of a type is `local:<type>`. */
-export const LOCAL_PROVIDERS = new Set(['ollama', 'lmstudio', 'llamacpp']);
+export const LOCAL_PROVIDERS: ReadonlySet<string> = new Set(LOCAL_SERVER_TYPES);
 
 /**
  * Provider part of a connection's default target: local servers (custom

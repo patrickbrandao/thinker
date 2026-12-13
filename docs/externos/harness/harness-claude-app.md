@@ -166,7 +166,7 @@ Pontos no código:
 | G4 | oportunidade | `usage.cache_creation` e mensagem de "too long" já passam na rota nativa Anthropic. Falta devolver `402` com `billing_error` quando um limite de gasto do Thinker bloquear a chave (cartão "Billing issue"). | backend-dev | — | aberta (reduzida) |
 | G5 | oportunidade | Servir `POST /v1/messages/count_tokens`. | backend-dev | — | resolvida em v0.21.0 (e52dfa9e) |
 | G6 | degradação | Auto mode server checks ligado por padrão (6.28899.2): em rotas traduzidas `safeguards` some e não há `safeguard_results` (card e espera de 5 min em Code a cada sessão); em Anthropic-compatíveis o campo vai sem o beta (provável 400). Snippet não desliga a chave; `safeguards` (dados pessoais) entra nas gravações. | backend-dev / frontend-dev | [#711](https://github.com/patrickbrandao/thinker/issues/711) | aberta |
-| G7 | degradação | Snippet põe `behavesAs: claude-sonnet-5-5` em `auto` e virtuais: o app assume janela de 1M mesmo com rotas menores; a compactação depende do erro de contexto chegar como o do provedor `(não confirmado)`. | frontend-dev / backend-dev | [#714](https://github.com/patrickbrandao/thinker/issues/714) | aberta |
+| G7 | degradação | Snippet põe `behavesAs: claude-sonnet-5-5` em `auto` e virtuais: o app assume janela de 1M mesmo com rotas menores; a compactação depende do erro de contexto chegar como o do provedor `(não confirmado)`. | frontend-dev / backend-dev | [#714](https://github.com/patrickbrandao/thinker/issues/714) | resolvida (`behavesAs` escolhido pela janela em `getClaudeAppConfigSnippet`) |
 
 ## Histórico
 

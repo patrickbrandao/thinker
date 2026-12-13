@@ -175,7 +175,7 @@ Routing readouts and virtual models (default-route writes go through thinker age
 
 Local servers and connection settings
   thinker provider local defaults [--agent <name>]     (types, default host/port and config per runtime)
-  thinker provider local add --type ollama|lmstudio|llamacpp --name <n> [--host <h>] [--port <p>] [--scheme http|https]
+  thinker provider local add --type ollama|lmstudio|llamacpp|vllm|sglang|generic --name <n> [--host <h>] [--port <p>] [--scheme http|https]
       [--path-prefix <p>] [--alias <a>] [--request-timeout-ms <ms>] [--probe-timeout-ms <ms>] [--credential-stdin|--credential-env <e>] [--agent <name>]
     (probes the runtime's native API — models, context, capabilities — then registers it; remove with provider custom remove)
   thinker connection set <connection-id> [--base-url <url>|default] [--stream-idle-ms <ms>|default] [--stream-warmup-ms <ms>|default] [--loop-guard on|off]

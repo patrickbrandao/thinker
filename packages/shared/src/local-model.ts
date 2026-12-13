@@ -1,6 +1,6 @@
 /**
  * What is known about one model of a registered local server (Ollama,
- * LM Studio, llama.cpp), and how a new reading of the server updates it.
+ * LM Studio, llama.cpp, vLLM, SGLang...), and how a new reading of the server updates it.
  */
 
 /** The `reasoning_effort` levels the model takes; empty when it takes none. */
@@ -16,8 +16,15 @@ export type LocalManualField = 'context_window' | 'capabilities';
 /** Stored when neither the user nor the server gave a window: never counts as typed. */
 export const LOCAL_DEFAULT_CONTEXT_WINDOW = 128000;
 
-/** What a local model answers with; a decision model has no `text`. */
-export type LocalModelOutput = 'text' | 'decisions';
+/** What a local model answers with; a decision model or a service has no `text`. */
+export const LOCAL_MODEL_OUTPUTS = [
+  'text',
+  'decisions',
+  'embeddings',
+  'rerank',
+  'transcription',
+] as const;
+export type LocalModelOutput = (typeof LOCAL_MODEL_OUTPUTS)[number];
 
 /** One reading of the server. A capability in neither list is unknown. */
 export interface LocalModelReport<C extends string = string> {
@@ -27,7 +34,7 @@ export interface LocalModelReport<C extends string = string> {
   unsupported?: C[];
   reasoning?: LocalModelReasoning;
   params?: Record<string, number>;
-  /** Set only for models that serve decisions; absent means text. */
+  /** Set only for models that serve more than, or other than, text; absent means text. */
   output_modalities?: LocalModelOutput[];
 }
 

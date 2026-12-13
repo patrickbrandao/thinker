@@ -313,6 +313,132 @@ describe('probeLocalServer', () => {
     ]);
   });
 
+  describe('vLLM', () => {
+    const models = (extra: object[] = []) => ({
+      'GET /version': { body: { version: '0.35.0' } },
+      'GET /v1/models': {
+        body: {
+          data: [{ id: 'Qwen/Qwen3-8B', parent: null, max_model_len: 40960 }, ...extra],
+        },
+      },
+    });
+    const openapi = (...paths: string[]) => ({
+      'GET /openapi.json': { body: { paths: Object.fromEntries(paths.map((p) => [p, {}])) } },
+    });
+    const probe = (routes: Routes) =>
+      probeLocalServer('vllm', config(8000), undefined, fakeFetch(routes).fn);
+
+    it('lists the chat model with its window, shared by its LoRA adapters', async () => {
+      const result = await probe({
+        ...models([{ id: 'sql-lora', parent: 'Qwen/Qwen3-8B', max_model_len: null }]),
+        ...openapi('/v1/chat/completions', '/v1/embeddings', '/v1/audio/transcriptions'),
+      });
+      const window = { context_window: 40960, context_source: 'loaded', loaded: true };
+      expect(result).toEqual({
+        version: '0.35.0',
+        models: [
+          { model_name: 'Qwen/Qwen3-8B', ...window },
+          { model_name: 'sql-lora', ...window },
+        ],
+      });
+    });
+
+    it('reads the task from the registered routes', async () => {
+      const output = async (...paths: string[]) =>
+        (await probe({ ...models(), ...openapi(...paths) })).models.map((m) => m.output_modalities);
+      expect(await output('/v1/embeddings', '/v1/rerank')).toEqual([['embeddings']]);
+      expect(await output('/v1/rerank', '/classify')).toEqual([['rerank']]);
+      expect(await output('/v1/audio/transcriptions')).toEqual([['transcription']]);
+      // A classifier: no Thinker route reaches it.
+      expect(await output('/classify')).toEqual([]);
+    });
+
+    it('falls back on the name when the API docs are off', async () => {
+      const result = await probe(models([{ id: 'BAAI/bge-reranker-v2-m3' }]));
+      expect(result.models.map((m) => m.output_modalities)).toEqual([undefined, ['rerank']]);
+    });
+  });
+
+  describe('SGLang', () => {
+    const probe = async (id: string, info?: object) => {
+      const { fn, calls } = fakeFetch({
+        'GET /v1/models': { body: { data: [{ id, parent: null, max_model_len: 32768 }] } },
+        'GET /server_info': { body: { version: '1.0.0' } },
+        ...(info ? { 'GET /model_info': { body: info } } : {}),
+      });
+      const result = await probeLocalServer('sglang', config(30000), 'k', fn);
+      return { result, calls };
+    };
+
+    it('reads window, vision, parsers and sampling defaults of a chat model', async () => {
+      const { result, calls } = await probe('Qwen/Qwen3-8B', {
+        is_generation: true,
+        has_image_understanding: false,
+        reasoning_parser: 'qwen3',
+        tool_call_parser: null,
+        preferred_sampling_params: { temperature: 0.6, repetition_penalty: 1.05 },
+      });
+      expect(result).toEqual({
+        version: '1.0.0',
+        models: [
+          {
+            model_name: 'Qwen/Qwen3-8B',
+            context_window: 32768,
+            context_source: 'loaded',
+            capabilities: ['reasoning'],
+            unsupported: ['vision'],
+            params: { temperature: 0.6, repetition_penalty: 1.05 },
+            loaded: true,
+          },
+        ],
+      });
+      // `/health` runs a generation by default.
+      expect(calls.some((c) => c.url.endsWith('/health'))).toBe(false);
+    });
+
+    it('tells embeddings, rerankers, speech and reward models apart', async () => {
+      const output = async (id: string, info?: object) =>
+        (await probe(id, info)).result.models.map((m) => m.output_modalities);
+      const encoder = (arch: string) => ({ is_generation: false, architectures: [arch] });
+      expect(await output('e5', encoder('MistralModel'))).toEqual([['embeddings']]);
+      expect(await output('bge', encoder('XLMRobertaForSequenceClassification'))).toEqual([
+        ['rerank'],
+      ]);
+      expect(await output('rm', encoder('LlamaForRewardModel'))).toEqual([]);
+      expect(await output('Qwen/Qwen3-Reranker-4B', { is_generation: true })).toEqual([['rerank']]);
+      expect(
+        await output('w', {
+          is_generation: true,
+          architectures: ['WhisperForConditionalGeneration'],
+        }),
+      ).toEqual([['transcription']]);
+      expect(await output('nomic-embed-text')).toEqual([['embeddings']]);
+    });
+  });
+
+  it('lists a generic server with the window under any of its usual names', async () => {
+    const { fn } = fakeFetch({
+      'GET /v1/models': {
+        body: {
+          data: [
+            { id: 'a', context_length: 8192 },
+            { id: 'b', meta: { n_ctx: 4096 } },
+            { id: 'c' },
+            { id: 'bge-embed' },
+            { id: '' },
+          ],
+        },
+      },
+    });
+    const { models } = await probeLocalServer('generic', config(8080), undefined, fn);
+    expect(models).toEqual([
+      { model_name: 'a', context_window: 8192, context_source: 'loaded' },
+      { model_name: 'b', context_window: 4096, context_source: 'loaded' },
+      { model_name: 'c' },
+      { model_name: 'bge-embed', output_modalities: ['embeddings'] },
+    ]);
+  });
+
   it('turns an auth failure into a readable error without the key', async () => {
     const { fn } = fakeFetch({ 'GET /v1/models': { status: 401, body: {} } });
     const err = await probeLocalServer('llamacpp', config(9931), 'secret-key', fn).catch((e) => e);

@@ -27,7 +27,42 @@ const ptBR: Catalog<typeof en> = {
         label: 'Projeto',
         hint: 'Projeto e localização do Google Cloud (projeto/local).',
       },
+      vertexServiceAccount: {
+        label: 'Conta de serviço',
+        hint: 'JSON de uma conta de serviço do Google Cloud: Gemini, Claude e outros parceiros no seu projeto.',
+      },
+      bedrockApiKey: { label: 'Chave de API', hint: 'Uma chave de API do Bedrock (bearer token).' },
+      bedrockAccessKey: {
+        label: 'Chave de acesso',
+        hint: 'Chave de acesso e segredo da AWS, com uma role opcional para assumir.',
+      },
     },
+  },
+  cloud: {
+    access_key_id: 'ID da chave de acesso',
+    secret_access_key: 'Chave de acesso secreta',
+    session_token: 'Token de sessão (opcional)',
+    role_arn: 'ARN da role a assumir (opcional)',
+    awsHint:
+      'O Thinker assina cada requisição com estas chaves (SigV4). Elas precisam de permissão para invocar e listar os modelos do Bedrock.',
+    serviceAccount: 'Chave da conta de serviço (JSON)',
+    serviceAccountHint:
+      'Cole o arquivo de chave inteiro. A conta precisa do papel Vertex AI User no projeto.',
+    serviceAccountInvalid: 'Este não é um arquivo de chave de conta de serviço.',
+  },
+  azure: {
+    resourceUrl: 'URL do recurso',
+    resourceUrlHint:
+      'O endpoint mostrado no portal do Azure ou no AI Foundry. Um caminho é ignorado.',
+    deployments: 'Implantações',
+    deploymentsHint:
+      'Uma chave de API não lista as implantações; informe as que serão usadas. O modelo define os limites, o preço e, no caso do Claude, a API; deixe vazio quando a implantação tem o mesmo nome.',
+    deploymentPlaceholder: 'Nome da implantação',
+    deploymentAria: 'Nome da implantação {{ n }}',
+    servedPlaceholder: 'Modelo servido',
+    servedAria: 'Modelo servido pela implantação {{ n }}',
+    removeAria: 'Remover a implantação {{ n }}',
+    addDeployment: 'Adicionar implantação',
   },
   urls: {
     tab: 'URLs',
@@ -258,6 +293,13 @@ const ptBR: Catalog<typeof en> = {
       'Esquece o que foi digitado aqui; a próxima atualização lê os valores do servidor.',
     loaded: 'Carregado',
     cap: { tools: 'Ferramentas', vision: 'Visão', reasoning: 'Raciocínio' },
+    out: {
+      text: 'Texto',
+      decisions: 'Decisões',
+      embeddings: 'Embeddings',
+      rerank: 'Rerank',
+      transcription: 'Transcrição',
+    },
     remove: 'Remover servidor',
     addServer: 'Adicionar servidor',
     edit: 'Editar',
@@ -372,6 +414,9 @@ const ptBR: Catalog<typeof en> = {
       requesty: 'Roteador compatível com OpenAI, com fallback e roteamento na UE',
       typesafe: 'Modelos de decisão System One (Jev 1.14 / 1.13, probabilidades calibradas)',
       llamacpp: 'Servidor compatível com OpenAI para modelos GGUF em CPU / Metal / CUDA',
+      vllm: 'Servidor de alta vazão para modelos do Hugging Face nas suas GPUs',
+      sglang: 'Servidor rápido de modelos de linguagem e multimodais nas suas GPUs',
+      generic: 'Qualquer outro servidor que fale a API da OpenAI',
       lmstudio: 'Rode modelos GGUF com um servidor local',
       meta: 'Muse Spark 1.2, Contributor e 1.1',
       ollama: 'Llama, Qwen, Gemma e mais',

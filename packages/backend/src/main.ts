@@ -27,6 +27,7 @@ import {
   bodyParserErrorHandler,
   createProxyBodyBudgetMiddleware,
   createProxyPreAuthMiddleware,
+  skipPassthroughBodies,
   skipRefusedProxyBodies,
 } from './common/middleware/body-parser-limits';
 import {
@@ -237,6 +238,19 @@ export async function bootstrap() {
   expressApp.use('/api/auth/verify-email', verifyEmailLimiter);
   expressApp.use('/api/auth/send-verification-email', verifyEmailLimiter);
 
+  // Harness logins are public: cap what one address may start. Polling is not counted.
+  expressApp.use(
+    '/connect/oauth/device_authorization',
+    rateLimit({
+      windowMs: 10 * 60 * 1000,
+      max: 30,
+      standardHeaders: true,
+      legacyHeaders: false,
+      message: { error: 'slow_down' },
+      handler: createRateLimitReachedHandler('harness-login'),
+    }),
+  );
+
   // Mount Better Auth handler (needs raw body, before express.json)
   const { toNodeHandler } = await import('better-auth/node');
   const authHandler = (request: Request) =>
@@ -277,9 +291,13 @@ export async function bootstrap() {
   );
   expressApp.use('/v1', createAzureDeploymentModelMiddleware());
   expressApp.use(createProtocolRequestMiddleware());
-  expressApp.use(skipRefusedProxyBodies(express.json({ limit: API_BODY_LIMIT })));
   expressApp.use(
-    skipRefusedProxyBodies(express.urlencoded({ extended: true, limit: API_BODY_LIMIT })),
+    skipPassthroughBodies(skipRefusedProxyBodies(express.json({ limit: API_BODY_LIMIT }))),
+  );
+  expressApp.use(
+    skipPassthroughBodies(
+      skipRefusedProxyBodies(express.urlencoded({ extended: true, limit: API_BODY_LIMIT })),
+    ),
   );
   expressApp.use(bodyParserErrorHandler);
 

@@ -43,6 +43,7 @@ vi.mock('../../src/services/providers.js', () => {
     // ProviderSubscriptionTab and onToggle is called.
   };
   return {
+    LOCAL_PROVIDERS: [],
     PROVIDERS: [deviceLoginProvider],
     validateApiKey: () => ({ valid: true }),
     validateSubscriptionKey: () => ({ valid: true }),

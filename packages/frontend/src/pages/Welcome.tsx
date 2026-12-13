@@ -25,7 +25,7 @@ import {
 import { useRoutingActions } from './RoutingActions.js';
 import { providerIcon } from '../components/ProviderIcon.jsx';
 import { Button, cx, Switch } from '../components/ui.jsx';
-import { PROVIDERS, subscriptionCatalog } from '../services/providers.js';
+import { LOCAL_PROVIDERS, PROVIDERS, subscriptionCatalog } from '../services/providers.js';
 import { authClient } from '../services/auth-client.js';
 import { installOrigin } from '../services/install-endpoints.js';
 import {
@@ -315,7 +315,7 @@ export default function Welcome() {
     tab === 'subscription'
       ? subscriptionCatalog(PROVIDERS, (id) => isConnected(id, 'subscription'))
       : tab === 'local'
-        ? PROVIDERS.filter((p) => p.localOnly)
+        ? LOCAL_PROVIDERS
         : PROVIDERS.filter((p) => !p.subscriptionOnly && !p.localOnly);
   // Popular providers first, then the rest in catalog order.
   const tabProviders = [

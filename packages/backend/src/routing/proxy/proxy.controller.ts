@@ -122,6 +122,7 @@ import {
 import { ResponsesStoreService } from '../responses-state/responses-store.service';
 import { DetachedResponse, detachedRequest } from '../responses-state/detached-response';
 import { tapChatCompletion } from '../responses-state/stored-chat';
+import { normalizeCursorChat } from './cursor-chat';
 import { ExtractionError, extractionFromChat, extractionToChat } from './extraction';
 import {
   LimitCheckService,
@@ -927,6 +928,7 @@ export class ProxyController {
     @Req() req: Request & { ingestionContext: IngestionContext },
     @Res() res: ExpressResponse,
   ): Promise<void> {
+    if (req.body && typeof req.body === 'object') req.body = normalizeCursorChat(req.body);
     this.storeCompletion(req, res);
     await this.handleProxyRequest(req, res, 'chat_completions');
   }

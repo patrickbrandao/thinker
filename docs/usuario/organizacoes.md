@@ -32,4 +32,4 @@ Sair da conta ou ter a senha redefinida apaga a sessão no servidor, mas o cooki
 
 ## URLs privadas e provedores locais
 
-`THINKER_PROVIDER_PRIVATE_URLS` controla quem pode apontar provedores para a rede interna ou conectar Ollama, LM Studio e llama.cpp. Veja [Configuração](configuracao.md).
+`THINKER_PROVIDER_PRIVATE_URLS` controla quem pode apontar provedores para a rede interna ou conectar servidores locais. Veja [Configuração](configuracao.md).

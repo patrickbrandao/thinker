@@ -57,6 +57,16 @@ export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
     authTypes: ['api_key'],
   },
   {
+    id: 'cohere',
+    displayName: 'Cohere',
+    authTypes: ['api_key'],
+  },
+  {
+    id: 'deepgram',
+    displayName: 'Deepgram',
+    authTypes: ['api_key'],
+  },
+  {
     id: 'deepseek',
     displayName: 'DeepSeek',
     authTypes: ['api_key'],
@@ -65,6 +75,12 @@ export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
     id: 'edenai',
     displayName: 'Eden AI',
     aliases: ['eden-ai', 'eden ai'],
+    authTypes: ['api_key'],
+  },
+  {
+    id: 'elevenlabs',
+    displayName: 'ElevenLabs',
+    aliases: ['eleven-labs'],
     authTypes: ['api_key'],
   },
   {
@@ -82,6 +98,12 @@ export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
     id: 'huggingface',
     displayName: 'Hugging Face',
     aliases: ['hugging-face', 'hugging face', 'hf'],
+    authTypes: ['api_key'],
+  },
+  {
+    id: 'jina',
+    displayName: 'Jina AI',
+    aliases: ['jina-ai', 'jina_ai'],
     authTypes: ['api_key'],
   },
   {
@@ -213,6 +235,12 @@ export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
     authTypes: ['api_key'],
   },
   {
+    id: 'voyage',
+    displayName: 'Voyage AI',
+    aliases: ['voyageai', 'voyage-ai'],
+    authTypes: ['api_key'],
+  },
+  {
     id: 'xai',
     displayName: 'xAI',
     authTypes: ['api_key', 'subscription'],
@@ -337,13 +365,13 @@ export const SETUP_TEMPLATES: Readonly<Record<string, string>> = {
   openclaw:
     'openclaw config set models.providers.thinker \'{"baseUrl":"{{ORIGIN}}/v1","api":"openai-completions","apiKey":"{{API_KEY}}","models":[{"id":"auto","name":"Thinker Auto","input":["text","image"],"contextWindow":128000,"maxTokens":16384,"compat":{"supportsUsageInStreaming":true}}]}\'\nopenclaw config set agents.defaults.model.primary thinker/auto\nopenclaw gateway restart',
   'claude-code':
-    '{\n  "model": "auto",\n  "env": {\n    "ANTHROPIC_BASE_URL": "{{ORIGIN}}",\n    "ANTHROPIC_AUTH_TOKEN": "{{API_KEY}}"\n  }\n}',
+    '{\n  "model": "auto",\n  "env": {\n    "ANTHROPIC_BASE_URL": "{{ORIGIN}}",\n    "ANTHROPIC_AUTH_TOKEN": "{{API_KEY}}",\n    "CLAUDE_CODE_MAX_CONTEXT_TOKENS": "128000"\n  }\n}',
   'claude-app':
-    '# Claude Desktop: Help > Troubleshooting > Enable Developer Mode, then\n# Developer > Configure Third-Party Inference, Inference provider "Gateway".\n# The same keys work in the configuration JSON or an MDM profile:\n{\n  "inferenceProvider": "gateway",\n  "inferenceGatewayBaseUrl": "{{ORIGIN}}",\n  "inferenceGatewayApiKey": "{{API_KEY}}",\n  "inferenceGatewayAuthScheme": "bearer",\n  "inferenceModels": [\n    {\n      "name": "auto",\n      "labelOverride": "Thinker auto",\n      "behavesAs": "claude-sonnet-5-5"\n    }\n  ]\n}\n# Apply Changes, then quit and reopen Claude Desktop.',
+    '# Claude Desktop: Help > Troubleshooting > Enable Developer Mode, then\n# Developer > Configure Third-Party Inference, Inference provider "Gateway".\n# The same keys work in the configuration JSON or an MDM profile:\n{\n  "inferenceProvider": "gateway",\n  "inferenceGatewayBaseUrl": "{{ORIGIN}}",\n  "inferenceGatewayApiKey": "{{API_KEY}}",\n  "inferenceGatewayAuthScheme": "bearer",\n  "inferenceModels": [\n    {\n      "name": "auto",\n      "labelOverride": "Thinker auto",\n      "behavesAs": "claude-haiku-4-5"\n    }\n  ]\n}\n# Apply Changes, then quit and reopen Claude Desktop.',
   nanobot:
     '{\n  "agents": {\n    "defaults": {\n      "provider": "custom",\n      "model": "auto"\n    }\n  },\n  "providers": {\n    "custom": {\n      "apiKey": "{{API_KEY}}",\n      "apiBase": "{{ORIGIN}}/v1"\n    }\n  }\n}',
   codex:
-    '# Add to ~/.codex/config.toml\nmodel = "auto"\nmodel_provider = "thinker"\n# Codex does not read Thinker\'s /v1/models: for "auto" and virtual models it\n# assumes a 272K window and compacts too late on smaller routes. Set this to\n# the smallest context window behind the model (harness Models tab).\nmodel_context_window = 128000\n\n[model_providers.thinker]\nname = "Thinker"\nbase_url = "{{ORIGIN}}/v1"\nenv_key = "THINKER_AGENT_KEY"\nwire_api = "responses"\n\n# Then, in the terminal that launches Codex:\nexport THINKER_AGENT_KEY="{{API_KEY}}"',
+    '# Add to ~/.codex/config.toml\nmodel = "auto"\nmodel_provider = "thinker"\n# Without Thinker\'s model catalog (plain HTTP, or Codex before 0.174) Codex\n# assumes a 272K window for "auto" and compacts too late on smaller routes. Set\n# this to the smallest context window behind the model (harness Models tab).\nmodel_context_window = 128000\n\n[model_providers.thinker]\nname = "Thinker"\nbase_url = "{{ORIGIN}}/v1"\nenv_key = "THINKER_AGENT_KEY"\nwire_api = "responses"\n\n# Then, in the terminal that launches Codex:\nexport THINKER_AGENT_KEY="{{API_KEY}}"',
   'copilot-cli':
     '# Save as ~/.copilot/providers.json (the key is stored as plain text)\n{\n  "providers": [\n    {\n      "name": "thinker",\n      "type": "openai",\n      "baseUrl": "{{ORIGIN}}/v1",\n      "apiKey": "{{API_KEY}}",\n      "wireApi": "completions"\n    }\n  ],\n  "models": [\n    {\n      "id": "auto",\n      "provider": "thinker",\n      "maxPromptTokens": 128000,\n      "maxOutputTokens": 16384\n    }\n  ]\n}\n\n# Then start Copilot CLI with the Thinker model:\ncopilot --model thinker/auto',
   pi: '# Save as ~/.pi/agent/models.json\n{\n  "$schema": "https://pi.dev/schemas/models.schema.json",\n  "providers": {\n    "thinker": {\n      "name": "Thinker",\n      "baseUrl": "{{ORIGIN}}/v1",\n      "api": "openai-completions",\n      "apiKey": "{{API_KEY}}",\n      "compat": {\n        "sendSessionAffinityHeaders": true\n      },\n      "models": [\n        {\n          "id": "auto",\n          "name": "Thinker Auto",\n          "contextWindow": 128000,\n          "maxTokens": 16384,\n          "input": [\n            "text",\n            "image"\n          ],\n          "reasoning": false\n        }\n      ]\n    }\n  }\n}\n\n# Then pick the model with /model, or start Pi with:\npi --model thinker/auto',

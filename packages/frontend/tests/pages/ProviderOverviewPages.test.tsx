@@ -99,8 +99,7 @@ vi.mock('../../src/services/api/analytics.js', () => ({
     apiMocks.getPerAgentMessageTimeseries(...args),
   getPerAgentCostTimeseries: (...args: unknown[]) => apiMocks.getPerAgentCostTimeseries(...args),
   getReliabilityStats: (...args: unknown[]) => apiMocks.getReliabilityStats(...args),
-  getRequestStatusTimeseries: (...args: unknown[]) =>
-    apiMocks.getRequestStatusTimeseries(...args),
+  getRequestStatusTimeseries: (...args: unknown[]) => apiMocks.getRequestStatusTimeseries(...args),
   getPerProviderReliability: () => Promise.resolve([]),
   getPerModelReliability: () => Promise.resolve([]),
   getPerAgentReliability: () => Promise.resolve([]),
@@ -113,6 +112,8 @@ vi.mock('../../src/services/providers.js', () => ({
     { id: 'anthropic', name: 'Anthropic', supportsSubscription: true },
     { id: 'ollama', name: 'Ollama', localOnly: true },
   ],
+  LOCAL_PROVIDERS: [{ id: 'ollama', name: 'Ollama', localOnly: true }],
+  AZURE_PROVIDER: { id: 'azure', name: 'Azure OpenAI / Foundry' },
 }));
 
 vi.mock('../../src/components/ProviderIcon.jsx', () => ({
@@ -1194,10 +1195,13 @@ describe('ConnectionDetail (analytics)', () => {
 
     await screen.findByText('No requests yet.');
     // Inactive + Custom now render as topbar breadcrumb badges.
-    expect(vi.mocked(setConnectionBreadcrumb).mock.lastCall?.[5]).toEqual({
-      active: false,
-      custom: true,
-    });
+    // The effect that sets them may run after the page paints.
+    await waitFor(() =>
+      expect(vi.mocked(setConnectionBreadcrumb).mock.lastCall?.[5]).toEqual({
+        active: false,
+        custom: true,
+      }),
+    );
     expect(screen.getByText('No requests yet.')).toBeDefined();
     expect(screen.getByText('No model usage data yet.')).toBeDefined();
     expect(screen.getByText('No harnesses have used this provider yet.')).toBeDefined();

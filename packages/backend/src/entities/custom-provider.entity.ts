@@ -14,6 +14,11 @@ export type LocalModelCapability = 'tools' | 'vision' | 'reasoning' | 'decision'
 
 export interface CustomProviderModel {
   model_name: string;
+  /**
+   * Azure only: the model the deployment serves. `model_name` is the
+   * deployment; this decides its API, its body rules and its catalog price.
+   */
+  base_model?: string;
   input_price_per_million_tokens?: number;
   output_price_per_million_tokens?: number;
   context_window?: number;
