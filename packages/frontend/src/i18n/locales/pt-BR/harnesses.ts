@@ -115,6 +115,14 @@ const ptBR: Catalog<typeof en> = {
     enabledToast: 'Logs ativados',
     disabledToast: 'Logs desativados',
   },
+  compaction: {
+    title: 'Compactação de conversas',
+    label: 'Modelo do resumo',
+    desc: 'O modelo que escreve o resumo quando um cliente pede ao gateway para compactar uma conversa (compactação remota do Codex, /v1/responses/compact). Deixe vazio para usar o modelo da própria requisição.',
+    placeholder: 'O mesmo da requisição',
+    save: 'Salvar',
+    savedToast: 'Modelo do resumo salvo',
+  },
   modelsTab: {
     title: 'Modelos de {{ name }}',
     intro:
@@ -158,6 +166,17 @@ const ptBR: Catalog<typeof en> = {
       'Lista o auto, os modelos virtuais e os modelos ligados a eles por roteamento e fallback.',
     openDesc: 'Lista todos os modelos disponíveis (padrão).',
     savedToast: 'Listagem de modelos atualizada',
+  },
+  hostedTools: {
+    title: 'Ferramentas hospedadas',
+    label: 'Quando a rota não as executa',
+    drop: 'Remover e avisar',
+    strict: 'Recusar (400)',
+    dropDesc:
+      'Remove as ferramentas que só o provedor original executa, como busca na web e execução de código, e as lista no cabeçalho x-thinker-dropped-tools (padrão).',
+    strictDesc:
+      'Usa só rotas que executam as ferramentas da requisição e responde HTTP 400 quando não há nenhuma.',
+    savedToast: 'Política de ferramentas hospedadas atualizada',
   },
   help: {
     title: 'Ajuda e suporte',

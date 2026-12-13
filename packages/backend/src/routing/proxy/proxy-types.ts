@@ -96,6 +96,8 @@ export interface ProviderAttemptRef {
   finishRecording?: (response?: RecordingResponseBody | null) => Promise<void>;
   /** What the per-route param fit changed on the wire body: set by ProviderClient. */
   paramAdjustments?: string[];
+  /** Hosted tools this translated route could not run: set by ProviderClient. */
+  droppedTools?: string[];
   /** Where this provider call went out (Proxy Servers): set by ProviderClient. */
   egress?: { summary: EgressSummary | null; hops: EgressHop[] };
   /** What the upstream says served the call (served-provider.ts). */

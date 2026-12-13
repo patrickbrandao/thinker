@@ -1,11 +1,13 @@
 import type { ModelRoute } from 'thinker-shared';
 import type { DiscoveredModel } from '../../model-discovery/model-fetcher';
 import { catalogModelMatchesRoute } from '../virtual-models/model-list-scope';
+import { hasAudioInput } from './media-parts';
 import type { ModelFacts } from './model-list-facts';
 
 /** Capabilities a request body uses that a route may lack. */
 export interface RequestNeeds {
   image: boolean;
+  audio: boolean;
   tools: boolean;
   reasoning: boolean;
   jsonSchema: boolean;
@@ -44,6 +46,7 @@ export function requestNeeds(body: Record<string, unknown>): RequestNeeds {
     isRecord(body.text) && isRecord(body.text.format) ? body.text.format : undefined;
   return {
     image: hasImagePart(body.messages) || hasImagePart(body.input),
+    audio: hasAudioInput(body),
     tools: Array.isArray(body.tools) && body.tools.length > 0,
     reasoning:
       (typeof effort === 'string' && !OFF_EFFORTS.has(effort)) ||
@@ -57,7 +60,7 @@ export function requestNeeds(body: Record<string, unknown>): RequestNeeds {
 }
 
 const anyNeed = (needs: RequestNeeds) =>
-  needs.image || needs.tools || needs.reasoning || needs.jsonSchema;
+  needs.image || needs.audio || needs.tools || needs.reasoning || needs.jsonSchema;
 
 /**
  * Whether a route serves what the request uses. A capability the catalogs
@@ -65,6 +68,7 @@ const anyNeed = (needs: RequestNeeds) =>
  */
 export function routeServes(needs: RequestNeeds, facts: ModelFacts): boolean {
   if (needs.image && facts.imageInput === false) return false;
+  if (needs.audio && facts.audioInput === false) return false;
   if (needs.tools && facts.tools === false) return false;
   if (needs.reasoning && facts.reasoning === false) return false;
   if (needs.jsonSchema && facts.structuredOutputs === false) return false;

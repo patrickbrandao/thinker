@@ -20,7 +20,12 @@ import {
 } from 'class-validator';
 import { Transform, Type } from 'class-transformer';
 import { MAX_LOG_RETENTION_DAYS } from '../../config/recording-retention';
-import { MODEL_LISTING_MODES, type ModelListingMode } from '../../entities/agent.entity';
+import {
+  HOSTED_TOOLS_POLICIES,
+  MODEL_LISTING_MODES,
+  type HostedToolsPolicy,
+  type ModelListingMode,
+} from '../../entities/agent.entity';
 
 import {
   AUTH_TYPES,
@@ -367,11 +372,22 @@ export class UpdateRecordingDto {
   @Min(1)
   @Max(MAX_LOG_RETENTION_DAYS)
   retention_days?: number | null;
+
+  /** Model that writes compaction summaries; null uses the request's own. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  compaction_model?: string | null;
 }
 
 export class UpdateModelListingDto {
   @IsIn(MODEL_LISTING_MODES)
   mode!: ModelListingMode;
+}
+
+export class UpdateHostedToolsPolicyDto {
+  @IsIn(HOSTED_TOOLS_POLICIES)
+  policy!: HostedToolsPolicy;
 }
 
 /** Body for pinning a routing point (e.g. a virtual model) to one model route. */

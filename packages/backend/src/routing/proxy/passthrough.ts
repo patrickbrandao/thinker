@@ -18,7 +18,7 @@ import {
  * model (harness-chatwoot G1/G2, harness-anthropic-sdk G1).
  */
 
-export type PassthroughKind = 'embeddings' | 'transcriptions' | 'count_tokens';
+export type PassthroughKind = 'embeddings' | 'transcriptions' | 'count_tokens' | 'input_tokens';
 
 export interface PassthroughTarget {
   /** Registry id of the provider (`openai`, `mistral`, ...). */
@@ -74,6 +74,9 @@ export function passthroughUrl(target: PassthroughTarget, kind: PassthroughKind)
     if (endpoint.format !== 'anthropic' || !path.endsWith('/messages')) return null;
     return `${endpoint.baseUrl}${path}/count_tokens`;
   }
+  if (kind === 'input_tokens') {
+    return target.provider === 'openai' ? `${endpoint.baseUrl}/v1/responses/input_tokens` : null;
+  }
   if (endpoint.format !== 'openai' || !path.endsWith('/chat/completions')) return null;
   const suffix = kind === 'embeddings' ? '/embeddings' : '/audio/transcriptions';
   return `${endpoint.baseUrl}${path.slice(0, -'/chat/completions'.length)}${suffix}`;
@@ -90,12 +93,25 @@ const COUNT_TOKENS_FIELDS = [
   'mcp_servers',
 ];
 
+/** Fields OpenAI's `responses/input_tokens` accepts. */
+const INPUT_TOKENS_FIELDS = [
+  'input',
+  'instructions',
+  'tools',
+  'tool_choice',
+  'parallel_tool_calls',
+  'reasoning',
+  'text',
+  'truncation',
+];
+
 export function countTokensBody(
   body: Record<string, unknown>,
   model: string,
+  kind: 'count_tokens' | 'input_tokens' = 'count_tokens',
 ): Record<string, unknown> {
   const out: Record<string, unknown> = {};
-  for (const field of COUNT_TOKENS_FIELDS) {
+  for (const field of kind === 'input_tokens' ? INPUT_TOKENS_FIELDS : COUNT_TOKENS_FIELDS) {
     if (body[field] !== undefined) out[field] = body[field];
   }
   out.model = model;

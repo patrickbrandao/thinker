@@ -16,7 +16,8 @@ import {
   pipeStream,
   StreamUsage,
 } from './stream-writer';
-import { createSsePayloadParser } from './sse-parser';
+import { createSsePayloadParser, LARGE_SSE_EVENT_SIZE } from './sse-parser';
+import { createCustomToolStreamTransformer, restoreCustomToolCalls } from './chat-custom-tools';
 import {
   classifyProviderError,
   openAiErrorTypeForStatus,
@@ -75,8 +76,10 @@ interface ResponsesSequenceTracker {
   next(): number;
 }
 
-function createResponsesSequenceTracker(): ResponsesSequenceTracker {
-  const parser = createSsePayloadParser();
+function createResponsesSequenceTracker(largeEvents = false): ResponsesSequenceTracker {
+  const parser = createSsePayloadParser(
+    largeEvents ? { maxBufferSize: LARGE_SSE_EVENT_SIZE } : undefined,
+  );
   let nextSequenceNumber = 0;
 
   const feed = (chunk: string): void => {
@@ -551,7 +554,7 @@ export async function handleStreamResponse(
   initSseHeaders(res, metaHeaders, 200);
 
   const responsesSequenceTracker =
-    apiMode === 'responses' ? createResponsesSequenceTracker() : null;
+    apiMode === 'responses' ? createResponsesSequenceTracker(forward.largeEvents) : null;
   if (responsesSequenceTracker) responsesSequenceTrackers.set(res, responsesSequenceTracker);
   const onClient = responsesSequenceTracker
     ? (chunk: string) => responsesSequenceTracker.feed(chunk)
@@ -570,10 +573,15 @@ export async function handleStreamResponse(
             : ('openai_chat_completions' as const)),
     ...(capture ? { onUpstreamChunk: (chunk: string) => capture.appendRaw(chunk) } : {}),
     ...(forward.streamIdleTimeoutMs ? { idleTimeoutMs: forward.streamIdleTimeoutMs } : {}),
+    ...(forward.largeEvents ? { maxEventSize: LARGE_SSE_EVENT_SIZE } : {}),
   };
 
   const messagesTransformer =
-    apiMode === 'messages' ? createMessagesStreamTransformer(meta.model) : null;
+    apiMode === 'messages'
+      ? createMessagesStreamTransformer(meta.model, {
+          toolsetNames: forward.anthropicToolsetNames,
+        })
+      : null;
   // Responses inbound over a Chat Completions upstream needs a stateful
   // converter so the message-item lifecycle events frame the text deltas
   // (issue #2064). It shares the messages transformer's {transform, finalize}
@@ -586,7 +594,10 @@ export async function handleStreamResponse(
           toolNames: forward.responsesToolNames,
         })
       : null;
-  const streamTransformer = messagesTransformer ?? responsesTransformer;
+  const customToolTransformer = forward.chatCustomTools
+    ? createCustomToolStreamTransformer(forward.chatCustomTools)
+    : null;
+  const streamTransformer = messagesTransformer ?? responsesTransformer ?? customToolTransformer;
   const finalize = streamTransformer ? () => streamTransformer.finalize() : undefined;
   const toClientChunk = streamTransformer
     ? (chunk: string) => streamTransformer.transform(chunk)
@@ -710,14 +721,13 @@ export async function handleStreamResponse(
       res,
       (chunk) => {
         const out = watch(chatGptTransformer(chunk));
-        if (!messagesTransformer) return out;
         return out ? toClientChunk(out) : null;
       },
       finalize,
       onClient,
       {
         ...relayOptions,
-        ...translatedCut(messagesTransformer ? toClientChunk : (chunk) => chunk),
+        ...translatedCut(toClientChunk),
       },
     );
   }
@@ -750,7 +760,7 @@ export async function handleStreamResponse(
       { ...relayOptions, ...translatedCut(toClientChunk) },
     );
   }
-  if (apiMode === 'responses' || apiMode === 'messages') {
+  if (streamTransformer) {
     return pipeStream(
       forward.response.body!,
       res,
@@ -971,7 +981,10 @@ export async function handleNonStreamResponse(
     responseBody = chatCompletionsResponseToMessages(
       responseBody as Record<string, unknown>,
       meta.model,
+      { toolsetNames: forward.anthropicToolsetNames },
     );
+  } else if (forward.chatCustomTools) {
+    restoreCustomToolCalls(responseBody, forward.chatCustomTools);
   }
 
   const body = responseBody as Record<string, unknown> | undefined;

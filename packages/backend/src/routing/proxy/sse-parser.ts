@@ -1,6 +1,8 @@
 import { createParser, type EventSourceMessage, type ParseError } from 'eventsource-parser';
 
 export const DEFAULT_MAX_SSE_BUFFER_SIZE = 1_048_576;
+/** Bound for a stream whose single event may hold a generated image in base64. */
+export const LARGE_SSE_EVENT_SIZE = 64 * 1_048_576;
 export const SSE_BUFFER_OVERFLOW_MESSAGE =
   'SSE buffer overflow: provider sent data without event boundaries';
 

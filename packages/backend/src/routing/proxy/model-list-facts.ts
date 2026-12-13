@@ -25,6 +25,7 @@ export interface ModelFacts {
   thinkingTypes: readonly string[] | null;
   reasoning: boolean | null;
   imageInput: boolean | null;
+  audioInput: boolean | null;
   structuredOutputs: boolean | null;
   tools: boolean | null;
 }
@@ -37,6 +38,7 @@ export const UNKNOWN_FACTS: ModelFacts = {
   thinkingTypes: null,
   reasoning: null,
   imageInput: null,
+  audioInput: null,
   structuredOutputs: null,
   tools: null,
 };
@@ -146,6 +148,7 @@ export function modelFacts(
     thinkingTypes: hasSpecs ? (stringValues(thinkingSpec) ?? []) : null,
     reasoning,
     imageInput: runtime?.imageInput ?? (inputModalities ? inputModalities.includes('image') : null),
+    audioInput: inputModalities ? inputModalities.includes('audio') : null,
     structuredOutputs,
     tools,
   };
@@ -226,6 +229,7 @@ export function commonFacts(list: readonly ModelFacts[]): ModelFacts {
     thinkingTypes: union(list.map((f) => f.thinkingTypes)),
     reasoning: anyTrue(list.map((f) => f.reasoning)),
     imageInput: anyTrue(list.map((f) => f.imageInput)),
+    audioInput: anyTrue(list.map((f) => f.audioInput)),
     structuredOutputs: anyTrue(list.map((f) => f.structuredOutputs)),
     tools: anyTrue(list.map((f) => f.tools)),
   };

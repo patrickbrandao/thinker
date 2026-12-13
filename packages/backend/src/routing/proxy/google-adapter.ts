@@ -6,6 +6,14 @@
 
 import { createHash, randomUUID } from 'crypto';
 
+import {
+  chatImagePart,
+  omittedFileNote,
+  readAudioPart,
+  readFilePart,
+  toDataUrl,
+  wantsImageOutput,
+} from './media-parts';
 import { OpenAIMessage, SignatureLookup } from './proxy-types';
 
 interface GeminiContent {
@@ -214,11 +222,13 @@ function messageToContent(
         const imagePart = imageUrlToGooglePart(block.image_url);
         if (imagePart) parts.push(imagePart);
       } else if (block.type === 'file') {
-        // A PDF attachment (Chat `file` part with an inline data URL).
-        const fileData = (block as { file?: { file_data?: unknown } }).file?.file_data;
-        const match =
-          typeof fileData === 'string' ? /^data:([^;]+);base64,(.*)$/s.exec(fileData) : null;
-        if (match) parts.push({ inlineData: { mimeType: match[1], data: match[2] } });
+        const file = readFilePart(block);
+        if (file?.inline) parts.push({ inlineData: file.inline });
+        else if (file?.url) parts.push({ fileData: { fileUri: file.url } });
+        else parts.push({ text: omittedFileNote(file) });
+      } else if (block.type === 'input_audio') {
+        const audio = readAudioPart(block);
+        if (audio) parts.push({ inlineData: { mimeType: audio.mimeType, data: audio.data } });
       }
     }
   }
@@ -371,6 +381,40 @@ function applyResponseFormatToGenerationConfig(
   genConfig.responseSchema = sanitizeSchema(jsonSchema.schema);
 }
 
+const IMAGE_CONFIG_FIELDS = { aspect_ratio: 'aspectRatio', image_size: 'imageSize' } as const;
+
+/**
+ * Chat `modalities` and OpenRouter's `image_config` → `responseModalities` and
+ * `imageConfig`. Only for image output: text is Gemini's default, and audio
+ * output has no translation.
+ */
+function applyImageOutputToGenerationConfig(
+  genConfig: Record<string, unknown>,
+  body: Record<string, unknown>,
+): void {
+  if (!wantsImageOutput(body)) return;
+  genConfig.responseModalities = (body.modalities as unknown[])
+    .filter((modality) => modality === 'text' || modality === 'image')
+    .map((modality) => String(modality).toUpperCase());
+  if (!isRecord(body.image_config)) return;
+  const imageConfig = isRecord(genConfig.imageConfig) ? genConfig.imageConfig : {};
+  for (const [from, to] of Object.entries(IMAGE_CONFIG_FIELDS)) {
+    if (body.image_config[from] !== undefined) imageConfig[to] = body.image_config[from];
+  }
+  if (Object.keys(imageConfig).length > 0) genConfig.imageConfig = imageConfig;
+}
+
+/** The images of a Gemini answer, without the drafts of its thinking. */
+function generatedImages(parts: Array<Record<string, unknown>>): Record<string, unknown>[] {
+  return parts.flatMap((part) => {
+    const inline = part.inlineData as { mimeType?: unknown; data?: unknown } | undefined;
+    if (part.thought || typeof inline?.data !== 'string') return [];
+    const mimeType = typeof inline.mimeType === 'string' ? inline.mimeType : 'image/png';
+    if (!mimeType.startsWith('image/')) return [];
+    return [chatImagePart(toDataUrl({ mimeType, data: inline.data }))];
+  });
+}
+
 /**
  * System prompts may arrive as content-part arrays (OpenAI SDK clients,
  * translated Responses `developer` items), not only as plain strings.
@@ -502,6 +546,7 @@ export function toGoogleRequest(
     delete genConfig.stopSequences;
   }
   applyResponseFormatToGenerationConfig(genConfig, body.response_format);
+  applyImageOutputToGenerationConfig(genConfig, body);
   if (Object.keys(genConfig).length > 0) result.generationConfig = genConfig;
 
   return result;
@@ -565,6 +610,8 @@ export function fromGoogleResponse(
 
   const message: Record<string, unknown> = { role: 'assistant', content: textContent || null };
   if (toolCalls.length > 0) message.tool_calls = toolCalls;
+  const images = generatedImages(parts);
+  if (images.length > 0) message.images = images;
   if (textSignature && textContent && toolCalls.length === 0) {
     extractedSignatures.push({
       toolCallId: textSignatureKey(textContent),
@@ -732,10 +779,12 @@ export function transformGoogleStreamChunk(
   }
 
   let result = '';
+  const images = generatedImages(parts);
 
-  if (text || toolCalls.length > 0) {
+  if (text || toolCalls.length > 0 || images.length > 0) {
     const delta: Record<string, unknown> = {};
     if (text) delta.content = text;
+    if (images.length > 0) delta.images = images;
     if (toolCalls.length > 0) delta.tool_calls = toolCalls;
     result += `data: ${JSON.stringify({
       id: state.id,

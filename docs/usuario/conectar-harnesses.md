@@ -218,7 +218,8 @@ Limites desta conexão, todos do lado do Nod:
 
 - **Endereço final.** O Nod recusa redirecionamentos; se um proxy reverso redireciona `http` para `https`, informe direto o endereço `https`.
 - **Sessão única.** O Nod não envia id de conversa, de tipo de requisição nem de canal. Chat, tarefas, agendamentos e trabalho de fundo aparecem todos na mesma sessão do Thinker.
-- **Só texto e sem preço.** O Nod trata todo modelo de um servidor OpenAI-compatible genérico como só texto (capturas de tela e imagens não chegam ao modelo) e mostra o uso como "No price". O custo real continua registrado no Thinker.
+- **Imagens.** O Nod descobre a visão de cada modelo pela API nativa do Ollama, que o Thinker responde com a mesma chave (`/api/version` e `/api/show`). Só os modelos que o catálogo confirma como multimodais recebem imagens e capturas de tela; `auto` e os modelos virtuais entram quando todas as rotas deles aceitam imagem.
+- **Sem preço.** O Nod mostra o uso como "No price". O custo real continua registrado no Thinker.
 - **Lista de modelos.** Depois de criar ou mudar modelos virtuais no Thinker, adicione o mesmo endereço de novo no Nod (ou use "Reload models") para recarregar a lista.
 
 ## Agent Pi
@@ -488,6 +489,21 @@ O `GET /v1/models` lista os modelos de embeddings, rerank, transcrição, modera
 - `POST /v1/messages/count_tokens` (SDK da Anthropic, Claude Code): com um modelo Claude e conexão Anthropic, o Thinker repassa à Anthropic; com `auto`, um virtual ou outro provedor, devolve uma estimativa (cerca de 4 caracteres por token).
 - `GET /v1/models` responde no formato da Anthropic quando o cliente manda `anthropic-version`, e `GET /v1/models/{id}` devolve um modelo só.
 
+- `POST /v1/extraction` tira campos tipados de um texto ou de até 4 imagens: `{"model", "state": "Invoice...", "fields": {"vendor": {"type": "text", "instructions": "..."}, "total": {"type": "number", "unit": "USD"}}}`, com `{"answers": {"vendor": {"type", "value", "span"}}}` na resposta. Vale qualquer modelo de chat da rota; tipos: `text`, `number`, `date`, `time`, `datetime`, `duration` e `list`. O que o texto não informa volta `null`. Não há nota de confiança, porque um modelo de chat não a fornece.
+
+## Conversas guardadas, segundo plano e arquivos
+
+O Thinker guarda o estado que a API Responses da OpenAI promete ([ADR 0021](../adr/0021-estado-no-gateway.md)). Como ele mesmo remonta o histórico, continuar uma conversa funciona em qualquer modelo, mesmo trocando de provedor no meio.
+
+- **Continuar uma resposta.** Mande só o turno novo com `previous_response_id`, ou use `conversation` com as rotas `/v1/conversations`. Também valem `GET` e `DELETE /v1/responses/{id}`, `/input_items`, `/cancel` e `POST /v1/responses/input_tokens`.
+- **O que fica guardado.** Toda resposta, menos as pedidas com `store: false`. Com os logs do harness desligados, só o que pede estado (`store: true`, `previous_response_id`, `conversation` ou `background`). O prazo é o da retenção de logs, e só a chave do mesmo harness lê.
+- **Segundo plano.** `"background": true` devolve um id na hora; consulte em `GET /v1/responses/{id}` ou acompanhe com `?stream=true&starting_after=N`. Para as outras rotas, `POST /v1/async/<rota>` (por exemplo `/v1/async/chat/completions` ou `/v1/async/audio/transcriptions`) e `GET /v1/async/<rota>/{id}`. Uma tarefa em andamento se perde se o Thinker reiniciar.
+- **Aviso ao terminar.** Com o cabeçalho `x-thinker-webhook: https://...`, o resultado é enviado a esse endereço. `X-Thinker-Signature` traz `sha256=` e o HMAC-SHA256 de `<X-Thinker-Timestamp>.<corpo>`, com a chave do harness como segredo. Endereços da rede interna são recusados, a menos que o servidor tenha `THINKER_WEBHOOK_ALLOW_PRIVATE=true`.
+- **Compactação.** `POST /v1/responses/compact` e o item `compaction_trigger` (compactação remota do Codex) funcionam em qualquer rota. Em um modelo que não compacta sozinho, o Thinker pede um resumo; o modelo que o escreve pode ser fixado em **Settings → Conversation compaction** do harness. No Codex, ligue com `[model_providers.thinker.capabilities]` e `remote_compaction = "v2"`.
+- **WebSocket.** `ws(s)://<thinker>/v1/responses` aceita o modo WebSocket da OpenAI, com a chave em `Authorization`.
+- **Chat guardado.** `store: true` em `/v1/chat/completions` permite ler a conclusão depois em `GET /v1/chat/completions/{id}`.
+- **Arquivos.** `POST /v1/files` (multipart, `file` e `purpose`) entrega o arquivo à primeira conexão por chave entre OpenAI, Anthropic, Mistral e xAI, ou à do campo extra `provider`. Com o cabeçalho `anthropic-version`, o formato é o da Anthropic. O pedido que citar o `file_id` vai para o provedor que ficou com o arquivo; se a rota não tiver um modelo dele, o erro é o `M307`. Cada harness só vê os arquivos que enviou.
+
 ## Clientes Azure OpenAI e Cohere v2
 
 Clientes que só sabem falar a URL da Azure OpenAI ou do rerank v2 da Cohere podem apontar para o Thinker sem adaptação:
@@ -496,6 +512,43 @@ Clientes que só sabem falar a URL da Azure OpenAI ou do rerank v2 da Cohere pod
 - **Cohere v2.** `POST /v2/rerank` responde como `POST /v1/rerank` (o corpo da v2 é um subconjunto do aceito). Aponte a URL base do cliente Cohere para a raiz do Thinker.
 
 Em Requests, a requisição aparece com o caminho que o cliente chamou.
+
+## Clientes nativos de Gemini, Ollama, Cohere, ElevenLabs, Mistral, Bedrock e Vertex
+
+Um cliente feito para a API de outro fornecedor pode apontar para o Thinker sem adaptação: basta trocar o endereço e usar a chave `thk_`. A requisição é traduzida na entrada e segue o caminho de sempre, então valem modelos virtuais, `auto`, fallbacks, limites e custo, e o destino pode ser de outro fornecedor (o Gemini CLI falando com um Claude, por exemplo). O `model` é o `id` de `GET /v1/models`. Erros voltam no formato do próprio cliente.
+
+| Cliente | Endereço base | Onde vai a chave | Rotas atendidas |
+|---|---|---|---|
+| Gemini (Gemini CLI, `google-genai`) | `http://localhost:2099` | `x-goog-api-key` (ou `?key=`) | `/v1beta/models/{modelo}:generateContent`, `:streamGenerateContent`, `:countTokens`, `:embedContent`, `:batchEmbedContents`, `GET /v1beta/models` |
+| Ollama | `http://localhost:2099` | `Authorization: Bearer` | `/api/chat`, `/api/generate`, `/api/embed`, `/api/embeddings`, `/api/tags`, `/api/show`, `/api/version`, `/api/ps` |
+| LM Studio (só a listagem) | `http://localhost:2099` | `Authorization: Bearer` | `GET /api/v1/models` |
+| Cohere v2 | `http://localhost:2099` | `Authorization: Bearer` | `/v2/chat`, `/v2/embed`, `/v2/rerank` |
+| ElevenLabs | `http://localhost:2099` | `xi-api-key` | `/v1/text-to-speech/{voz}` (e `/stream`), `/v1/speech-to-text` |
+| Mistral | `http://localhost:2099` | `Authorization: Bearer` | `/v1/fim/completions`, além das rotas comuns de `/v1` |
+| Bedrock Runtime | `http://localhost:2099` | `AWS_BEARER_TOKEN_BEDROCK` | `/model/{modelo}/converse`, `/converse-stream`, `/invoke`, `/invoke-with-response-stream` |
+| Vertex AI | `http://localhost:2099/v1` | `Authorization: Bearer` | `/projects/{p}/locations/{l}/publishers/{google ou anthropic}/models/{modelo}:<operação>` |
+
+Cada cliente também tem um prefixo próprio, para quem prefere um endereço por fornecedor: `/gemini`, `/ollama`, `/lmstudio`, `/cohere`, `/elevenlabs`, `/mistral`, `/bedrock`, `/vertex` e `/anthropic` (`http://localhost:2099/anthropic/v1/messages` é o mesmo que `/v1/messages`).
+
+Gemini CLI:
+
+```sh
+export GOOGLE_GEMINI_BASE_URL=http://localhost:2099
+export GEMINI_API_KEY=thk_SUA_CHAVE
+gemini --model meu-modelo-virtual
+```
+
+No Gemini CLI, `auto` é um apelido resolvido pelo próprio CLI para modelos do Google; para deixar o Thinker escolher, use o nome de um modelo virtual.
+
+O que não passa na tradução:
+
+- **Gemini e Vertex.** Ferramentas que só o Google executa (busca, contexto de URL, execução de código), `safetySettings`, `cachedContent`, `candidateCount` e `topK` são ignorados. Vídeo e arquivos da Files API são recusados com 400. Não há Live nem Interactions.
+- **Ollama.** Opções do runner local (`num_ctx`, `keep_alive`, `mirostat`…), `template`, `raw` e `context` são ignoradas. `/api/ps` responde uma lista vazia, porque o Thinker não carrega modelos. Em `/api/show`, `vision` e `thinking` só aparecem quando o catálogo confirma.
+- **Cohere.** `documents` vira contexto para o modelo, sem as citações. `embedding_types` aceita `float` e `base64`.
+- **ElevenLabs.** Das configurações de voz só `speed` é usada. `output_format` aceita `mp3_*`, `opus_*`, `wav_*` (a taxa de amostragem é a do provedor) e `pcm_24000`. A transcrição devolve o texto, sem tempos por palavra.
+- **Bedrock.** A chave vai como bearer token; assinatura SigV4 não é aceita. `invoke` aceita só corpos do Claude (Messages); para outros modelos, use `converse`. `guardrailConfig` e `cachePoint` são ignorados (o Thinker já marca o cache do Claude).
+
+Prefira o cabeçalho à chave em `?key=`: o Thinker tira a chave do endereço antes de gravar ou registrar qualquer coisa, mas um proxy reverso na frente dele pode guardá-la no próprio log.
 
 ## Escolher um modelo virtual
 

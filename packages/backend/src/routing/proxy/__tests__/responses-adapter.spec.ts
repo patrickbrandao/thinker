@@ -191,8 +191,9 @@ describe('Responses adapter', () => {
         },
         { role: 'tool', tool_call_id: 'call_1', content: '{"ok":true}' },
       ]);
-      expect(result.tools).toEqual([]);
-      expect(result.tool_choice).toBe('auto');
+      // No tool is left: an empty list, or a choice without tools, is a 400 upstream.
+      expect(result).not.toHaveProperty('tools');
+      expect(result).not.toHaveProperty('tool_choice');
     });
 
     it('folds role:"developer" instruction messages into "system"', () => {
@@ -215,7 +216,7 @@ describe('Responses adapter', () => {
         tools: [
           { type: 'web_search' },
           { type: 'file_search' },
-          { type: 'computer_use_preview' },
+          { type: 'code_interpreter', container: { type: 'auto' } },
           { type: 'function', name: 'lookup', parameters: { type: 'object' } },
         ],
       });

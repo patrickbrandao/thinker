@@ -29,6 +29,8 @@ vi.mock('../../src/services/api', () => ({
   updateRecording: (...args: unknown[]) => mockUpdateRecording(...args),
   getModelListing: () => Promise.resolve({ mode: 'open' }),
   updateModelListing: (_agent: string, mode: string) => Promise.resolve({ mode }),
+  getHostedToolsPolicy: () => Promise.resolve({ policy: 'drop' }),
+  updateHostedToolsPolicy: (_agent: string, policy: string) => Promise.resolve({ policy }),
 }));
 
 vi.mock('../../src/services/toast-store', () => ({

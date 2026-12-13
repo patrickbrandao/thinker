@@ -178,6 +178,7 @@ import {
   servedModelMismatch,
 } from './completion-repair';
 import { createCompletionRepairStream, peekFirstSseJson } from './completion-repair-stream';
+import { LARGE_SSE_EVENT_SIZE } from './sse-parser';
 
 /** Largest non-streaming body the completion repair parses. */
 const COMPLETION_REPAIR_MAX_BYTES = 8 * 1024 * 1024;
@@ -1107,7 +1108,12 @@ export class ProxyFallbackService {
     return {
       ...forward,
       response: new Response(
-        source.pipeThrough(createCompletionRepairStream(forward.repairHints)),
+        source.pipeThrough(
+          createCompletionRepairStream(
+            forward.repairHints,
+            forward.largeEvents ? LARGE_SSE_EVENT_SIZE : undefined,
+          ),
+        ),
         {
           status: response.status,
           statusText: response.statusText,

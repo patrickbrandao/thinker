@@ -1,11 +1,20 @@
 import { createHash } from 'crypto';
 
+import {
+  OPENAI_CLIENT_TOOLS,
+  openAiClientTool,
+  openAiClientToolFunction,
+  type OpenAiClientTool,
+} from './client-tools';
+
 type JsonRecord = Record<string, unknown>;
 export interface ResponsesToolName {
   name: string;
   namespace?: string;
   /** A freeform Responses `custom` tool (Codex `apply_patch`), sent to Chat as a function. */
   custom?: true;
+  /** A Responses tool the client runs (`shell`, `apply_patch`...), sent to Chat as a function. */
+  client?: OpenAiClientTool;
 }
 
 /** The single string argument a `custom` tool's function stand-in takes. */
@@ -32,6 +41,28 @@ export function customToolInput(argumentsJson: string): string {
     return argumentsJson;
   }
 }
+
+/** The function standing in for a freeform `custom` tool, its grammar in the description. */
+export function customToolFunction(tool: {
+  name: string;
+  description?: unknown;
+  grammar?: JsonRecord;
+}): JsonRecord {
+  const { grammar } = tool;
+  const format =
+    grammar && typeof grammar.definition === 'string'
+      ? `\n\nInput format (${String(grammar.syntax ?? grammar.type)}):\n${grammar.definition}`
+      : '';
+  return {
+    type: 'function',
+    function: {
+      name: tool.name,
+      description: `${typeof tool.description === 'string' ? tool.description : ''}${format}`,
+      parameters: CUSTOM_TOOL_PARAMETERS,
+    },
+  };
+}
+
 export type ResponsesToolNames = ReadonlyMap<string, ResponsesToolName>;
 
 function isRecord(value: unknown): value is JsonRecord {
@@ -76,7 +107,23 @@ export function responsesToolNames(tools: unknown): ResponsesToolNames {
       names.set(tool.name, { name: tool.name, custom: true });
     }
   }
+  for (const tool of tools) {
+    const kind = isRecord(tool) ? openAiClientTool(tool) : null;
+    if (!kind) continue;
+    // A caller's own function may already be called `shell`.
+    let name: string = kind;
+    while (names.has(name)) name += '_tool';
+    names.set(name, { name: kind, client: kind });
+  }
   return names;
+}
+
+/** Function name a client tool goes upstream under. */
+export function clientToolName(kind: OpenAiClientTool, names: ResponsesToolNames): string {
+  for (const [wireName, original] of names) {
+    if (original.client === kind) return wireName;
+  }
+  return kind;
 }
 
 export function chatToolName(item: JsonRecord, names: ResponsesToolNames): string {
@@ -99,22 +146,16 @@ export function chatTools(tools: unknown[], names: ResponsesToolNames): JsonReco
     }
     if (tool.type === 'custom' && typeof tool.name === 'string') {
       // harness-codex G2: a freeform tool becomes a one-string-argument function.
-      const format = isRecord(tool.format) ? tool.format : undefined;
-      const grammar =
-        format && typeof format.definition === 'string'
-          ? `\n\nInput format (${String(format.syntax ?? format.type)}):\n${format.definition}`
-          : '';
       return [
-        {
-          type: 'function',
-          function: {
-            name: tool.name,
-            description: `${typeof tool.description === 'string' ? tool.description : ''}${grammar}`,
-            parameters: CUSTOM_TOOL_PARAMETERS,
-          },
-        },
+        customToolFunction({
+          name: tool.name,
+          description: tool.description,
+          grammar: isRecord(tool.format) ? tool.format : undefined,
+        }),
       ];
     }
+    const kind = openAiClientTool(tool);
+    if (kind) return [openAiClientToolFunction(kind, clientToolName(kind, names))];
     if (tool.type !== 'function') return [];
     return [
       {
@@ -128,4 +169,40 @@ export function chatTools(tools: unknown[], names: ResponsesToolNames): JsonReco
       },
     ];
   });
+}
+
+/**
+ * Responses `tool_choice` for the functions in `tools`. A choice naming a
+ * hosted tool is dropped with the tool. Chat's own `allowed_tools` is not
+ * widely supported, so that form narrows the tool list instead.
+ */
+export function chatToolChoice(
+  toolChoice: unknown,
+  tools: JsonRecord[],
+  names: ResponsesToolNames,
+): { choice?: unknown; tools: JsonRecord[] } {
+  if (toolChoice === 'auto' || toolChoice === 'none' || toolChoice === 'required') {
+    return { choice: toolChoice, tools };
+  }
+  if (!isRecord(toolChoice)) return { tools };
+  if (toolChoice.type === 'allowed_tools' && Array.isArray(toolChoice.tools)) {
+    const allowed = new Set<unknown>(
+      toolChoice.tools.filter(isRecord).map((tool) => chosenName(tool, names)),
+    );
+    return {
+      choice: toolChoice.mode === 'required' ? 'required' : 'auto',
+      tools: tools.filter((tool) => isRecord(tool.function) && allowed.has(tool.function.name)),
+    };
+  }
+  const name = chosenName(toolChoice, names);
+  if (name === undefined) return { tools };
+  return { choice: { type: 'function', function: { name } }, tools };
+}
+
+function chosenName(choice: JsonRecord, names: ResponsesToolNames): string | undefined {
+  if (choice.type === 'function' || choice.type === 'custom') return chatToolName(choice, names);
+  const kind = OPENAI_CLIENT_TOOLS.find((candidate) => candidate === choice.type);
+  return kind && [...names.values()].some((original) => original.client === kind)
+    ? clientToolName(kind, names)
+    : undefined;
 }

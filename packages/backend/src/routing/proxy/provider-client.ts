@@ -1,3 +1,4 @@
+import { fetchOverSocket } from '../responses-state/upstream-socket';
 import { defaultAnthropicMaxTokens } from './anthropic-max-tokens';
 import { isSharedFreeKey } from '../../common/constants/subscription-clients';
 import { applyOpencodeCallerHeaders } from './opencode-free-caller';
@@ -82,6 +83,8 @@ import { ModelsDevReasoningCatalog } from './reasoning-model-catalog';
 import { toNativeResponsesRequest } from './responses-adapter';
 import { dropUnsupportedAnthropicTools } from './anthropic-messages-adapter';
 import { responsesToolNames, ResponsesToolNames } from './responses-tools';
+import type { AnthropicToolsetNames } from './client-tools';
+import { prepareTranslatedRequest, type EndpointFormat } from './translated-request';
 import { forwardKiroChat } from './kiro-adapter';
 import { repairHintsFromChatBody, type RepairHints } from './completion-repair';
 import { markProviderSent, timeProviderResponse } from './request-timeline';
@@ -123,6 +126,12 @@ export interface ForwardResult {
   /** Internal: original Responses text.format metadata for synthesized Responses bodies. */
   responsesTextFormat?: Record<string, unknown>;
   responsesToolNames?: ResponsesToolNames;
+  /** Chat `custom` tools sent as functions: their calls go back as `custom`. */
+  chatCustomTools?: ReadonlySet<string>;
+  /** Anthropic toolset members sent as functions, by function name. */
+  anthropicToolsetNames?: AnthropicToolsetNames;
+  /** A single SSE event may hold a whole generated image. */
+  largeEvents?: boolean;
   /**
    * Set when a custom provider's key pool rotated: the `tenant_providers` row
    * that actually served this call, which callers stamp instead of the key
@@ -446,17 +455,8 @@ export class ProviderClient {
   }
 
   private async forwardInScope(opts: ForwardOptions): Promise<ForwardResult> {
-    const {
-      provider,
-      apiKey,
-      model,
-      body,
-      stream,
-      signal,
-      extraHeaders,
-      customEndpoint,
-      authType,
-    } = opts;
+    const { provider, apiKey, model, stream, signal, extraHeaders, customEndpoint, authType } =
+      opts;
 
     const { endpoint, endpointKey } = await this.resolveEndpoint(
       customEndpoint,
@@ -464,7 +464,7 @@ export class ProviderClient {
       authType,
       model,
       opts.apiMode,
-      body,
+      opts.body,
       opts.urls,
     );
     const isGoogle = endpoint.format === 'google';
@@ -472,20 +472,42 @@ export class ProviderClient {
     const isResponses = opts.apiMode === 'responses' && endpoint.format === 'chatgpt';
     const isChatGpt = endpoint.format === 'chatgpt' && !isResponses;
     const isCodeAssist = !!endpoint.codeAssistEnvelope;
-    const textFormat = responsesTextFormat(body, opts.apiMode);
+    const textFormat = responsesTextFormat(opts.body, opts.apiMode);
     const resolvedWireFormat = wireFormat(endpoint);
     const needsChatBody =
       opts.apiMode !== undefined &&
       opts.apiMode !== 'chat_completions' &&
       INPUT_WIRE_FORMATS[opts.apiMode] !== resolvedWireFormat;
     const resolvedChatBody = needsChatBody ? await opts.resolveChatBody?.() : undefined;
-    // Anthropic Messages forwarded to a protocol that cannot execute Anthropic
-    // provider-defined tools: strip them from the translated wire body. Native
-    // Anthropic routes leave the chat body undefined and keep the server tools.
-    const chatBody =
-      opts.apiMode === 'messages' && resolvedChatBody
-        ? dropUnsupportedAnthropicTools(resolvedChatBody, body)
-        : resolvedChatBody;
+    const translated = prepareTranslatedRequest({
+      apiMode: opts.apiMode ?? 'chat_completions',
+      body: opts.body,
+      // Anthropic Messages forwarded to a protocol that cannot execute Anthropic
+      // provider-defined tools: strip them from the translated wire body. Native
+      // Anthropic routes leave the chat body undefined and keep the server tools.
+      chatBody:
+        opts.apiMode === 'messages' && resolvedChatBody
+          ? dropUnsupportedAnthropicTools(resolvedChatBody, opts.body)
+          : resolvedChatBody,
+      format: endpoint.format,
+      endpointKey,
+    });
+    const { body, chatBody, droppedTools } = translated;
+    const toolDrops = droppedTools.map((type) => `tool ${type} removed`);
+    if (droppedTools.length > 0) {
+      if (opts.attempt) {
+        opts.attempt.droppedTools = droppedTools;
+        opts.attempt.paramAdjustments = toolDrops;
+      }
+      this.logger.log(
+        `Translated route ${endpointKey}/${model} cannot run hosted tools, dropped: ` +
+          droppedTools.join(', '),
+      );
+    }
+    const restore = {
+      ...translated.restore,
+      ...(translated.largeEvents ? { largeEvents: true } : {}),
+    };
 
     const bareModel = stripModelPrefix(model, endpointKey);
     if (endpoint.format === 'kiro') {
@@ -523,6 +545,7 @@ export class ProviderClient {
         responsesTextFormat: textFormat,
         responsesToolNames:
           opts.apiMode === 'responses' ? responsesToolNames(body.tools) : undefined,
+        ...restore,
       };
     }
     const wireChanges: string[] = [];
@@ -567,7 +590,7 @@ export class ProviderClient {
         ...fitParamsToRoute(requestBody, opts.paramFit.specs, opts.paramFit.effortFit),
       ];
       if (adjusted.length > 0) {
-        if (opts.attempt) opts.attempt.paramAdjustments = adjusted;
+        if (opts.attempt) opts.attempt.paramAdjustments = [...toolDrops, ...adjusted];
         this.logger.debug(`Param fit for ${endpointKey}/${bareModel}: ${adjusted.join('; ')}`);
       }
     }
@@ -645,6 +668,7 @@ export class ProviderClient {
     );
     const result = {
       ...fetched,
+      ...restore,
       response: timeProviderResponse(fetched.response, attempt),
       // A local server may legitimately pause as long as its request runs.
       ...(endpoint.timeoutMs ? { streamIdleTimeoutMs: endpoint.timeoutMs } : {}),
@@ -686,6 +710,24 @@ export class ProviderClient {
         ? { repairHints: repairHintsFromChatBody(requestBody) }
         : {}),
     };
+  }
+
+  /** The wire format a route would be called with, decided as `forward` does. */
+  async resolveWireFormat(
+    route: Pick<ForwardOptions, 'customEndpoint' | 'provider' | 'authType' | 'model'>,
+    apiMode: ForwardOptions['apiMode'],
+    body: Record<string, unknown>,
+  ): Promise<EndpointFormat> {
+    const { customEndpoint, provider, authType, model } = route;
+    const resolved = await this.resolveEndpoint(
+      customEndpoint,
+      provider,
+      authType,
+      model,
+      apiMode,
+      body,
+    );
+    return resolved.endpoint.format;
   }
 
   private async resolveEndpoint(
@@ -1257,7 +1299,8 @@ export class ProviderClient {
       // Both honor the outbound proxy chain of the active scope.
       response = pinDestination
         ? await ssrfSafeFetch(url, init, { allowPrivate: allowPrivateDestination })
-        : await outboundFetch(url, init);
+        : ((await fetchOverSocket(url, init, requestBody as Record<string, unknown>)) ??
+          (await outboundFetch(url, init)));
     } catch (err) {
       // Every proxy of the chain failed: its own transport error (502).
       if (isProviderProxyFailedError(err)) throw err;

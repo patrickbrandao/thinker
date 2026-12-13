@@ -65,6 +65,8 @@ import {
 } from './route-credentials';
 import { streamWarmupMsFor } from './stream-warmup';
 import { toChatCompletionsRequest } from './responses-adapter';
+import { GatewayFilesStore, referencedFileIds } from '../responses-state/gateway-files.store';
+import { asSummaryRequest } from '../responses-state/responses-items';
 import { messagesToChatCompletionsRequest } from './anthropic-messages-adapter';
 import { effectiveRoutesForResponseMode } from '../routing-core/response-mode-guard';
 import { subscriptionPreferredRoute } from '../routing-core/route-helpers';
@@ -84,6 +86,7 @@ import { snapshotRouteState, type RouteSnapshot } from '../virtual-models/virtua
 import type { DiscoveredModel } from '../../model-discovery/model-fetcher';
 import { isDecisionOnlyModel } from '../../model-discovery/model-capabilities';
 import { ModelFactsService } from './model-facts.service';
+import { RouteWireFitService } from './route-wire-fit.service';
 import { planCapabilityFit } from './route-capability-fit';
 import { opencodeCallerHeaders } from './opencode-free-caller';
 import { catalogModelMatchesRoute } from '../virtual-models/model-list-scope';
@@ -274,6 +277,8 @@ export class ProxyService {
     @Optional() private readonly egress?: ProxyEgressService,
     @Optional() private readonly opencodeOauth?: OpencodeOauthService,
     @Optional() private readonly modelFacts?: ModelFactsService,
+    @Optional() private readonly gatewayFiles?: GatewayFilesStore,
+    @Optional() private readonly wireFit?: RouteWireFitService,
   ) {}
 
   async proxyRequest(opts: ProxyRequestOptions): Promise<ProxyResult> {
@@ -314,7 +319,12 @@ export class ProxyService {
         agentId,
         tenantId,
         body,
-        await this.resolveRouting(agentId, tenantId, routingSource),
+        await this.pinChainToFiles(
+          agentId,
+          tenantId,
+          body,
+          await this.resolveRouting(agentId, tenantId, routingSource),
+        ),
       ),
     );
     let resolved = fitted;
@@ -323,6 +333,7 @@ export class ProxyService {
       if (!restricted) return limitBlocked();
       resolved = restricted;
     }
+    resolved = await this.fitChainToWire(agentId, tenantId, apiMode, body, resolved);
     const responseMode = resolved.response_mode ?? DEFAULT_RESPONSE_MODE;
     const stream = body.stream === true || responseMode === 'stream';
     // Pending and cancelled attempt rows are written before any terminal
@@ -602,7 +613,9 @@ export class ProxyService {
     apiMode: ProxyApiMode,
     body: Record<string, unknown>,
   ): Record<string, unknown> | undefined {
-    if (apiMode === 'responses') return toChatCompletionsRequest(body);
+    // `compaction_trigger` only exists in native Responses upstreams; anywhere
+    // else the model is asked for the summary in words.
+    if (apiMode === 'responses') return toChatCompletionsRequest(asSummaryRequest(body));
     if (apiMode === 'messages') return messagesToChatCompletionsRequest(body);
     return undefined;
   }
@@ -619,23 +632,25 @@ export class ProxyService {
               typeof item === 'string' ||
               (!!item && typeof item === 'object' && !Array.isArray(item)),
           ));
-      // Stateless gateway: Responses state kept upstream cannot be resolved
-      // (harness-openai-sdk G3, harness-vercel-ai-sdk G2).
+      // State the gateway holds was resolved before this point (ADR 0021), so
+      // a reference still here names something it does not have.
       for (const field of ['previous_response_id', 'conversation'] as const) {
-        if (body[field] !== undefined && body[field] !== null) {
-          throw new ThinkerError('M303', HttpStatus.BAD_REQUEST, { field });
+        const value = body[field];
+        if (value !== undefined && value !== null && value !== '') {
+          const id = typeof value === 'string' ? value : (value as { id?: unknown }).id;
+          throw new ThinkerError('M303', HttpStatus.BAD_REQUEST, { field, id: String(id) });
         }
       }
-      if (
-        Array.isArray(body.input) &&
-        body.input.some(
-          (item) =>
-            !!item &&
-            typeof item === 'object' &&
-            (item as { type?: unknown }).type === 'item_reference',
-        )
-      ) {
-        throw new ThinkerError('M303', HttpStatus.BAD_REQUEST, { field: 'item_reference' });
+      const dangling = Array.isArray(body.input)
+        ? (body.input as unknown[]).find(
+            (item) => (item as { type?: unknown } | null)?.type === 'item_reference',
+          )
+        : undefined;
+      if (dangling) {
+        throw new ThinkerError('M303', HttpStatus.BAD_REQUEST, {
+          field: 'item_reference',
+          id: String((dangling as { id?: unknown }).id),
+        });
       }
       if (hasInstructions || hasInput) return;
       throw new ThinkerError('M300', HttpStatus.BAD_REQUEST);
@@ -672,6 +687,39 @@ export class ProxyService {
    * 2. `auto` → automatic routing; a real ID → explicit route; an unknown
    *    name → M302.
    */
+  /**
+   * A file uploaded through `/v1/files` exists only at the provider that holds
+   * it, so a request naming one keeps just the routes of that connection.
+   */
+  private async pinChainToFiles(
+    agentId: string,
+    tenantId: string,
+    body: ProxyRequestOptions['body'],
+    resolved: ResolvedRouting,
+  ): Promise<ResolvedRouting> {
+    const ids = referencedFileIds(body as Record<string, unknown>);
+    if (!resolved.route || ids.length === 0 || !this.gatewayFiles) return resolved;
+    const files = await this.gatewayFiles.find({ agentId, tenantId }, ids);
+    const owner = files[0];
+    if (!owner) return resolved;
+    const chain = [resolved.route, ...(resolved.fallback_routes ?? [])]
+      .filter(
+        (route) =>
+          route.provider.toLowerCase() === owner.provider &&
+          route.authType === 'api_key' &&
+          files.every((file) => file.provider === owner.provider),
+      )
+      .map((route) => (owner.key_label ? { ...route, keyLabel: owner.key_label } : route));
+    const [route, ...fallbacks] = chain;
+    if (!route) {
+      throw new ThinkerError('M307', HttpStatus.BAD_REQUEST, {
+        file: owner.id,
+        provider: owner.provider,
+      });
+    }
+    return { ...resolved, route, fallback_routes: fallbacks };
+  }
+
   /**
    * Context-window aware routing (#134): drops the routes of the resolved
    * chain (primary and fallbacks) whose known context window the request
@@ -752,6 +800,44 @@ export class ProxyService {
       route: primary,
       fallback_routes: fallbacks.length > 0 ? fallbacks : null,
       capability_skipped_models: skippedModels,
+    };
+  }
+
+  /**
+   * Hosted tools go first to a route that gets them untranslated, and audio
+   * skips the formats that cannot carry it (route-wire-fit.service.ts).
+   */
+  private async fitChainToWire(
+    agentId: string,
+    tenantId: string,
+    apiMode: ProxyApiMode,
+    body: ProxyRequestOptions['body'],
+    resolved: ResolvedRouting,
+  ): Promise<ResolvedRouting> {
+    if (!this.wireFit || !resolved.route) return resolved;
+    const chain = [resolved.route, ...(resolved.fallback_routes ?? [])];
+    const plan = await this.wireFit.plan({ agentId, tenantId, apiMode, body, chain });
+    if (plan.skipped.length === 0 && plan.routes.every((route, i) => route === chain[i])) {
+      return resolved;
+    }
+    const skippedModels = plan.skipped.map((route) => route.model);
+    this.logger.log(
+      `Wire fit: agent=${agentId} primary=${plan.routes[0].model}` +
+        (skippedModels.length > 0 ? ` skipped=${skippedModels.join(',')}` : ''),
+    );
+    const [primary, ...fallbacks] = plan.routes;
+    return {
+      ...resolved,
+      route: primary,
+      fallback_routes: fallbacks.length > 0 ? fallbacks : null,
+      ...(skippedModels.length > 0
+        ? {
+            capability_skipped_models: [
+              ...(resolved.capability_skipped_models ?? []),
+              ...skippedModels,
+            ],
+          }
+        : {}),
     };
   }
 

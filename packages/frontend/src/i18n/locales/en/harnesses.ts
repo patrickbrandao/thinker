@@ -108,6 +108,14 @@ export default {
     enabledToast: 'Logs enabled',
     disabledToast: 'Logs disabled',
   },
+  compaction: {
+    title: 'Conversation compaction',
+    label: 'Summary model',
+    desc: 'The model that writes the summary when a client asks the gateway to compact a conversation (Codex remote compaction, /v1/responses/compact). Leave empty to use the model of the request.',
+    placeholder: 'Same as the request',
+    save: 'Save',
+    savedToast: 'Summary model saved',
+  },
   modelsTab: {
     title: '{{ name }} Models',
     intro:
@@ -150,6 +158,17 @@ export default {
     restrictedDesc: 'Lists auto, the virtual models and the models they route and fall back to.',
     openDesc: 'Lists every available model (default).',
     savedToast: 'Model listing updated',
+  },
+  hostedTools: {
+    title: 'Hosted tools',
+    label: 'When a route cannot run them',
+    drop: 'Drop and warn',
+    strict: 'Refuse (400)',
+    dropDesc:
+      'Removes tools only the original provider runs, such as web search and code execution, and lists them in the x-thinker-dropped-tools header (default).',
+    strictDesc:
+      'Uses only routes that run the tools of the request, and answers HTTP 400 when there is none.',
+    savedToast: 'Hosted tools policy updated',
   },
   help: {
     title: 'Help & Support',

@@ -33,6 +33,10 @@ import {
   createAzureDeploymentModelMiddleware,
   createProxyPathAliasMiddleware,
 } from './common/middleware/proxy-path-aliases';
+import {
+  createProtocolRequestMiddleware,
+  createProtocolRouteMiddleware,
+} from './routing/protocols/protocol-middleware';
 import { createSystemOneBodyMiddleware } from './common/middleware/systemone-body.middleware';
 import { AgentKeyAuthGuard } from './otlp/guards/agent-key-auth.guard';
 import {
@@ -178,6 +182,9 @@ export async function bootstrap() {
 
   const expressApp = app.getHttpAdapter().getInstance();
 
+  // Native Gemini, Ollama, Cohere, ElevenLabs, Mistral, Bedrock and Vertex
+  // routes become a `/v1` one. Before the logger: it takes keys out of URLs.
+  expressApp.use(createProtocolRouteMiddleware());
   expressApp.use(httpErrorLogger);
 
   // X-Forwarded-Proto / -Host and express-rate-limit follow the same trusted
@@ -269,6 +276,7 @@ export async function bootstrap() {
     skipRefusedProxyBodies(express.urlencoded({ extended: true, limit: PROXY_BODY_LIMIT })),
   );
   expressApp.use('/v1', createAzureDeploymentModelMiddleware());
+  expressApp.use(createProtocolRequestMiddleware());
   expressApp.use(skipRefusedProxyBodies(express.json({ limit: API_BODY_LIMIT })));
   expressApp.use(
     skipRefusedProxyBodies(express.urlencoded({ extended: true, limit: API_BODY_LIMIT })),

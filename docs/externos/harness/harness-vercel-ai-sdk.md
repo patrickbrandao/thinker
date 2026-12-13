@@ -124,7 +124,7 @@ Superfície declarada `chat_completions` (`packages/shared/src/agent-type.ts:101
 
 - **Rotas** (`packages/backend/src/routing/proxy/proxy.controller.ts`): `GET /v1/models` (`:318`), `POST /v1/embeddings` (`:455`, passthrough), `POST /v1/audio/transcriptions` (`:467`), `POST /v1/messages/count_tokens` (`:503`), `POST /v1/chat/completions` (`:645`), `POST /v1/responses` (`:653`), `POST /v1/messages` (`:661`). Sem `/v1/images/*`, `/v1/audio/speech`, `/v1/completions`.
 - **Sessão:** `x-session-key` é o primeiro da lista de `harness-session.ts:22-37`; sem ele a sessão é `default`.
-- **Responses sem estado:** `previous_response_id`, `conversation` e itens `item_reference` dão 400 M303 (`proxy.service.ts:641-657`).
+- **Responses com estado:** `previous_response_id`, `conversation` e itens `item_reference` são resolvidos no gateway (ADR 0021); só um id que o harness não guardou dá 400 M303 com `previous_response_not_found`.
 - **Classificação do chamador** (`caller-classifier.ts:93-150`): reconhece OpenAI, Anthropic, typesafe, `nod`, curl, python-requests, node-fetch, axios e `x-stainless-*`; nenhum padrão `ai/<v>` (G5).
 - **Usage traduzido Anthropic -> Chat:** `prompt_tokens_details: { cached_tokens }` mais `cache_read_tokens` / `cache_creation_tokens` no topo; sem `prompt_tokens_details.cache_write_tokens` (`anthropic-adapter.ts:810-812`, `:1050-1052`) (G7). O Kiro já emite `cache_write_tokens` (`kiro-adapter.ts:873`).
 - **Usage em stream:** o proxy injeta `stream_options.include_usage` no upstream (`provider-client.ts:1086`).

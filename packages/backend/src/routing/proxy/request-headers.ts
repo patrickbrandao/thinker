@@ -18,6 +18,8 @@ export const SENSITIVE_HEADERS: ReadonlySet<string> = new Set<string>([
   'proxy-authorization',
   'x-api-key',
   'api-key',
+  'x-goog-api-key',
+  'xi-api-key',
 ]);
 
 /**

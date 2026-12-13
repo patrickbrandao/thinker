@@ -106,6 +106,8 @@ async function readUpstreamChunk(
 
 export interface StreamRelayOptions {
   idleTimeoutMs?: number;
+  /** Bound of one upstream SSE event; 1 MB when absent. */
+  maxEventSize?: number;
   protocol?: ProviderWireFormat;
   /** Exact decoded bytes received from the provider, before any API adaptation. */
   onUpstreamChunk?: (text: string) => void;
@@ -477,7 +479,7 @@ export async function pipePassthrough(
   let streamFailed = false;
   const protocol = createProtocolParser(options);
   const parser = createSsePayloadParser({
-    maxBufferSize: MAX_SSE_BUFFER_SIZE,
+    maxBufferSize: options.maxEventSize ?? MAX_SSE_BUFFER_SIZE,
     ...protocol.parserOptions,
   });
   const idleTimeoutMs = options.idleTimeoutMs ?? parseStreamIdleTimeoutMs();
@@ -575,7 +577,7 @@ export async function pipeStream(
   };
   const transformParser = transform
     ? createSsePayloadParser({
-        maxBufferSize: MAX_SSE_BUFFER_SIZE,
+        maxBufferSize: options.maxEventSize ?? MAX_SSE_BUFFER_SIZE,
         ...protocol.parserOptions,
         onComment: (comment) => {
           if (!dest.writableEnded) writeOut(formatSseComment(comment));
@@ -585,7 +587,7 @@ export async function pipeStream(
   const passthroughParser = transform
     ? null
     : createSsePayloadParser({
-        maxBufferSize: MAX_SSE_BUFFER_SIZE,
+        maxBufferSize: options.maxEventSize ?? MAX_SSE_BUFFER_SIZE,
         ...protocol.parserOptions,
       });
 

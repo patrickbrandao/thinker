@@ -21,7 +21,7 @@ const PATTERNS: Pattern[] = [
   // permits spaces so multi-word auth schemes (e.g. "Basic dXNlcjpwYXNz") are
   // captured in full, stopping only at quotes, commas, braces, or EOL.
   {
-    re: /(["']?)(x-api-key|authorization|api-key)\1(\s*[:=]\s*)(["']?)[^"',}\r\n]+\4/gi,
+    re: /(["']?)(x-api-key|x-goog-api-key|xi-api-key|authorization|api-key)\1(\s*[:=]\s*)(["']?)[^"',}\r\n]+\4/gi,
     replacement: '$1$2$1$3$4[REDACTED]$4',
   },
   // OAuth credential fields. Unlike vendor API keys, refresh/access tokens and

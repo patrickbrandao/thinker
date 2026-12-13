@@ -443,6 +443,18 @@ function normalizeOpenAiMessages(rawMessages: unknown, endpointKey: string): unk
       normalized.content = withoutCacheBreakpoints(normalized.content);
     }
 
+    // Gemini's signature, echoed by a client whose history moved to another provider.
+    if (
+      Array.isArray(normalized.tool_calls) &&
+      normalized.tool_calls.some((call) => isJsonRecord(call) && 'thought_signature' in call)
+    ) {
+      normalized.tool_calls = normalized.tool_calls.map((call) => {
+        if (!isJsonRecord(call)) return call;
+        const { thought_signature: _signature, ...rest } = call;
+        return rest;
+      });
+    }
+
     if (isMistral && Array.isArray(normalized.tool_calls)) {
       normalized.tool_calls = normalized.tool_calls.map((toolCall) => {
         if (!toolCall || typeof toolCall !== 'object' || Array.isArray(toolCall)) {

@@ -208,6 +208,7 @@ function chunkFrom(template: Json, index: number, delta: Json): Json {
 
 export function createCompletionRepairStream(
   hints: RepairHints | undefined,
+  maxEventSize = DEFAULT_MAX_SSE_BUFFER_SIZE,
 ): TransformStream<Uint8Array, Uint8Array> {
   const toolsOffered = (hints?.tools.size ?? 0) > 0;
   const effective: RepairHints = hints ?? { tools: new Map(), wantsJson: false };
@@ -338,7 +339,7 @@ export function createCompletionRepairStream(
         if (out) controller.enqueue(encoder.encode(out));
       }
       // Same bound as the relay's SSE parser: never hold an unbounded event.
-      if (buffer.length > DEFAULT_MAX_SSE_BUFFER_SIZE) {
+      if (buffer.length > maxEventSize) {
         throw new Error(SSE_BUFFER_OVERFLOW_MESSAGE);
       }
     },

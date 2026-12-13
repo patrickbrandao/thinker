@@ -415,6 +415,45 @@ describe('ProxyService — orchestration', () => {
       expect(result.meta.limit_skipped_models).toEqual(['gpt-4o', 'unpriced-model']);
     });
 
+    it('follows the wire fit of the chain and reports what it skipped', async () => {
+      const [gpt, claude, gemini] = [
+        route('openai', 'api_key', 'gpt-4o'),
+        route('anthropic', 'api_key', 'claude-sonnet-5-5'),
+        route('gemini', 'api_key', 'gemini-3.5-flash'),
+      ];
+      const plan = jest.fn().mockResolvedValue({ routes: [gemini, gpt], skipped: [claude] });
+      (svc as unknown as { wireFit: unknown }).wireFit = { plan };
+      resolveService.resolveAuto.mockResolvedValue({
+        tier: 'default',
+        route: gpt,
+        fallback_routes: [claude, gemini],
+        confidence: 0.9,
+        score: 5,
+        reason: 'default',
+      });
+      fallbackService.tryForwardToProvider.mockResolvedValue({
+        response: okResponse(200),
+        isGoogle: false,
+        isAnthropic: false,
+        isChatGpt: false,
+      });
+
+      const result = await svc.proxyRequest(baseOpts());
+
+      expect(plan).toHaveBeenCalledWith(
+        expect.objectContaining({
+          agentId: 'agent-1',
+          tenantId: 'tenant-1',
+          apiMode: 'chat_completions',
+          chain: [gpt, claude, gemini],
+        }),
+      );
+      expect(fallbackService.tryForwardToProvider.mock.calls[0][0]).toMatchObject({
+        provider: 'gemini',
+      });
+      expect(result.meta.capability_skipped_models).toEqual(['claude-sonnet-5-5']);
+    });
+
     it('blocks a cost limit when the chain has no zero-cost route', async () => {
       limitCheck.checkLimits.mockResolvedValue({
         metricType: 'cost',

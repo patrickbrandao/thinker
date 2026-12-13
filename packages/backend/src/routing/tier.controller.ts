@@ -22,6 +22,7 @@ import {
   SetResponseModeDto,
   responseModeFromDto,
   UpdateRecordingDto,
+  UpdateHostedToolsPolicyDto,
   UpdateModelListingDto,
 } from './dto/routing.dto';
 import { Agent } from '../entities/agent.entity';
@@ -163,6 +164,9 @@ export class TierController {
     const patch: Partial<Agent> = {};
     if (typeof body.enabled === 'boolean') patch.record_messages = body.enabled;
     if (body.retention_days !== undefined) patch.log_retention_days = body.retention_days;
+    if (body.compaction_model !== undefined) {
+      patch.compaction_model = body.compaction_model?.trim() || null;
+    }
     if (Object.keys(patch).length > 0) {
       await this.agentRepo.update(agent.id, patch);
       this.resolveAgentService.invalidate(agent.tenant_id, agentName);
@@ -189,6 +193,30 @@ export class TierController {
     const agent = await this.resolveAgentService.resolve(ctx.tenantId, agentName);
     await this.agentRepo.update(agent.id, { model_listing: body.mode });
     return { mode: body.mode };
+  }
+
+  @Get(':agentName/hosted-tools')
+  async getHostedToolsPolicy(
+    @TenantCtx() ctx: TenantContext,
+    @Param('agentName') agentName: string,
+  ) {
+    const agent = await this.resolveAgentService.resolve(ctx.tenantId, agentName);
+    const row = await this.agentRepo.findOne({
+      where: { id: agent.id },
+      select: { id: true, hosted_tools_policy: true },
+    });
+    return { policy: row?.hosted_tools_policy ?? 'drop' };
+  }
+
+  @Patch(':agentName/hosted-tools')
+  async updateHostedToolsPolicy(
+    @TenantCtx() ctx: TenantContext,
+    @Param('agentName') agentName: string,
+    @Body() body: UpdateHostedToolsPolicyDto,
+  ) {
+    const agent = await this.resolveAgentService.resolve(ctx.tenantId, agentName);
+    await this.agentRepo.update(agent.id, { hosted_tools_policy: body.policy });
+    return { policy: body.policy };
   }
 
   private validateTier(tier: string): void {

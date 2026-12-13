@@ -69,6 +69,9 @@ export const THINKER_CODE_TO_REASON: Record<RecordableThinkerCode, ThinkerBlocke
   M304: 'decision_model_on_chat_route',
   M305: 'decision_provider_unsupported',
   M306: 'decision_emulation_required',
+  M307: 'thinker_invalid_request',
+  M310: 'thinker_invalid_request',
+  M311: 'thinker_invalid_request',
   M500: 'thinker_internal_error',
 };
 

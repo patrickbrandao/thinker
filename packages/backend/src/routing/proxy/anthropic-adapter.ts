@@ -8,6 +8,7 @@ import { FALLBACK_ANTHROPIC_MAX_TOKENS } from './anthropic-max-tokens';
 import { randomUUID } from 'crypto';
 import type { StreamUsage } from './stream-writer';
 
+import { GENERATED_IMAGE_PLACEHOLDER, omittedFileNote, readFilePart } from './media-parts';
 import { OpenAIMessage, ThinkingBlockLookup } from './proxy-types';
 import type { ThinkingBlock, ThinkingBlockRouteContext } from './thinking-block-cache';
 
@@ -21,6 +22,7 @@ interface ContentBlock {
   tool_use_id?: string;
   content?: unknown;
   cache_control?: { type: string };
+  title?: string;
   // Extended-thinking fields. Only populated on `thinking` /
   // `redacted_thinking` blocks. Anthropic `thinking` blocks must carry a
   // non-empty signature to be replayed to Anthropic.
@@ -241,6 +243,33 @@ function normalizeAnthropicImageBlock(part: Record<string, unknown>): ContentBlo
   return null;
 }
 
+/**
+ * A Chat `file` part as a content block (API `document`): a PDF stays a
+ * document, text goes in as a text document, an image as an image.
+ */
+function fileToAnthropicBlock(part: Record<string, unknown>): ContentBlock {
+  const file = readFilePart(part);
+  const title = file?.filename ? { title: file.filename } : {};
+  if (file?.url) return { type: 'document', source: { type: 'url', url: file.url }, ...title };
+  if (file?.inline) {
+    const { mimeType, data } = file.inline;
+    const mediaType = mimeType.toLowerCase();
+    if (mediaType === 'application/pdf') {
+      const source = { type: 'base64', media_type: mediaType, data };
+      return { type: 'document', source, ...title };
+    }
+    if (mediaType.startsWith('image/')) {
+      return { type: 'image', source: { type: 'base64', media_type: mediaType, data } };
+    }
+    if (mediaType.startsWith('text/') || mediaType === 'application/json') {
+      const text = Buffer.from(data, 'base64').toString('utf8');
+      const source = { type: 'text', media_type: 'text/plain', data: text };
+      return { type: 'document', source, ...title };
+    }
+  }
+  return { type: 'text', text: omittedFileNote(file) };
+}
+
 function toContentBlocks(content: unknown, includeImages = false): ContentBlock[] {
   if (typeof content === 'string') return content ? [{ type: 'text', text: content }] : [];
   if (Array.isArray(content)) {
@@ -249,6 +278,8 @@ function toContentBlocks(content: unknown, includeImages = false): ContentBlock[
       if (!isObjectRecord(part)) continue;
       if (isTextContentPart(part)) {
         blocks.push({ type: 'text', text: part.text });
+      } else if (includeImages && part.type === 'file') {
+        blocks.push(fileToAnthropicBlock(part));
       } else if (includeImages) {
         const imageBlock =
           part.type === 'image_url'
@@ -582,6 +613,54 @@ export function extractThinkingBlocksFromMessagesResponse(
 }
 
 /**
+ * Thinker answers a Messages client with `image` blocks when another provider
+ * generated an image, and the client sends them back as history. Anthropic
+ * takes no image in an assistant turn, so they move to the next user turn.
+ * Returns null when there is none.
+ */
+function hoistAssistantImageBlocks(messages: unknown): unknown[] | null {
+  if (!Array.isArray(messages)) return null;
+  const isImage = (block: unknown) => isObjectRecord(block) && block.type === 'image';
+  const hasImages = (
+    message: unknown,
+  ): message is Record<string, unknown> & { content: unknown[] } =>
+    isObjectRecord(message) &&
+    message.role === 'assistant' &&
+    Array.isArray(message.content) &&
+    message.content.some(isImage);
+  if (!messages.some(hasImages)) return null;
+
+  const out: unknown[] = [];
+  let pending: unknown[] = [];
+  for (const message of messages) {
+    if (hasImages(message)) {
+      pending.push(...message.content.filter(isImage));
+      out.push({
+        ...message,
+        content: message.content.map((block) =>
+          isImage(block) ? { type: 'text', text: GENERATED_IMAGE_PLACEHOLDER } : block,
+        ),
+      });
+      continue;
+    }
+    if (pending.length === 0 || !isObjectRecord(message) || message.role !== 'user') {
+      out.push(message);
+      continue;
+    }
+    const blocks: unknown[] = Array.isArray(message.content)
+      ? message.content
+      : [{ type: 'text', text: message.content }];
+    // Tool results must open the user turn.
+    const results = blocks.filter((b) => isObjectRecord(b) && b.type === 'tool_result');
+    const rest = blocks.filter((b) => !results.includes(b));
+    out.push({ ...message, content: [...results, ...pending, ...rest] });
+    pending = [];
+  }
+  if (pending.length > 0) out.push({ role: 'user', content: pending });
+  return out;
+}
+
+/**
  * Apply additive mutations to a body that is ALREADY in Anthropic Messages
  * shape (inbound `POST /v1/messages` forwarded to an Anthropic upstream).
  * Bypasses the lossy OpenAI round-trip used by `toAnthropicRequest`: server
@@ -644,6 +723,9 @@ export function applyAnthropicMessagesMutations(
     }
   }
 
+  const hoisted = hoistAssistantImageBlocks(body.messages);
+  if (hoisted) result.messages = hoisted;
+
   // Tools: shallow-clone the array + last entry so the cache_control mutation
   // doesn't bleed back into the inbound body. Server tools' `type` tag and
   // custom tools' `input_schema` both survive unchanged.
@@ -659,9 +741,9 @@ export function applyAnthropicMessagesMutations(
 
   const thinkingLookup = options?.thinkingLookup;
   const thinkingRouteContext = options?.thinkingRouteContext;
-  if (Array.isArray(body.messages)) {
+  if (Array.isArray(result.messages)) {
     let messagesChanged = false;
-    const messages = (body.messages as Array<Record<string, unknown>>)
+    const messages = (result.messages as Array<Record<string, unknown>>)
       .map((m): Record<string, unknown> | null => {
         if (m.role !== 'assistant' || !Array.isArray(m.content)) return m;
         const sanitized = stripUnsignedThinkingBlocks(m.content as ContentBlock[]);

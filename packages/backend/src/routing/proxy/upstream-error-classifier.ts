@@ -219,6 +219,7 @@ function choicesHaveContent(obj: Record<string, unknown>): boolean {
     if (
       (Array.isArray(d.reasoning_details) && d.reasoning_details.length > 0) ||
       (Array.isArray(d.tool_calls) && d.tool_calls.length > 0) ||
+      (Array.isArray(d.images) && d.images.length > 0) ||
       d.function_call != null ||
       d.audio != null
     )

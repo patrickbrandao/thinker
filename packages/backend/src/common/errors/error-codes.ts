@@ -89,9 +89,9 @@ export const THINKER_ERRORS = {
       'Model "{model}" is not available for this agent. Use GET /v1/models to list available model IDs, or make the provider available for this agent here: {dashboardUrl}',
   },
   M303: {
-    title: 'Stored response state not supported',
+    title: 'Stored response not found',
     template:
-      '`{field}` is not supported: Thinker does not store responses. Send the full conversation in `input` and set `store: false`.',
+      "`{field}`: '{id}' not found. Thinker keeps responses per harness for the log retention period, and not those sent with `store: false`. Send the full conversation in `input` instead.",
   },
   M304: {
     title: 'Decision model cannot be used on chat endpoints',
@@ -107,6 +107,21 @@ export const THINKER_ERRORS = {
     title: 'Chat model requires explicit opt-in for decision emulation',
     template:
       'Model "{model}" is a generative chat model and cannot be called on decision endpoints unless LLM emulation is explicitly enabled.',
+  },
+  M307: {
+    title: 'File belongs to another provider',
+    template:
+      'File "{file}" was uploaded to {provider}, and no {provider} model with an API key is in this route. Pick one, or send the file inline.',
+  },
+  M310: {
+    title: 'Hosted tools not available on this route',
+    template:
+      'This agent refuses to drop hosted tools, and no route of the requested model can run: {tools}. Remove the tools, add a route that speaks the same API as the request, or set hosted tools to "Drop and warn" in the harness settings.',
+  },
+  M311: {
+    title: 'No route takes audio input',
+    template:
+      'The request carries audio, and no route of the requested model uses an API with audio input. Add a Gemini, OpenAI or OpenRouter model that takes audio.',
   },
   M500: {
     title: 'Internal server error',
