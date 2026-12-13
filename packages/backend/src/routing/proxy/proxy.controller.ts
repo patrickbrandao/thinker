@@ -55,6 +55,7 @@ import { classifyCaller } from './caller-classifier';
 import { clientIpInfo } from '../../common/utils/client-ip';
 import { requestReceivedAtMs } from '../../common/utils/request-received';
 import { buildRequestTimeline, type TimelineAttempt } from './request-timeline';
+import { azureDeployment } from '../../common/middleware/proxy-path-aliases';
 import { recordedRequestHeaders } from './request-headers';
 import { detectHarnessSession, stripHarnessPrivateFields } from './harness-session';
 import { EgressAffinityInterceptor } from '../../proxy-servers/egress-affinity.interceptor';
@@ -539,7 +540,10 @@ export class ProxyController {
       res.status(400).json(passthroughError('A `file` part is required.', 400));
       return;
     }
-    await this.passthrough(req, res, 'transcriptions', fields.model, (target) => {
+    // Multipart is parsed here, after the middleware that applies an Azure
+    // deployment to JSON bodies.
+    const model = azureDeployment(req) ?? fields.model;
+    await this.passthrough(req, res, 'transcriptions', model, (target) => {
       const form = new FormData();
       form.append(
         'file',

@@ -29,6 +29,11 @@ import { ModelPricingCacheService } from '../src/model-prices/model-pricing-cach
 import { PricingSyncService } from '../src/database/pricing-sync.service';
 import { RoutingCacheService } from '../src/routing/routing-core/routing-cache.service';
 import { API_KEY_PREFIX } from '../src/common/constants/api-key.constants';
+import {
+  createAzureDeploymentModelMiddleware,
+  createProxyPathAliasMiddleware,
+} from '../src/common/middleware/proxy-path-aliases';
+import * as express from 'express';
 
 let app: INestApplication;
 let ds: DataSource;
@@ -173,7 +178,15 @@ function lowerKeys(headers: Record<string, string>): Record<string, string> {
 }
 
 beforeAll(async () => {
-  app = await createTestApp();
+  app = await createTestApp({
+    // Same order as main.ts: alias rewrite, body parser, deployment as model.
+    configureApp: (nest) => {
+      nest.use(createProxyPathAliasMiddleware());
+      // Global, as Nest's own parser would be: it skips its parser once one is mounted.
+      nest.use(express.json({ limit: '10mb' }));
+      nest.use('/v1', createAzureDeploymentModelMiddleware());
+    },
+  });
   ds = app.get(DataSource);
 
   const sync = app.get(PricingSyncService);
@@ -356,6 +369,97 @@ describe('x-api-key on the gateway routes (e2e)', () => {
       const headers = lowerKeys(upstreamCalls[0]!.headers);
       expect(headers).not.toHaveProperty('x-api-key');
       expectNoAgentKeyUpstream(upstreamCalls[0]!);
+    });
+  });
+
+  describe('Azure OpenAI and Cohere URL shapes', () => {
+    beforeAll(async () => {
+      await routeDefaultTierTo('openai', OPENAI_MODEL);
+    });
+
+    afterAll(async () => {
+      await routeDefaultTierTo('anthropic', ANTHROPIC_MODEL);
+    });
+
+    it('serves /openai/deployments/{d}/chat/completions with api-key; the deployment is the model', async () => {
+      const path = `/openai/deployments/${OPENAI_MODEL}/chat/completions?api-version=2026-10-01`;
+      const res = await api()
+        .post(path)
+        .set('api-key', TEST_OTLP_KEY)
+        .set('x-azure-marker', 'recorded')
+        .send({ model: 'ignored-like-azure-does', messages: [{ role: 'user', content: 'ping' }] })
+        .expect(200);
+      expect(res.body.choices[0].message.content).toBe('pong');
+
+      expect(upstreamCalls).toHaveLength(1);
+      const call = upstreamCalls[0]!;
+      expect(call.host).toBe(OPENAI_HOST);
+      expect(JSON.parse(call.body).model).toBe(OPENAI_MODEL);
+      const headers = lowerKeys(call.headers);
+      expect(headers['authorization']).toBe(`Bearer ${OPENAI_PROVIDER_KEY}`);
+      expect(headers).not.toHaveProperty('api-key');
+      expectNoAgentKeyUpstream(call);
+
+      // Recorded as the client called it, with the key redacted.
+      const deadline = Date.now() + 5000;
+      let rows: Array<{ headers: string }> = [];
+      while (Date.now() < deadline && rows.length === 0) {
+        rows = (await ds.query(
+          `SELECT request_headers::text AS headers FROM requests
+            WHERE request_headers::text LIKE '%x-azure-marker%'`,
+        )) as Array<{ headers: string }>;
+        if (rows.length === 0) await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+      expect(rows.length).toBeGreaterThan(0);
+      const recorded = JSON.parse(rows[0]!.headers) as Record<string, string>;
+      expect(recorded['api-key']).toBe('[REDACTED]');
+      expect(recorded[':path']).toBe(path);
+      expect(rows[0]!.headers).not.toContain(TEST_OTLP_KEY);
+    });
+
+    it('serves /openai/v1/* and /openai/* as /v1/*', async () => {
+      for (const path of ['/openai/v1/models', '/openai/models?api-version=2026-10-01']) {
+        const res = await api().get(path).set('api-key', TEST_OTLP_KEY).expect(200);
+        expect(res.body.object).toBe('list');
+      }
+      await api()
+        .post('/openai/v1/chat/completions')
+        .set('Authorization', `Bearer ${TEST_OTLP_KEY}`)
+        .send({ model: OPENAI_MODEL, messages: [{ role: 'user', content: 'ping' }] })
+        .expect(200);
+      expect(upstreamCalls).toHaveLength(1);
+    });
+
+    it('refuses the aliases without a key and with conflicting keys', async () => {
+      const noKey = await api()
+        .post(`/openai/deployments/${OPENAI_MODEL}/chat/completions`)
+        .send({ messages: [{ role: 'user', content: 'ping' }] });
+      expect(noKey.status).toBe(401);
+      const conflict = await api()
+        .post('/openai/v1/chat/completions')
+        .set('api-key', TEST_OTLP_KEY)
+        .set('x-api-key', OTHER_AGENT_KEY)
+        .send({ model: OPENAI_MODEL, messages: [{ role: 'user', content: 'ping' }] });
+      expect(conflict.status).toBe(401);
+      expect(JSON.stringify(conflict.body)).toContain('M006');
+      expect(upstreamCalls).toHaveLength(0);
+    });
+
+    it('answers /v2/rerank exactly as /v1/rerank', async () => {
+      const body = { model: 'no-such-rerank-model', query: 'q', documents: ['a', 'b'] };
+      const v1 = await api().post('/v1/rerank').set('x-api-key', TEST_OTLP_KEY).send(body);
+      const v2 = await api().post('/v2/rerank').set('x-api-key', TEST_OTLP_KEY).send(body);
+      expect(v2.status).toBe(v1.status);
+      expect(v2.body).toEqual(v1.body);
+      // The rerank handler answered, not the router's "Cannot POST".
+      expect(JSON.stringify(v2.body)).not.toContain('Cannot POST');
+      await api().post('/v2/rerank').send(body).expect(401);
+    });
+
+    it('does not turn an unknown alias path into the dashboard page', async () => {
+      const res = await api().get('/openai/v1/no-such-route').set('api-key', TEST_OTLP_KEY);
+      expect(res.status).toBe(404);
+      expect(res.headers['content-type']).toContain('application/json');
     });
   });
 

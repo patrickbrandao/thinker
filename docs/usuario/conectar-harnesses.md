@@ -467,6 +467,15 @@ O `GET /v1/models` lista os modelos de embeddings, rerank e transcrição das su
 - `POST /v1/messages/count_tokens` (SDK da Anthropic, Claude Code): com um modelo Claude e conexão Anthropic, o Thinker repassa à Anthropic; com `auto`, um virtual ou outro provedor, devolve uma estimativa (cerca de 4 caracteres por token).
 - `GET /v1/models` responde no formato da Anthropic quando o cliente manda `anthropic-version`, e `GET /v1/models/{id}` devolve um modelo só.
 
+## Clientes Azure OpenAI e Cohere v2
+
+Clientes que só sabem falar a URL da Azure OpenAI ou do rerank v2 da Cohere podem apontar para o Thinker sem adaptação:
+
+- **Azure OpenAI.** Use a raiz do Thinker como endpoint (por exemplo `http://localhost:2099`) e a chave `thk_` como API key; ela é aceita no cabeçalho `api-key`. O Thinker atende `/openai/deployments/{deployment}/<rota>`, `/openai/v1/<rota>` e `/openai/<rota>` como a rota `/v1` correspondente (chat completions, responses, embeddings, transcrição, models). O nome do deployment é o modelo: pode ser `auto`, um modelo virtual ou `provedor/modelo` (com a barra codificada, `openai%2Fgpt-x`), e vence o `model` do corpo, como na Azure. `api-version` é aceito e ignorado. Vale para `AzureOpenAI` dos SDKs da OpenAI, `AzureChatOpenAI` do LangChain, os nodes Azure OpenAI do n8n e do Langflow, `type: azure` do Copilot CLI e conexões Azure do Open WebUI.
+- **Cohere v2.** `POST /v2/rerank` responde como `POST /v1/rerank` (o corpo da v2 é um subconjunto do aceito). Aponte a URL base do cliente Cohere para a raiz do Thinker.
+
+Em Requests, a requisição aparece com o caminho que o cliente chamou.
+
 ## Escolher um modelo virtual
 
 Um [modelo virtual](provedores-e-roteamento.md#modelos-virtuais) é um nome que você cria no harness (por exemplo `deepseek/flash`) e que o Thinker roteia pela cadeia dele. Em qualquer harness, ele entra no mesmo lugar do `auto`:

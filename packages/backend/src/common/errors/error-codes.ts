@@ -31,7 +31,7 @@ export const THINKER_ERRORS = {
   M006: {
     title: 'Conflicting API keys',
     template:
-      'The Authorization and x-api-key headers carry different credentials. Send your key in only one of them, or the same key in both.',
+      'The Authorization, x-api-key and api-key headers carry different credentials. Send your key in only one of them, or the same key in each.',
   },
   M007: {
     title: 'Key disabled',
