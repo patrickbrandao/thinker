@@ -48,9 +48,9 @@ function clip(value: string | undefined, max: number): string | null {
   return value.length > max ? value.slice(0, max) : value;
 }
 
-/** The token a rejected request presented (Bearer or x-api-key), if any. */
+/** The token a rejected request presented (Bearer, x-api-key or api-key), if any. */
 export function presentedToken(req: IncomingMessage): string | undefined {
-  const raw = req.headers['authorization'] ?? req.headers['x-api-key'];
+  const raw = req.headers['authorization'] ?? req.headers['x-api-key'] ?? req.headers['api-key'];
   const value = Array.isArray(raw) ? raw[0] : raw;
   if (!value) return undefined;
   return value.startsWith('Bearer ') ? value.slice(7) : value;

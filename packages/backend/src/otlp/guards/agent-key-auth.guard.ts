@@ -189,13 +189,28 @@ export class AgentKeyAuthGuard implements CanActivate, OnModuleInit, OnModuleDes
    * body). Returns true or throws the error the caller gets.
    */
   async authenticate(request: Request): Promise<boolean> {
-    // The agent key arrives on one of two transports: `Authorization: Bearer
+    // The agent key arrives on one of three transports: `Authorization: Bearer
     // <key>` (OpenAI SDKs and most harnesses; a raw `<key>` with no scheme is
-    // accepted too) or `x-api-key: <key>` (the Anthropic SDK default, and
-    // Claude Code with ANTHROPIC_API_KEY). Both feed the exact same validation
-    // below — same prefix/length checks, same caches, same dev-loopback rule.
+    // accepted too), `x-api-key: <key>` (the Anthropic SDK default, and
+    // Claude Code with ANTHROPIC_API_KEY) or `api-key: <key>` (Azure OpenAI
+    // clients). All feed the exact same validation below — same prefix/length
+    // checks, same caches, same dev-loopback rule.
     const authHeader = headerValue(request.headers['authorization']);
-    const apiKeyHeader = headerValue(request.headers['x-api-key']);
+    const xApiKeyHeader = headerValue(request.headers['x-api-key']);
+    const azureKeyHeader = headerValue(request.headers['api-key']);
+    // Two different keys in the two key headers is the same ambiguity as a
+    // bearer that disagrees with one of them (checked below).
+    if (
+      xApiKeyHeader !== undefined &&
+      azureKeyHeader !== undefined &&
+      !sameKey(xApiKeyHeader, azureKeyHeader)
+    ) {
+      this.logger.warn(
+        `Rejected request with conflicting agent key headers from ${clientIpLogFields(request)}`,
+      );
+      throw new UnauthorizedException(CONFLICTING_API_KEY_HEADERS);
+    }
+    const apiKeyHeader = xApiKeyHeader ?? azureKeyHeader;
 
     // Use socket.remoteAddress (TCP peer) — request.ip honors X-Forwarded-For
     // and is spoofable when `trust proxy` is enabled.
