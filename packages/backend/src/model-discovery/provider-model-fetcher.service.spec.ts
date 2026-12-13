@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { ProviderModelFetcherService, PROVIDER_CONFIGS } from './provider-model-fetcher.service';
 import { CODEX_CLI_VERSION } from '../common/constants/subscription-clients';
 
@@ -781,6 +782,28 @@ describe('ProviderModelFetcherService', () => {
 
       const result = await service.fetch('openai', 'sk-test');
       expect(result).toEqual([]);
+    });
+
+    it('names the connection and the reason when the listing is refused, never the key', async () => {
+      const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+      fetchSpy.mockResolvedValue(
+        new Response(
+          JSON.stringify({
+            type: 'error',
+            error: { type: 'invalid_request_error', message: 'Key test-key-1 has no\nworkspace' },
+          }),
+          { status: 400 },
+        ),
+      );
+
+      const models = await service.fetch('anthropic', 'test-key-1', 'api_key', undefined, {
+        connectionLabel: 'work',
+      });
+
+      expect(models).toEqual([]);
+      expect(warn).toHaveBeenCalledWith(
+        'Provider anthropic (connection "work") returned 400 from https://api.anthropic.com/v1/models?limit=100: Key *** has no workspace',
+      );
     });
 
     it('should filter out non-chat OpenAI models', async () => {
