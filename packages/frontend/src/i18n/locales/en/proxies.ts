@@ -3,7 +3,7 @@ export default {
   title: 'Proxy configuration',
   metaDescription: 'Outbound HTTP proxies, outbound profiles and provider defaults.',
   subtitle:
-    'Outbound HTTP proxies that providers, connections and triggers can send their traffic through. Put them in order in an outbound profile.',
+    'Outbound HTTP proxies that providers, connections and triggers can send their traffic through. Choose one directly, or put them in order in an outbound profile.',
   create: 'Add proxy server',
   adminOnly: 'Only admins and owners can see and manage proxy servers.',
   back: '← Proxy configuration',
@@ -13,7 +13,8 @@ export default {
   },
   list: {
     emptyTitle: 'No proxy servers yet',
-    emptyBody: 'Add a proxy server, then put it in an outbound profile.',
+    emptyBody:
+      'Add a proxy server, then choose it in a provider, connection or trigger, or put it in an outbound profile.',
     name: 'Name',
     endpoint: 'Endpoint',
     status: 'Status',
@@ -139,7 +140,7 @@ export default {
   },
   bindings: {
     title: 'Used by ({{ count }})',
-    empty: 'Not in any outbound profile yet.',
+    empty: 'Not used by any outbound profile, provider, connection or trigger yet.',
   },
   delete: {
     title: 'Delete',
@@ -147,9 +148,10 @@ export default {
     button: 'Delete proxy server',
     modalTitle: 'Delete {{ name }}',
     confirm: 'Delete the proxy server {{ name }}? This cannot be undone.',
-    inUse: 'This proxy is in {{ count }} outbound profile(s). Choose what happens to them:',
-    removeAll: 'Remove from all profiles',
-    losesProxy: 'These profiles will be left without a proxy (they then use the global proxy):',
+    inUse: 'This proxy is used by {{ count }} item(s). Choose what happens to them:',
+    removeAll: 'Remove from all of them',
+    losesProxy:
+      'These will be left without a proxy. Profiles then use the global proxy; the others go back to their default, which may be the direct internet:',
     replace: 'Replace with another proxy',
     pickReplacement: 'Pick a proxy…',
     submit: 'Delete',
@@ -230,10 +232,11 @@ export default {
     globalNone: 'Global default (no global proxy set: direct)',
     direct: 'Direct - no proxy',
     profileNamed: 'Profile: {{ name }}',
+    proxyNamed: 'Server: {{ name }}',
+    proxyHint:
+      'Only this proxy server is used. If it is offline or disabled, requests fail: they never go out through the default internet.',
     inheritProvider: 'Provider default ({{ mode }})',
     inheritGlobal: 'Global default',
-    noProfiles: 'No outbound profiles yet.',
-    manageProfiles: 'Create one',
   },
   lines: {
     modes: {
@@ -271,7 +274,7 @@ export default {
   },
   profiles: {
     subtitle:
-      'An outbound profile is an ordered list of up to 6 lines: a proxy, several proxies balanced by session affinity or per request, or Direct. The first line is a proxy line. Providers, connections and triggers use a profile, the global default or a direct connection.',
+      'An outbound profile is an ordered list of up to 6 lines: a proxy, several proxies balanced by session affinity or per request, or Direct. The first line is a proxy line. Providers, connections and triggers use a profile, a single proxy server, the global default or a direct connection.',
     create: 'New profile',
     createTitle: 'New outbound profile',
     editTitle: 'Edit outbound profile',
@@ -294,7 +297,7 @@ export default {
   },
   providerDefaults: {
     subtitle:
-      'How each provider leaves Thinker by default: the global default (THINKER_HTTP_PROXY, or direct when it is not set), a direct connection or an outbound profile. A connection can override it in its Manage dialog.',
+      'How each provider leaves Thinker by default: the global default (THINKER_HTTP_PROXY, or direct when it is not set), a direct connection, an outbound profile or a specific proxy server (if that server is offline, requests fail instead of going out directly). A connection can override it in its Manage dialog.',
     locals: 'Local',
     usageBased: 'Usage-based (API key)',
     subscriptions: 'Subscriptions',

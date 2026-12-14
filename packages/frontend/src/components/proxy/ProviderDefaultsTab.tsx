@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { t } from '../../i18n/index.js';
 import { useResource } from '../../lib/use-resource.js';
 import {
+  listProxies,
   listProxyAssignments,
   listProxyProfiles,
   setProxyAssignment,
@@ -13,7 +14,11 @@ import { toast } from '../../services/toast-store.js';
 import ErrorState from '../ErrorState.js';
 import { providerIcon } from '../ProviderIcon.js';
 import { Panel } from '../ui.js';
-import OutboundSelect, { baseOutboundOptions } from './OutboundSelect.js';
+import OutboundSelect, {
+  baseOutboundOptions,
+  decodeOutbound,
+  encodeOutbound,
+} from './OutboundSelect.js';
 
 type Kind = 'local' | 'api_key' | 'subscription';
 
@@ -54,7 +59,7 @@ function ProviderMark({ row }: { row: Row }) {
 /**
  * Default outbound path of each provider, kept apart for local server types,
  * usage-based (API key) and subscription connections: the global default,
- * direct or a profile. A connection can override it in its Manage dialog.
+ * direct, a profile or one proxy server. A connection can override it in its Manage dialog.
  */
 export default function ProviderDefaultsTab() {
   const assignments = useResource(async () => {
@@ -65,6 +70,7 @@ export default function ProviderDefaultsTab() {
     };
   }, []);
   const profiles = useResource(async () => (await listProxyProfiles())?.profiles ?? [], []);
+  const proxies = useResource(async () => (await listProxies())?.proxies ?? [], []);
   const [saving, setSaving] = useState<string | null>(null);
 
   if (assignments.error) {
@@ -76,12 +82,10 @@ export default function ProviderDefaultsTab() {
     ...usageBased,
     ...custom.filter((c) => !c.local_type).map((c) => ({ id: c.id, name: c.name, icon: c.id })),
   ];
-  const options = baseOutboundOptions(profiles.data ?? []);
+  const options = baseOutboundOptions(profiles.data ?? [], proxies.data ?? []);
 
   const change = async (targetId: string, value: string) => {
-    const [mode, profileId] = value.startsWith('profile:')
-      ? (['profile', value.slice('profile:'.length)] as const)
-      : ([value as 'global' | 'direct', null] as const);
+    const [mode, refId] = decodeOutbound(value);
     setSaving(targetId);
     try {
       // The global default stores no row.
@@ -89,7 +93,7 @@ export default function ProviderDefaultsTab() {
         'provider',
         targetId,
         mode === 'global' ? 'inherit' : mode,
-        profileId,
+        refId,
       );
       assignments.setData((prev) => {
         if (!prev) return prev;
@@ -102,6 +106,8 @@ export default function ProviderDefaultsTab() {
             mode: saved.mode,
             profile_id: saved.profile_id,
             profile_name: saved.effective.profile_name ?? null,
+            proxy_id: saved.proxy_id ?? null,
+            proxy_name: saved.effective.proxy_name ?? null,
           } satisfies ProxyAssignmentRow);
         return { ...prev, map: next };
       });
@@ -119,10 +125,7 @@ export default function ProviderDefaultsTab() {
         {rows.map((row) => {
           const targetId = `${kind}:${row.id}`;
           const current = assignments.data?.map.get(targetId);
-          const value =
-            current?.mode === 'profile' && current.profile_id
-              ? `profile:${current.profile_id}`
-              : (current?.mode ?? 'global');
+          const value = current ? encodeOutbound(current) : 'global';
           return (
             <div
               key={targetId}

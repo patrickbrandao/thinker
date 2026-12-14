@@ -63,6 +63,7 @@ interface Tables {
     target_id: string;
     mode: string;
     profile_id: string | null;
+    proxy_id?: string | null;
   }>;
   connections: Array<{ id: string; provider: string; auth_type: string; label: string }>;
   locals: Array<{ id: string; local_type: string }>;
@@ -566,7 +567,7 @@ describe('scopeForConnection', () => {
     expect(currentOutboundScope()).toBeNull();
   });
 
-  it('when the first load fails it warns and degrades to no chain instead of throwing', async () => {
+  it('when the first load fails it warns and blocks the call instead of going out directly', async () => {
     const fake = fakeDs({ [T1]: base });
     fake.state.failing = true;
     const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
@@ -576,9 +577,13 @@ describe('scopeForConnection', () => {
       tenantId: T1,
       sourceType: 'provider',
       sourceId: 'openai',
-      chain: null,
+      chain: [{ kind: 'proxy', proxy: { enabled: false } }],
     });
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('connection terminated'));
+    const err = await runWithOutboundScope(scope, () =>
+      outboundFetch('http://127.0.0.1:1/never'),
+    ).catch((e) => e);
+    expect(isProviderProxyFailedError(err)).toBe(true);
   });
 });
 
@@ -921,6 +926,66 @@ describe('end to end: assignments -> chain -> outboundFetch (loopback only)', ()
       sourceId: 'c1',
     });
   });
+
+  it('a directly assigned server carries the call, with no profile', async () => {
+    const p = await proxy();
+    const { egress } = build({
+      servers: [server({ id: 'a', port: p.port })],
+      assignments: [
+        {
+          target_type: 'connection',
+          target_id: 'c1',
+          mode: 'proxy',
+          profile_id: null,
+          proxy_id: 'a',
+        },
+      ],
+      connections: [{ id: 'c1', provider: 'openai', auth_type: 'api_key', label: 'Default' }],
+    });
+    const scope = await egress.scopeForConnection(T1, 'openai', 'c1');
+    const res = await runWithOutboundScope(scope, () => outboundFetch(url));
+    expect(await res.text()).toBe('hello');
+    expect(p.connects).toHaveLength(1);
+  });
+
+  it.each(['offline', 'disabled', 'missing'])(
+    'a directly assigned server that is %s fails the call: no direct, no global proxy',
+    async (state) => {
+      const global = await proxy();
+      setGlobalProxyConfigForTests(
+        parseGlobalProxyEnv({
+          THINKER_HTTP_PROXY: `http://127.0.0.1:${global.port}`,
+        } as NodeJS.ProcessEnv),
+      );
+      const { egress } = build({
+        servers:
+          state === 'missing'
+            ? []
+            : [server({ id: 'a', port: await closedPort(), enabled: state !== 'disabled' })],
+        assignments: [
+          {
+            target_type: 'trigger',
+            target_id: 'hook',
+            mode: 'proxy',
+            profile_id: null,
+            proxy_id: 'a',
+          },
+        ],
+      });
+      let hits = 0;
+      const count = () => void hits++;
+      target.on('request', count);
+      const scope = await egress.scopeForTarget(T1, 'trigger', 'hook', 'Hook');
+      const err = await runWithOutboundScope(scope, () => outboundFetch(url)).catch((e) => e);
+      target.off('request', count);
+      expect(isProviderProxyFailedError(err)).toBe(true);
+      expect(hits).toBe(0);
+      expect(global.connects).toHaveLength(0);
+      expect(scope.hops.map((h) => [h.kind, h.result])).toEqual([
+        ['proxy', state === 'offline' ? 'refused' : 'skipped_disabled'],
+      ]);
+    },
+  );
 
   it('falls back to Direct when the proxy is down, recording the failed hop', async () => {
     const dead = await closedPort();

@@ -98,6 +98,15 @@ describe('proxy assign set', () => {
     expect(calls[1].url).toBe(`${HOST}/api/v1/proxy-assignments/connection/c1`);
     expect(JSON.parse(calls[1].body!)).toEqual({ mode: 'profile', profile_id: 'p1' });
   });
+
+  it('resolves a proxy server name to its id', async () => {
+    const { io, calls } = setup([
+      { status: 200, body: { proxies: [{ id: 's1', name: 'Account A' }] } },
+      { status: 200, body: {} },
+    ]);
+    await proxy['assign set'](io, ['connection', 'c1', '--mode', 'proxy', '--proxy', 'account a']);
+    expect(JSON.parse(calls[1].body!)).toEqual({ mode: 'proxy', proxy_id: 's1' });
+  });
 });
 
 describe('proxy profile create', () => {

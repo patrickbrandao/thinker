@@ -84,10 +84,14 @@ export interface TopologyProvider extends Usage {
   localType: string | null;
 }
 
-/** An outbound proxy profile, or the global proxy of the environment (`profileId` null). */
+/**
+ * An outbound proxy profile, a proxy server objects are assigned straight to
+ * (`serverId`), or the global proxy of the environment (both null).
+ */
 export interface TopologyProxy extends Usage {
   id: string;
   profileId: string | null;
+  serverId: string | null;
   name: string;
 }
 
@@ -190,6 +194,7 @@ export function clientKey(ip: string): string {
 export const harnessNodeId = (agentId: string) => `harness:${agentId}`;
 export const connectionNodeId = (id: string) => `connection:${id}`;
 export const profileNodeId = (id: string) => `proxy:${id}`;
+export const assignedServerNodeId = (id: string) => `proxy:server:${id}`;
 export const GLOBAL_PROXY_NODE = 'proxy:global';
 export const serverNodeId = (id: string) => `server:${id}`;
 export const destinationNodeId = (host: string) => `dest:${host}`;
@@ -392,11 +397,17 @@ export class TopologyService {
         Array<{ id: string; name: string; host: string; port: number; enabled: boolean }>
       >,
       this.ds.query(
-        `SELECT target_type, target_id, mode, profile_id FROM proxy_assignments
+        `SELECT target_type, target_id, mode, profile_id, proxy_id FROM proxy_assignments
             WHERE tenant_id = $1 AND target_type IN ('provider', 'connection')`,
         [tenantId],
       ) as Promise<
-        Array<{ target_type: string; target_id: string; mode: string; profile_id: string | null }>
+        Array<{
+          target_type: string;
+          target_id: string;
+          mode: string;
+          profile_id: string | null;
+          proxy_id: string | null;
+        }>
       >,
       this.ds.query(
         `SELECT agent_id, virtual_model_id, tenant_provider_id, provider, auth_type, model,
@@ -725,11 +736,14 @@ export class TopologyService {
       // An empty profile and "global" both fall back to the global proxy, which
       // local servers never use.
       const hasItems = !!profile && (profile.has_proxy || profile.has_direct);
+      const serverId = assignment?.mode === 'proxy' ? assignment.proxy_id : null;
       const proxyId = hasItems
         ? profileNodeId(profile.id)
-        : assignment?.mode !== 'direct' && globalProxy && kind !== 'local'
-          ? GLOBAL_PROXY_NODE
-          : null;
+        : serverId
+          ? assignedServerNodeId(serverId)
+          : assignment?.mode !== 'direct' && globalProxy && kind !== 'local'
+            ? GLOBAL_PROXY_NODE
+            : null;
       const end = kind === 'local' ? 'local' : 'gateway';
       if (!proxyId) {
         flow(p.id, end, p);
@@ -751,7 +765,12 @@ export class TopologyService {
       const proxy = proxies.get(proxyId) ?? {
         id: proxyId,
         profileId: hasItems ? profile.id : null,
-        name: hasItems ? profile.name : 'Global',
+        serverId,
+        name: hasItems
+          ? profile.name
+          : serverId
+            ? (servers.find((s) => s.id === serverId)?.name ?? serverId)
+            : 'Global',
         ...zero(),
       };
       add(proxy, p);

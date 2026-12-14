@@ -7,6 +7,7 @@ vi.mock('../../../src/services/toast-store.js', () => ({ toast: toastMock }));
 
 const api = vi.hoisted(() => ({
   listProxyAssignments: vi.fn(),
+  listProxies: vi.fn(),
   listProxyProfiles: vi.fn(),
   setProxyAssignment: vi.fn(),
 }));
@@ -18,7 +19,7 @@ vi.mock('../../../src/services/api/proxies.js', async (orig) => ({
 import ProviderDefaultsTab from '../../../src/components/proxy/ProviderDefaultsTab';
 import { PROVIDERS } from '../../../src/services/providers';
 import { resetLocaleForTests, t } from '../../../src/i18n';
-import { profile } from './fixtures';
+import { profile, proxyView } from './fixtures';
 
 const openai = PROVIDERS.find((p) => p.id === 'openai')!;
 const anthropic = PROVIDERS.find((p) => p.id === 'anthropic')!;
@@ -59,8 +60,21 @@ describe('ProviderDefaultsTab', () => {
       ],
     });
     api.listProxyProfiles.mockResolvedValue({ profiles: [profile()] });
+    api.listProxies.mockResolvedValue({ proxies: [proxyView()], global: null });
     api.setProxyAssignment.mockResolvedValue(assignment('direct', null));
   });
+
+  it('sends a provider through a specific proxy server', async () => {
+    api.setProxyAssignment.mockResolvedValue({ ...assignment('proxy', null), proxy_id: 'p1' });
+    renderTab();
+    await waitFor(() => expect(selectOf('Ollama').disabled).toBe(false));
+    fireEvent.click(selectOf('Ollama'));
+    fireEvent.click(await screen.findByText('Server: Alpha'));
+    await waitFor(() =>
+      expect(api.setProxyAssignment).toHaveBeenCalledWith('provider', 'local:ollama', 'proxy', 'p1'),
+    );
+    await waitFor(() => expect(selectOf('Ollama').textContent).toContain('Server: Alpha'));
+  }, 15_000);
 
   it('shows the three sections, local server types and custom providers', async () => {
     renderTab();

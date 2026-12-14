@@ -59,12 +59,12 @@ export interface ProxyView {
   updated_at: string;
 }
 
-/** An outbound profile that uses a proxy server. */
+/** An outbound profile, or an object assigned straight to it, that uses a proxy server. */
 export interface BindingRef {
-  target_type: 'profile';
+  target_type: 'profile' | ProxyTargetType;
   target_id: string;
   label: string;
-  /** True when removing this proxy leaves the profile with no proxy. */
+  /** True when removing this proxy leaves it with no proxy. */
   loses_proxy: boolean;
 }
 
@@ -184,7 +184,8 @@ export interface ProfileLineView {
   members: ChainItem[];
 }
 
-export type ProxyMode = 'global' | 'direct' | 'profile';
+/** `proxy`: one proxy server and no fallback; if it is down, the call fails. */
+export type ProxyMode = 'global' | 'direct' | 'profile' | 'proxy';
 export type AssignmentMode = ProxyMode | 'inherit';
 
 /** An object whose outbound setting points to a profile. */
@@ -212,6 +213,8 @@ export interface ProxyAssignmentRow {
   mode: ProxyMode;
   profile_id: string | null;
   profile_name: string | null;
+  proxy_id?: string | null;
+  proxy_name?: string | null;
 }
 
 export interface ProxyAssignment {
@@ -220,18 +223,23 @@ export interface ProxyAssignment {
   /** `inherit` when the object has no setting of its own. */
   mode: AssignmentMode;
   profile_id: string | null;
+  proxy_id?: string | null;
   /** Connections: the default of their provider. */
   inherited?: {
     target_id: string;
     mode: ProxyMode;
     profile_id: string | null;
     profile_name: string | null;
+    proxy_id?: string | null;
+    proxy_name?: string | null;
   };
   effective: {
     source: ProxyTargetType | 'global';
     mode: ProxyMode;
     profile_id?: string;
     profile_name?: string | null;
+    proxy_id?: string | null;
+    proxy_name?: string | null;
     chain: ChainItem[];
     global?: string | null;
   };
@@ -386,16 +394,20 @@ export function getProxyAssignment(targetType: ProxyTargetType, targetId: string
   );
 }
 
+/** `refId` is the profile (`profile` mode) or the proxy server (`proxy` mode). */
 export function setProxyAssignment(
   targetType: ProxyTargetType,
   targetId: string,
   mode: AssignmentMode,
-  profileId?: string | null,
+  refId?: string | null,
 ) {
   return fetchMutate<ProxyAssignment>(`/proxy-assignments/${id(targetType)}/${id(targetId)}`, {
     method: 'PUT',
     headers: JSON_HEADERS,
-    body: JSON.stringify({ mode, profile_id: profileId ?? undefined }),
+    body: JSON.stringify({
+      mode,
+      [mode === 'proxy' ? 'proxy_id' : 'profile_id']: refId ?? undefined,
+    }),
   });
 }
 

@@ -178,6 +178,25 @@ it('builds the topology from clients through connections and proxies to the inte
     ]),
   );
 
+  // Assigned straight to a server: the connection leads to that server alone.
+  await ds.query(
+    `INSERT INTO proxy_assignments (tenant_id, target_type, target_id, mode, proxy_id)
+     VALUES ($1, 'connection', $2, 'proxy', $3)`,
+    [TEST_TENANT_ID, anthropic, squid],
+  );
+  const pinned = await asA(api().get('/api/v1/topology').query({ range: '24h' })).expect(200);
+  const pinnedNode = `proxy:server:${squid}`;
+  expect(pinned.body.proxies).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ id: pinnedNode, serverId: squid, profileId: null, name: 'Squid' }),
+    ]),
+  );
+  const fromBackup = pinned.body.links.filter((l: { source: string }) => l.source === backup);
+  expect(fromBackup.map((l: { target: string }) => l.target)).toEqual([pinnedNode]);
+  expect(pinned.body.links).toEqual(
+    expect.arrayContaining([expect.objectContaining({ source: pinnedNode, target: 'internet' })]),
+  );
+
   const week = await asA(api().get('/api/v1/topology').query({ range: '7d' })).expect(200);
   expect(week.body.range).toBe('7d');
   expect(week.body.providers.find((p: { id: string }) => p.id === conn).requests).toBe(2);

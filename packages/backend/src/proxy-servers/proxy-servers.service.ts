@@ -67,12 +67,12 @@ export interface ProxyServerInput {
   log_retention_days?: unknown;
 }
 
-/** An outbound profile that uses a proxy server. */
+/** An outbound profile, or an object assigned straight to it, that uses a proxy server. */
 export interface BindingRef {
-  target_type: 'profile';
+  target_type: 'profile' | ProxyTargetType;
   target_id: string;
   label: string;
-  /** Profile after "Remove from all": true when no proxy would be left. */
+  /** After "Remove from all": true when no proxy would be left. */
   loses_proxy: boolean;
 }
 
@@ -86,7 +86,8 @@ export interface ProxyProfileInput {
 
 type LineRow = Parameters<typeof groupLines>[0][number];
 
-const PROXY_MODES = new Set(['global', 'direct', 'profile']);
+const PROXY_MODES = new Set(['global', 'direct', 'profile', 'proxy']);
+const MODE_ERROR = 'mode must be inherit, global, direct, profile or proxy';
 
 export interface Stats7d {
   connections: number;
@@ -238,7 +239,32 @@ export class ProxyServersService {
         [tenantId],
       ),
     );
-    return new Map(rows.map((r) => [r.proxy_id, Number(r.count)]));
+    const counts = new Map(rows.map((r) => [r.proxy_id, Number(r.count)]));
+    for (const u of await this.proxyUsage(tenantId)) {
+      counts.set(u.proxy_id, (counts.get(u.proxy_id) ?? 0) + 1);
+    }
+    return counts;
+  }
+
+  /** Objects assigned straight to a proxy server; those since deleted are left out. */
+  private async proxyUsage(tenantId: string, proxyId?: string) {
+    const rows = unwrap<{ target_type: ProxyTargetType; target_id: string; proxy_id: string }>(
+      await this.ds.query(
+        `SELECT target_type, target_id, proxy_id FROM proxy_assignments
+          WHERE tenant_id = $1 AND mode = 'proxy' ${proxyId ? 'AND proxy_id = $2' : ''}
+          ORDER BY target_type, target_id`,
+        proxyId ? [tenantId, proxyId] : [tenantId],
+      ),
+    );
+    if (rows.length === 0) return [];
+    const labels = await this.targetLabels(
+      tenantId,
+      rows.map((r) => ({ type: r.target_type, id: r.target_id })),
+    );
+    return rows.flatMap((r) => {
+      const label = labels.get(`${r.target_type}:${r.target_id}`);
+      return label === undefined ? [] : [{ ...r, label }];
+    });
   }
 
   async list(tenantId: string | null) {
@@ -485,12 +511,21 @@ export class ProxyServersService {
   async bindingsOf(tenantId: string, proxyId: string): Promise<BindingRef[]> {
     const profiles = await this.linesUsing(this.ds, tenantId, proxyId);
     const names = await this.profileNames(tenantId);
-    return profiles.map((c) => ({
-      target_type: 'profile' as const,
-      target_id: c.target_id,
-      label: names.get(c.target_id) ?? c.target_id,
-      loses_proxy: rewriteLines(c.lines, proxyId, null) === null,
-    }));
+    const assigned = await this.proxyUsage(tenantId, proxyId);
+    return [
+      ...profiles.map((c) => ({
+        target_type: 'profile' as const,
+        target_id: c.target_id,
+        label: names.get(c.target_id) ?? c.target_id,
+        loses_proxy: rewriteLines(c.lines, proxyId, null) === null,
+      })),
+      ...assigned.map((a) => ({
+        target_type: a.target_type,
+        target_id: a.target_id,
+        label: a.label,
+        loses_proxy: true,
+      })),
+    ];
   }
 
   private async profileNames(tenantId: string): Promise<Map<string, string>> {
@@ -558,8 +593,9 @@ export class ProxyServersService {
 
   /**
    * Deletes a proxy. With bindings and no mode: 409 listing them. `remove`
-   * drops it from every chain, `replace` puts `replaceWith` in its place;
-   * the proxy is then deleted in the same transaction.
+   * drops it from every chain and sends the objects assigned to it back to
+   * inherit, `replace` puts `replaceWith` in its place; the proxy is then
+   * deleted in the same transaction.
    */
   async remove(
     tenantId: string | null,
@@ -574,7 +610,7 @@ export class ProxyServersService {
       throw new ConflictException({
         statusCode: 409,
         error: 'proxy_in_use',
-        message: 'This proxy server is used by outbound profiles',
+        message: 'This proxy server is in use',
         bindings,
       });
     }
@@ -589,6 +625,19 @@ export class ProxyServersService {
         const next = rewriteLines(c.lines, id, mode === 'replace' ? replaceWith! : null);
         await this.writeLines(manager, tenant, c.target_id, next ?? []);
         affected++;
+      }
+      affected += bindings.filter((b) => b.target_type !== 'profile').length;
+      if (mode === 'replace') {
+        await manager.query(
+          `UPDATE proxy_assignments SET proxy_id = $3, updated_at = NOW()
+            WHERE tenant_id = $1 AND proxy_id = $2`,
+          [tenant, id, replaceWith],
+        );
+      } else {
+        await manager.query(
+          `DELETE FROM proxy_assignments WHERE tenant_id = $1 AND proxy_id = $2`,
+          [tenant, id],
+        );
       }
       await manager.query(`DELETE FROM proxy_servers WHERE id = $1 AND tenant_id = $2`, [
         id,
@@ -891,10 +940,20 @@ export class ProxyServersService {
   // ---------------------------------------------------------------------------
 
   private async assignmentRow(tenantId: string, type: string, id: string) {
-    const rows = unwrap<{ mode: string; profile_id: string | null; profile_name: string | null }>(
+    const rows = unwrap<{
+      mode: string;
+      profile_id: string | null;
+      profile_name: string | null;
+      proxy_id: string | null;
+      proxy_name: string | null;
+      proxy_enabled: boolean | null;
+    }>(
       await this.ds.query(
-        `SELECT a.mode, a.profile_id, p.name AS profile_name FROM proxy_assignments a
+        `SELECT a.mode, a.profile_id, p.name AS profile_name, a.proxy_id, s.name AS proxy_name,
+                s.enabled AS proxy_enabled
+           FROM proxy_assignments a
            LEFT JOIN proxy_profiles p ON p.id = a.profile_id
+           LEFT JOIN proxy_servers s ON s.id = a.proxy_id
           WHERE a.tenant_id = $1 AND a.target_type = $2 AND a.target_id = $3`,
         [tenantId, type, id],
       ),
@@ -918,10 +977,15 @@ export class ProxyServersService {
       mode: string;
       profile_id: string | null;
       profile_name: string | null;
+      proxy_id: string | null;
+      proxy_name: string | null;
     }>(
       await this.ds.query(
-        `SELECT a.target_type, a.target_id, a.mode, a.profile_id, p.name AS profile_name
-           FROM proxy_assignments a LEFT JOIN proxy_profiles p ON p.id = a.profile_id
+        `SELECT a.target_type, a.target_id, a.mode, a.profile_id, p.name AS profile_name,
+                a.proxy_id, s.name AS proxy_name
+           FROM proxy_assignments a
+           LEFT JOIN proxy_profiles p ON p.id = a.profile_id
+           LEFT JOIN proxy_servers s ON s.id = a.proxy_id
           WHERE a.tenant_id = $1 ${targetType ? 'AND a.target_type = $2' : ''}
           ORDER BY a.target_type, a.target_id`,
         targetType ? [tenantId, targetType] : [tenantId],
@@ -956,29 +1020,47 @@ export class ProxyServersService {
             profile_name: used.profile_name,
             ...(await this.profileView(tenantId, used.profile_id)),
           }
-        : mode === 'direct'
-          ? { source, mode, chain: [] }
-          : global
-            ? { source, mode: 'global', chain: [], global: global.display }
-            : { source, mode: 'global', chain: [], global: null };
+        : mode === 'proxy'
+          ? {
+              source,
+              mode,
+              proxy_id: used?.proxy_id ?? null,
+              proxy_name: used?.proxy_name ?? null,
+              chain: [
+                {
+                  kind: 'proxy' as const,
+                  proxy_id: used?.proxy_id ?? null,
+                  name: used?.proxy_name ?? '',
+                  enabled: !!used?.proxy_enabled,
+                },
+              ],
+            }
+          : mode === 'direct'
+            ? { source, mode, chain: [] }
+            : global
+              ? { source, mode: 'global', chain: [], global: global.display }
+              : { source, mode: 'global', chain: [], global: null };
     return {
       target_type: type,
       target_id: id,
       mode: own ? own.mode : 'inherit',
       profile_id: own?.profile_id ?? null,
+      proxy_id: own?.proxy_id ?? null,
       inherited: target.providerTarget
         ? {
             target_id: target.providerTarget,
             mode: inherited?.mode ?? 'global',
             profile_id: inherited?.profile_id ?? null,
             profile_name: inherited?.profile_name ?? null,
+            proxy_id: inherited?.proxy_id ?? null,
+            proxy_name: inherited?.proxy_name ?? null,
           }
         : undefined,
       effective,
     };
   }
 
-  /** Body `{ mode: 'inherit' | 'global' | 'direct' | 'profile', profile_id? }`. */
+  /** Body `{ mode: 'inherit' | 'global' | 'direct' | 'profile' | 'proxy', profile_id?, proxy_id? }`. */
   async setAssignment(
     tenantId: string | null,
     targetType: string,
@@ -989,9 +1071,9 @@ export class ProxyServersService {
     if (!tenantId) throw new NotFoundException('Assignment target not found');
     const id = type === 'provider' ? targetId.toLowerCase() : targetId;
     await this.assertTarget(tenantId, type, id);
-    const input = (body ?? {}) as { mode?: unknown; profile_id?: unknown };
+    const input = (body ?? {}) as { mode?: unknown; profile_id?: unknown; proxy_id?: unknown };
     if (input.mode !== undefined && typeof input.mode !== 'string') {
-      bad('mode must be inherit, global, direct or profile');
+      bad(MODE_ERROR);
     }
     const mode = input.mode ?? 'inherit';
     if (mode === 'inherit') {
@@ -1000,18 +1082,25 @@ export class ProxyServersService {
         [tenantId, type, id],
       );
     } else {
-      if (!PROXY_MODES.has(mode)) bad('mode must be inherit, global, direct or profile');
+      if (!PROXY_MODES.has(mode)) bad(MODE_ERROR);
       let profileId: string | null = null;
       if (mode === 'profile') {
         if (typeof input.profile_id !== 'string') bad('profile_id is required');
         profileId = (await this.profileRow(tenantId, input.profile_id)).id;
       }
+      let proxyId: string | null = null;
+      if (mode === 'proxy') {
+        if (typeof input.proxy_id !== 'string') bad('proxy_id is required');
+        proxyId = (await this.row(tenantId, input.proxy_id)).id;
+      }
       await this.ds.query(
-        `INSERT INTO proxy_assignments (tenant_id, target_type, target_id, mode, profile_id, updated_at)
-         VALUES ($1, $2, $3, $4, $5, NOW())
+        `INSERT INTO proxy_assignments
+           (tenant_id, target_type, target_id, mode, profile_id, proxy_id, updated_at)
+         VALUES ($1, $2, $3, $4, $5, $6, NOW())
          ON CONFLICT (tenant_id, target_type, target_id)
-         DO UPDATE SET mode = EXCLUDED.mode, profile_id = EXCLUDED.profile_id, updated_at = NOW()`,
-        [tenantId, type, id, mode, profileId],
+         DO UPDATE SET mode = EXCLUDED.mode, profile_id = EXCLUDED.profile_id,
+                       proxy_id = EXCLUDED.proxy_id, updated_at = NOW()`,
+        [tenantId, type, id, mode, profileId, proxyId],
       );
     }
     this.egress.invalidate(tenantId);
@@ -1022,10 +1111,13 @@ export class ProxyServersService {
   // Test
   // ---------------------------------------------------------------------------
 
-  private async suggestedTestUrl(tenantId: string, profiles: BindingRef[]): Promise<string | null> {
+  private async suggestedTestUrl(tenantId: string, used: BindingRef[]): Promise<string | null> {
     const usage = await this.profileUsage(tenantId);
-    const ids = new Set(profiles.map((p) => p.target_id));
-    const bindings = usage.filter((u) => ids.has(u.profile_id));
+    const ids = new Set(used.filter((p) => p.target_type === 'profile').map((p) => p.target_id));
+    const bindings: Array<{ target_type: string; target_id: string }> = [
+      ...used.filter((p) => p.target_type !== 'profile'),
+      ...usage.filter((u) => ids.has(u.profile_id)),
+    ];
     for (const b of bindings) {
       if (b.target_type === 'trigger') {
         const rows = unwrap<{ type: string; config: Record<string, unknown> | string }>(

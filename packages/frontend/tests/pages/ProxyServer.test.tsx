@@ -474,7 +474,7 @@ describe('ProxyServer page', () => {
 
     it('says so when it is in no profile', async () => {
       await openExisting();
-      expect(screen.getByText('Not in any outbound profile yet.')).toBeTruthy();
+      expect(screen.getByText('Not used by any outbound profile, provider, connection or trigger yet.')).toBeTruthy();
     });
   });
 
@@ -511,8 +511,8 @@ describe('ProxyServer page', () => {
     it('lists what uses the proxy and warns about profiles left without a proxy', async () => {
       await openExisting({ bindings: bound });
       const dialog = await openDelete();
-      expect(within(dialog).getByText(/in 2 outbound profile/)).toBeTruthy();
-      expect(within(dialog).getByText('Remove from all profiles')).toBeTruthy();
+      expect(within(dialog).getByText(/used by 2 item/)).toBeTruthy();
+      expect(within(dialog).getByText('Remove from all of them')).toBeTruthy();
       expect(within(dialog).getByText(/left without a proxy/).textContent).toContain('Primary route');
       expect(within(dialog).getByText(/left without a proxy/).textContent).not.toContain('Backup');
     });
@@ -556,7 +556,7 @@ describe('ProxyServer page', () => {
       const dialog = await openDelete();
       api.getProxy.mockResolvedValue(existing({ bindings: bound }));
       fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
-      expect(await within(dialog).findByText(/in 2 outbound profile/)).toBeTruthy();
+      expect(await within(dialog).findByText(/used by 2 item/)).toBeTruthy();
       expect(toastMock.error).not.toHaveBeenCalled();
       expect(screen.queryByTestId('list-page')).toBeNull();
     });

@@ -618,6 +618,41 @@ describe('proxy profiles', () => {
   });
 });
 
+describe('assignment straight to a proxy server', () => {
+  const put = (body: object) =>
+    asAdmin(api().put('/api/v1/proxy-assignments/provider/api_key:pinned')).send(body);
+  const read = async () =>
+    (await asAdmin(api().get('/api/v1/proxy-assignments/provider/api_key:pinned')).expect(200))
+      .body;
+
+  it('stores, shows, replaces and releases the server', async () => {
+    const one = await createServerAs(asAdmin, { name: 'Pinned one' });
+    const two = await createServerAs(asAdmin, { name: 'Pinned two' });
+    await put({ mode: 'proxy' }).expect(400);
+    await put({ mode: 'proxy', proxy_id: randomUUID() }).expect(404);
+    await put({ mode: 'proxy', proxy_id: one.id }).expect(200);
+    expect(await read()).toMatchObject({
+      mode: 'proxy',
+      proxy_id: one.id,
+      effective: { mode: 'proxy', proxy_name: 'Pinned one', chain: [{ proxy_id: one.id }] },
+    });
+    const busy = await asAdmin(api().delete(`/api/v1/proxy-servers/${one.id}`)).expect(409);
+    expect(busy.body.bindings).toEqual([
+      expect.objectContaining({ target_type: 'provider', target_id: 'api_key:pinned' }),
+    ]);
+    // The database itself refuses to drop a server in use.
+    await expect(ds.query(`DELETE FROM proxy_servers WHERE id = $1`, [one.id])).rejects.toThrow(
+      /foreign key/,
+    );
+    await asAdmin(
+      api().delete(`/api/v1/proxy-servers/${one.id}?mode=replace&replace_with=${two.id}`),
+    ).expect(200);
+    expect((await read()).proxy_id).toBe(two.id);
+    await asAdmin(api().delete(`/api/v1/proxy-servers/${two.id}?mode=remove`)).expect(200);
+    expect((await read()).mode).toBe('inherit');
+  });
+});
+
 describe('proxy assignments', () => {
   let profileA: string;
   let profileB: string;
