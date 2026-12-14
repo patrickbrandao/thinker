@@ -576,7 +576,6 @@ describe('Welcome: playground and routing steps', () => {
     await screen.findByTestId('tier-section');
     expect(tierSectionProps!.agentName).toBe('my-harness');
     expect(tierSectionProps!.embedded).toBe(true);
-    expect(tierSectionProps!.showComplexityToggle).toBe(false);
     expect((screen.getByRole('button', { name: 'Continue' }) as HTMLButtonElement).disabled).toBe(
       true,
     );

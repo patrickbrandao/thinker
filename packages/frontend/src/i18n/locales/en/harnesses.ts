@@ -108,6 +108,14 @@ export default {
     enabledToast: 'Logs enabled',
     disabledToast: 'Logs disabled',
   },
+  compaction: {
+    title: 'Conversation compaction',
+    label: 'Summary model',
+    desc: 'The model that writes the summary when a client asks the gateway to compact a conversation (Codex remote compaction, /v1/responses/compact). Leave empty to use the model of the request.',
+    placeholder: 'Same as the request',
+    save: 'Save',
+    savedToast: 'Summary model saved',
+  },
   modelsTab: {
     title: '{{ name }} Models',
     intro:
@@ -150,6 +158,23 @@ export default {
     restrictedDesc: 'Lists auto, the virtual models and the models they route and fall back to.',
     openDesc: 'Lists every available model (default).',
     savedToast: 'Model listing updated',
+  },
+  hostedTools: {
+    title: 'Hosted tools',
+    label: 'When a route cannot run them',
+    drop: 'Drop and warn',
+    strict: 'Refuse (400)',
+    dropDesc:
+      'Removes tools only the original provider runs, such as web search and code execution, and lists them in the x-thinker-dropped-tools header (default).',
+    strictDesc:
+      'Uses only routes that run the tools of the request, and answers HTTP 400 when there is none.',
+    savedToast: 'Hosted tools policy updated',
+  },
+  claudeCode: {
+    title: 'Claude Code settings',
+    desc: 'A managed-settings.json delivered to every session signed in to this harness with /login. Thinker already sets the model to auto and the real context window; what you write here wins, and null removes a key.',
+    invalid: 'This is not a JSON object.',
+    savedToast: 'Claude Code settings updated',
   },
   help: {
     title: 'Help & Support',
@@ -234,7 +259,6 @@ export default {
     providers: (n: number) =>
       `provider credential${n === 1 ? '' : 's'} (encrypted API keys & subscriptions)`,
     tiers: (n: number) => `tier override${n === 1 ? '' : 's'}`,
-    specificity: (n: number) => `specificity override${n === 1 ? '' : 's'}`,
     notCopied: 'What is not copied',
     requests: 'Requests',
     logs: 'Logs',
@@ -262,7 +286,16 @@ export default {
     claudeSettings:
       'Add this block to {{ file }}. Every {{ cmd }} run will route through Thinker with {{ auto }}.',
     claudeContext:
-      'Through a gateway, Claude Code assumes a 200k context window and compacts long sessions early. For long-context work, pin a 1M model instead of {{ auto }}, for example {{ example }}.',
+      'Claude Code assumes a 1M context window for {{ auto }}, so {{ field }} declares the smallest window among the routes behind it. Copy this again after you change the routes.',
+    access: 'How it signs in',
+    accessKey: 'API key',
+    accessLogin: 'Browser login',
+    claudeLogin:
+      'Add this block to {{ file }}, then run {{ cmd }} in Claude Code and approve the login in the browser. No key is copied, and the settings of this harness are delivered to the session.',
+    claudeLoginNetwork:
+      'Claude Code only accepts this login when the gateway is on this machine or on a private network address. For a gateway on the public internet, use the API key.',
+    codexLogin:
+      'Add this block to your global {{ file }}, then open {{ cmd }}: the first message asks you to approve the login in the browser.',
     codexConfig:
       'Add this block to your global {{ file }}. Codex CLI and Desktop both read this file. Restart Codex after you save it.',
     codexExport:
@@ -273,6 +306,15 @@ export default {
       'Edit {{ file }} by updating the existing {{ defaults }} values first, then add the {{ custom }} provider block below.',
     openCode: 'Add this block to your global {{ file }}.',
     configMethod: 'Configuration method',
+    detailLevel: 'Detail level',
+    detailSimple: 'Simple',
+    detailDetailed: 'Detailed',
+    detailedNote:
+      'Limits, image input and reasoning effort levels are what Thinker publishes for each model right now, from the routes behind it. Copy this again after you change the routes of a virtual model.',
+    openCodeDetailed:
+      'Each effort level becomes a variant of the model: pick it with {{ variant }} and OpenCode sends it in {{ effort }}. Without this list OpenCode offers low, medium and high for every model.',
+    deepSeekNativeEffort:
+      'The native route has one effort setting for every model ({{ field }}), so no effort levels are listed here. Thinker fits the level to the route that serves each request.',
     configValues: 'Configuration values',
     hermesIntro: 'Point Hermes at the Thinker endpoint to route requests across multiple models.',
     hermesFileTab: 'Configuration file',
@@ -323,6 +365,12 @@ export default {
       'The {{ header }} header gives each chat its own Thinker session (prompt cache and routing momentum). Thinker also reads {{ chatId }} when Open WebUI runs with {{ env }}.',
     openWebUITask:
       'Tip: set a cheaper {{ task }} so titles, tags and follow-up suggestions do not use the chat model.',
+    nod: 'In Nod, open Settings > Models > Add connection > OpenAI-compatible and fill in these values. Nod lists {{ auto }} and your virtual models from {{ models }}; after changing models in Thinker, add the same address again to reload the list.',
+    nodEnv: 'On a source or self-host install, the same connection goes in the {{ file }} of Nod:',
+    nodDocker:
+      'When Nod runs in Docker and Thinker on the host, replace {{ localhost }} with {{ docker }}. Use the final address: Nod refuses redirects.',
+    nodLimits:
+      'Nod sends no session id, so all its conversations share one Thinker session. It also treats every model of this connection as text only (screenshots and images do not reach the model) and shows no price.',
     chatwoot:
       'In Chatwoot, open Super Admin > Settings > Captain and fill in these values. The endpoint has no {{ v1 }}: Chatwoot appends it, so an endpoint ending in {{ v1 }} calls {{ double }} and fails.',
     chatwootExtras:

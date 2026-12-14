@@ -11,11 +11,13 @@ import { ProviderClient } from './provider-client';
 import {
   initSseHeaders,
   parseUsageObject,
+  parseUsageWithEnvelope,
   pipePassthrough,
   pipeStream,
   StreamUsage,
 } from './stream-writer';
-import { createSsePayloadParser } from './sse-parser';
+import { createSsePayloadParser, LARGE_SSE_EVENT_SIZE } from './sse-parser';
+import { createCustomToolStreamTransformer, restoreCustomToolCalls } from './chat-custom-tools';
 import {
   classifyProviderError,
   openAiErrorTypeForStatus,
@@ -40,6 +42,7 @@ import type {
   ThinkingBlockRouteContext,
 } from './thinking-block-cache';
 import type { ReasoningContentCache } from './reasoning-content-cache';
+import type { ExtractedReasoningItems } from './chatgpt-adapter';
 import {
   createGoogleStreamState,
   finishGoogleStream,
@@ -61,6 +64,7 @@ import {
   unwrapCodeAssistStreamPayload,
 } from '../oauth/gemini/codeassist-envelope';
 import type { AttemptRecordingCapture } from './attempt-recording-capture';
+import { StreamLoopGuard, type LoopGuardProtocol } from './stream-loop-guard';
 
 const logger = new Logger('ProxyResponseHandler');
 
@@ -72,8 +76,10 @@ interface ResponsesSequenceTracker {
   next(): number;
 }
 
-function createResponsesSequenceTracker(): ResponsesSequenceTracker {
-  const parser = createSsePayloadParser();
+function createResponsesSequenceTracker(largeEvents = false): ResponsesSequenceTracker {
+  const parser = createSsePayloadParser(
+    largeEvents ? { maxBufferSize: LARGE_SSE_EVENT_SIZE } : undefined,
+  );
   let nextSequenceNumber = 0;
 
   const feed = (chunk: string): void => {
@@ -131,9 +137,6 @@ export function buildMetaHeaders(meta: RoutingMeta): Record<string, string> {
     'X-Thinker-Output-Modality': meta.output_modality ?? 'text',
     'X-Thinker-Response-Mode': meta.response_mode ?? 'buffered',
   };
-  if (meta.specificity_category) {
-    headers['X-Thinker-Specificity'] = meta.specificity_category;
-  }
   // Virtual model names are restricted to header-safe characters (ADR 0004,
   // section 3), so the spelling the operator chose goes out as is.
   if (meta.virtual_model_name) {
@@ -155,6 +158,12 @@ export function buildMetaHeaders(meta: RoutingMeta): Record<string, string> {
   // (virtual model `require` mode).
   if (meta.capability_skipped_models?.length) {
     headers['X-Thinker-Capability-Skipped'] = meta.capability_skipped_models
+      .map((model) => model.replace(/[^\x21-\x7e]/g, ''))
+      .join(',');
+  }
+  // Routes dropped up front because a cost limit leaves only zero-cost ones (#761).
+  if (meta.limit_skipped_models?.length) {
+    headers['X-Thinker-Limit-Skipped'] = meta.limit_skipped_models
       .map((model) => model.replace(/[^\x21-\x7e]/g, ''))
       .join(',');
   }
@@ -269,7 +278,6 @@ export async function handleProviderError(
       fallbackIndex: meta.fallbackIndex,
       authType: meta.auth_type,
       reason: meta.reason,
-      specificityCategory: meta.specificity_category,
       providerKeyLabel: meta.provider_key_label,
       tenantProviderId: meta.tenantProviderId,
       callerAttribution,
@@ -546,7 +554,7 @@ export async function handleStreamResponse(
   initSseHeaders(res, metaHeaders, 200);
 
   const responsesSequenceTracker =
-    apiMode === 'responses' ? createResponsesSequenceTracker() : null;
+    apiMode === 'responses' ? createResponsesSequenceTracker(forward.largeEvents) : null;
   if (responsesSequenceTracker) responsesSequenceTrackers.set(res, responsesSequenceTracker);
   const onClient = responsesSequenceTracker
     ? (chunk: string) => responsesSequenceTracker.feed(chunk)
@@ -565,10 +573,15 @@ export async function handleStreamResponse(
             : ('openai_chat_completions' as const)),
     ...(capture ? { onUpstreamChunk: (chunk: string) => capture.appendRaw(chunk) } : {}),
     ...(forward.streamIdleTimeoutMs ? { idleTimeoutMs: forward.streamIdleTimeoutMs } : {}),
+    ...(forward.largeEvents ? { maxEventSize: LARGE_SSE_EVENT_SIZE } : {}),
   };
 
   const messagesTransformer =
-    apiMode === 'messages' ? createMessagesStreamTransformer(meta.model) : null;
+    apiMode === 'messages'
+      ? createMessagesStreamTransformer(meta.model, {
+          toolsetNames: forward.anthropicToolsetNames,
+        })
+      : null;
   // Responses inbound over a Chat Completions upstream needs a stateful
   // converter so the message-item lifecycle events frame the text deltas
   // (issue #2064). It shares the messages transformer's {transform, finalize}
@@ -581,14 +594,45 @@ export async function handleStreamResponse(
           toolNames: forward.responsesToolNames,
         })
       : null;
-  const streamTransformer = messagesTransformer ?? responsesTransformer;
+  const customTools = forward.rawCustomTools ?? forward.chatCustomTools;
+  const customToolTransformer = customTools
+    ? createCustomToolStreamTransformer(customTools, !!forward.rawCustomTools)
+    : null;
+  const streamTransformer = messagesTransformer ?? responsesTransformer ?? customToolTransformer;
   const finalize = streamTransformer ? () => streamTransformer.finalize() : undefined;
   const toClientChunk = streamTransformer
     ? (chunk: string) => streamTransformer.transform(chunk)
     : (chunk: string) => chunk;
 
+  // Degenerate stream guard (#766), opt-in per connection.
+  const loopGuard = forward.streamLoopGuard ? createLoopGuard(apiMode, meta, forward) : null;
+  /** Feeds the guard an intermediate OpenAI chat chunk before its client conversion. */
+  const watch = (out: string | null): string | null => {
+    if (out && loopGuard) loopGuard.observeChatChunk(out);
+    return out;
+  };
+  /** Clean close of a translating relay: a `length` finish converted for the caller. */
+  const translatedCut = (convert: (chunk: string) => string | null) =>
+    loopGuard
+      ? {
+          loopGuard: {
+            guard: loopGuard,
+            termination: () =>
+              (convert(loopGuard.chatFinishChunk()) ?? '') +
+              (finalize ? (finalize() ?? '') : 'data: [DONE]\n\n'),
+          },
+        }
+      : {};
+  /** Clean close of a passthrough relay, built from the caller's own events. */
+  const passthroughCut = loopGuard
+    ? { loopGuard: { guard: loopGuard, termination: () => loopGuard.closeClientStream() } }
+    : {};
+
   if (apiMode === 'responses' && forward.isResponses) {
-    return pipeStream(forward.response.body!, res, undefined, undefined, onClient, relayOptions);
+    return pipeStream(forward.response.body!, res, undefined, undefined, onClient, {
+      ...relayOptions,
+      ...passthroughCut,
+    });
   }
 
   if (forward.isGoogle) {
@@ -596,6 +640,7 @@ export async function handleStreamResponse(
     const googleRelay = {
       ...relayOptions,
       partialUsage: () => parseUsageObject(googleStreamUsageSoFar(googleState)),
+      ...translatedCut(toClientChunk),
     };
     return pipeStream(
       forward.response.body!,
@@ -612,6 +657,7 @@ export async function handleStreamResponse(
             signatureCache.store(sessionKey, s.toolCallId, s.signature);
           }
         }
+        watch(out);
         return out ? toClientChunk(out) : null;
       },
       () => {
@@ -646,48 +692,51 @@ export async function handleStreamResponse(
     // transformer runs purely as a tap — thinking-block cache via callback
     // and OpenAI-shape usage parsed off its return value by pipePassthrough.
     if (apiMode === 'messages') {
-      return pipePassthrough(
-        forward.response.body!,
-        res,
-        anthropicTransformer,
-        onClient,
-        anthropicRelay,
-      );
+      return pipePassthrough(forward.response.body!, res, anthropicTransformer, onClient, {
+        ...anthropicRelay,
+        ...passthroughCut,
+      });
     }
     return pipeStream(
       forward.response.body!,
       res,
       (chunk) => {
-        const out = anthropicTransformer(chunk);
+        const out = watch(anthropicTransformer(chunk));
         return out ? toClientChunk(out) : null;
       },
       finalize,
       onClient,
-      anthropicRelay,
+      { ...anthropicRelay, ...translatedCut(toClientChunk) },
     );
   }
   // A native Responses upstream speaks the same Responses SSE the ChatGPT
   // transformer converts.
   if (forward.isChatGpt || forward.isResponses) {
     // Stateful: must be created once per stream and fed events in order.
-    const chatGptTransformer = providerClient.createChatGptStreamTransformer(meta.model);
+    const onReasoningItems = reasoningItemsStore(thinkingCache, sessionKey, meta);
+    const chatGptTransformer = onReasoningItems
+      ? providerClient.createChatGptStreamTransformer(meta.model, onReasoningItems)
+      : providerClient.createChatGptStreamTransformer(meta.model);
     return pipeStream(
       forward.response.body!,
       res,
       (chunk) => {
-        const out = chatGptTransformer(chunk);
-        if (!messagesTransformer) return out;
+        const out = watch(chatGptTransformer(chunk));
         return out ? toClientChunk(out) : null;
       },
       finalize,
       onClient,
-      relayOptions,
+      {
+        ...relayOptions,
+        ...translatedCut(toClientChunk),
+      },
     );
   }
   const reasoningStreamFormat = getOpenAiReasoningStreamFormat(
     meta.provider,
     meta.model,
     reasoningCache?.modelCatalog,
+    meta.auth_type,
   );
   if (reasoningStreamFormat) {
     const onReasoningContent =
@@ -704,18 +753,69 @@ export async function handleStreamResponse(
       forward.response.body!,
       res,
       (chunk) => {
-        const out = transformer(chunk);
+        const out = watch(transformer(chunk));
         return out ? toClientChunk(out) : null;
       },
       finalize,
       onClient,
-      relayOptions,
+      { ...relayOptions, ...translatedCut(toClientChunk) },
     );
   }
-  if (apiMode === 'responses' || apiMode === 'messages') {
-    return pipeStream(forward.response.body!, res, toClientChunk, finalize, onClient, relayOptions);
+  if (streamTransformer) {
+    return pipeStream(
+      forward.response.body!,
+      res,
+      (chunk) => {
+        watch(chunk);
+        return toClientChunk(chunk);
+      },
+      finalize,
+      onClient,
+      { ...relayOptions, ...translatedCut(toClientChunk) },
+    );
   }
-  return pipeStream(forward.response.body!, res, undefined, undefined, onClient, relayOptions);
+  return pipeStream(forward.response.body!, res, undefined, undefined, onClient, {
+    ...relayOptions,
+    ...passthroughCut,
+  });
+}
+
+/**
+ * Keeps the Responses `reasoning` items of a tool turn for its next request
+ * (#516). They share the thinking-block cache: the same kind of entry, a
+ * provider-sealed reasoning prelude keyed by tool call id and replayed only
+ * to the route that produced it.
+ */
+function reasoningItemsStore(
+  thinkingCache: ThinkingBlockCache | undefined,
+  sessionKey: string | undefined,
+  meta: RoutingMeta,
+): ((callId: string, items: Record<string, unknown>[]) => void) | undefined {
+  if (!thinkingCache || !sessionKey) return undefined;
+  return (callId, items) => {
+    thinkingCache.store(sessionKey, callId, items as ThinkingBlock[], thinkingRouteContext(meta));
+  };
+}
+
+function loopGuardProtocol(apiMode: ProxyApiMode): LoopGuardProtocol {
+  return apiMode === 'messages' ? 'messages' : apiMode === 'responses' ? 'responses' : 'chat';
+}
+
+/** One stream's loop guard; a cut lands on the served attempt's timeline (#766). */
+function createLoopGuard(
+  apiMode: ProxyApiMode,
+  meta: RoutingMeta,
+  forward: ForwardResult,
+): StreamLoopGuard {
+  return new StreamLoopGuard(loopGuardProtocol(apiMode), {}, (cut) => {
+    logger.warn(
+      `Stream loop cut: provider=${meta.provider} model=${meta.model} period=${cut.period} repeats=${cut.repeats}`,
+    );
+    const attempt = meta.attempt ?? forward.attempt;
+    if (!attempt) return;
+    const timing = (attempt.timing ??= { chunks: 0, bytes: 0 });
+    timing.loopCut = { atMs: cut.atMs, period: cut.period, repeats: cut.repeats };
+  });
 }
 
 function cacheReasoningContent(
@@ -749,8 +849,13 @@ function cacheReasoningContent(
 }
 
 /** Lift provider-specific reasoning fields of each choice into `reasoning_content`. */
-function normalizeNonStreamReasoning(body: unknown, provider: string, model: string): void {
-  const format = getOpenAiReasoningStreamFormat(provider, model);
+function normalizeNonStreamReasoning(body: unknown, meta: RoutingMeta): void {
+  const format = getOpenAiReasoningStreamFormat(
+    meta.provider,
+    meta.model,
+    undefined,
+    meta.auth_type,
+  );
   if (!format) return;
   const choices = (body as Record<string, unknown> | undefined)?.choices;
   if (!Array.isArray(choices)) return;
@@ -846,10 +951,21 @@ export async function handleNonStreamResponse(
         meta.model,
       );
     }
+    const converted = responseBody as Record<string, unknown> | undefined;
+    const onReasoningItems = reasoningItemsStore(thinkingCache, sessionKey, meta);
+    const extracted = converted?._extractedReasoningItems as ExtractedReasoningItems[] | undefined;
+    if (extracted && onReasoningItems) {
+      for (const { callId, items } of extracted) onReasoningItems(callId, items);
+    }
+    // Always strip the internal side-channel, cache or not.
+    if (converted) delete converted._extractedReasoningItems;
   } else {
     responseBody = unwrapSuccessEnvelope(await forward.response.json());
-    normalizeNonStreamReasoning(responseBody, meta.provider, meta.model);
-    if (supportsReasoningContent(meta.provider, meta.model, reasoningCache?.modelCatalog)) {
+    normalizeNonStreamReasoning(responseBody, meta);
+    if (
+      meta.auth_type === 'local' ||
+      supportsReasoningContent(meta.provider, meta.model, reasoningCache?.modelCatalog)
+    ) {
       cacheReasoningContent(responseBody, reasoningCache, sessionKey);
     }
   }
@@ -866,11 +982,18 @@ export async function handleNonStreamResponse(
     responseBody = chatCompletionsResponseToMessages(
       responseBody as Record<string, unknown>,
       meta.model,
+      { toolsetNames: forward.anthropicToolsetNames },
+    );
+  } else if (forward.rawCustomTools ?? forward.chatCustomTools) {
+    restoreCustomToolCalls(
+      responseBody,
+      (forward.rawCustomTools ?? forward.chatCustomTools)!,
+      !!forward.rawCustomTools,
     );
   }
 
   const body = responseBody as Record<string, unknown> | undefined;
-  const parsedUsage = parseUsageObject(body?.usage);
+  const parsedUsage = parseUsageWithEnvelope(body);
   const streamUsage =
     parsedUsage && typeof body?.model === 'string' && body.model
       ? { ...parsedUsage, response_model: body.model }
@@ -986,7 +1109,6 @@ export function recordSuccess(
         authType: meta.auth_type,
         sessionKey,
         durationMs,
-        specificityCategory: meta.specificity_category,
         providerKeyLabel: meta.provider_key_label,
         tenantProviderId: meta.tenantProviderId,
         callerAttribution,

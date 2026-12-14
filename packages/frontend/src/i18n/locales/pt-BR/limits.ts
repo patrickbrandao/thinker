@@ -48,6 +48,9 @@ const ptBR: Catalog<typeof en> = {
     hardLimit: 'Limite rígido',
     noProvider: 'Sem trigger',
     ruleOptions: 'Opções da regra',
+    budget: 'Uso no período',
+    budgetOf: '{{ used }} de {{ limit }}',
+    warningsAt: 'Avisos em {{ list }}',
   },
   modal: {
     desc: 'Os triggers ligados a este harness com Alerta de limite recebem um evento quando o uso passar do limite.',
@@ -59,6 +62,14 @@ const ptBR: Catalog<typeof en> = {
     tokensPlaceholder: 'ex.: 50000',
     period: 'Período',
     blockWhenExceeded: 'Bloquear requisições quando ultrapassar',
+    costBlockHint:
+      'Um limite de custo bloqueado ainda deixa passar rotas de custo zero (modelos locais e modelos com preço US$ 0).',
+    warnings: 'Avisar em (% do limite)',
+    warningsPlaceholder: 'ex.: 50, 80, 100',
+    warningsHint:
+      'Cada percentual dispara uma vez por período pelos triggers ligados a este harness. Deixe vazio para não avisar.',
+    warningsSuggest: 'Usar 50, 80, 100',
+    warningsInvalid: 'Use percentuais inteiros de 1 a 1000, separados por vírgula.',
   },
   deleteModal: {
     title: 'Excluir regra',

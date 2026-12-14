@@ -95,9 +95,6 @@ beforeAll(async () => {
       now,
     ],
   );
-  await ds.query(`UPDATE agents SET complexity_routing_enabled = false WHERE id = $1`, [
-    TEST_AGENT_ID,
-  ]);
 
   originalFetch = global.fetch;
   global.fetch = (async (input, init) => {

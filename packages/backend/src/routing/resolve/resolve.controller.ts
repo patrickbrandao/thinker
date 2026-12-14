@@ -19,19 +19,11 @@ export class ResolveController {
   @Post('resolve')
   @HttpCode(200)
   async resolve(
-    @Body() body: ResolveRequestDto,
+    // The body is still validated for compatibility; routing no longer reads it.
+    @Body() _body: ResolveRequestDto,
     @Req() req: Request & { ingestionContext: IngestionContext },
   ): Promise<ResolveResponse> {
     const { agentId, tenantId } = req.ingestionContext;
-    return this.resolveService.resolve(
-      agentId,
-      tenantId,
-      body.messages as { role: string; content?: unknown; [k: string]: unknown }[],
-      body.tools,
-      body.tool_choice,
-      body.max_tokens,
-      body.recentTiers,
-      body.specificity,
-    );
+    return this.resolveService.resolveAuto(agentId, tenantId);
   }
 }

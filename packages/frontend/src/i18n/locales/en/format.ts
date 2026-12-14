@@ -1,7 +1,16 @@
 /** Labels produced by services/formatters.ts. */
 export default {
-  perRequestTiny: 'Included (< {{ amount }} quota/req)',
-  perRequest: 'Included ({{ amount }} quota/req)',
+  perRequestTiny: 'Subscription (< {{ amount }} quota/req)',
+  perRequest: 'Subscription ({{ amount }} quota/req)',
+  billing: {
+    subscription: 'Subscription',
+    free: 'Free',
+    local: 'Local',
+    subscriptionHint: 'Included in the plan of this subscription; usage counts against its quota.',
+    freeHint: 'Usage-based account with input and output priced at zero.',
+    localHint: 'Runs on your own hardware; no per-token price.',
+    unknownHint: 'No price known for this model; it is not necessarily free.',
+  },
   yesterday: 'Yesterday',
   justNow: 'Just now',
   minutesAgo: '{{ n }}m ago',

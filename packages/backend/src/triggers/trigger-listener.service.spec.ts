@@ -489,6 +489,8 @@ describe('TriggerListenerService', () => {
         'rule.threshold': '10',
         'rule.period': 'month',
         'value.actual': '12.345',
+        'value.percent': '123',
+        'warning.percent': '',
         'period.start': '2026-01-01',
         'period.end': '2026-02-01',
         'period.reset': '',
@@ -520,8 +522,18 @@ describe('TriggerListenerService', () => {
       const { listener, emitted } = setup({ agents: [{ id: 'a1' }] });
       await listener.handle(limit({ alertType: 'hard', threshold: 10, actual: 10.5 }));
       expect(emitted[0].message).toBe(
-        'bot reached the $10.00 cost limit per month ($10.50). New requests are blocked until the period resets.',
+        'bot reached the $10.00 cost limit per month ($10.50). New requests are blocked, except on zero-cost routes (local and free models), until the period resets.',
       );
+    });
+
+    it('sends a percent warning as limit.alert with the percentage (#765)', async () => {
+      const { listener, emitted } = setup({ agents: [{ id: 'a1' }] });
+      await listener.handle(limit({ threshold: 10, actual: 8.2, warningPercent: 80 }));
+      expect(emitted[0].eventType).toBe('limit.alert');
+      expect(emitted[0].title).toBe('bot reached 80% of its cost limit');
+      expect(emitted[0].message).toBe('bot used $8.20 this month, 80% of the $10.00 limit.');
+      expect(emitted[0].vars!['warning.percent']).toBe('80');
+      expect(emitted[0].vars!['value.percent']).toBe('82');
     });
 
     it('does not repeat the unit in the hard-limit message of a tokens limit', async () => {

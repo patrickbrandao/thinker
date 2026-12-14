@@ -7,6 +7,7 @@ import {
   VIRTUAL_MODEL_NAME_MAX_LENGTH,
   type CapabilityMode,
   type EffortFit,
+  type CreateVirtualModelRequest,
   type UpdateVirtualModelRequest,
 } from 'thinker-shared';
 import ModelPickerModal from './ModelPickerModal.js';
@@ -36,8 +37,19 @@ import {
 import { t } from '../i18n/index.js';
 import { Button, IconButton, Modal, cx } from './ui.js';
 
+/** Where the window saves: a harness's virtual models (default) or the global ones. */
+export interface VirtualModelModalApi {
+  create: (input: CreateVirtualModelRequest) => Promise<VirtualModel>;
+  update: (id: string, patch: UpdateVirtualModelRequest) => Promise<VirtualModel>;
+  setResponseMode: (id: string, mode: ResponseMode) => Promise<VirtualModel>;
+  toggle: (id: string, enabled: boolean) => Promise<VirtualModel>;
+}
+
 interface Props {
-  agentName: string;
+  /** The harness the virtual model belongs to; absent for a global one (ADR 0019). */
+  agentName?: string;
+  /** Replaces the harness API, e.g. with the global virtual models API. */
+  api?: VirtualModelModalApi;
   existing: VirtualModel[];
   /** When set, the modal edits this virtual model. */
   editing?: VirtualModel;
@@ -59,6 +71,9 @@ type PickerTarget = 'primary' | 'fallback' | null;
 
 const NO_ERRORS: VirtualModelFormErrors = { invalidModels: [] };
 
+/** The reserved model name of the default chain. */
+const AUTO_MODEL = 'auto'; // i18n-ignore
+
 /**
  * Create or edit a virtual model (ADR 0004). Create takes the whole chain;
  * edit changes the name and the switches (active, continue on default,
@@ -70,12 +85,12 @@ export default function VirtualModelModal(props: Props) {
   const [name, setName] = useState(editing?.name ?? '');
   const [touched, setTouched] = useState(false);
   const [enabled, setEnabled] = useState(editing?.enabled ?? true);
-  const [continueOnDefault, setContinueOnDefault] = useState(editing?.continue_on_default ?? false);
+  const [continueOnDefault, setContinueOnDefault] = useState(editing?.continue_on_default ?? true);
   const [capabilityMode, setCapabilityMode] = useState<CapabilityMode>(
     editing?.capability_mode ?? DEFAULT_CAPABILITY_MODE,
   );
   const [effortFit, setEffortFit] = useState<EffortFit>(editing?.effort_fit ?? DEFAULT_EFFORT_FIT);
-  const [streamMode, setStreamMode] = useState(editing?.response_mode === 'stream');
+  const [streamMode, setStreamMode] = useState(editing ? editing.response_mode === 'stream' : true);
   const [primary, setPrimary] = useState<VirtualModelRouteInput | null>(null);
   const [fallbacks, setFallbacks] = useState<VirtualModelRouteInput[]>([]);
   const [picker, setPicker] = useState<PickerTarget>(null);
@@ -172,6 +187,15 @@ export default function VirtualModelModal(props: Props) {
 
   const isValid = () => virtualModelNameError(name, otherNames) === undefined;
 
+  const agentName = props.agentName ?? '';
+  const api: VirtualModelModalApi = props.api ?? {
+    create: (input) => createVirtualModel(agentName, input),
+    update: (id, patch) => updateVirtualModel(agentName, id, patch),
+    setResponseMode: (id, mode) =>
+      setVirtualModelResponseMode(agentName, id, mode, { silent: true }),
+    toggle: (id, next) => toggleVirtualModel(agentName, id, next),
+  };
+
   const submit = async (): Promise<void> => {
     setTouched(true);
     if (!isValid() || submitting) return;
@@ -195,22 +219,20 @@ export default function VirtualModelModal(props: Props) {
         }
         if (effortFit !== (base.effort_fit ?? DEFAULT_EFFORT_FIT)) patch.effort_fit = effortFit;
         if (Object.keys(patch).length > 0) {
-          saved = await updateVirtualModel(props.agentName, editing.id, patch);
+          saved = await api.update(editing.id, patch);
           partial = saved;
         } else {
           saved = base;
         }
         if (saved.response_mode !== responseMode) {
-          saved = await setVirtualModelResponseMode(props.agentName, editing.id, responseMode, {
-            silent: true,
-          });
+          saved = await api.setResponseMode(editing.id, responseMode);
           partial = saved;
         }
         if (saved.enabled !== enabled) {
-          saved = await toggleVirtualModel(props.agentName, editing.id, enabled);
+          saved = await api.toggle(editing.id, enabled);
         }
       } else {
-        saved = await createVirtualModel(props.agentName, {
+        saved = await api.create({
           name: name.trim(),
           override_route: primary,
           fallback_routes: primary ? fallbacks : [],
@@ -256,7 +278,7 @@ export default function VirtualModelModal(props: Props) {
         onClose={() => {
           if (picker === null) props.onClose();
         }}
-        label={title}
+        title={title}
       >
         <div
           className="virtual-model-modal"
@@ -267,24 +289,7 @@ export default function VirtualModelModal(props: Props) {
             }
           }}
         >
-          <div className="mb-1 flex items-center gap-2">
-            <h2
-              className="flex-1 text-[15px] font-semibold text-ink"
-              id="virtual-model-modal-title"
-            >
-              {title}
-            </h2>
-            <IconButton
-              className="virtual-model-modal__close"
-              label={t('common.close')}
-              onClick={props.onClose}
-            >
-              <X aria-hidden="true" />
-            </IconButton>
-          </div>
-          <p className="text-sm text-dim">
-            {editing ? t('models.vmModal.descEdit') : t('models.vmModal.descCreate')}
-          </p>
+          {editing ? <p className="text-sm text-dim">{t('models.vmModal.descEdit')}</p> : null}
 
           <label className="label mt-4" htmlFor="virtual-model-name">
             {t('models.vmModal.name')}
@@ -410,7 +415,8 @@ export default function VirtualModelModal(props: Props) {
           <div className="virtual-model-modal__switch-row mt-4 flex items-start justify-between gap-3">
             <div>
               <span className="text-sm font-medium text-ink">
-                {t('models.vmModal.continueOnDefault')}
+                {t('models.vmModal.continueOnDefault')}{' '}
+                <strong className="font-mono font-bold">{AUTO_MODEL}</strong>
               </span>
               <p className="hint mt-0.5">{t('models.vmModal.continueDesc')}</p>
             </div>
@@ -418,7 +424,7 @@ export default function VirtualModelModal(props: Props) {
               type="button"
               role="switch"
               aria-checked={continueOnDefault}
-              aria-label={t('models.vmModal.continueOnDefault')}
+              aria-label={`${t('models.vmModal.continueOnDefault')} ${AUTO_MODEL}`}
               className={cx(
                 'switch routing-switch shrink-0',
                 continueOnDefault && 'routing-switch--on',

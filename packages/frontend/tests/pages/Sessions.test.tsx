@@ -47,6 +47,7 @@ function session(over: Record<string, unknown> = {}) {
     cache_read_tokens: 0,
     cache_creation_tokens: 0,
     cost: 2.5,
+    zero_cost: null,
     models: ['gpt-5.5'],
     providers: ['openai'],
     ...over,
@@ -168,6 +169,23 @@ describe('Sessions page', () => {
     expect(within(row).queryByText('disp:m3')).toBeNull();
     const more = within(row).getByText('+2');
     expect(more.getAttribute('title')).toBe('m3, m4');
+  });
+
+  it('labels a zero cost Free or Subscription, and a dash when a price is unknown', async () => {
+    mockGetSessions.mockResolvedValue({
+      items: [
+        session({ id: 'ses_free', cost: 0, zero_cost: 'free' }),
+        session({ id: 'ses_plan', cost: 0, zero_cost: 'subscription' }),
+        session({ id: 'ses_unknown', cost: 0, zero_cost: null }),
+      ],
+      has_more: false,
+    });
+    const { container } = renderPage();
+    await screen.findByText('ses_free');
+    const costs = [...container.querySelectorAll('tbody tr')].map(
+      (row) => row.querySelectorAll('td')[6]!.textContent,
+    );
+    expect(costs).toEqual(['Free', 'Subscription', '—']);
   });
 
   it('shows a dash when the harness is unknown and a $ floor for tiny costs', async () => {

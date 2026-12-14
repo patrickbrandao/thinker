@@ -9,7 +9,7 @@ import type {
   OutputModality,
 } from 'thinker-shared';
 import { BASE_URL, fetchJson, fetchMutate, parseErrorMessage, routingPath } from './core.js';
-import type { ChainRouteStatus } from 'thinker-shared';
+import type { ChainRouteStatus, LocalModelFacts, LocalModelReport } from 'thinker-shared';
 import { t } from '../../i18n/index.js';
 
 export type { AuthType, ModelCapability, ModelModality, ModelRoute, ResponseMode, OutputModality };
@@ -176,6 +176,26 @@ export function revealConnectionKey(connectionId: string) {
   );
 }
 
+export function revealConnectionAdminKey(connectionId: string) {
+  return fetchMutate<{ id: string; admin_key: string }>(
+    `/providers/connections/${encodeURIComponent(connectionId)}/reveal-admin-key`,
+    { method: 'POST', cache: 'no-store' },
+    { silent: true },
+  );
+}
+
+/** Set, replace or remove (null) a connection's optional admin key. */
+export function setConnectionAdminKey(connectionId: string, adminKey: string | null) {
+  return fetchMutate<{ id: string; supports_admin_key: boolean; admin_key_masked: string | null }>(
+    `/providers/connections/${encodeURIComponent(connectionId)}/admin-key`,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ admin_key: adminKey }),
+    },
+  );
+}
+
 export function cancelConnectionReauth(connectionId: string) {
   return fetchMutate<{ ok: boolean }>(
     `/providers/connections/${encodeURIComponent(connectionId)}/reauth`,
@@ -205,8 +225,37 @@ export function setConnectionStreamIdle(connectionId: string, streamIdleTimeoutM
   );
 }
 
+export type UpstreamRetryMode = 'off' | 'last-route' | 'always';
+
+/** Set or clear (null) a connection's same-route retry mode override (#764). */
+export function setConnectionUpstreamRetry(connectionId: string, mode: UpstreamRetryMode | null) {
+  return fetchMutate<{ id: string; upstream_retry_mode: UpstreamRetryMode | null }>(
+    `/providers/connections/${encodeURIComponent(connectionId)}/upstream-retry`,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ upstream_retry_mode: mode }),
+    },
+  );
+}
+
+/** Turns a connection's degenerate stream (loop) guard on or off (#766). */
+export function setConnectionStreamLoopGuard(connectionId: string, enabled: boolean) {
+  return fetchMutate<{ id: string; stream_loop_guard: boolean }>(
+    `/providers/connections/${encodeURIComponent(connectionId)}/stream-loop-guard`,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ stream_loop_guard: enabled }),
+    },
+  );
+}
+
 export function refreshConnectionModels() {
-  return fetchMutate<{ ok: boolean }>('/providers/refresh-models', { method: 'POST' });
+  // A refresh rewrites the models of a local server, which its form edits.
+  return fetchMutate<{ ok: boolean }>('/providers/refresh-models', { method: 'POST' }).finally(() =>
+    invalidateCustomProvidersCache(),
+  );
 }
 
 export function reorderProviderKeys(
@@ -255,22 +304,6 @@ export async function copilotPollToken(agentName: string, deviceCode: string) {
   return res.json() as Promise<{ status: CopilotPollStatus }>;
 }
 
-/* -- Routing: Complexity Toggle -- */
-
-export interface ComplexityStatus {
-  enabled: boolean;
-}
-
-export function getComplexityStatus(agentName: string) {
-  return fetchJson<ComplexityStatus>(routingPath(agentName, 'complexity/status'));
-}
-
-export function toggleComplexity(agentName: string) {
-  return fetchMutate<ComplexityStatus>(routingPath(agentName, 'complexity/toggle'), {
-    method: 'POST',
-  });
-}
-
 /* -- Routing: Message recording -- */
 
 export interface RecordingConfig {
@@ -279,6 +312,8 @@ export interface RecordingConfig {
   retention_days: number | null;
   /** The organization's retention (or the instance default) in days. */
   global_retention_days: number;
+  /** Model that writes compaction summaries; null uses the request's own. */
+  compaction_model?: string | null;
 }
 
 export function getRecording(agentName: string) {
@@ -287,7 +322,7 @@ export function getRecording(agentName: string) {
 
 export function updateRecording(
   agentName: string,
-  body: { enabled?: boolean; retention_days?: number | null },
+  body: { enabled?: boolean; retention_days?: number | null; compaction_model?: string | null },
 ) {
   return fetchMutate<RecordingConfig>(routingPath(agentName, 'recording'), {
     method: 'PATCH',
@@ -313,6 +348,45 @@ export function updateModelListing(agentName: string, mode: ModelListingMode) {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ mode }),
+  });
+}
+
+/* -- Routing: hosted tools on translated routes -- */
+
+export type HostedToolsPolicy = 'drop' | 'strict';
+
+export interface HostedToolsConfig {
+  policy: HostedToolsPolicy;
+}
+
+export function getHostedToolsPolicy(agentName: string) {
+  return fetchJson<HostedToolsConfig>(routingPath(agentName, 'hosted-tools'));
+}
+
+export function updateHostedToolsPolicy(agentName: string, policy: HostedToolsPolicy) {
+  return fetchMutate<HostedToolsConfig>(routingPath(agentName, 'hosted-tools'), {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ policy }),
+  });
+}
+
+export interface ClaudeCodeSettingsConfig {
+  settings: Record<string, unknown> | null;
+}
+
+export function getClaudeCodeSettings(agentName: string) {
+  return fetchJson<ClaudeCodeSettingsConfig>(routingPath(agentName, 'claude-code-settings'));
+}
+
+export function updateClaudeCodeSettings(
+  agentName: string,
+  settings: Record<string, unknown> | null,
+) {
+  return fetchMutate<ClaudeCodeSettingsConfig>(routingPath(agentName, 'claude-code-settings'), {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ settings }),
   });
 }
 
@@ -447,6 +521,8 @@ export interface AvailableModel {
   input_modalities?: ModelModality[];
   output_modalities?: ModelModality[];
   quality_score: number;
+  /** When the provider retires the model (ISO instant), if announced. */
+  retires_at?: string | null;
   display_name?: string | null;
   provider_display_name?: string | null;
 }
@@ -471,7 +547,9 @@ export interface ProviderRefreshResult {
 export function refreshProviderModels(agentName: string, provider: string, authType?: AuthType) {
   const base = routingPath(agentName, `providers/${encodeURIComponent(provider)}/refresh-models`);
   const path = authType ? `${base}?authType=${authType}` : base;
-  return fetchMutate<ProviderRefreshResult>(path, { method: 'POST' });
+  return fetchMutate<ProviderRefreshResult>(path, { method: 'POST' }).finally(() =>
+    invalidateCustomProvidersCache(),
+  );
 }
 
 /* -- Agent Enabled Providers -- */
@@ -545,19 +623,42 @@ export function refreshPricing() {
 
 /* -- Routing: Custom Providers -- */
 
-export type CustomProviderApiKind = 'openai' | 'anthropic';
+export type CustomProviderApiKind = 'openai' | 'anthropic' | 'responses' | 'google' | 'azure';
 
-export interface CustomProviderModel {
+export interface CustomProviderModel extends LocalModelFacts<LocalModelCapability> {
   model_name: string;
   input_price_per_million_tokens?: number;
   output_price_per_million_tokens?: number;
-  context_window?: number;
   price_estimated?: boolean;
-  /** Local servers only: what the server reported the model can do. */
-  capabilities?: LocalModelCapability[];
+  /** Model an Azure deployment serves: its limits and prices apply. */
+  base_model?: string;
 }
 
-export type LocalServerType = 'ollama' | 'lmstudio' | 'llamacpp';
+/** A models.dev provider that becomes a custom provider with a key. */
+export interface ProviderTemplate {
+  id: string;
+  name: string;
+  /** Null where every account has its own address (Azure). */
+  base_url: string | null;
+  api_kind: CustomProviderApiKind;
+  doc_url: string | null;
+  model_count: number;
+}
+
+/** Empty when the public catalog was never loaded (THINKER_CATALOG_SYNC=false). */
+export async function getProviderTemplates(agentName: string): Promise<ProviderTemplate[]> {
+  const path = routingPath(agentName, 'custom-providers/templates');
+  return (await fetchJson<{ templates: ProviderTemplate[] }>(path)).templates;
+}
+
+export function getProviderTemplate(agentName: string, id: string) {
+  return fetchJson<ProviderTemplate & { models: CustomProviderModel[] }>(
+    routingPath(agentName, `custom-providers/templates/${encodeURIComponent(id)}`),
+  );
+}
+
+export type LocalServerType =
+  'ollama' | 'lmstudio' | 'llamacpp' | 'vllm' | 'sglang' | 'generic' | 'searxng';
 export type LocalModelCapability = 'tools' | 'vision' | 'reasoning';
 
 /** Connection settings of one local server (all user-editable). */
@@ -579,10 +680,10 @@ export interface LocalServerDefaults {
   config: LocalServerConfig;
 }
 
-export interface LocalProbeModel {
+export interface LocalProbeModel extends LocalModelReport<LocalModelCapability> {
   model_name: string;
-  context_window?: number;
-  capabilities?: LocalModelCapability[];
+  /** Other ids the server answers the same model by. */
+  aliases?: string[];
   loaded?: boolean;
 }
 
@@ -593,7 +694,12 @@ export interface CustomProviderData {
   alias: string | null;
   base_url: string;
   api_kind: CustomProviderApiKind;
-  /** Set for local servers (Ollama, LM Studio, llama.cpp). */
+  /** How the key is sent; null = the format's default. */
+  auth_header?: string | null;
+  /** Decision API the endpoint serves natively (System One or OpenAI Decisions). */
+  decision_api_format?: 'systemone' | 'openai_decisions' | null;
+  decision_path?: string | null;
+  /** Set for local servers (Ollama, LM Studio, llama.cpp, vLLM, SGLang, any compatible one). */
   local_type?: LocalServerType | null;
   local_config?: LocalServerConfig | null;
   has_api_key: boolean;
@@ -654,6 +760,9 @@ export function createCustomProvider(
     /** Omitted for a local server: the backend builds it from `local_config`. */
     base_url?: string;
     api_kind?: CustomProviderApiKind;
+    auth_header?: string | null;
+    decision_api_format?: 'systemone' | 'openai_decisions' | null;
+    decision_path?: string | null;
     local_type?: LocalServerType;
     local_config?: Partial<LocalServerConfig>;
     apiKey?: string;
@@ -676,6 +785,7 @@ export function updateCustomProvider(
     alias?: string | null;
     base_url?: string;
     api_kind?: CustomProviderApiKind;
+    auth_header?: string | null;
     local_config?: Partial<LocalServerConfig>;
     /** Empty or null removes the stored key. */
     apiKey?: string | null;
@@ -702,12 +812,20 @@ export async function probeCustomProvider(
   // Edit-mode: forwarding the id lets the backend probe with the stored
   // key (the form never has plaintext). See ProbeCustomProviderDto.
   provider_id?: string,
+  auth_header?: string | null,
 ) {
   const res = await fetch(`${BASE_URL}${routingPath(agentName, 'custom-providers/probe')}`, {
     method: 'POST',
     credentials: 'include',
     headers: withOrganizationHeader({ 'Content-Type': 'application/json' }),
-    body: JSON.stringify({ base_url, apiKey, api_kind, provider_name, provider_id }),
+    body: JSON.stringify({
+      base_url,
+      apiKey,
+      api_kind,
+      provider_name,
+      provider_id,
+      ...(auth_header ? { auth_header } : {}),
+    }),
   });
   if (!res.ok) {
     const message = await parseErrorMessage(res);

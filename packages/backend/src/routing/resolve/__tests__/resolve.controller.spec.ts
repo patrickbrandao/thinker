@@ -21,79 +21,40 @@ function mockReq(overrides: Partial<IngestionContext> = {}): ReqWithCtx {
 }
 
 const baseResponse: ResolveResponse = {
-  tier: 'standard',
-  confidence: 0.9,
-  score: 5,
-  reason: 'scored',
+  tier: 'default',
+  confidence: 1,
+  score: 0,
+  reason: 'default',
   route: { provider: 'openai', authType: 'api_key', model: 'gpt-4o' },
   fallback_routes: null,
 };
 
 describe('ResolveController', () => {
   let controller: ResolveController;
-  let resolveService: jest.Mocked<Pick<ResolveService, 'resolve'>>;
+  let resolveService: jest.Mocked<Pick<ResolveService, 'resolveAuto'>>;
 
   beforeEach(() => {
     jest.clearAllMocks();
     resolveService = {
-      resolve: jest.fn().mockResolvedValue(baseResponse),
+      resolveAuto: jest.fn().mockResolvedValue(baseResponse),
     };
     controller = new ResolveController(resolveService as unknown as ResolveService);
   });
 
   describe('resolve', () => {
-    it('delegates to ResolveService and returns the response', async () => {
+    it('delegates to ResolveService.resolveAuto and returns the response', async () => {
       const body: ResolveRequestDto = {
         messages: [{ role: 'user', content: 'hello' }],
+        tools: [{ type: 'function', function: { name: 'search' } }],
+        tool_choice: 'auto',
+        max_tokens: 1024,
       };
 
       const result = await controller.resolve(body, mockReq());
 
       expect(result).toBe(baseResponse);
-      expect(resolveService.resolve).toHaveBeenCalledTimes(1);
-    });
-
-    it('passes agentId from ingestionContext and all body params through', async () => {
-      const body: ResolveRequestDto = {
-        messages: [{ role: 'user', content: 'route me' }],
-        tools: [{ type: 'function', function: { name: 'search' } }],
-        tool_choice: 'auto',
-        max_tokens: 1024,
-        recentTiers: ['simple', 'standard'],
-        specificity: 'coding',
-      };
-
-      await controller.resolve(body, mockReq());
-
-      expect(resolveService.resolve).toHaveBeenCalledWith(
-        'agent-1',
-        'tenant-1',
-        body.messages,
-        body.tools,
-        body.tool_choice,
-        body.max_tokens,
-        body.recentTiers,
-        body.specificity,
-      );
-    });
-
-    it('forwards undefined optional fields when omitted', async () => {
-      const body: ResolveRequestDto = {
-        messages: [{ role: 'user', content: 'minimal' }],
-      };
-
-      await controller.resolve(body, mockReq());
-
-      expect(resolveService.resolve).toHaveBeenCalledWith(
-        'agent-1',
-        'tenant-1',
-        body.messages,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-      );
+      expect(resolveService.resolveAuto).toHaveBeenCalledTimes(1);
+      expect(resolveService.resolveAuto).toHaveBeenCalledWith('agent-1', 'tenant-1');
     });
 
     it('uses the agentId from ingestionContext, not the body', async () => {
@@ -107,20 +68,11 @@ describe('ResolveController', () => {
 
       await controller.resolve(body, req);
 
-      expect(resolveService.resolve).toHaveBeenCalledWith(
-        'agent-from-context',
-        'tenant-1',
-        body.messages,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-      );
+      expect(resolveService.resolveAuto).toHaveBeenCalledWith('agent-from-context', 'tenant-1');
     });
 
     it('propagates errors thrown by ResolveService', async () => {
-      resolveService.resolve.mockRejectedValueOnce(new Error('boom'));
+      resolveService.resolveAuto.mockRejectedValueOnce(new Error('boom'));
       const body: ResolveRequestDto = {
         messages: [{ role: 'user', content: 'fail' }],
       };

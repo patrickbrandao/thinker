@@ -40,6 +40,7 @@ const INBOUND_FORMAT: Record<ProxyApiMode, LiveWireFormat> = {
   systemone: 'openai_chat_completions',
   decisions: 'openai_chat_completions',
   evaluate: 'openai_chat_completions',
+  rerank: 'openai_chat_completions',
 };
 
 /**

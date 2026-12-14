@@ -5,13 +5,28 @@ import { DEFAULT_INSTRUCTIONS } from './chatgpt-helpers';
 import { OpenAIMessage } from './proxy-types';
 import { deduplicateCallIds } from './responses-call-ids';
 import {
+  chatToolChoice,
   chatToolName,
   chatTools,
+  clientToolName,
   customToolArguments,
   customToolInput,
   responsesToolNames,
   ResponsesToolNames,
 } from './responses-tools';
+import {
+  openAiClientToolCall,
+  openAiClientToolHistory,
+  openAiClientToolResult,
+} from './client-tools';
+import {
+  chatImagePart,
+  generatedImageUrls,
+  inputFileToChatPart,
+  parseDataUrl,
+  readAudioPart,
+} from './media-parts';
+import { markToolError } from './tool-error-marker';
 
 type JsonRecord = Record<string, unknown>;
 
@@ -52,18 +67,81 @@ function toChatContent(content: unknown, role: string): unknown {
   if (typeof content === 'string') return content;
   if (!Array.isArray(content)) return content;
 
-  const converted = content.filter(isRecord).map((part) => {
-    if (typeof part.text === 'string') return { type: 'text', text: part.text };
+  const converted = content.filter(isRecord).map((part): JsonRecord => {
+    // OpenAI's explicit cache breakpoint rides on the part in both protocols
+    // (harness-openai-sdk G9); hosts without it get it removed on the way out.
+    const breakpoint =
+      part.prompt_cache_breakpoint !== undefined
+        ? { prompt_cache_breakpoint: part.prompt_cache_breakpoint }
+        : {};
+    if (typeof part.text === 'string') return { type: 'text', text: part.text, ...breakpoint };
     if (part.type === 'input_image' && typeof part.image_url === 'string') {
-      return { type: 'image_url', image_url: { url: part.image_url } };
+      return { type: 'image_url', image_url: { url: part.image_url }, ...breakpoint };
+    }
+    if (part.type === 'input_file') {
+      const file = inputFileToChatPart(part);
+      if (file) return { ...file, ...breakpoint };
+    }
+    if (part.type === 'input_audio') {
+      const audio = readAudioPart(part);
+      if (audio) {
+        return { type: 'input_audio', input_audio: { data: audio.data, format: audio.format } };
+      }
     }
     return part;
   });
 
-  if (converted.length === 1 && converted[0]?.type === 'text' && role !== 'assistant') {
+  if (
+    converted.length === 1 &&
+    converted[0]?.type === 'text' &&
+    converted[0].prompt_cache_breakpoint === undefined &&
+    role !== 'assistant'
+  ) {
     return converted[0].text;
   }
   return converted;
+}
+
+/**
+ * A tool output given as content parts (#762). Chat Completions tool messages
+ * carry text only, so images leave a placeholder here and travel in a user
+ * message after the tool results (`toolOutputImages`); stringifying them would
+ * hand the model raw base64 as text.
+ */
+function toolOutputText(output: unknown[]): string {
+  return output
+    .filter(isRecord)
+    .map((part) => {
+      if (typeof part.text === 'string') return part.text;
+      if (part.type === 'input_image') return '[image attached below]';
+      if (part.type === 'input_file') {
+        return `[file attached below${typeof part.filename === 'string' ? `: ${part.filename}` : ''}]`;
+      }
+      return JSON.stringify(part);
+    })
+    .join('\n');
+}
+
+function toolOutputImages(item: JsonRecord): JsonRecord[] {
+  const screenshot = openAiClientToolResult(item)?.imageUrl;
+  if (screenshot) return [chatImagePart(screenshot)];
+  if (item.type !== 'function_call_output' && item.type !== 'custom_tool_call_output') return [];
+  if (!Array.isArray(item.output)) return [];
+  const parts: JsonRecord[] = [];
+  for (const part of item.output.filter(isRecord)) {
+    if (part.type === 'input_image' && typeof part.image_url === 'string') {
+      parts.push({ type: 'image_url', image_url: { url: part.image_url } });
+    } else if (part.type === 'input_file' && typeof part.file_data === 'string') {
+      parts.push({
+        type: 'file',
+        file: {
+          file_data: part.file_data,
+          ...(typeof part.filename === 'string' ? { filename: part.filename } : {}),
+        },
+      });
+    }
+  }
+  return parts;
 }
 
 function responseInputItemToMessage(item: JsonRecord, names: ResponsesToolNames): OpenAIMessage[] {
@@ -115,9 +193,51 @@ function responseInputItemToMessage(item: JsonRecord, names: ResponsesToolNames)
             ? ''
             : typeof item.output === 'string'
               ? item.output
-              : JSON.stringify(item.output),
+              : Array.isArray(item.output)
+                ? toolOutputText(item.output)
+                : JSON.stringify(item.output),
       },
     ];
+  }
+
+  const clientCall = openAiClientToolHistory(item);
+  if (clientCall) {
+    return [
+      {
+        role: 'assistant',
+        content: null,
+        tool_calls: [
+          {
+            id: typeof item.call_id === 'string' ? item.call_id : randomUUID(),
+            type: 'function',
+            function: {
+              name: clientToolName(clientCall.kind, names),
+              arguments: clientCall.arguments,
+            },
+          },
+        ],
+      },
+    ];
+  }
+
+  const clientResult = openAiClientToolResult(item);
+  if (clientResult) {
+    // `local_shell_call_output` names the call in `id`.
+    const callId = item.call_id ?? item.id;
+    return [
+      {
+        role: 'tool',
+        tool_call_id: typeof callId === 'string' ? callId : randomUUID(),
+        content: clientResult.failed ? markToolError(clientResult.text) : clientResult.text,
+      },
+    ];
+  }
+
+  if (item.type === 'image_generation_call') {
+    if (typeof item.result !== 'string' || !item.result) return [];
+    const format = typeof item.output_format === 'string' ? item.output_format : 'png';
+    const url = `data:image/${format};base64,${item.result}`;
+    return [{ role: 'assistant', content: null, images: [chatImagePart(url)] }];
   }
 
   // Typed items with no chat-completions equivalent — `reasoning` (whose
@@ -149,13 +269,22 @@ export function toChatCompletionsRequest(body: JsonRecord): JsonRecord {
   if (typeof input === 'string') {
     messages.push({ role: 'user', content: input });
   } else if (Array.isArray(input)) {
+    // Media from tool outputs waits until the run of tool results ends.
+    let pendingMedia: JsonRecord[] = [];
+    const flushMedia = () => {
+      if (pendingMedia.length === 0) return;
+      messages.push({ role: 'user', content: pendingMedia });
+      pendingMedia = [];
+    };
     for (const item of input) {
       if (typeof item === 'string') {
+        flushMedia();
         messages.push({ role: 'user', content: item });
       } else if (isRecord(item)) {
         const converted = responseInputItemToMessage(item, names);
         const previous = messages[messages.length - 1];
         const next = converted[0];
+        if (next && next.role !== 'tool') flushMedia();
         // Parallel Responses calls are separate items, but Chat Completions
         // requires one assistant turn followed by all matching tool results.
         if (previous?.tool_calls && next?.tool_calls) {
@@ -163,8 +292,10 @@ export function toChatCompletionsRequest(body: JsonRecord): JsonRecord {
         } else {
           messages.push(...converted);
         }
+        pendingMedia.push(...toolOutputImages(item));
       }
     }
+    flushMedia();
   }
 
   const chatBody: JsonRecord = { messages };
@@ -177,6 +308,9 @@ export function toChatCompletionsRequest(body: JsonRecord): JsonRecord {
     'store',
     'user',
     'parallel_tool_calls',
+    // Image output, which OpenRouter also takes on its Responses API.
+    'modalities',
+    'image_config',
   ]) {
     if (body[key] !== undefined) chatBody[key] = body[key];
   }
@@ -190,11 +324,25 @@ export function toChatCompletionsRequest(body: JsonRecord): JsonRecord {
     chatBody.verbosity = body.text.verbosity;
   }
   if (typeof body.prompt_cache_key === 'string') chatBody.prompt_cache_key = body.prompt_cache_key;
+  // harness-openai-sdk G9: both exist in Chat Completions under the same name.
+  for (const key of ['prompt_cache_retention', 'prompt_cache_options']) {
+    if (body[key] !== undefined) chatBody[key] = body[key];
+  }
   const responseFormat = toChatResponseFormat(body.text);
   if (responseFormat) chatBody.response_format = responseFormat;
-  if (Array.isArray(body.tools)) chatBody.tools = chatTools(body.tools, names);
-  const toolChoice = toChatToolChoice(body.tool_choice, names);
-  if (toolChoice !== undefined) chatBody.tool_choice = toolChoice;
+  const { choice, tools } = chatToolChoice(
+    body.tool_choice,
+    Array.isArray(body.tools) ? chatTools(body.tools, names) : [],
+    names,
+  );
+  if (Array.isArray(body.tools)) chatBody.tools = tools;
+  if (choice !== undefined) chatBody.tool_choice = choice;
+  // Every tool was hosted: providers refuse an empty list and a choice without tools.
+  if (Array.isArray(body.tools) && body.tools.length > 0 && tools.length === 0) {
+    delete chatBody.tools;
+    delete chatBody.tool_choice;
+    delete chatBody.parallel_tool_calls;
+  }
 
   return chatBody;
 }
@@ -216,14 +364,6 @@ function toChatResponseFormat(text: unknown): JsonRecord | undefined {
     jsonSchema.description = format.description;
   }
   return { type: 'json_schema', json_schema: jsonSchema };
-}
-
-function toChatToolChoice(toolChoice: unknown, names: ResponsesToolNames): unknown {
-  if (toolChoice === 'auto' || toolChoice === 'none' || toolChoice === 'required')
-    return toolChoice;
-  // A hosted tool removed from tools cannot remain as a forced tool choice.
-  if (!isRecord(toolChoice) || toolChoice.type !== 'function') return undefined;
-  return { type: 'function', function: { name: chatToolName(toolChoice, names) } };
 }
 
 /**
@@ -252,9 +392,29 @@ export function toNativeResponsesRequest(
     inputList?: boolean;
     forceStream?: boolean;
     stripCodexUnsupported?: boolean;
+    /** Send `reasoning.summary: 'auto'` with a mapped `reasoning_effort`. */
+    mapReasoningSummary?: boolean;
+    /** Keep a mapped `max_completion_tokens` as `max_output_tokens`; otherwise it is dropped. */
+    mapMaxOutputTokens?: boolean;
   },
 ): JsonRecord {
   const request: JsonRecord = { ...body, model };
+  // Saved route params are keyed by provider and model, not by API mode, so
+  // they are merged into a Responses body under their Chat Completions names
+  // (#558). Neither name belongs to the Responses API: translate them, with
+  // the precedence the merge gave them over the caller's own fields.
+  if (typeof request.reasoning_effort === 'string') {
+    request.reasoning = {
+      ...(opts?.mapReasoningSummary ? { summary: 'auto' } : {}),
+      ...(isRecord(request.reasoning) ? request.reasoning : {}),
+      effort: request.reasoning_effort,
+    };
+  }
+  delete request.reasoning_effort;
+  if (opts?.mapMaxOutputTokens && typeof request.max_completion_tokens === 'number') {
+    request.max_output_tokens = request.max_completion_tokens;
+  }
+  delete request.max_completion_tokens;
   if (opts?.stripCodexUnsupported) {
     for (const key of CODEX_SUBSCRIPTION_UNSUPPORTED_PARAMS) {
       delete request[key];
@@ -382,7 +542,8 @@ export function fromChatCompletionResponse(
   const firstChoice = isRecord(choices[0]) ? choices[0] : {};
   const message = isRecord(firstChoice.message) ? firstChoice.message : {};
   const output: JsonRecord[] = [];
-  const outputText = textFromContent(message.content);
+  const images = generatedImageUrls(message);
+  const outputText = textFromContent(message.content) + linkedImagesText(images);
   const refusal = textFromRefusal(message.refusal);
   const reason = incompleteReason(firstChoice.finish_reason);
   const itemStatus = reason ? 'incomplete' : 'completed';
@@ -400,10 +561,28 @@ export function fromChatCompletionResponse(
     });
   }
 
+  for (const url of images) {
+    const item = imageGenerationItem(url);
+    if (item) output.push(item);
+  }
+
   if (Array.isArray(message.tool_calls)) {
     for (const toolCall of message.tool_calls) {
       if (!isRecord(toolCall) || !isRecord(toolCall.function)) continue;
       const toolName = typeof toolCall.function.name === 'string' ? toolCall.function.name : '';
+      const clientTool = options.toolNames?.get(toolName)?.client;
+      if (clientTool) {
+        output.push(
+          openAiClientToolCall(clientTool, {
+            id: `fc_${randomUUID().replace(/-/g, '')}`,
+            callId: typeof toolCall.id === 'string' ? toolCall.id : randomUUID(),
+            arguments:
+              typeof toolCall.function.arguments === 'string' ? toolCall.function.arguments : '',
+            status: itemStatus,
+          }),
+        );
+        continue;
+      }
       if (options.toolNames?.get(toolName)?.custom) {
         output.push({
           type: 'custom_tool_call',
@@ -457,6 +636,27 @@ export function fromChatCompletionResponse(
     user: null,
     metadata: {},
   };
+}
+
+/** A generated image as the item of OpenAI's image generation tool; null for a plain link. */
+function imageGenerationItem(url: string): JsonRecord | null {
+  const inline = parseDataUrl(url);
+  if (!inline) return null;
+  return {
+    type: 'image_generation_call',
+    id: `ig_${randomUUID().replace(/-/g, '')}`,
+    status: 'completed',
+    result: inline.data,
+    output_format: inline.mimeType.split('/')[1] || 'png',
+  };
+}
+
+/** Images given as a link have no item of their own (`result` is base64). */
+function linkedImagesText(urls: string[]): string {
+  return urls
+    .filter((url) => !parseDataUrl(url))
+    .map((url) => `\n\n![image](${url})`)
+    .join('');
 }
 
 function toResponsesUsage(usage: unknown): JsonRecord | null {
@@ -702,6 +902,7 @@ interface StreamFunctionCall {
 interface ResponsesStreamState {
   toolNames?: ResponsesToolNames;
   toolCalls: Map<number, StreamFunctionCall>;
+  images: { index: number; item: JsonRecord }[];
   // Upstream index of the latest tool call delta, used to place deltas that carry no index.
   latestToolCallIndex?: number;
   nextOutputIndex: number;
@@ -748,6 +949,7 @@ export function createResponsesStreamTransformer(
   const state: ResponsesStreamState = {
     toolNames: options.toolNames,
     toolCalls: new Map(),
+    images: [],
     nextOutputIndex: 0,
     messageOutputIndex: 0,
     responseId: `resp_${randomUUID().replace(/-/g, '')}`,
@@ -878,6 +1080,15 @@ function functionCallItem(
   state: ResponsesStreamState,
   status: string,
 ): JsonRecord {
+  const clientTool = state.toolNames?.get(call.name)?.client;
+  if (clientTool) {
+    return openAiClientToolCall(clientTool, {
+      id: call.id,
+      callId: call.callId,
+      arguments: status === 'in_progress' ? '' : call.arguments,
+      status,
+    });
+  }
   if (state.toolNames?.get(call.name)?.custom) {
     return {
       type: 'custom_tool_call',
@@ -941,8 +1152,9 @@ function toolCallDeltas(toolCalls: unknown, state: ResponsesStreamState): string
     if (state.toolNames ? !state.toolNames.has(call.name) : !call.arguments) continue;
     const first = call.outputIndex === undefined;
     events.push(...openFunctionCall(call, state));
-    // A custom tool's input arrives whole in output_item.done.
-    if (state.toolNames?.get(call.name)?.custom) continue;
+    // The input of a custom or client tool arrives whole in output_item.done.
+    const original = state.toolNames?.get(call.name);
+    if (original?.custom || original?.client) continue;
     const text = first ? call.arguments : args;
     if (text)
       events.push(
@@ -953,6 +1165,37 @@ function toolCallDeltas(toolCalls: unknown, state: ResponsesStreamState): string
           delta: text,
         }),
       );
+  }
+  return events;
+}
+
+function imageEvents(urls: string[], state: ResponsesStreamState): string[] {
+  const events: string[] = [];
+  for (const url of urls) {
+    const item = imageGenerationItem(url);
+    if (!item) {
+      events.push(...emitOutputTextDelta(state, linkedImagesText([url])));
+      continue;
+    }
+    const index = state.nextOutputIndex++;
+    state.images.push({ index, item });
+    const progress = (type: string) =>
+      formatResponsesEvent(type, { type, output_index: index, item_id: item.id });
+    events.push(
+      formatResponsesEvent('response.output_item.added', {
+        type: 'response.output_item.added',
+        output_index: index,
+        item: { type: item.type, id: item.id, status: 'in_progress', result: null },
+      }),
+      progress('response.image_generation_call.in_progress'),
+      progress('response.image_generation_call.generating'),
+      progress('response.image_generation_call.completed'),
+      formatResponsesEvent('response.output_item.done', {
+        type: 'response.output_item.done',
+        output_index: index,
+        item,
+      }),
+    );
   }
   return events;
 }
@@ -985,6 +1228,8 @@ function transformResponsesStreamChunk(chunk: string, state: ResponsesStreamStat
     if (typeof delta.refusal === 'string' && delta.refusal.length > 0) {
       events.push(...emitRefusalDelta(state, delta.refusal));
     }
+
+    events.push(...imageEvents(generatedImageUrls(delta), state));
 
     events.push(...toolCallDeltas(delta.tool_calls, state));
   }
@@ -1074,6 +1319,20 @@ function finalizeResponsesStream(state: ResponsesStreamState): string | null {
           arguments: call.arguments,
         }),
       );
+    } else if (item.type === 'custom_tool_call') {
+      for (const [type, field] of [
+        ['response.custom_tool_call_input.delta', 'delta'],
+        ['response.custom_tool_call_input.done', 'input'],
+      ]) {
+        events.push(
+          formatResponsesEvent(type, {
+            type,
+            item_id: call.id,
+            output_index: call.outputIndex,
+            [field]: item.input,
+          }),
+        );
+      }
     }
     events.push(
       formatResponsesEvent('response.output_item.done', {
@@ -1117,7 +1376,7 @@ function finalizeResponsesStream(state: ResponsesStreamState): string | null {
     index: state.messageOutputIndex,
     item,
   }));
-  response.output = [...output, ...toolOutput]
+  response.output = [...output, ...state.images, ...toolOutput]
     .sort((a, b) => a.index - b.index)
     .map(({ item }) => item);
 

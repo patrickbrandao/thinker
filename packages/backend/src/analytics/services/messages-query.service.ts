@@ -22,6 +22,7 @@ import {
   sqlExcludeDirectRequests,
   sqlIsFailedStatus,
   sqlIsSuccessStatus,
+  sqlTokensPerSecond,
 } from './query-helpers';
 import type {
   MessageOriginFilter,
@@ -135,7 +136,6 @@ interface MessageQueryParams extends MessageFilterParams {
   routing_tier?: string;
   /** Upstream that served an attempt (agent_messages.served_provider), case-insensitive. */
   served_provider?: string;
-  specificity_category?: string;
   include_total?: boolean;
   /** Allow a recent exact total to be reused instead of forcing a fresh first-page count. */
   cache_total?: boolean;
@@ -149,6 +149,8 @@ interface MessageQueryParams extends MessageFilterParams {
    * accounted for. See `sqlExcludeDirectRequests` in query-helpers.
    */
   exclude_direct?: boolean;
+  /** Also select the session and trace columns the CSV export writes. */
+  export_fields?: boolean;
 }
 
 interface ConnectionIdentity {
@@ -246,6 +248,8 @@ export class MessagesQueryService {
       .addSelect('at.cache_read_tokens', 'cache_read_tokens')
       .addSelect('at.cache_creation_tokens', 'cache_creation_tokens')
       .addSelect('at.duration_ms', 'duration_ms')
+      .addSelect('at.ttft_ms', 'ttft_ms')
+      .addSelect(sqlTokensPerSecond('at'), 'tokens_per_second')
       .addSelect('at.error_http_status', 'error_http_status');
 
     this.applyCursor(dataQb, params.cursor);
@@ -403,10 +407,6 @@ export class MessagesQueryService {
       attemptPredicates.push('LOWER(filtered_attempt.served_provider) = LOWER(:requestServed)');
       attemptParameters['requestServed'] = params.served_provider;
     }
-    if (params.specificity_category) {
-      attemptPredicates.push('filtered_attempt.specificity_category = :requestSpecificity');
-      attemptParameters['requestSpecificity'] = params.specificity_category;
-    }
     if (params.triggers?.length) {
       // Several recovery-attempt kinds OR together (a multiselect facet). When
       // a connections filter is active, the recovery attempt must be ON one of
@@ -551,7 +551,10 @@ export class MessagesQueryService {
       .addSelect('COALESCE(SUM(at.input_tokens), 0)', 'input_tokens')
       .addSelect('COALESCE(SUM(at.output_tokens), 0)', 'output_tokens')
       .addSelect('COALESCE(SUM(at.input_tokens + at.output_tokens), 0)', 'total_tokens')
-      .addSelect(`COALESCE(SUM(${safeCost}), 0)`, 'cost')
+      // Null when no attempt has a known cost: unknown is not zero (the
+      // dashboard labels a zero cost "Free").
+      .addSelect(`SUM(${safeCost})`, 'cost')
+      .addSelect('COALESCE(BOOL_OR(at.cost_estimated), false)', 'cost_estimated')
       .addSelect('r.status', 'status')
       .addSelect('r.api_mode', 'api_mode')
       .addSelect(`substring(r.caller_attribution from '"clientIp":"([^"]+)"')`, 'client_ip')
@@ -563,9 +566,11 @@ export class MessagesQueryService {
       // Latency, like tokens and cost, is attempt-derived. The parent value is
       // only needed for zero-attempt rejections.
       .addSelect('COALESCE(SUM(at.duration_ms), r.duration_ms)::int', 'duration_ms')
+      // TTFT and tokens/s describe the attempt that answered (#756).
+      .addSelect(picked('at.ttft_ms'), 'ttft_ms')
+      .addSelect(picked(sqlTokensPerSecond('at')), 'tokens_per_second')
       .addSelect(picked('at.routing_tier'), 'routing_tier')
       .addSelect(picked('at.routing_reason'), 'routing_reason')
-      .addSelect(picked('at.specificity_category'), 'specificity_category')
       .addSelect(picked('at.auth_type'), 'auth_type')
       .addSelect(picked('at.fallback_from_model'), 'fallback_from_model')
       .addSelect(picked('at.fallback_index'), 'fallback_index')
@@ -583,6 +588,11 @@ export class MessagesQueryService {
         'recovery_count',
       )
       .groupBy('r.id');
+    if (params.export_fields) {
+      qb.addSelect('r.session_id', 'session_id')
+        .addSelect('r.session_key', 'session_key')
+        .addSelect('r.trace_id', 'trace_id');
+    }
     if (params.cost_min !== undefined) {
       qb.having(`COALESCE(SUM(${safeCost}), 0) >= :requestCostMin`, {
         requestCostMin: params.cost_min,
@@ -637,6 +647,8 @@ export class MessagesQueryService {
       .addSelect('at.cache_read_tokens', 'cache_read_tokens')
       .addSelect('at.cache_creation_tokens', 'cache_creation_tokens')
       .addSelect('at.duration_ms', 'duration_ms')
+      .addSelect('at.ttft_ms', 'ttft_ms')
+      .addSelect(sqlTokensPerSecond('at'), 'tokens_per_second')
       .addSelect('NULL', 'api_mode')
       .addSelect(`substring(at.caller_attribution from '"clientIp":"([^"]+)"')`, 'client_ip')
       .addSelect('1', 'attempt_count')
@@ -644,6 +656,12 @@ export class MessagesQueryService {
         'CASE WHEN at.fallback_from_model IS NOT NULL THEN 1 ELSE 0 END',
         'recovery_count',
       );
+    if (params.export_fields) {
+      legacyDataQb
+        .addSelect('NULL', 'session_id')
+        .addSelect('at.session_key', 'session_key')
+        .addSelect('at.trace_id', 'trace_id');
+    }
     this.applyCursor(legacyDataQb, params.cursor);
 
     const readRows = async (runner?: QueryRunner) => {
@@ -836,7 +854,6 @@ export class MessagesQueryService {
     error_class?: string;
     routing_tier?: string;
     served_provider?: string;
-    specificity_category?: string;
   }): Promise<SelectQueryBuilder<AgentMessage>> {
     const cutoff = params.range ? computeCutoff(rangeToInterval(params.range)) : undefined;
     const qb = this.turnRepo.createQueryBuilder('at');
@@ -886,12 +903,6 @@ export class MessagesQueryService {
     if (params.served_provider) {
       qb.andWhere('LOWER(at.served_provider) = LOWER(:servedFilter)', {
         servedFilter: params.served_provider,
-      });
-    }
-
-    if (params.specificity_category) {
-      qb.andWhere('at.specificity_category = :specificityFilter', {
-        specificityFilter: params.specificity_category,
       });
     }
 
@@ -1145,7 +1156,6 @@ export class MessagesQueryService {
     error_class?: string;
     routing_tier?: string;
     served_provider?: string;
-    specificity_category?: string;
     exclude_playground?: boolean;
     exclude_direct?: boolean;
   }): string {
@@ -1169,7 +1179,6 @@ export class MessagesQueryService {
       params.error_class ?? '',
       params.routing_tier ?? '',
       params.served_provider ?? '',
-      params.specificity_category ?? '',
       params.exclude_playground ? 'exclude-playground' : '',
       params.exclude_direct ? 'exclude-direct' : '',
     ].join(':');

@@ -20,10 +20,16 @@ export default function ConnectionKeyField({
   connectionId,
   authType,
   keyMasked,
+  label,
+  reveal,
 }: {
   connectionId: string;
   authType: string;
   keyMasked: string | null | undefined;
+  /** Caption above the key (default "Current key"). */
+  label?: string;
+  /** Fetches the plaintext (default: the connection's inference key). */
+  reveal?: (connectionId: string) => Promise<string>;
 }) {
   const [revealed, setRevealed] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -46,8 +52,9 @@ export default function ConnectionKeyField({
     setLoading(true);
     setError('');
     try {
-      const res = await revealConnectionKey(connectionId);
-      setRevealed(res.api_key);
+      setRevealed(
+        reveal ? await reveal(connectionId) : (await revealConnectionKey(connectionId)).api_key,
+      );
     } catch (e: unknown) {
       setError(e instanceof Error && e.message ? e.message : t('providers.detail.revealKeyFailed'));
     } finally {
@@ -63,7 +70,7 @@ export default function ConnectionKeyField({
 
   return (
     <div className="connection-key mb-2">
-      <span className="hint">{t('providers.detail.currentKey')}</span>
+      <span className="hint">{label ?? t('providers.detail.currentKey')}</span>
       <div className="flex items-center gap-1">
         <code
           className="connection-key__value min-w-0 flex-1 truncate font-mono text-sm text-ink"

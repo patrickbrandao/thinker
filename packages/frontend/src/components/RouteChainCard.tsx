@@ -11,10 +11,12 @@ import type {
 } from '../services/api.js';
 import { providerIcon, customProviderLogo } from './ProviderIcon.js';
 import { authBadgeFor } from './AuthBadge.js';
-import { routePriceText } from '../services/routing-utils.js';
-import { customProviderColor, formatPerRequestCost } from '../services/formatters.js';
+import { modelPrice } from '../services/routing-utils.js';
+import { billingClass, billingHint } from '../services/model-billing.js';
+import { customProviderColor } from '../services/formatters.js';
 import ModelChainManager from './ModelChainManager.js';
 import NotInCatalogBadge from './NotInCatalogBadge.js';
+import { RouteRetirementBadge } from './RetirementBadge.js';
 import { AuthIcon, routeAccountLabel } from './RouteAccount.js';
 import { routeNotInCatalog } from '../lib/route-catalog.js';
 import { t } from '../i18n/index.js';
@@ -79,6 +81,8 @@ export interface RouteChainCardProps {
   routeStatus?: ChainRouteStatus;
   /** Where the per-route disable toggle writes. No toggle when absent. */
   statusTarget?: Omit<RouteToggleTarget, 'agentName'>;
+  /** Hides "Manage model": the chain is shown but edited elsewhere (a linked global model). */
+  readOnly?: boolean;
   /** Highlights the card (dark orange border): the chain needs attention. */
   attention?: boolean;
   /** Per-route params, threaded from the routing page boundary to the manager window. */
@@ -171,9 +175,6 @@ export default function RouteChainCard(props: RouteChainCardProps) {
     );
   };
 
-  const priceText = (r: ModelRoute, info: AvailableModel | undefined): string =>
-    routePriceText(r.authType, info);
-
   const hasPrimary = props.chain.override_route != null;
   /** `primary` or the fallback index of the route at `index` in `routes`. */
   const positionOf = (index: number): 'primary' | number =>
@@ -192,7 +193,7 @@ export default function RouteChainCard(props: RouteChainCardProps) {
     const label = info?.display_name ?? r.model;
     const skipped = isStreamMode && !(info?.capabilities?.includes('stream') ?? false);
     const account = routeAccountLabel(r, props.connectedProviders);
-    const price = priceText(r, info);
+    const { kind: billing, text: price } = modelPrice(r, info);
     return (
       <div key={`${r.provider}|${r.authType}|${r.model}|${r.keyLabel ?? ''}`}>
         {index > 0 ? (
@@ -230,10 +231,8 @@ export default function RouteChainCard(props: RouteChainCardProps) {
               </span>
               {price ? (
                 <span
-                  className={cx(
-                    'routing-card__chip-price',
-                    price === t('routing.free') && 'text-accent',
-                  )}
+                  className={cx('routing-card__chip-price', billingClass(billing))}
+                  title={billingHint(billing)}
                 >
                   {price}
                 </span>
@@ -248,6 +247,7 @@ export default function RouteChainCard(props: RouteChainCardProps) {
               ) : routeNotInCatalog(r, props.models) ? (
                 <NotInCatalogBadge />
               ) : null}
+              <RouteRetirementBadge route={r} models={props.models} />
             </span>
           </div>
           {props.statusTarget && status ? (
@@ -305,14 +305,16 @@ export default function RouteChainCard(props: RouteChainCardProps) {
             </div>
           ) : null}
         </span>
-        <Button
-          variant="ghost"
-          size="sm"
-          className="routing-card__header-add"
-          onClick={() => setManagerOpen(true)}
-        >
-          {t('routing.manageModel')}
-        </Button>
+        {props.readOnly ? null : (
+          <Button
+            variant="ghost"
+            size="sm"
+            className="routing-card__header-add"
+            onClick={() => setManagerOpen(true)}
+          >
+            {t('routing.manageModel')}
+          </Button>
+        )}
       </div>
 
       {props.details}

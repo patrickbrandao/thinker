@@ -1,11 +1,7 @@
 import { useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { ArrowDown, ArrowRight, CircleX } from 'lucide-react';
-import {
-  getMessageDetails,
-  flagMessageMiscategorized,
-  clearMessageMiscategorized,
-} from '../services/api.js';
+import { getMessageDetails } from '../services/api.js';
 import { inferProviderName } from '../services/routing-utils.js';
 import { getModelDisplayName } from '../services/model-display.js';
 import { thinkerErrorDocsUrl, isSuccessStatus } from 'thinker-shared';
@@ -18,6 +14,7 @@ import { RequestTimelineChart } from './RequestTimelineChart.js';
 import { t, tMaybe } from '../i18n/index.js';
 import { cx } from './ui.js';
 import CopyButton from './CopyButton.js';
+import { ZeroCost, requestZeroCost } from './ZeroCost.js';
 
 export interface MessageDetailsProps {
   messageId: string;
@@ -28,7 +25,9 @@ type DetailMessage = Awaited<ReturnType<typeof getMessageDetails>>['message'] & 
     provider?: string | null;
     model?: string | null;
     status: string;
+    auth_type?: string | null;
     cost_usd?: number | string | null;
+    cost_estimated?: boolean;
   }>;
 };
 
@@ -76,50 +75,6 @@ function servedModelIfDifferent(
   if (!servedModel) return null;
   if (model && bareModelId(servedModel) === bareModelId(model)) return null;
   return servedModel;
-}
-
-function MiscategorizeControl({
-  messageId,
-  initiallyFlagged,
-}: {
-  messageId: string;
-  initiallyFlagged: boolean;
-}) {
-  const [flagged, setFlagged] = useState(initiallyFlagged);
-  const [busy, setBusy] = useState(false);
-  // The ref rejects a second click before the disabled attribute commits.
-  const busyRef = useRef(false);
-
-  async function toggle() {
-    if (busyRef.current) return;
-    busyRef.current = true;
-    setBusy(true);
-    try {
-      if (flagged) {
-        await clearMessageMiscategorized(messageId);
-        setFlagged(false);
-      } else {
-        await flagMessageMiscategorized(messageId);
-        setFlagged(true);
-      }
-    } finally {
-      busyRef.current = false;
-      setBusy(false);
-    }
-  }
-
-  return (
-    <button
-      type="button"
-      className="msg-detail__miscat-btn btn btn-ghost btn-sm"
-      onClick={toggle}
-      disabled={busy}
-      title={t('messages.details.miscatTitle')}
-      aria-pressed={flagged}
-    >
-      {flagged ? t('messages.details.miscatFlagged') : t('messages.details.miscatAsk')}
-    </button>
-  );
 }
 
 function SectionTitle({ children }: { children: ReactNode }) {
@@ -361,21 +316,13 @@ function DetailsBody({ m }: { m: DetailMessage }) {
             value={
               // The name itself is in "Virtual model" just below.
               (m.virtual_model_name ? t('messages.details.routingVirtualModel') : null) ??
-              (m.specificity_category
-                ? m.specificity_category.replace(/_/g, ' ')
-                : routingTierLabel(m.routing_tier))
+              routingTierLabel(m.routing_tier)
             }
           />
           <MetaField
             label={t('messages.details.field.virtualModel')}
             value={m.virtual_model_name}
           />
-          {m.specificity_category ? (
-            <MiscategorizeControl
-              messageId={m.id}
-              initiallyFlagged={m.specificity_miscategorized}
-            />
-          ) : null}
           <MetaField
             label={t('messages.details.field.reason')}
             value={m.routing_reason === 'direct' ? 'DIRECT' : m.routing_reason}
@@ -439,17 +386,30 @@ function DetailsBody({ m }: { m: DetailMessage }) {
                 </tr>
               </thead>
               <tbody>
-                {attempts.map((attempt, index) => (
-                  <tr key={index}>
-                    <td>{index + 1}</td>
-                    <td>{attempt.provider ?? t('messages.details.unknownProvider')}</td>
-                    <td>{attempt.model ? getModelDisplayName(attempt.model) : '—'}</td>
-                    <td>{attempt.status}</td>
-                    <td className="font-mono">
-                      {attempt.cost_usd == null ? '—' : usd(Number(attempt.cost_usd), 6)}
-                    </td>
-                  </tr>
-                ))}
+                {attempts.map((attempt, index) => {
+                  const zero = requestZeroCost({ ...attempt, cost: attempt.cost_usd });
+                  return (
+                    <tr key={index}>
+                      <td>{index + 1}</td>
+                      <td>{attempt.provider ?? t('messages.details.unknownProvider')}</td>
+                      <td>{attempt.model ? getModelDisplayName(attempt.model) : '—'}</td>
+                      <td>{attempt.status}</td>
+                      <td className="font-mono">
+                        {zero ? (
+                          <ZeroCost kind={zero} />
+                        ) : attempt.cost_usd == null ? (
+                          '—'
+                        ) : attempt.cost_estimated ? (
+                          <span title={t('messages.table.estimatedCost')}>
+                            ~{usd(Number(attempt.cost_usd), 6)}
+                          </span>
+                        ) : (
+                          usd(Number(attempt.cost_usd), 6)
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>

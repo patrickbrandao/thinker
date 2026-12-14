@@ -267,6 +267,7 @@ async function emailHtml(eventType: string, vars: TemplateVars, text: string) {
       agentUrl: vars['harness.url'] ?? '',
       alertType: eventType === 'limit.alert' ? 'soft' : 'hard',
       periodResetDate: vars['period.reset'] || undefined,
+      warningPercent: vars['warning.percent'] ? Number(vars['warning.percent']) : undefined,
       note,
     });
   }

@@ -34,7 +34,8 @@ const rank = (level: string) => (EFFORT_SCALE as readonly string[]).indexOf(leve
 /**
  * The supported level a requested effort becomes. Returns the requested level
  * when supported, null when nothing fits (empty list, or a level off the
- * scale that is not supported either).
+ * scale that is not supported either). `none` turns reasoning off, so it is
+ * never the fit of a request for some reasoning while the model has a level.
  */
 export function fitEffortLevel(
   requested: string,
@@ -43,7 +44,8 @@ export function fitEffortLevel(
 ): string | null {
   if (supported.includes(requested)) return requested;
   const want = rank(requested);
-  const ranked = supported
+  const graded = supported.filter((level) => level !== 'none' && rank(level) >= 0);
+  const ranked = (requested !== 'none' && graded.length > 0 ? graded : supported)
     .map((level) => ({ level, r: rank(level) }))
     .filter((e) => e.r >= 0)
     .sort((a, b) => a.r - b.r);

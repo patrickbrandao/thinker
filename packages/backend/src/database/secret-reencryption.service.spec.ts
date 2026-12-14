@@ -90,6 +90,7 @@ describe('SecretReencryptionService', () => {
   it('covers every column that encrypt() writes to', () => {
     expect(ENCRYPTED_COLUMNS.map((c) => `${c.table}.${c.column}`)).toEqual([
       'tenant_providers.api_key_encrypted',
+      'tenant_providers.admin_key_encrypted',
       'agent_api_keys.key',
       'email_provider_configs.api_key_encrypted',
       'triggers.secrets_encrypted',
@@ -237,7 +238,9 @@ describe('SecretReencryptionService', () => {
     const ds = buildDataSource({ pages: { tenant_providers: [full, []] } });
     await new SecretReencryptionService(ds.dataSource).run();
     const selects = ds.query.mock.calls.filter(([sql]) => String(sql).startsWith('SELECT'));
-    const providerSelects = selects.filter(([sql]) => String(sql).includes('"tenant_providers"'));
+    const providerSelects = selects.filter(([sql]) =>
+      String(sql).includes('"api_key_encrypted" AS value FROM "tenant_providers"'),
+    );
     expect(providerSelects).toHaveLength(2);
     expect(providerSelects[1][1]).toEqual([`id-${String(BATCH_SIZE - 1).padStart(4, '0')}`]);
     expect(ds.updates).toHaveLength(0);

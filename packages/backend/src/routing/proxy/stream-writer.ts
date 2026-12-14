@@ -7,6 +7,7 @@ import {
   formatSseComment,
 } from './sse-parser';
 import type { ProviderWireFormat } from './proxy-types';
+import type { StreamLoopGuard } from './stream-loop-guard';
 import {
   StreamFailure,
   StreamIdleTimeoutError,
@@ -31,6 +32,8 @@ export interface StreamUsage {
   /** Subset of `cache_creation_tokens` cached with Anthropic's one-hour TTL. */
   cache_creation_1h_tokens?: number;
   reported_cost_usd?: number;
+  /** Copilot's exact charge for the call, in nano-AIU (1e9 = one credit). */
+  copilot_nano_aiu?: number;
   /**
    * The `model` the response says actually served it, when it differs from
    * the requested one (auto routers such as `kilo-auto/*`). Used only to
@@ -103,6 +106,8 @@ async function readUpstreamChunk(
 
 export interface StreamRelayOptions {
   idleTimeoutMs?: number;
+  /** Bound of one upstream SSE event; 1 MB when absent. */
+  maxEventSize?: number;
   protocol?: ProviderWireFormat;
   /** Exact decoded bytes received from the provider, before any API adaptation. */
   onUpstreamChunk?: (text: string) => void;
@@ -112,6 +117,69 @@ export interface StreamRelayOptions {
    * repeats cumulative usage on every event.
    */
   partialUsage?: () => StreamUsage | null;
+  /**
+   * Degenerate stream guard (#766). A passthrough relay feeds it the caller's
+   * own events and writes only whole events; a translating relay feeds it from
+   * its transform. Once it trips, the relay writes `termination()` (a clean
+   * length stop in the caller's protocol), cancels the provider stream and
+   * returns.
+   */
+  loopGuard?: { guard: StreamLoopGuard; termination: () => string };
+}
+
+/** End of the last complete SSE event in `text` (0 when none is complete). */
+export function lastSseEventBoundary(text: string): number {
+  const lf = text.lastIndexOf('\n\n');
+  const crlf = text.lastIndexOf('\r\n\r\n');
+  const cr = text.lastIndexOf('\r\r');
+  return Math.max(lf === -1 ? 0 : lf + 2, crlf === -1 ? 0 : crlf + 4, cr === -1 ? 0 : cr + 2);
+}
+
+/**
+ * Holds back a partial trailing event so a loop-guarded relay can stop
+ * between two events. Cost per chunk: the chunk plus one partial event.
+ */
+class EventAlignedOutput {
+  private pending = '';
+  constructor(private readonly write: (text: string) => void) {}
+
+  push(text: string): void {
+    this.pending += text;
+    const end = lastSseEventBoundary(this.pending);
+    if (end === 0) return;
+    this.write(this.pending.slice(0, end));
+    this.pending = this.pending.slice(end);
+  }
+
+  /** Writes what is left once the provider stream ended normally. */
+  flush(): void {
+    if (this.pending) this.write(this.pending);
+    this.pending = '';
+  }
+}
+
+/** Usage of a stream the loop guard cut: what the provider sent, plus the generated text. */
+function usageAtLoopCut(
+  captured: StreamUsage | null,
+  options: StreamRelayOptions,
+): StreamUsage | null {
+  const cut = options.loopGuard?.guard.tripped;
+  if (!cut) return captured;
+  const base = usageSoFar(captured, options) ?? { prompt_tokens: 0, completion_tokens: 0 };
+  return {
+    ...base,
+    completion_tokens: Math.max(base.completion_tokens, cut.estimatedOutputTokens),
+  };
+}
+
+async function endAtLoopCut(
+  reader: ReadableStreamDefaultReader<Uint8Array>,
+  dest: ExpressResponse,
+  write: (text: string) => void,
+  options: StreamRelayOptions,
+): Promise<void> {
+  if (!dest.writableEnded) write(options.loopGuard!.termination());
+  await reader.cancel().catch(() => undefined);
 }
 
 /** What a broken-off stream had already used: the last usage chunk, else the probe. */
@@ -158,7 +226,16 @@ export function parseUsageObject(usage: unknown): StreamUsage | null {
   if (!usage || typeof usage !== 'object') return null;
   const u = usage as Record<string, unknown>;
   const reportedCostUsd = readReportedCostUsd(u);
+  const parsed = parseUsageTokens(u, reportedCostUsd);
+  if (!parsed) return null;
+  const nanoAiu = readCopilotNanoAiu(u.copilot_usage);
+  return nanoAiu !== undefined ? { ...parsed, copilot_nano_aiu: nanoAiu } : parsed;
+}
 
+function parseUsageTokens(
+  u: Record<string, unknown>,
+  reportedCostUsd: number | undefined,
+): StreamUsage | null {
   if (typeof u.prompt_tokens === 'number') {
     const promptDetails =
       typeof u.prompt_tokens_details === 'object' && u.prompt_tokens_details !== null
@@ -250,11 +327,44 @@ function readReportedCostUsd(usage: Record<string, unknown>): number | undefined
   const direct = readNonNegativeFiniteNumber(usage.cost);
   if (direct !== undefined) return direct;
 
+  // xAI: integer ticks, 1e10 per USD (api-xai, cost tracking).
+  const ticks = readNonNegativeFiniteNumber(usage.cost_in_usd_ticks);
+  if (ticks !== undefined) return ticks / XAI_TICKS_PER_USD;
+
   const details =
     typeof usage.cost_details === 'object' && usage.cost_details !== null
       ? (usage.cost_details as Record<string, unknown>)
       : undefined;
   return readNonNegativeFiniteNumber(details?.upstream_inference_cost);
+}
+
+const XAI_TICKS_PER_USD = 1e10;
+
+function readCopilotNanoAiu(copilotUsage: unknown): number | undefined {
+  if (!copilotUsage || typeof copilotUsage !== 'object') return undefined;
+  return readNonNegativeFiniteNumber((copilotUsage as Record<string, unknown>).total_nano_aiu);
+}
+
+/**
+ * Usage of a response object, plus the exact cost some providers put next to
+ * `usage` instead of inside it: Eden AI's top-level `cost` (USD) and Copilot's
+ * top-level `copilot_usage.total_nano_aiu`.
+ */
+export function parseUsageWithEnvelope(obj: unknown): StreamUsage | null {
+  if (!obj || typeof obj !== 'object') return null;
+  const record = obj as Record<string, unknown>;
+  const usage = parseUsageObject(record.usage);
+  if (!usage) return null;
+  const out = { ...usage };
+  if (out.reported_cost_usd === undefined) {
+    const cost = readNonNegativeFiniteNumber(record.cost);
+    if (cost !== undefined) out.reported_cost_usd = cost;
+  }
+  if (out.copilot_nano_aiu === undefined) {
+    const nanoAiu = readCopilotNanoAiu(record.copilot_usage);
+    if (nanoAiu !== undefined) out.copilot_nano_aiu = nanoAiu;
+  }
+  return out;
 }
 
 function readNonNegativeFiniteNumber(value: unknown): number | undefined {
@@ -264,7 +374,7 @@ function readNonNegativeFiniteNumber(value: unknown): number | undefined {
 function extractUsageFromObject(obj: unknown): StreamUsage | null {
   if (!obj || typeof obj !== 'object') return null;
   const record = obj as Record<string, unknown>;
-  const fromUsage = parseUsageObject(record.usage);
+  const fromUsage = parseUsageWithEnvelope(record);
   if (fromUsage) {
     return typeof record.model === 'string' && record.model
       ? { ...fromUsage, response_model: record.model }
@@ -369,10 +479,16 @@ export async function pipePassthrough(
   let streamFailed = false;
   const protocol = createProtocolParser(options);
   const parser = createSsePayloadParser({
-    maxBufferSize: MAX_SSE_BUFFER_SIZE,
+    maxBufferSize: options.maxEventSize ?? MAX_SSE_BUFFER_SIZE,
     ...protocol.parserOptions,
   });
   const idleTimeoutMs = options.idleTimeoutMs ?? parseStreamIdleTimeoutMs();
+  const guard = options.loopGuard?.guard;
+  const writeText = (text: string): void => {
+    dest.write(text);
+    if (onClientChunk) onClientChunk(text);
+  };
+  const aligned = guard ? new EventAlignedOutput(writeText) : null;
 
   try {
     let done = false;
@@ -386,8 +502,13 @@ export async function pipePassthrough(
         const events = parser.feed(text);
         // Observe provider errors before forwarding their bytes. The controller
         // then emits one normalized error event in the caller's API format.
-        dest.write(Buffer.from(result.value));
-        if (onClientChunk) onClientChunk(text);
+        if (aligned && guard) {
+          for (const event of events) guard.observeClientEvent(event);
+          aligned.push(text);
+        } else {
+          dest.write(Buffer.from(result.value));
+          if (onClientChunk) onClientChunk(text);
+        }
         for (const event of events) {
           const tapped = tap(event);
           if (tapped) {
@@ -395,8 +516,13 @@ export async function pipePassthrough(
             if (usage) capturedUsage = usage;
           }
         }
+        if (guard?.tripped) {
+          await endAtLoopCut(reader, dest, writeText, options);
+          return usageAtLoopCut(capturedUsage, options);
+        }
       }
     }
+    aligned?.flush();
     const finalText = decoder.decode();
     if (finalText) {
       options.onUpstreamChunk?.(finalText);
@@ -451,7 +577,7 @@ export async function pipeStream(
   };
   const transformParser = transform
     ? createSsePayloadParser({
-        maxBufferSize: MAX_SSE_BUFFER_SIZE,
+        maxBufferSize: options.maxEventSize ?? MAX_SSE_BUFFER_SIZE,
         ...protocol.parserOptions,
         onComment: (comment) => {
           if (!dest.writableEnded) writeOut(formatSseComment(comment));
@@ -461,9 +587,12 @@ export async function pipeStream(
   const passthroughParser = transform
     ? null
     : createSsePayloadParser({
-        maxBufferSize: MAX_SSE_BUFFER_SIZE,
+        maxBufferSize: options.maxEventSize ?? MAX_SSE_BUFFER_SIZE,
         ...protocol.parserOptions,
       });
+
+  const guard = options.loopGuard?.guard;
+  const aligned = guard && !transform ? new EventAlignedOutput(writeOut) : null;
 
   const applyTransformedEvents = (events: string[]): void => {
     if (!transform) return;
@@ -474,11 +603,14 @@ export async function pipeStream(
         const usage = extractUsageFromSse(transformed);
         if (usage) capturedUsage = usage;
       }
+      // The transform fed the guard; stop between two events.
+      if (guard?.tripped) return;
     }
   };
 
   const capturePassthroughUsage = (events: string[]): void => {
     for (const ev of events) {
+      guard?.observeClientEvent(ev);
       const usage = extractUsageFromSse(ev);
       if (usage) capturedUsage = usage;
     }
@@ -491,7 +623,8 @@ export async function pipeStream(
       return;
     }
     if (passthroughParser) capturePassthroughUsage(passthroughParser.feed(text));
-    writeOut(text);
+    if (aligned) aligned.push(text);
+    else writeOut(text);
   };
 
   try {
@@ -506,12 +639,17 @@ export async function pipeStream(
         const text = decoder.decode(result.value, { stream: !done });
         options.onUpstreamChunk?.(text);
         consumeText(text);
+        if (guard?.tripped) {
+          await endAtLoopCut(reader, dest, writeOut, options);
+          return usageAtLoopCut(capturedUsage, options);
+        }
       }
     }
 
     const finalText = decoder.decode();
     if (finalText) options.onUpstreamChunk?.(finalText);
     consumeText(finalText);
+    aligned?.flush();
     if (transform && transformParser) {
       applyTransformedEvents(transformParser.flush());
     } else if (passthroughParser) {

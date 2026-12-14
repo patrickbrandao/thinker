@@ -263,6 +263,69 @@ describe('Codex Responses tool loop (e2e)', () => {
       expect(rows.every((row) => row.status === 'success')).toBe(true);
     },
   );
+  it('turns client tools into functions and reports or refuses the hosted ones', async () => {
+    const http = request(app.getHttpServer());
+    const policy = '/api/v1/routing/codex-e2e/hosted-tools';
+    const dropsRecorded = async (): Promise<number> => {
+      const [row] = await app.get(DataSource).query(
+        `SELECT COUNT(*)::int AS count FROM agent_messages
+          WHERE agent_id = $1 AND param_adjustments::text LIKE '%tool web_search removed%'`,
+        [agentId],
+      );
+      return row.count;
+    };
+    const before = await dropsRecorded();
+    const call = () =>
+      http
+        .post('/v1/responses')
+        .set('Authorization', `Bearer ${apiKey}`)
+        .send({ model: 'auto', input, tools: [{ type: 'shell' }, { type: 'web_search' }] });
+    makeReply = (body) => {
+      expect(body.tools.map((t: Json) => t.function.name)).toEqual(['shell']);
+      return completion({
+        role: 'assistant',
+        content: null,
+        tool_calls: [
+          {
+            id: 'shell_1',
+            type: 'function',
+            function: { name: 'shell', arguments: '{"commands":["ls"]}' },
+          },
+        ],
+      });
+    };
+
+    await http.get(policy).set('x-api-key', TEST_API_KEY).expect(200, { policy: 'drop' });
+    const dropped = await call().expect(200);
+    expect(dropped.headers['x-thinker-dropped-tools']).toBe('web_search');
+    expect(dropped.body.output[0]).toMatchObject({
+      type: 'shell_call',
+      call_id: 'shell_1',
+      action: { commands: ['ls'] },
+    });
+    let after = before;
+    for (let i = 0; i < 50 && after === before; i++) {
+      after = await dropsRecorded();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    expect(after).toBe(before + 1);
+
+    await http
+      .patch(policy)
+      .set('x-api-key', TEST_API_KEY)
+      .send({ policy: 'sometimes' })
+      .expect(400);
+    await http
+      .patch(policy)
+      .set('x-api-key', TEST_API_KEY)
+      .send({ policy: 'strict' })
+      .expect(200, { policy: 'strict' });
+    const refused = await call().expect(400);
+    expect(JSON.stringify(refused.body)).toContain('M310');
+    expect(received).toHaveLength(1);
+    expect(upstreamErrors).toEqual([]);
+    await http.patch(policy).set('x-api-key', TEST_API_KEY).send({ policy: 'drop' }).expect(200);
+  });
   // Opt-in real-client smoke: CODEX_CLI_BINARY=codex npm run test:e2e -- codex-responses.
   // CI always runs the HTTP loops above without needing a Codex installation.
   const codexCli = process.env.CODEX_CLI_BINARY;

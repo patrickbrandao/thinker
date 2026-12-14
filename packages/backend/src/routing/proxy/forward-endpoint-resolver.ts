@@ -17,6 +17,7 @@ import {
   buildEndpointOverride,
   resolveBedrockEndpointKey,
   resolveEndpointKey,
+  type CustomEndpointApiKind,
   type ProviderEndpoint,
 } from './provider-endpoints';
 import { CustomProviderService } from '../custom-provider/custom-provider.service';
@@ -26,7 +27,13 @@ import {
   getBedrockRuntimeBaseUrl,
   isBedrockRegion,
 } from '../bedrock-region';
-import { getVertexBaseUrl, parseVertexDeployment } from '../vertex-deployment';
+import {
+  getVertexBaseUrl,
+  parseVertexDeployment,
+  vertexEndpointKey,
+  vertexModelId,
+} from '../vertex-deployment';
+import { buildAzureEndpoint } from './azure-endpoint';
 import { MINIMAX_BASE_URLS } from '../oauth/minimax/minimax-oauth-helpers';
 import { getQwenCompatibleBaseUrl, isQwenResolvedEndpoint } from '../qwen-region';
 import {
@@ -42,9 +49,11 @@ const XIAOMI_MODEL_PREFIXES = ['xiaomi/', 'mimo/', 'xiaomi-mimo/'] as const;
 /** A custom provider's stored endpoint config (subset used for forwarding). */
 export interface CustomProviderEndpointConfig {
   base_url: string;
-  api_kind?: 'openai' | 'anthropic' | null;
+  api_kind?: CustomEndpointApiKind | null;
+  auth_header?: string | null;
   local_type?: string | null;
   local_config?: { request_timeout_ms?: number } | null;
+  models?: readonly { model_name: string; base_model?: string }[] | null;
   /** What the private-URL policy allowed whoever registered it (default true). */
   allow_private_destination?: boolean | null;
 }
@@ -134,16 +143,30 @@ export function resolveForwardEndpoint(
   // --- Endpoint overrides --------------------------------------------------
   if (CustomProviderService.isCustom(provider)) {
     if (customProvider) {
-      customEndpoint = buildCustomEndpoint(
-        customProvider.base_url,
-        customProvider.api_kind ?? 'openai',
-        customProvider.local_type
-          ? {
-              timeoutMs: customProvider.local_config?.request_timeout_ms,
-              localType: customProvider.local_type,
-            }
-          : undefined,
-      );
+      const deployment = CustomProviderService.rawModelName(model);
+      customEndpoint =
+        customProvider.api_kind === 'azure'
+          ? buildAzureEndpoint(
+              customProvider.base_url,
+              {
+                deployment,
+                baseModel: customProvider.models?.find((m) => m.model_name === deployment)
+                  ?.base_model,
+                apiMode,
+              },
+              customProvider.auth_header,
+            )
+          : buildCustomEndpoint(
+              customProvider.base_url,
+              customProvider.api_kind ?? 'openai',
+              customProvider.local_type
+                ? {
+                    timeoutMs: customProvider.local_config?.request_timeout_ms,
+                    localType: customProvider.local_type,
+                  }
+                : undefined,
+              customProvider.auth_header,
+            );
       customEndpoint.allowPrivateDestination = allowsPrivateDestination(
         customProvider.allow_private_destination,
       );
@@ -162,7 +185,11 @@ export function resolveForwardEndpoint(
   } else if (resolveEndpointKey(provider) === 'vertex' && vertexDeployment) {
     // Connections that carry `project/location` address Vertex the way Google
     // Cloud accounts do; everything else stays on the express base URL.
-    customEndpoint = buildEndpointOverride(getVertexBaseUrl(vertexDeployment), 'vertex');
+    customEndpoint = buildEndpointOverride(
+      getVertexBaseUrl(vertexDeployment),
+      vertexEndpointKey(model),
+    );
+    if (vertexEndpointKey(model) !== 'vertex') forwardModel = vertexModelId(model);
   } else if (
     // The API-key regions only: a Token Plan connection keeps its own host
     // (and its Responses variant) even if a region were ever stored on it.

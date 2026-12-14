@@ -1,5 +1,12 @@
 import { ProviderWizard } from '../../components/ProviderWizard.js';
-import { useEffect, useMemo, useState, type KeyboardEvent, type SyntheticEvent } from 'react';
+import {
+  useEffect,
+  useMemo,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+  type SyntheticEvent,
+} from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import { LayoutGrid, List, Pencil, Plus, Shapes } from 'lucide-react';
 import {
@@ -18,17 +25,25 @@ import { renameProviderKey } from '../../services/api/routing.js';
 import { getPlaygroundAgent } from '../../services/api/playground.js';
 import type { AuthType, CustomProviderData, RoutingProvider } from '../../services/api.js';
 import type { ProviderDeepLink } from '../../services/routing-params.js';
-import { PROVIDERS, subscriptionCatalog, type ProviderDef } from '../../services/providers.js';
+import {
+  AZURE_PROVIDER,
+  LOCAL_PROVIDERS,
+  PROVIDERS,
+  subscriptionCatalog,
+  type ProviderDef,
+} from '../../services/providers.js';
 import { providerIcon } from '../../components/ProviderIcon.jsx';
 import { toast } from '../../services/toast-store.js';
 import { t } from '../../i18n/index.js';
 import { me, roleCan } from '../../services/session-store.js';
 import ProviderSelectContent from '../../components/ProviderSelectContent.jsx';
+import AzureProviderForm from '../../components/AzureProviderForm.js';
 import CustomProviderForm from '../../components/CustomProviderForm.jsx';
 import LocalServerForm from '../../components/LocalServerForm.jsx';
 import type { LocalServerType } from '../../services/api.js';
 import { Badge, Button, FloatingWindow, cx } from '../../components/ui.js';
 import { useResource } from '../../lib/use-resource.js';
+import { SortableTh, useTableSort } from '../../lib/table-sort.js';
 import { useSignal } from '../../lib/signal.js';
 
 type ProviderPageKind = 'subscriptions' | 'byok' | 'local';
@@ -108,12 +123,18 @@ const providerListForKind = (
   // Console / Go choice, so the separate OpenCode Go card is hidden.
   if (kind === 'subscriptions')
     return subscriptionCatalog(PROVIDERS, hasConnection).filter((p) => p.id !== 'opencode-go');
-  if (kind === 'local') return PROVIDERS.filter((provider) => provider.localOnly);
-  return PROVIDERS.filter((provider) => !provider.subscriptionOnly && !provider.localOnly);
+  if (kind === 'local') return LOCAL_PROVIDERS;
+  return [
+    ...PROVIDERS.filter((provider) => !provider.subscriptionOnly && !provider.localOnly),
+    AZURE_PROVIDER,
+  ];
 };
 
-const standardProviderName = (providerId: string): string | null =>
-  PROVIDERS.find((provider) => provider.id === providerId)?.name ?? null;
+const standardProviderName = (providerId: string, subscription = false): string | null => {
+  const def = [...PROVIDERS, ...LOCAL_PROVIDERS].find((provider) => provider.id === providerId);
+  if (!def) return null;
+  return (subscription ? def.subscriptionName : undefined) ?? def.name;
+};
 
 const customProviderName = (
   providerId: string,
@@ -127,15 +148,33 @@ const customProviderName = (
 const providerDisplayName = (
   providerId: string,
   customProviders: readonly CustomProviderData[],
+  subscription = false,
 ): string =>
-  customProviderName(providerId, customProviders) ?? standardProviderName(providerId) ?? providerId;
+  customProviderName(providerId, customProviders) ??
+  standardProviderName(providerId, subscription) ??
+  providerId;
 
-const StatusBadge = ({ active }: { active: boolean }) =>
-  active ? (
+const StatusBadge = ({
+  active,
+  reconnectRequired,
+}: {
+  active: boolean;
+  /** Signed out by the provider: out of rotation until a new login (#757). */
+  reconnectRequired?: boolean;
+}) =>
+  active && reconnectRequired ? (
+    <Badge tone="danger" title={t('providers.reconnectRequiredHint')}>
+      {t('providers.reconnectRequired')}
+    </Badge>
+  ) : active ? (
     <Badge tone="ok">{t('providers.active')}</Badge>
   ) : (
     <Badge>{t('providers.inactive')}</Badge>
   );
+
+/** Order of the status column: active, then signed out, then inactive. */
+const statusRank = (active: boolean, reconnectRequired?: boolean) =>
+  active ? (reconnectRequired ? 1 : 0) : 2;
 
 function ProviderMark({
   providerId,
@@ -176,35 +215,67 @@ const localServerUrl = (cp: CustomProviderData): string => {
 function LocalServersTable({
   servers,
   connectionFor,
+  renderConnection,
   canManage,
   onEdit,
   onOpen,
 }: {
   servers: CustomProviderData[];
-  connectionFor: (cp: CustomProviderData) => { id: string; is_active: boolean } | undefined;
+  connectionFor: (
+    cp: CustomProviderData,
+  ) => { id: string; is_active: boolean; label: string } | undefined;
+  /** The Connection cell of a server: its label, renamed in place. */
+  renderConnection: (
+    cp: CustomProviderData,
+    connection: { id: string; label: string },
+  ) => ReactNode;
   canManage: boolean;
   onEdit: (cp: CustomProviderData) => void;
   onOpen: (connectionId: string) => void;
 }) {
+  const { sorted, sort, toggle } = useTableSort(
+    servers,
+    (cp, key: 'name' | 'connection' | 'url' | 'models' | 'status') =>
+      key === 'name'
+        ? cp.name
+        : key === 'connection'
+          ? (connectionFor(cp)?.label ?? '')
+          : key === 'url'
+            ? localServerUrl(cp)
+            : key === 'models'
+              ? cp.models.length
+              : statusRank(connectionFor(cp)?.is_active ?? false),
+  );
   return (
     <div className="table-wrap mb-6">
       <table className="data">
         <thead>
           <tr>
-            <th>{t('providers.page.colName')}</th>
-            <th>{t('providers.page.colUrl')}</th>
-            <th className="num">{t('providers.page.colModels')}</th>
-            <th>{t('providers.page.colStatus')}</th>
+            <SortableTh sortKey="name" sort={sort} onSort={toggle}>
+              {t('providers.page.colName')}
+            </SortableTh>
+            <SortableTh sortKey="connection" sort={sort} onSort={toggle}>
+              {t('providers.page.colConnection')}
+            </SortableTh>
+            <SortableTh sortKey="url" sort={sort} onSort={toggle}>
+              {t('providers.page.colUrl')}
+            </SortableTh>
+            <SortableTh sortKey="models" sort={sort} onSort={toggle} num>
+              {t('providers.page.colModels')}
+            </SortableTh>
+            <SortableTh sortKey="status" sort={sort} onSort={toggle}>
+              {t('providers.page.colStatus')}
+            </SortableTh>
             <th />
           </tr>
         </thead>
         <tbody>
-          {servers.map((cp) => {
+          {sorted.map((cp) => {
             const connection = connectionFor(cp);
             return (
               <tr
                 key={cp.id}
-                className={connection ? 'cursor-pointer' : undefined}
+                className={cx('group/row', connection && 'cursor-pointer')}
                 onClick={() => connection && onOpen(connection.id)}
               >
                 <td>
@@ -212,6 +283,9 @@ function LocalServersTable({
                     <ProviderMark providerId={cp.local_type ?? cp.id} name={cp.name} />
                     <span className="row-title">{cp.name}</span>
                   </span>
+                </td>
+                <td className="text-muted" onClick={(e) => e.stopPropagation()}>
+                  {connection ? renderConnection(cp, connection) : null}
                 </td>
                 <td className="font-mono text-xs text-muted">{localServerUrl(cp)}</td>
                 <td className="num">{cp.models.length}</td>
@@ -253,7 +327,7 @@ function LocalServersTable({
           })}
           {servers.length === 0 ? (
             <tr>
-              <td colSpan={5} className="py-6 text-center text-muted">
+              <td colSpan={6} className="py-6 text-center text-muted">
                 {t('providers.page.noLocalServers')}
               </td>
             </tr>
@@ -283,6 +357,7 @@ export default function ProviderConnectionsPage({
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const [showCustomModal, setShowCustomModal] = useState(false);
+  const [showAzureModal, setShowAzureModal] = useState(false);
   // Local page: the server being added (no editData) or edited.
   const [localEditor, setLocalEditor] = useState<{
     type: LocalServerType;
@@ -394,10 +469,26 @@ export default function ProviderConnectionsPage({
       connectedRows.push({
         summary,
         connection,
-        name: providerDisplayName(summary.provider, customProviders.data ?? []),
+        name: providerDisplayName(
+          summary.provider,
+          customProviders.data ?? [],
+          kind === 'subscriptions',
+        ),
       });
     }
   }
+
+  const connectedSort = useTableSort(
+    connectedRows,
+    (row, key: 'provider' | 'connection' | 'models' | 'status') =>
+      key === 'provider'
+        ? row.name
+        : key === 'connection'
+          ? row.connection.label
+          : key === 'models'
+            ? row.connection.cached_model_count
+            : statusRank(row.connection.is_active, !!row.connection.reconnect_required_at),
+  );
 
   const connectedByProvider = new Map<string, TenantProviderSummary>();
   for (const summary of connectedSummaries) connectedByProvider.set(summary.provider, summary);
@@ -409,9 +500,17 @@ export default function ProviderConnectionsPage({
       false,
   );
 
-  const activeConnectionCount = (providerId: string) =>
-    connectedByProvider.get(providerId)?.connections.filter((connection) => connection.is_active)
-      .length ?? 0;
+  const activeConnectionCount = (providerId: string): number => {
+    if (providerId === AZURE_PROVIDER.id) {
+      return (customProviders.data ?? [])
+        .filter((cp) => cp.api_kind === 'azure')
+        .reduce((sum, cp) => sum + activeConnectionCount(`custom:${cp.id}`), 0);
+    }
+    return (
+      connectedByProvider.get(providerId)?.connections.filter((connection) => connection.is_active)
+        .length ?? 0
+    );
+  };
 
   const startRename = (connectionId: string, currentLabel: string, e: SyntheticEvent) => {
     e.stopPropagation();
@@ -463,10 +562,69 @@ export default function ProviderConnectionsPage({
     }
   };
 
+  /** The Connection cell: the label, renamed in place (same on every provider page). */
+  const renderConnectionLabel = (
+    provider: string,
+    connection: { id: string; label: string },
+    authType: string,
+  ) =>
+    renamingId === connection.id ? (
+      <>
+        <div className="flex items-center gap-1.5">
+          <input
+            type="text"
+            className="field h-7 w-32"
+            aria-invalid={renameError ? true : undefined}
+            value={renameValue}
+            autoFocus
+            onChange={(e) => {
+              setRenameValue(e.currentTarget.value);
+              setRenameError('');
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') void submitRename(provider, connection.label, authType, e);
+              if (e.key === 'Escape') cancelRename(e);
+            }}
+          />
+          <Button
+            size="sm"
+            disabled={renameBusy}
+            onClick={(e) => void submitRename(provider, connection.label, authType, e)}
+          >
+            {t('common.save')}
+          </Button>
+          <Button variant="ghost" size="sm" onClick={cancelRename}>
+            {t('common.cancel')}
+          </Button>
+        </div>
+        {renameError ? <div className="mt-0.5 text-xs text-danger">{renameError}</div> : null}
+      </>
+    ) : (
+      <span className="inline-flex cursor-default items-center gap-1.5">
+        {connection.label}
+        {canManage ? (
+          <button
+            type="button"
+            className="inline-flex cursor-pointer items-center rounded-control border-0 bg-transparent p-0.5 text-muted opacity-0 transition-opacity group-hover/row:opacity-100 hover:text-ink focus-visible:opacity-100"
+            onClick={(e) => startRename(connection.id, connection.label, e)}
+            aria-label={t('providers.page.renameAria', {
+              label: connection.label,
+            })}
+          >
+            <Pencil size={13} aria-hidden="true" />
+          </button>
+        ) : null}
+      </span>
+    );
+
   // Picking a provider in the catalog always sets up a new connection; the
   // existing ones are managed on their own records. The page's auth type picks
   // the flow (e.g. Subscriptions opens OAuth rather than the API-key form).
   const openNewConnection = (providerId: string) => {
+    if (providerId === AZURE_PROVIDER.id) {
+      setShowAzureModal(true);
+      return;
+    }
     setDeepLink({ providerId, authType: copy.authType });
     void modalProviders.reload();
   };
@@ -494,6 +652,7 @@ export default function ProviderConnectionsPage({
 
   const handleCustomModalClose = () => {
     setShowCustomModal(false);
+    setShowAzureModal(false);
     void refetchGlobalProviders();
     void customProviders.reload();
   };
@@ -550,6 +709,9 @@ export default function ProviderConnectionsPage({
         <LocalServersTable
           servers={(customProviders.data ?? []).filter((cp) => cp.local_type)}
           connectionFor={(cp) => connectedByProvider.get(`custom:${cp.id}`)?.connections[0]}
+          renderConnection={(cp, connection) =>
+            renderConnectionLabel(`custom:${cp.id}`, connection, 'local')
+          }
           canManage={canManage}
           onEdit={(cp) => setLocalEditor({ type: cp.local_type as LocalServerType, editData: cp })}
           onOpen={goToConnection}
@@ -571,15 +733,40 @@ export default function ProviderConnectionsPage({
             <table className="data">
               <thead>
                 <tr>
-                  <th>{t('providers.page.colProvider')}</th>
-                  <th>{t('providers.page.colConnection')}</th>
-                  <th className="num">{t('providers.page.colModels')}</th>
-                  <th>{t('providers.page.colStatus')}</th>
+                  <SortableTh
+                    sortKey="provider"
+                    sort={connectedSort.sort}
+                    onSort={connectedSort.toggle}
+                  >
+                    {t('providers.page.colProvider')}
+                  </SortableTh>
+                  <SortableTh
+                    sortKey="connection"
+                    sort={connectedSort.sort}
+                    onSort={connectedSort.toggle}
+                  >
+                    {t('providers.page.colConnection')}
+                  </SortableTh>
+                  <SortableTh
+                    sortKey="models"
+                    sort={connectedSort.sort}
+                    onSort={connectedSort.toggle}
+                    num
+                  >
+                    {t('providers.page.colModels')}
+                  </SortableTh>
+                  <SortableTh
+                    sortKey="status"
+                    sort={connectedSort.sort}
+                    onSort={connectedSort.toggle}
+                  >
+                    {t('providers.page.colStatus')}
+                  </SortableTh>
                   <th />
                 </tr>
               </thead>
               <tbody>
-                {connectedRows.map((row) => {
+                {connectedSort.sorted.map((row) => {
                   const authType = row.summary.auth_type ?? copy.authType;
 
                   return (
@@ -606,75 +793,14 @@ export default function ProviderConnectionsPage({
                         </span>
                       </td>
                       <td className="text-muted" onClick={(e) => e.stopPropagation()}>
-                        {renamingId === row.connection.id ? (
-                          <>
-                            <div className="flex items-center gap-1.5">
-                              <input
-                                type="text"
-                                className="field h-7 w-32"
-                                aria-invalid={renameError ? true : undefined}
-                                value={renameValue}
-                                autoFocus
-                                onChange={(e) => {
-                                  setRenameValue(e.currentTarget.value);
-                                  setRenameError('');
-                                }}
-                                onKeyDown={(e) => {
-                                  if (e.key === 'Enter')
-                                    void submitRename(
-                                      row.summary.provider,
-                                      row.connection.label,
-                                      authType,
-                                      e,
-                                    );
-                                  if (e.key === 'Escape') cancelRename(e);
-                                }}
-                              />
-                              <Button
-                                size="sm"
-                                disabled={renameBusy}
-                                onClick={(e) =>
-                                  void submitRename(
-                                    row.summary.provider,
-                                    row.connection.label,
-                                    authType,
-                                    e,
-                                  )
-                                }
-                              >
-                                {t('common.save')}
-                              </Button>
-                              <Button variant="ghost" size="sm" onClick={cancelRename}>
-                                {t('common.cancel')}
-                              </Button>
-                            </div>
-                            {renameError ? (
-                              <div className="mt-0.5 text-xs text-danger">{renameError}</div>
-                            ) : null}
-                          </>
-                        ) : (
-                          <span className="inline-flex cursor-default items-center gap-1.5">
-                            {row.connection.label}
-                            {canManage ? (
-                              <button
-                                type="button"
-                                className="inline-flex cursor-pointer items-center rounded-control border-0 bg-transparent p-0.5 text-muted opacity-0 transition-opacity group-hover/row:opacity-100 hover:text-ink focus-visible:opacity-100"
-                                onClick={(e) =>
-                                  startRename(row.connection.id, row.connection.label, e)
-                                }
-                                aria-label={t('providers.page.renameAria', {
-                                  label: row.connection.label,
-                                })}
-                              >
-                                <Pencil size={13} aria-hidden="true" />
-                              </button>
-                            ) : null}
-                          </span>
-                        )}
+                        {renderConnectionLabel(row.summary.provider, row.connection, authType)}
                       </td>
                       <td className="num">{row.connection.cached_model_count}</td>
                       <td>
-                        <StatusBadge active={row.connection.is_active} />
+                        <StatusBadge
+                          active={row.connection.is_active}
+                          reconnectRequired={!!row.connection.reconnect_required_at}
+                        />
                       </td>
                       <td className="row-actions">
                         <Button
@@ -893,6 +1019,21 @@ export default function ProviderConnectionsPage({
           onCreated={handleCustomModalClose}
           onBack={handleCustomModalClose}
           embedded
+        />
+      </FloatingWindow>
+
+      <FloatingWindow
+        open={showAzureModal && !!firstAgentName}
+        onClose={handleCustomModalClose}
+        className="floating-window--fit"
+        title={t('providerSetup.shared.newConnectionFor', { name: AZURE_PROVIDER.name })}
+        icon={<ProviderMark providerId={AZURE_PROVIDER.id} name="" />}
+      >
+        <AzureProviderForm
+          agentName={firstAgentName}
+          takenNames={(customProviders.data ?? []).map((cp) => cp.name)}
+          onCreated={handleCustomModalClose}
+          onCancel={handleCustomModalClose}
         />
       </FloatingWindow>
     </div>

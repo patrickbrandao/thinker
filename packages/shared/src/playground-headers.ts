@@ -13,6 +13,7 @@ export const PLAYGROUND_BLOCKED_HEADERS: readonly string[] = [
   'x-api-key',
   'api-key',
   'x-goog-api-key',
+  'xi-api-key',
   'x-goog-iam-authorization-token',
   'ocp-apim-subscription-key',
   'cookie',

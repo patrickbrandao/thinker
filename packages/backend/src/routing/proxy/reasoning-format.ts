@@ -27,8 +27,9 @@ const STANDARD_OPENAI_REASONING_STREAM_FORMAT: OpenAiReasoningStreamFormat = Obj
   clientStreamDeltaPath: 'reasoning_content',
 });
 
-// Cerebras returns the parsed trace in `reasoning` (api-cerebras G1).
-const CEREBRAS_REASONING_STREAM_FORMAT: OpenAiReasoningStreamFormat = Object.freeze({
+// Cerebras returns the parsed trace in `reasoning` (api-cerebras G1). So do
+// Ollama, and LM Studio for gpt-oss (local-ollama G5, local-lmstudio G6).
+const EITHER_FIELD_REASONING_STREAM_FORMAT: OpenAiReasoningStreamFormat = Object.freeze({
   outputStreamDeltaPaths: Object.freeze(['reasoning_content', 'reasoning']),
   clientStreamDeltaPath: 'reasoning_content',
 });
@@ -132,11 +133,12 @@ export function getOpenAiReasoningStreamFormat(
   endpointKey: string,
   model: string,
   catalog?: ReasoningModelCatalog,
+  authType?: string,
 ): OpenAiReasoningStreamFormat | null {
   const normalizedEndpoint = endpointKey.toLowerCase();
   const key = normalizedEndpoint.startsWith('custom:') ? 'custom' : normalizedEndpoint;
   if (key === 'copilot') return COPILOT_REASONING_STREAM_FORMAT;
-  if (key === 'cerebras') return CEREBRAS_REASONING_STREAM_FORMAT;
+  if (key === 'cerebras' || authType === 'local') return EITHER_FIELD_REASONING_STREAM_FORMAT;
   if (key === 'mistral') return MISTRAL_REASONING_STREAM_FORMAT;
   if (supportsReasoningContent(endpointKey, model, catalog)) {
     return STANDARD_OPENAI_REASONING_STREAM_FORMAT;

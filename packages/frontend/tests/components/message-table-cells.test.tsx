@@ -8,6 +8,7 @@ import {
   StatusCell,
   statusShape,
   AttemptsCell,
+  CostCell,
 } from '../../src/components/message-table-cells';
 import { fireEvent } from '@testing-library/react';
 import type { MessageRow } from '../../src/components/message-table-types';
@@ -73,6 +74,44 @@ function baseRow(overrides: Partial<MessageRow> = {}): MessageRow {
     ...overrides,
   };
 }
+
+describe('CostCell', () => {
+  const renderCell = (row: MessageRow) =>
+    render(
+      <table>
+        <tbody>
+          <tr>{CostCell(row)}</tr>
+        </tbody>
+      </table>,
+    );
+
+  it('prefixes an estimated cost with ~ and explains it', () => {
+    const { container } = renderCell(baseRow({ cost: 0.5, cost_estimated: true }));
+    const span = container.querySelector('td span')!;
+    expect(span.textContent).toBe('~$0.50');
+    expect(span.getAttribute('title')).toBe('Estimated from the base model price');
+  });
+
+  it('shows a regular cost unchanged', () => {
+    const { container } = renderCell(baseRow({ cost: 0.5 }));
+    expect(container.querySelector('td span')!.textContent).toBe('$0.50');
+  });
+
+  it.each([
+    ['Free', { auth_type: 'api_key', provider: 'openrouter', cost: 0 }],
+    ['Free', { auth_type: 'local', provider: 'ollama', cost: 0 }],
+    // PostgreSQL sums arrive as strings.
+    ['Free', { auth_type: 'api_key', provider: 'openrouter', cost: '0.000000' }],
+    ['Subscription', { auth_type: 'subscription', provider: 'anthropic', cost: 0 }],
+    // OpenCode Console is billed per token: its zero is a free model.
+    ['Free', { auth_type: 'subscription', provider: 'opencode', cost: 0 }],
+    // An unknown cost is not free.
+    ['—', { auth_type: 'api_key', provider: 'openrouter', cost: null }],
+  ])('shows %s for %o', (label, row) => {
+    const { container } = renderCell(baseRow(row as unknown as Partial<MessageRow>));
+    expect(container.querySelector('td')!.textContent).toBe(label);
+  });
+});
 
 describe('FallbackIcon', () => {
   it('renders with aria-hidden', () => {

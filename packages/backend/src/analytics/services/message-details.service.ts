@@ -7,6 +7,7 @@ import type { CallerAttribution } from '../../routing/proxy/caller-classifier';
 import { isSuccessStatus, type RequestParamDefaults } from 'thinker-shared';
 import { ThinkerRequest } from '../../entities/request.entity';
 import type { RequestTimeline } from '../../routing/proxy/request-timeline';
+import { tokensPerSecond } from './query-helpers';
 import type { RecordingResponseBody } from '../../routing/proxy/attempt-recording.types';
 import { RequestRecordingStorageService } from '../../common/services/request-recording-storage.service';
 
@@ -30,14 +31,20 @@ export interface MessageDetailResponse {
     cache_read_tokens: number;
     cache_creation_tokens: number;
     cost_usd: number | null;
+    /** Part of the cost was priced from the base model's rate (#763). */
+    cost_estimated: boolean;
     duration_ms: number | null;
+    /** Time to first token of the attempt shown (#756); null for a JSON answer. */
+    ttft_ms: number | null;
+    /** Output tokens per second after the first token (#756), derived. */
+    tokens_per_second: number | null;
     trace_id: string | null;
     routing_tier: string | null;
     routing_reason: string | null;
-    specificity_category: string | null;
-    specificity_miscategorized: boolean;
     auth_type: string | null;
     provider_key_label: string | null;
+    /** Connection of the attempt shown (`tenant_providers.id`), for a link. */
+    tenant_provider_id: string | null;
     /** What the upstream says served the attempt (OpenRouter `provider`). */
     served_provider: string | null;
     upstream_generation_id: string | null;
@@ -65,12 +72,18 @@ export interface MessageDetailResponse {
       provider: string | null;
       status: string;
       auth_type: string | null;
+      /** The Connection used: its label as recorded and its id, for a link. */
+      provider_key_label: string | null;
+      tenant_provider_id: string | null;
       error_message: string | null;
       error_origin: string | null;
       error_class: string | null;
       error_http_status: number | null;
       duration_ms: number | null;
+      ttft_ms: number | null;
+      tokens_per_second: number | null;
       cost_usd: number | null;
+      cost_estimated: boolean;
       input_tokens: number;
       output_tokens: number;
       fallback_from_model: string | null;
@@ -203,14 +216,20 @@ export class MessageDetailsService {
         cache_read_tokens: cacheReadTokens,
         cache_creation_tokens: cacheCreationTokens,
         cost_usd: cost,
+        cost_estimated: request
+          ? attempts.some((attempt) => attempt.cost_estimated === true)
+          : message!.cost_estimated === true,
         duration_ms: duration,
+        ttft_ms: message?.ttft_ms ?? null,
+        tokens_per_second: message
+          ? tokensPerSecond(message.output_tokens, message.duration_ms, message.ttft_ms)
+          : null,
         trace_id: request?.trace_id ?? message?.trace_id ?? null,
         routing_tier: message?.routing_tier ?? null,
         routing_reason: message?.routing_reason ?? null,
-        specificity_category: message?.specificity_category ?? null,
-        specificity_miscategorized: message?.specificity_miscategorized ?? false,
         auth_type: message?.auth_type ?? null,
         provider_key_label: message?.provider_key_label ?? null,
+        tenant_provider_id: message?.tenant_provider_id ?? null,
         served_provider: message?.served_provider ?? null,
         upstream_generation_id: message?.upstream_generation_id ?? null,
         served_model: message?.served_model ?? null,
@@ -243,12 +262,21 @@ export class MessageDetailsService {
                 provider: attempt.provider,
                 status: attempt.status,
                 auth_type: attempt.auth_type,
+                provider_key_label: attempt.provider_key_label ?? null,
+                tenant_provider_id: attempt.tenant_provider_id ?? null,
                 error_message: attempt.error_message,
                 error_origin: attempt.error_origin,
                 error_class: attempt.error_class,
                 error_http_status: attempt.error_http_status,
                 duration_ms: attempt.duration_ms,
+                ttft_ms: attempt.ttft_ms ?? null,
+                tokens_per_second: tokensPerSecond(
+                  attempt.output_tokens,
+                  attempt.duration_ms,
+                  attempt.ttft_ms,
+                ),
                 cost_usd: attempt.cost_usd,
+                cost_estimated: attempt.cost_estimated === true,
                 input_tokens: attempt.input_tokens,
                 output_tokens: attempt.output_tokens,
                 fallback_from_model: attempt.fallback_from_model,

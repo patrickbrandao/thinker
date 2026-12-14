@@ -15,6 +15,15 @@ const ptBR: Catalog<typeof en> = {
     stream: 'Stream',
     tools: 'Ferramentas',
     decisions: 'Decisões',
+    embeddings: 'Embeddings',
+    rerank: 'Rerank',
+    transcription: 'Transcrição',
+    moderation: 'Moderação',
+    ocr: 'OCR',
+    speech: 'Fala',
+    images: 'Geração de imagem',
+    search: 'Busca na web',
+    web_fetch: 'Extração de páginas',
     unknown: 'Capacidades desconhecidas',
     textOnly: 'Somente texto',
     summary: 'Capacidades: {{ list }}',
@@ -106,6 +115,7 @@ const ptBR: Catalog<typeof en> = {
     subscription: 'Assinatura',
     usageBased: 'Por uso',
     local: 'Local',
+    localTab: 'Locais',
     freeOnly: 'Só modelos gratuitos',
     colModel: 'Modelo',
     colCapabilities: 'Capacidades',
@@ -124,8 +134,6 @@ const ptBR: Catalog<typeof en> = {
       `${name}: ${count} ${count === 1 ? 'modelo atualizado' : 'modelos atualizados'}`,
     refreshFailed: 'Não foi possível atualizar {{ name }}',
     noStreamOrTools: 'Sem stream nem ferramentas',
-    runsLocally: 'Roda na sua máquina',
-    included: 'Assinado',
     priceInOut: '{{ input }} entrada · {{ output }} saída',
     unavailable: '{{ capability }} indisponível',
     allAccounts: 'Todas as contas',
@@ -150,8 +158,6 @@ const ptBR: Catalog<typeof en> = {
     create: 'Criar modelo virtual',
     descEdit:
       'Renomeie o modelo virtual ou mude como ele roteia. O modelo principal e os fallbacks são gerenciados no card.',
-    descCreate:
-      'Um modelo virtual é um nome de modelo que este harness pode enviar no campo "model". Ele roteia pelo próprio modelo principal e pelos fallbacks, sem precisar de header.',
     name: 'Nome',
     nameHint:
       'Letras, números, pontos, sublinhados, dois-pontos, hifens e barras simples, até {{ max }} caracteres. "auto" é reservado.',
@@ -160,10 +166,10 @@ const ptBR: Catalog<typeof en> = {
     choosePrimary: '+ Escolher modelo principal',
     addFallback: '+ Adicionar fallback ({{ count }}/{{ max }})',
     noModelsHint:
-      'Opcional. Sem modelos, as requisições para este nome falham com M301, a menos que Continuar no Padrão esteja ativado.',
+      'Opcional. Sem modelos, as requisições para este nome falham com M301, a menos que "Continuar no modelo padrão auto" esteja ativado.',
     active: 'Ativo',
     activeDesc: 'Lista em /v1/models e roteia as requisições que enviam este nome.',
-    continueOnDefault: 'Continuar no Padrão',
+    continueOnDefault: 'Continuar no modelo padrão',
     continueDesc:
       'Quando todos os modelos desta cadeia estiverem indisponíveis ou falharem, continua com os modelos do nível Padrão.',
     streamMode: 'Modo stream',
@@ -192,6 +198,29 @@ const ptBR: Catalog<typeof en> = {
     moveUp: 'Mover para cima',
     moveDown: 'Mover para baixo',
     delete: 'Excluir',
+    linked: 'Vinculado',
+    linkedTitle: 'Vinculado ao modelo virtual global "{{ name }}"',
+    linkedTo: 'Modelo global: {{ name }}',
+    globalDisabled: 'Modelo global inativo',
+    editLink: 'Editar vínculo',
+    promote: 'Tornar global',
+    detach: 'Converter em local',
+    unlink: 'Remover vínculo',
+  },
+  link: {
+    titleCreate: 'Vincular um modelo virtual global',
+    titleEdit: 'Editar vínculo',
+    descCreate:
+      'Use um modelo virtual definido uma única vez em Modelos de IA → Modelos virtuais. A cadeia é lida de lá e não pode ser editada neste harness.',
+    descEdit: 'Este harness usa o modelo virtual global "{{ name }}". A cadeia é editada lá.',
+    global: 'Modelo virtual global',
+    alias: 'Nome neste harness',
+    aliasHint: 'O nome de modelo que este harness envia. Pode ser diferente do nome global.',
+    activeDesc: 'Desligado, este harness deixa de publicar e aceitar o nome.',
+    none: 'Não há modelo virtual global disponível para vincular.',
+    manage: 'Gerenciar modelos virtuais globais',
+    submit: 'Vincular',
+    failed: 'Não foi possível salvar o vínculo',
   },
   shadow: {
     matchesOne: 'Este nome coincide com um modelo real',
@@ -230,6 +259,16 @@ const ptBR: Catalog<typeof en> = {
     create: 'Criar modelo virtual',
     reorder: 'Reordenar {{ name }}. Arraste ou use as setas do teclado.',
     dragToReorder: 'Arraste para reordenar',
+    link: 'Vincular modelo global',
+    linked: '"{{ name }}" vinculado',
+    promoted: '"{{ name }}" agora é um modelo virtual global',
+    detached: '"{{ name }}" agora é um modelo virtual local',
+    promotePrompt:
+      'Tornar "{{ name }}" um modelo virtual global? Outros harnesses poderão vinculá-lo, este harness fica com um vínculo e os parâmetros por modelo são removidos.',
+    detachPrompt:
+      'Converter "{{ name }}" em modelo virtual local? A cadeia é copiada para este harness e deixa de seguir o modelo global.',
+    unlinkPrompt:
+      'Remover o vínculo "{{ name }}" deste harness? O modelo virtual global é mantido.',
   },
   prices: {
     title: 'Preços de modelos',
@@ -250,7 +289,7 @@ const ptBR: Catalog<typeof en> = {
     noMatchHint:
       'Tente selecionar outro provedor ou modelo, ou limpe todos os filtros para ver todos os modelos.',
     clearFilters: 'Limpar filtros',
-    free: 'Grátis',
+    free: 'Gratuito',
   },
   filter: {
     providers: 'Provedores',

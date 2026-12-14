@@ -152,6 +152,12 @@ export function formatDuration(ms: number): string {
   return `${(ms / 1000).toFixed(1)}s`;
 }
 
+/** Output tokens per second (e.g., "42.5 tok/s", "180 tok/s"). */
+export function formatTokensPerSecond(tps: number): string {
+  const n = Number(tps);
+  return `${n >= 100 ? Math.round(n) : n.toFixed(1)} tok/s`;
+}
+
 /**
  * Extract a human-readable error from a raw error_message string.
  * Provider APIs return JSON like {"error":{"message":"...","code":401}}.

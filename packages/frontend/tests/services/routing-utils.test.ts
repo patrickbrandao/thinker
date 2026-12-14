@@ -15,8 +15,8 @@ import type { RoutingProvider, TierAssignment } from '../../src/services/api';
 /* ── pricePerM ─────────────────────────────────── */
 
 describe('pricePerM', () => {
-  it('returns "Free" for zero price', () => {
-    expect(pricePerM(0)).toBe('Free');
+  it('keeps a zero as a price: only a whole account reads Free', () => {
+    expect(pricePerM(0)).toBe('$0.00');
   });
 
   it('returns "\u2014" for null price (unknown)', () => {

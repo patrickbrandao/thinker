@@ -55,7 +55,6 @@ const windows = (virtuals: ReadonlyArray<{ name: string; context_length: number 
 describe('ModelListRoutingService', () => {
   let virtualModels: { list: jest.Mock };
   let tierService: { getTiers: jest.Mock };
-  let specificityService: { getActiveAssignments: jest.Mock };
   let agentRepo: { findOne: jest.Mock };
   let providerKeyService: { getRouteProviderRecords: jest.Mock };
   let service: ModelListRoutingService;
@@ -73,9 +72,8 @@ describe('ModelListRoutingService', () => {
           tierRow('default', route('deepseek', 'deepseek-chat')),
         ]),
     };
-    specificityService = { getActiveAssignments: jest.fn().mockResolvedValue([]) };
     agentRepo = {
-      findOne: jest.fn().mockResolvedValue({ id: 'agent-1', complexity_routing_enabled: false }),
+      findOne: jest.fn().mockResolvedValue({ id: 'agent-1' }),
     };
     providerKeyService = {
       getRouteProviderRecords: jest.fn().mockResolvedValue(
@@ -88,7 +86,6 @@ describe('ModelListRoutingService', () => {
     service = new ModelListRoutingService(
       virtualModels as never,
       tierService as never,
-      specificityService as never,
       providerKeyService as never,
       agentRepo as never,
     );
@@ -175,33 +172,9 @@ describe('ModelListRoutingService', () => {
     expect(windows(res.virtuals)).toEqual([{ name: 'mixed', context_length: null }]);
   });
 
-  it('uses the Default chain for auto with complexity routing off', async () => {
+  it('uses the Default chain for auto', async () => {
     const res = await service.forAgent('agent-1', 'tenant-1', CATALOG);
 
     expect(res.autoContextLength).toBe(64000);
-    expect(specificityService.getActiveAssignments).not.toHaveBeenCalled();
-  });
-
-  it('takes every slot and active specificity into account with complexity routing on', async () => {
-    agentRepo.findOne.mockResolvedValue({ id: 'agent-1', complexity_routing_enabled: true });
-    tierService.getTiers.mockResolvedValue([
-      tierRow('simple', route('anthropic', 'claude-sonnet-4-5')),
-      tierRow('standard'),
-      tierRow('complex'),
-      tierRow('reasoning'),
-      tierRow('default', route('openai', 'gpt-4o')),
-    ]);
-    specificityService.getActiveAssignments.mockResolvedValue([
-      {
-        override_route: route('deepseek', 'deepseek-chat'),
-        fallback_routes: null,
-        response_mode: 'buffered',
-      },
-    ]);
-
-    const res = await service.forAgent('agent-1', 'tenant-1', CATALOG);
-
-    expect(res.autoContextLength).toBe(64000);
-    expect(specificityService.getActiveAssignments).toHaveBeenCalledWith('agent-1');
   });
 });

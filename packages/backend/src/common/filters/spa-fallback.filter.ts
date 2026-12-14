@@ -5,7 +5,32 @@ import { readFileSync } from 'fs';
 import { resolveFrontendDir } from '../utils/frontend-path';
 import { rewriteOgTags } from '../utils/og-rewrite';
 
-const NON_SPA_PREFIXES = ['/api/', '/otlp/', '/v1/', '/assets/'];
+// `/openai/` and `/v2/` are entry aliases of `/v1/` (proxy-path-aliases.ts).
+// The rest are the input protocols (routing/protocols/).
+const NON_SPA_PREFIXES = [
+  '/api/',
+  '/otlp/',
+  '/v1/',
+  '/openai/',
+  '/v2/',
+  '/assets/',
+  '/v1beta/',
+  '/v1beta1/',
+  '/v1alpha/',
+  '/model/',
+  '/anthropic/',
+  '/bedrock/',
+  '/claude-code/',
+  '/cohere/',
+  '/connect/oauth/',
+  '/elevenlabs/',
+  '/gemini/',
+  '/lmstudio/',
+  '/mistral/',
+  '/ollama/',
+  '/vertex/',
+  '/passthrough/',
+];
 
 @Catch(NotFoundException)
 export class SpaFallbackFilter implements ExceptionFilter {

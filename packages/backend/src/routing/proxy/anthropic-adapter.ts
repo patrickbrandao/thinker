@@ -3,9 +3,12 @@
  * Auto-injects cache_control breakpoints on system prompts and tool definitions
  * so Anthropic prompt caching works transparently through the proxy.
  */
+import { unmarkToolError } from './tool-error-marker';
+import { FALLBACK_ANTHROPIC_MAX_TOKENS } from './anthropic-max-tokens';
 import { randomUUID } from 'crypto';
 import type { StreamUsage } from './stream-writer';
 
+import { GENERATED_IMAGE_PLACEHOLDER, omittedFileNote, readFilePart } from './media-parts';
 import { OpenAIMessage, ThinkingBlockLookup } from './proxy-types';
 import type { ThinkingBlock, ThinkingBlockRouteContext } from './thinking-block-cache';
 
@@ -19,6 +22,7 @@ interface ContentBlock {
   tool_use_id?: string;
   content?: unknown;
   cache_control?: { type: string };
+  title?: string;
   // Extended-thinking fields. Only populated on `thinking` /
   // `redacted_thinking` blocks. Anthropic `thinking` blocks must carry a
   // non-empty signature to be replayed to Anthropic.
@@ -239,6 +243,33 @@ function normalizeAnthropicImageBlock(part: Record<string, unknown>): ContentBlo
   return null;
 }
 
+/**
+ * A Chat `file` part as a content block (API `document`): a PDF stays a
+ * document, text goes in as a text document, an image as an image.
+ */
+function fileToAnthropicBlock(part: Record<string, unknown>): ContentBlock {
+  const file = readFilePart(part);
+  const title = file?.filename ? { title: file.filename } : {};
+  if (file?.url) return { type: 'document', source: { type: 'url', url: file.url }, ...title };
+  if (file?.inline) {
+    const { mimeType, data } = file.inline;
+    const mediaType = mimeType.toLowerCase();
+    if (mediaType === 'application/pdf') {
+      const source = { type: 'base64', media_type: mediaType, data };
+      return { type: 'document', source, ...title };
+    }
+    if (mediaType.startsWith('image/')) {
+      return { type: 'image', source: { type: 'base64', media_type: mediaType, data } };
+    }
+    if (mediaType.startsWith('text/') || mediaType === 'application/json') {
+      const text = Buffer.from(data, 'base64').toString('utf8');
+      const source = { type: 'text', media_type: 'text/plain', data: text };
+      return { type: 'document', source, ...title };
+    }
+  }
+  return { type: 'text', text: omittedFileNote(file) };
+}
+
 function toContentBlocks(content: unknown, includeImages = false): ContentBlock[] {
   if (typeof content === 'string') return content ? [{ type: 'text', text: content }] : [];
   if (Array.isArray(content)) {
@@ -247,6 +278,8 @@ function toContentBlocks(content: unknown, includeImages = false): ContentBlock[
       if (!isObjectRecord(part)) continue;
       if (isTextContentPart(part)) {
         blocks.push({ type: 'text', text: part.text });
+      } else if (includeImages && part.type === 'file') {
+        blocks.push(fileToAnthropicBlock(part));
       } else if (includeImages) {
         const imageBlock =
           part.type === 'image_url'
@@ -273,12 +306,9 @@ function convertMessage(
     // Content parts map onto tool_result content blocks. Stringifying them
     // would hand the model the JSON wrapper instead of the tool output.
     const blocks = Array.isArray(msg.content) ? toContentBlocks(msg.content, true) : [];
+    const marked = typeof msg.content === 'string' ? unmarkToolError(msg.content) : null;
     const content =
-      blocks.length > 0
-        ? blocks
-        : typeof msg.content === 'string'
-          ? msg.content
-          : JSON.stringify(msg.content ?? '');
+      blocks.length > 0 ? blocks : marked ? marked.content : JSON.stringify(msg.content ?? '');
     return {
       role: 'user',
       content: [
@@ -286,6 +316,8 @@ function convertMessage(
           type: 'tool_result',
           tool_use_id: (msg.tool_call_id as string) || 'unknown',
           content,
+          // Restores the flag an Anthropic caller set (#752).
+          ...(marked?.isError ? { is_error: true } : {}),
         },
       ],
     };
@@ -480,6 +512,8 @@ export interface AnthropicRequestOptions {
   thinkingLookup?: ThinkingBlockLookup;
   /** Route context for replaying only compatible cached thinking blocks. */
   thinkingRouteContext?: ThinkingBlockRouteContext;
+  /** `max_tokens` to send when the caller sent none (see anthropic-max-tokens.ts). */
+  defaultMaxTokens?: number;
 }
 
 export function toAnthropicRequest(
@@ -506,7 +540,7 @@ export function toAnthropicRequest(
     .filter(Boolean);
   const result: Record<string, unknown> = {
     messages: converted,
-    max_tokens: resolveAnthropicMaxTokens(body),
+    max_tokens: resolveAnthropicMaxTokens(body, options?.defaultMaxTokens),
   };
   if (systemBlocks.length > 0) result.system = systemBlocks;
 
@@ -579,6 +613,54 @@ export function extractThinkingBlocksFromMessagesResponse(
 }
 
 /**
+ * Thinker answers a Messages client with `image` blocks when another provider
+ * generated an image, and the client sends them back as history. Anthropic
+ * takes no image in an assistant turn, so they move to the next user turn.
+ * Returns null when there is none.
+ */
+function hoistAssistantImageBlocks(messages: unknown): unknown[] | null {
+  if (!Array.isArray(messages)) return null;
+  const isImage = (block: unknown) => isObjectRecord(block) && block.type === 'image';
+  const hasImages = (
+    message: unknown,
+  ): message is Record<string, unknown> & { content: unknown[] } =>
+    isObjectRecord(message) &&
+    message.role === 'assistant' &&
+    Array.isArray(message.content) &&
+    message.content.some(isImage);
+  if (!messages.some(hasImages)) return null;
+
+  const out: unknown[] = [];
+  let pending: unknown[] = [];
+  for (const message of messages) {
+    if (hasImages(message)) {
+      pending.push(...message.content.filter(isImage));
+      out.push({
+        ...message,
+        content: message.content.map((block) =>
+          isImage(block) ? { type: 'text', text: GENERATED_IMAGE_PLACEHOLDER } : block,
+        ),
+      });
+      continue;
+    }
+    if (pending.length === 0 || !isObjectRecord(message) || message.role !== 'user') {
+      out.push(message);
+      continue;
+    }
+    const blocks: unknown[] = Array.isArray(message.content)
+      ? message.content
+      : [{ type: 'text', text: message.content }];
+    // Tool results must open the user turn.
+    const results = blocks.filter((b) => isObjectRecord(b) && b.type === 'tool_result');
+    const rest = blocks.filter((b) => !results.includes(b));
+    out.push({ ...message, content: [...results, ...pending, ...rest] });
+    pending = [];
+  }
+  if (pending.length > 0) out.push({ role: 'user', content: pending });
+  return out;
+}
+
+/**
  * Apply additive mutations to a body that is ALREADY in Anthropic Messages
  * shape (inbound `POST /v1/messages` forwarded to an Anthropic upstream).
  * Bypasses the lossy OpenAI round-trip used by `toAnthropicRequest`: server
@@ -586,7 +668,7 @@ export function extractThinkingBlocksFromMessagesResponse(
  * what Anthropic would see natively, and Anthropic-only fields don't leak
  * through a chat-completions stencil. Mutations:
  *
- * - Default `max_tokens` to 4096 if unset.
+ * - Default `max_tokens` to the model's max output if unset (anthropic-max-tokens.ts).
  * - Inject the subscription-identity system block for OAuth tokens.
  * - Place a `cache_control` breakpoint on the last system block and last tool.
  * - Strip unsigned `thinking` blocks that are not replayable to Anthropic.
@@ -598,7 +680,7 @@ export function applyAnthropicMessagesMutations(
   options?: AnthropicRequestOptions,
 ): Record<string, unknown> {
   const result: Record<string, unknown> = { ...body };
-  result.max_tokens = resolveAnthropicMaxTokens(body);
+  result.max_tokens = resolveAnthropicMaxTokens(body, options?.defaultMaxTokens);
   delete result.max_completion_tokens;
   // Anthropic rejects structured-output schemas whose object nodes omit
   // `additionalProperties`; native Messages clients pass `output_config` straight
@@ -641,6 +723,9 @@ export function applyAnthropicMessagesMutations(
     }
   }
 
+  const hoisted = hoistAssistantImageBlocks(body.messages);
+  if (hoisted) result.messages = hoisted;
+
   // Tools: shallow-clone the array + last entry so the cache_control mutation
   // doesn't bleed back into the inbound body. Server tools' `type` tag and
   // custom tools' `input_schema` both survive unchanged.
@@ -656,9 +741,9 @@ export function applyAnthropicMessagesMutations(
 
   const thinkingLookup = options?.thinkingLookup;
   const thinkingRouteContext = options?.thinkingRouteContext;
-  if (Array.isArray(body.messages)) {
+  if (Array.isArray(result.messages)) {
     let messagesChanged = false;
-    const messages = (body.messages as Array<Record<string, unknown>>)
+    const messages = (result.messages as Array<Record<string, unknown>>)
       .map((m): Record<string, unknown> | null => {
         if (m.role !== 'assistant' || !Array.isArray(m.content)) return m;
         const sanitized = stripUnsignedThinkingBlocks(m.content as ContentBlock[]);
@@ -709,9 +794,12 @@ export function applyAnthropicMessagesMutations(
   return result;
 }
 
-function resolveAnthropicMaxTokens(body: Record<string, unknown>): number {
+function resolveAnthropicMaxTokens(
+  body: Record<string, unknown>,
+  defaultMaxTokens = FALLBACK_ANTHROPIC_MAX_TOKENS,
+): number {
   const value = body.max_tokens ?? body.max_completion_tokens;
-  return (value as number) || 4096;
+  return (value as number) || defaultMaxTokens;
 }
 
 /* ── Response conversion ── */
@@ -807,7 +895,7 @@ export function fromAnthropicResponse(
           prompt_tokens: totalInput,
           completion_tokens: totalOutput,
           total_tokens: totalInput + totalOutput,
-          prompt_tokens_details: { cached_tokens: cacheRead },
+          prompt_tokens_details: { cached_tokens: cacheRead, cache_write_tokens: cacheCreation },
           cache_read_tokens: cacheRead,
           cache_creation_tokens: cacheCreation,
           ...(cacheCreation1h > 0 ? { cache_creation_1h_tokens: cacheCreation1h } : {}),
@@ -1047,7 +1135,10 @@ function handleMessageDelta(state: StreamState, data: Record<string, unknown>): 
     prompt_tokens: totalInput,
     completion_tokens: outputTokens,
     total_tokens: totalInput + outputTokens,
-    prompt_tokens_details: { cached_tokens: state.cacheReadTokens },
+    prompt_tokens_details: {
+      cached_tokens: state.cacheReadTokens,
+      cache_write_tokens: state.cacheCreationTokens,
+    },
     cache_read_tokens: state.cacheReadTokens,
     cache_creation_tokens: state.cacheCreationTokens,
     ...(state.cacheCreation1hTokens

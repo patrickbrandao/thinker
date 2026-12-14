@@ -31,6 +31,33 @@ export const CAPABILITY_LABELS: Record<ModelCapability, string> = {
   get decisions() {
     return t('models.capability.decisions');
   },
+  get embeddings() {
+    return t('models.capability.embeddings');
+  },
+  get rerank() {
+    return t('models.capability.rerank');
+  },
+  get transcription() {
+    return t('models.capability.transcription');
+  },
+  get moderation() {
+    return t('models.capability.moderation');
+  },
+  get ocr() {
+    return t('models.capability.ocr');
+  },
+  get speech() {
+    return t('models.capability.speech');
+  },
+  get images() {
+    return t('models.capability.images');
+  },
+  get search() {
+    return t('models.capability.search');
+  },
+  get web_fetch() {
+    return t('models.capability.web_fetch');
+  },
 };
 
 export const CAPABILITY_ICONS: Record<ModelCapability, string> = {
@@ -47,17 +74,58 @@ export const CAPABILITY_ICONS: Record<ModelCapability, string> = {
     '<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" fill="currentColor" viewBox="0 0 24 24"><path d="M16 12V6c0-2.21-1.79-4-4-4S8 3.79 8 6v6c0 2.21 1.79 4 4 4s4-1.79 4-4m-6 0V6c0-1.1.9-2 2-2s2 .9 2 2v6c0 1.1-.9 2-2 2s-2-.9-2-2"/><path d="M18 12c0 3.31-2.69 6-6 6s-6-2.69-6-6H4c0 4.07 3.06 7.44 7 7.93V22h2v-2.07c3.94-.49 7-3.86 7-7.93z"/></svg>',
   decisions:
     '<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" fill="currentColor" viewBox="0 0 24 24"><path d="M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>',
+  embeddings:
+    '<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" fill="currentColor" viewBox="0 0 24 24"><path d="M4 4h4v4H4zm6 0h4v4h-4zm6 0h4v4h-4zM4 10h4v4H4zm6 0h4v4h-4zm6 0h4v4h-4zM4 16h4v4H4zm6 0h4v4h-4zm6 0h4v4h-4z"/></svg>',
+  rerank:
+    '<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" fill="currentColor" viewBox="0 0 24 24"><path d="M4 5h16v2H4zm0 6h11v2H4zm0 6h6v2H4z"/></svg>',
+  transcription:
+    '<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" fill="currentColor" viewBox="0 0 24 24"><path d="M4 9h2v6H4zm4-4h2v14H8zm4 3h2v8h-2zm4-5h2v18h-2z"/></svg>',
+  moderation:
+    '<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" fill="currentColor" viewBox="0 0 24 24"><path d="M12 2 4 5v6c0 5 3.4 9.7 8 11 4.6-1.300 8-6 8-11V5zm6 9c0 3.900-2.500 7.600-6 8.900-3.500-1.300-6-5-6-8.900V6.400l6-2.250 6 2.250z"/></svg>',
+  ocr: '<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" fill="currentColor" viewBox="0 0 24 24"><path d="M3 3h6v2H5v4H3zm12 0h6v6h-2V5h-4zM3 15h2v4h4v2H3zm16 0h2v6h-6v-2h4zM7 8h10v2H7zm0 3h10v2H7zm0 3h6v2H7z"/></svg>',
+  speech:
+    '<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" fill="currentColor" viewBox="0 0 24 24"><path d="M3 9v6h4l5 5V4L7 9zm13.500 3A4.500 4.500 0 0 0 14 8v8a4.500 4.500 0 0 0 2.500-4M14 3.200v2.100a7 7 0 0 1 0 13.400v2.100a9 9 0 0 0 0-17.600"/></svg>',
+  images:
+    '<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" fill="currentColor" viewBox="0 0 24 24"><path d="M19 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2m0 16H5V5h14zM8.500 11a1.500 1.500 0 1 0 0-3 1.500 1.500 0 0 0 0 3M6 17h12l-4-5-3 4-2-2.500z"/></svg>',
+  search:
+    '<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" fill="currentColor" viewBox="0 0 24 24"><path d="M10 3a7 7 0 1 0 4.200 12.600L19.600 21 21 19.600l-5.400-5.400A7 7 0 0 0 10 3m0 2a5 5 0 1 1 0 10 5 5 0 0 1 0-10"/></svg>',
+  web_fetch:
+    '<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" fill="currentColor" viewBox="0 0 24 24"><path d="M6 2h8l6 6v14H4V2zm7 2H6v16h12V9h-5zM8 12h8v2H8zm0 4h8v2H8z"/></svg>',
 };
 
 const DISPLAY_ORDER: readonly ModelCapability[] = [
   'decisions',
+  'embeddings',
+  'rerank',
+  'transcription',
+  'moderation',
+  'ocr',
+  'speech',
+  'images',
+  'search',
+  'web_fetch',
   'stream',
   'tools',
   'image',
   'audio',
   'video',
 ];
-const MODALITY_ORDER: readonly ModelModality[] = ['text', 'decisions', 'image', 'audio', 'video'];
+const MODALITY_ORDER: readonly ModelModality[] = [
+  'text',
+  'decisions',
+  'embeddings',
+  'rerank',
+  'transcription',
+  'moderation',
+  'ocr',
+  'speech',
+  'images',
+  'search',
+  'web_fetch',
+  'image',
+  'audio',
+  'video',
+];
 const unknownIcon =
   '<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" fill="currentColor" viewBox="0 0 24 24"><path d="M11 16h2v2h-2z"/><path d="M16.71 2.29A1 1 0 0 0 16 2H8c-.27 0-.52.11-.71.29l-5 5A1 1 0 0 0 2 8v8c0 .27.11.52.29.71l5 5c.19.19.44.29.71.29h8c.27 0 .52-.11.71-.29l5-5A1 1 0 0 0 22 16V8c0-.27-.11-.52-.29-.71zM20 15.58l-4.41 4.41H8.42l-4.41-4.41V8.41L8.42 4h7.17L20 8.41z"/><path d="M13.27 6.25c-2.08-.75-4.47.35-5.21 2.41l1.88.68c.18-.5.56-.9 1.07-1.13s1.08-.26 1.58-.08a2.01 2.01 0 0 1 1.32 1.86c0 1.04-1.66 1.86-2.24 2.07-.4.14-.67.52-.67.94v1h2v-.34c1.04-.51 2.91-1.69 2.91-3.68a4.015 4.015 0 0 0-2.64-3.73"/></svg>';
 

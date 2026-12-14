@@ -80,7 +80,7 @@ describe('model screens in pt-BR', () => {
     expect(screen.getByRole('heading', { name: 'Criar modelo virtual' })).toBeDefined();
     expect(screen.getByLabelText('Nome')).toBeDefined();
     expect(screen.getByText('+ Escolher modelo principal')).toBeDefined();
-    expect(screen.getByText('Continuar no Padrão')).toBeDefined();
+    expect(screen.getByText('Continuar no modelo padrão')).toBeDefined();
     expect(screen.getByText('Cancelar')).toBeDefined();
     fireEvent.change(screen.getByLabelText('Nome'), { target: { value: 'auto' } });
     expect(screen.getByRole('switch', { name: 'Modo stream' })).toBeDefined();

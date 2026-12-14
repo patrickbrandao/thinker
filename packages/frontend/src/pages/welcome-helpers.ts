@@ -1,4 +1,5 @@
 import type { AvailableModel } from '../services/api.js';
+import { servesChat } from '../lib/route-catalog.js';
 
 const MAX_FALLBACKS = 2;
 
@@ -64,6 +65,7 @@ export function proposeChain(
     : undefined;
   const bestByProvider = new Map<string, AvailableModel>();
   for (const m of models) {
+    if (!servesChat(m)) continue;
     // A second credential for the same provider is useful, but it is not an
     // independent fallback. The reliability promise is about provider-level
     // redundancy, so select at most one model from each provider.

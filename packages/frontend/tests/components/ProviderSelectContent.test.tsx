@@ -7,6 +7,9 @@ vi.mock('../../src/services/api.js', () => ({
   probeCustomProvider: vi.fn().mockResolvedValue({ models: [{ model_name: 'llama-3.1-8b' }] }),
   createCustomProvider: vi.fn().mockResolvedValue({ id: 'cp-1' }),
   deleteCustomProvider: vi.fn().mockResolvedValue({}),
+  invalidateCustomProvidersCache: vi.fn(),
+  getCustomProviders: vi.fn().mockResolvedValue([]),
+  refreshProviderModels: vi.fn().mockResolvedValue({ ok: true }),
   updateCustomProvider: vi.fn().mockResolvedValue({}),
   getLocalServerDefaults: vi.fn().mockResolvedValue([
     {

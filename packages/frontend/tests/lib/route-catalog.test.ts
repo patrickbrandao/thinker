@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AvailableModel } from '../../src/services/api';
-import { routeNotInCatalog } from '../../src/lib/route-catalog';
+import { routeNotInCatalog, routeRetirement } from '../../src/lib/route-catalog';
 
 const model = (provider: string, model_name: string, auth_type?: AvailableModel['auth_type']) =>
   ({ provider, model_name, auth_type }) as AvailableModel;
@@ -55,5 +55,39 @@ describe('routeNotInCatalog', () => {
         models,
       ),
     ).toBe(true);
+  });
+});
+
+describe('routeRetirement', () => {
+  const now = Date.parse('2026-12-09T00:00:00Z');
+
+  it("uses the date the connection's list reports", () => {
+    const listed = [
+      { ...model('anthropic', 'claude-x', 'api_key'), retires_at: '2026-12-20T00:00:00Z' },
+    ];
+    expect(
+      routeRetirement(
+        { provider: 'anthropic', authType: 'api_key', model: 'claude-x' },
+        listed,
+        now,
+      ),
+    ).toMatchObject({ state: 'retiring', daysLeft: 11 });
+  });
+
+  it('falls back to the announced table, also for a model already dropped', () => {
+    const route = { provider: 'openai', authType: 'api_key' as const, model: 'gpt-5' };
+    expect(routeRetirement(route, models, now)?.state).toBe('retiring');
+    expect(routeRetirement(route, [], Date.parse('2026-12-12T00:00:00Z'))?.state).toBe('retired');
+  });
+
+  it('says nothing for a model with no close date', () => {
+    expect(
+      routeRetirement(
+        { provider: 'openai', authType: 'api_key', model: 'gpt-6-luna' },
+        models,
+        now,
+      ),
+    ).toBeNull();
+    expect(routeRetirement(null, models, now)).toBeNull();
   });
 });

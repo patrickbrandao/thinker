@@ -15,6 +15,9 @@ const ptBR: Catalog<typeof en> = {
   },
   active: 'Ativa',
   inactive: 'Inativa',
+  reconnectRequired: 'Reconexão necessária',
+  reconnectRequiredHint:
+    'O provedor encerrou o login desta assinatura. O roteamento a ignora até você entrar de novo.',
   custom: 'Personalizado',
   connected: 'Conectado',
   connect: 'Conectar',
@@ -155,6 +158,12 @@ const ptBR: Catalog<typeof en> = {
     idleHint:
       'Pausa máxima permitida entre dois trechos de uma resposta em stream antes de a tentativa falhar. Vazio herda o timeout de requisição do servidor local e, depois, STREAM_IDLE_TIMEOUT_MS (180 s).',
     idleSaved: 'Timeout de inatividade do stream salvo',
+    upstreamRetry: 'Nova tentativa na mesma rota',
+    upstreamRetryHint:
+      'Substitui o comportamento da instância para esta conexão: fallback imediato ou esperar e repetir antes do fallback. Herdar segue Organização > Gateway.',
+    loopGuard: 'Cortar streams em laço',
+    loopGuardHint:
+      'Desligado por padrão. Ligado, uma resposta em stream que repete o mesmo trecho (32+ caracteres, 10+ vezes seguidas, 4000+ caracteres) é encerrada de forma limpa como parada por tamanho, e a linha do tempo da requisição registra o corte.',
     baseUrlSaved: 'URL base salva; os modelos estão sendo descobertos de novo.',
     credential: 'Credencial',
     credentialKeyHint:
@@ -170,7 +179,21 @@ const ptBR: Catalog<typeof en> = {
     hideKey: 'Ocultar chave',
     revealingKey: 'Carregando chave...',
     revealKeyFailed: 'Não foi possível mostrar a chave',
+    adminKey: 'Chave admin da API (opcional)',
+    adminKeyHint:
+      'Usada só para ler o custo, o uso de tokens e o limite de gasto da organização no painel de Cota (Admin API da OpenAI). Nunca vai na inferência. Crie em Organization → Admin keys; começa com sk-admin-.',
+    adminKeyInvalid:
+      'Esta não é uma chave admin: a chave admin da OpenAI começa com sk-admin- (Organization → Admin keys).',
+    currentAdminKey: 'Chave admin atual',
+    newAdminKeyPlaceholder: 'sk-admin-...',
+    saveAdminKey: 'Salvar',
+    removeAdminKey: 'Remover',
+    adminKeySaved: 'Chave admin salva',
+    adminKeyRemoved: 'Chave admin removida',
     reauthenticate: 'Autenticar novamente',
+    reconnect: 'Reconectar',
+    reconnectRequiredBody:
+      'O provedor recusou o login desta assinatura ({{ reason }}). O roteamento a ignora e segue para o fallback até você entrar de novo; acesso dos harnesses, rotas e histórico continuam como estão.',
     reauthFailed: 'Não foi possível iniciar a autenticação',
     saveFailed: 'Não foi possível salvar',
     modelCount: (n: number) => (n === 1 ? `${n} modelo` : `${n} modelos`),
@@ -198,6 +221,12 @@ const ptBR: Catalog<typeof en> = {
     editCustomProvider: 'Editar provedor personalizado',
   },
   customForm: {
+    template: 'Começar de um provedor',
+    templateNone: 'Nenhum: preencher à mão',
+    templateHint: 'Preenche o endereço, o formato e os modelos; só falta a chave.',
+    templateModels: (n: number) => `${n} modelo${n === 1 ? '' : 's'}`,
+    templateDocs: 'Documentação de {{ name }}',
+    templateFailed: 'Falha ao carregar o provedor',
     estimatedPrice: 'Preço estimado. Pode não ser exato.',
     enterBaseUrl: 'Informe uma URL base primeiro',
     baseUrlOnUrlsTab: 'Informe a URL base na guia URLs.',
@@ -223,6 +252,17 @@ const ptBR: Catalog<typeof en> = {
     aliasHintEdit: ' Mudar o alias muda os IDs de modelo que os seus clientes usam.',
     apiFormat: 'Formato da API',
     formatHelpCreate: 'A maioria dos provedores usa o formato OpenAI.',
+    decisionApi: 'API de decisão',
+    decisionApiNone: 'Nenhuma (decisões são emuladas com chat)',
+    decisionPath: 'Caminho da rota de decisão',
+    decisionApiHint:
+      'Defina quando o servidor responde decisões nativamente. O caminho só é preciso quando difere do padrão.',
+    authHeader: 'Cabeçalho da chave',
+    authHeaderDefault: 'Padrão do formato ({{ header }})',
+    authHeaderCustom: 'Outro cabeçalho…',
+    authHeaderName: 'Nome do cabeçalho',
+    authHeaderHint:
+      'Como a chave é enviada ao provedor. Um cabeçalho com nome leva a chave pura, sem esquema.',
     formatHelpEdit:
       'O formato não pode ser mudado depois da criação. Exclua e crie de novo para trocar.',
     baseUrl: 'URL base',
@@ -306,6 +346,67 @@ const ptBR: Catalog<typeof en> = {
       'Conecte provedores que você paga por token ou por uso com suas próprias chaves de API.',
     localDesc: 'Conecte-se a servidores de LLM rodando na sua máquina.',
   },
+  quota: {
+    title: 'Cota',
+    refresh: 'Atualizar',
+    refreshing: 'Atualizando…',
+    empty: 'O provedor ainda não informou cota para esta conexão.',
+    unavailable: 'O provedor informa que esta conexão está sem cota.',
+    plan: 'Plano',
+    balance: 'Saldo',
+    spend: 'Gasto',
+    credits: 'créditos',
+    exhausted: 'Esgotada',
+    resetsAt: 'renova em {{time}}',
+    origin: '{{source}}, {{age}}',
+    source: {
+      poll: 'consultado no provedor',
+      headers: 'dos cabeçalhos da resposta',
+      error: 'de um erro de cota',
+      local: 'contado pelo Thinker',
+    },
+    balanceKind: {
+      prepaid: 'Pré-pago',
+      included: 'Incluso no plano',
+      purchased: 'Comprado',
+      granted: 'Concedido',
+      credit_line: 'Linha de crédito',
+      total: 'Total',
+    },
+    showRates: 'Mostrar {{count}} limites de taxa',
+    hideRates: 'Ocultar limites de taxa',
+    pollUnavailable: 'Esta conta do provedor não expõe a cota.',
+    pollFailed: 'A última consulta de cota falhou; exibindo a leitura anterior.',
+    spendOfLimit: '{{percent}}% do limite de gasto mensal',
+    noSpendLimit: 'A organização não tem limite de gasto mensal.',
+    spendEnforcing:
+      'O limite de gasto da organização está em vigor: a OpenAI recusa pedidos até o limite subir ou o mês virar.',
+    usageTokens: 'Tokens no mês',
+    usageDetail:
+      '{{input}} de entrada ({{cached}} em cache) · {{output}} de saída · {{requests}} pedidos',
+    adminKeyHint:
+      'Adicione uma chave admin da OpenAI a esta conexão (Gerenciar → Credencial) para ver o gasto, os tokens e o limite de gasto do mês.',
+  },
+  virtualModels: {
+    subtitle:
+      'Modelos virtuais definidos uma única vez para a organização. Cada harness vincula os que usa, com o próprio nome, e segue a cadeia definida aqui.',
+    emptyTitle: 'Nenhum modelo virtual global ainda',
+    emptyBody:
+      'Crie aqui um nome de modelo com a sua cadeia e vincule-o a quantos harnesses quiser, em vez de repeti-lo em cada um.',
+    usedBy: 'Harnesses:',
+    notLinked: 'sem vínculo',
+    allHarnesses: 'Todos os harnesses',
+    allHarnessesDesc:
+      'Todo harness recebe este modelo, inclusive os criados depois. O harness pode renomeá-lo ou desativá-lo, mas não removê-lo.',
+    asAlias: 'Publicado como "{{ alias }}"',
+    harnesses: 'Harnesses',
+    harnessesTitle: 'Harnesses que usam "{{ name }}"',
+    noHarnesses: 'Nenhum harness ainda.',
+    conflictHint:
+      'Quando o harness já tem um modelo virtual com este nome, o vínculo é criado inativo com o nome "<nome>.global".',
+    deletePrompt:
+      'Excluir o modelo virtual global "{{ name }}"? Ele é removido dos {{ n }} harness(es) que o vinculam.',
+  },
   models: {
     subtitle:
       'Todos os modelos que as suas contas oferecem, com as contas que os servem, preço, janela de contexto e capacidades.',
@@ -316,6 +417,14 @@ const ptBR: Catalog<typeof en> = {
     allTypes: 'Todos os tipos',
     allCapabilities: 'Todas as capacidades',
     includeInactive: 'Incluir contas inativas',
+    onlyFree: 'Somente gratuitos',
+    billingFilter: {
+      label: 'Filtrar por cobrança',
+      all: 'Todos',
+      free: 'Gratuitos',
+      subscription: 'Assinatura',
+      priced: 'Pagos',
+    },
     count: '{{ shown }} de {{ total }} modelos',
     viewByModel: 'Por modelo',
     viewByAccount: 'Por conta',
@@ -346,7 +455,7 @@ const ptBR: Catalog<typeof en> = {
       endpoints: 'Endpoints',
       discovered: 'Descoberto em',
       priceHint:
-        'Preços por milhão de tokens, como cada conta informa; assinaturas e servidores locais não têm preço por token.',
+        'Preços por milhão de tokens, como cada conta informa. Assinatura: incluído no plano, consome a cota dele. Gratuito: conta por uso com preço zero. Local: roda no seu hardware.',
     },
   },
 };

@@ -11,6 +11,7 @@ const disconnectProviderMock = vi.fn().mockResolvedValue({});
 const revokeOpenaiOAuthMock = vi.fn().mockResolvedValue(undefined);
 const renameProviderKeyMock = vi.fn().mockResolvedValue({});
 const reorderProviderKeysMock = vi.fn().mockResolvedValue([]);
+const setConnectionAdminKeyMock = vi.fn().mockResolvedValue({});
 
 vi.mock('../../src/services/api.js', () => ({
   connectProvider: (...args: unknown[]) => connectProviderMock(...args),
@@ -18,6 +19,7 @@ vi.mock('../../src/services/api.js', () => ({
   revokeOpenaiOAuth: (...args: unknown[]) => revokeOpenaiOAuthMock(...args),
   renameProviderKey: (...args: unknown[]) => renameProviderKeyMock(...args),
   reorderProviderKeys: (...args: unknown[]) => reorderProviderKeysMock(...args),
+  setConnectionAdminKey: (...args: unknown[]) => setConnectionAdminKeyMock(...args),
 }));
 
 vi.mock('../../src/services/provider-utils.js', () => ({
@@ -231,6 +233,70 @@ describe('ProviderKeyForm', () => {
       mount({ provDef: makeProviderDef({ id: 'openai', name: 'OpenAI' }), newConnection: true });
       expect((screen.getByLabelText('New OpenAI API key') as HTMLInputElement).value).toBe('');
       expect(screen.queryByText(hint)).toBeNull();
+    });
+  });
+
+  describe('admin key on creation (#767)', () => {
+    const openai = () => makeProviderDef({ id: 'openai', name: 'OpenAI' });
+
+    it('creates the connection and stores the admin key in one step', async () => {
+      connectProviderMock.mockResolvedValueOnce({ id: 'conn-1' });
+      mount({ provDef: openai(), newConnection: true });
+      fireEvent.change(screen.getByLabelText('New OpenAI API key'), {
+        target: { value: 'sk-proj-abc' },
+      });
+      fireEvent.change(screen.getByLabelText('Admin API key (optional)'), {
+        target: { value: 'sk-admin-xyz' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Connect' }));
+      await flush();
+      expect(connectProviderMock).toHaveBeenCalled();
+      expect(setConnectionAdminKeyMock).toHaveBeenCalledWith('conn-1', 'sk-admin-xyz');
+    });
+
+    it('refuses a project key in the admin field before creating anything', async () => {
+      mount({ provDef: openai(), newConnection: true });
+      fireEvent.change(screen.getByLabelText('New OpenAI API key'), {
+        target: { value: 'sk-proj-abc' },
+      });
+      fireEvent.change(screen.getByLabelText('Admin API key (optional)'), {
+        target: { value: 'sk-proj-not-admin' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Connect' }));
+      await flush();
+      expect(connectProviderMock).not.toHaveBeenCalled();
+      expect(toastError).toHaveBeenCalled();
+    });
+
+    it('skips the admin key call when the field is empty', async () => {
+      connectProviderMock.mockResolvedValueOnce({ id: 'conn-2' });
+      mount({ provDef: openai(), newConnection: true });
+      fireEvent.change(screen.getByLabelText('New OpenAI API key'), {
+        target: { value: 'sk-proj-abc' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Connect' }));
+      await flush();
+      expect(connectProviderMock).toHaveBeenCalled();
+      expect(setConnectionAdminKeyMock).not.toHaveBeenCalled();
+    });
+
+    it('also offers the field on the first key of an unconnected OpenAI', async () => {
+      connectProviderMock.mockResolvedValueOnce({ id: 'conn-3' });
+      mount({ provDef: openai(), keyInput: 'sk-proj-abc' });
+      fireEvent.change(screen.getByLabelText('Admin API key (optional)'), {
+        target: { value: 'sk-admin-first' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Connect' }));
+      await flush();
+      expect(setConnectionAdminKeyMock).toHaveBeenCalledWith('conn-3', 'sk-admin-first');
+    });
+
+    it('shows no admin field for other providers', () => {
+      mount({
+        provDef: makeProviderDef({ id: 'anthropic', name: 'Anthropic' }),
+        newConnection: true,
+      });
+      expect(screen.queryByLabelText('Admin API key (optional)')).toBeNull();
     });
   });
 

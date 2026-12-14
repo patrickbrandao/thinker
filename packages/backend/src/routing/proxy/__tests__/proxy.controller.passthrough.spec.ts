@@ -50,6 +50,7 @@ function build() {
   Object.assign(controller, {
     proxyService,
     rateLimiter,
+    modelDiscovery: { getModelsForAgent: jest.fn().mockResolvedValue([]) },
     logger: { warn: jest.fn(), log: jest.fn(), debug: jest.fn() },
   });
   const req = {
@@ -66,17 +67,24 @@ describe('ProxyController passthrough routes', () => {
     seenSignals.length = 0;
   });
 
-  it('embeddings leave through the connection egress scope, under the rate limits, with an abort signal', async () => {
-    const { controller, rateLimiter, egressScope, req } = build();
-    const res = fakeRes();
-    await controller.embeddings(req as never, res as never);
-    expect(seenScopes).toEqual([egressScope]);
-    expect(seenSignals[0]).toBeInstanceOf(AbortSignal);
+  it('embeddings run on the service engine, under the rate limits, with an abort signal', async () => {
+    const { controller, rateLimiter, req } = build();
+    const execute = jest.fn().mockResolvedValue(undefined);
+    Object.assign(controller, { serviceProxy: { execute } });
+    await controller.embeddings({ ...req, headers: {} } as never, fakeRes() as never);
+    expect(execute).toHaveBeenCalledWith(
+      expect.objectContaining({
+        tenantId: 't1',
+        agentId: 'a1',
+        def: expect.objectContaining({ kind: 'embeddings' }),
+        signal: expect.any(AbortSignal),
+      }),
+      expect.anything(),
+    );
     expect(rateLimiter.checkLimit).toHaveBeenCalledWith('t1');
     expect(rateLimiter.checkIpLimit).toHaveBeenCalledWith('10.0.0.1');
     expect(rateLimiter.acquireSlot).toHaveBeenCalledWith('t1');
     expect(rateLimiter.releaseSlot).toHaveBeenCalledWith('t1');
-    expect(res.status).toHaveBeenCalledWith(200);
   });
 
   it('count_tokens to Anthropic also uses the egress scope', async () => {

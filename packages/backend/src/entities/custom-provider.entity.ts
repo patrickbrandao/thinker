@@ -1,4 +1,10 @@
 import { Entity, Column, PrimaryColumn } from 'typeorm';
+import type {
+  LocalContextSource,
+  LocalManualField,
+  LocalModelOutput,
+  LocalModelReasoning,
+} from 'thinker-shared';
 import { timestampType, timestampDefault } from '../common/utils/postgres-sql';
 import type { LocalServerConfig, LocalServerType } from '../common/constants/local-servers';
 import type { CustomProviderDecisionFormat } from 'thinker-shared';
@@ -8,15 +14,46 @@ export type LocalModelCapability = 'tools' | 'vision' | 'reasoning' | 'decision'
 
 export interface CustomProviderModel {
   model_name: string;
+  /**
+   * Azure only: the model the deployment serves. `model_name` is the
+   * deployment; this decides its API, its body rules and its catalog price.
+   */
+  base_model?: string;
   input_price_per_million_tokens?: number;
   output_price_per_million_tokens?: number;
   context_window?: number;
   price_estimated?: boolean;
   /** Local servers only: capabilities reported by the server at probe time. */
   capabilities?: LocalModelCapability[];
+  /**
+   * Local servers only: capabilities the server says the model lacks. One in
+   * neither list is unknown, and is never treated as missing.
+   */
+  unsupported?: LocalModelCapability[];
+  /** Local servers only: the `reasoning_effort` levels the model takes. */
+  reasoning?: LocalModelReasoning;
+  /** Local servers only: sampling values the server applies on its own (param name → value). */
+  params?: Record<string, number>;
+  /** Local servers only: what a model that serves decisions answers with. */
+  output_modalities?: LocalModelOutput[];
+  /**
+   * Local servers only: where `context_window` came from. `loaded` is the
+   * window the server runs (or is configured to run) the model with; `max` is
+   * only what the model could take.
+   */
+  context_source?: LocalContextSource;
+  /** Local servers only: fields the user typed, which a refresh never overwrites. */
+  manual?: LocalManualField[];
 }
 
-export type CustomProviderApiKind = 'openai' | 'anthropic';
+export type { LocalContextSource, LocalManualField, LocalModelOutput, LocalModelReasoning };
+
+/**
+ * Wire protocol the provider speaks: OpenAI Chat Completions, Anthropic
+ * Messages, OpenAI Responses, Google `generateContent`, or Azure OpenAI
+ * (Chat Completions under `/openai/v1`, the deployment as the model).
+ */
+export type CustomProviderApiKind = 'openai' | 'anthropic' | 'responses' | 'google' | 'azure';
 
 // Uniqueness is owned by the migration as a case-insensitive index on
 // (tenant_id, LOWER(name)) — which a column-list @Index can't express. Declaring a
@@ -59,6 +96,14 @@ export class CustomProvider {
 
   @Column('varchar', { default: 'openai' })
   api_kind!: CustomProviderApiKind;
+
+  /**
+   * How the key is sent. Null: the default of `api_kind`. `bearer` and
+   * `authorization-key` send `Authorization: Bearer|Key <key>`; any other
+   * value names the header that carries the raw key.
+   */
+  @Column('varchar', { nullable: true, default: null })
+  auth_header!: string | null;
 
   /** Optional decision API format for custom providers (vLLM, SGLang, Baseten, Laya, etc.). */
   @Column('varchar', { nullable: true, default: null })

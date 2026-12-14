@@ -4,10 +4,19 @@
  * format used by Thinker's routing pipeline. Mirrors `responses-adapter.ts`
  * for the OpenAI Responses API.
  */
+import { markToolError } from './tool-error-marker';
 import { randomUUID } from 'crypto';
 import { resolveToolCallIndex } from 'thinker-shared';
 
 import { OpenAIMessage } from './proxy-types';
+import {
+  anthropicClientToolFunctions,
+  anthropicToolsetNames,
+  isHostedAnthropicTool,
+  toolsetFunctionName,
+  type AnthropicToolsetNames,
+} from './client-tools';
+import { generatedImageUrls, parseDataUrl } from './media-parts';
 
 // Anthropic rejects tool_use ids outside ^[a-zA-Z0-9_-]+$, but non-Anthropic
 // upstreams mint ids like `Edit:0`; passing one through poisons the client's
@@ -26,18 +35,11 @@ function isRecord(value: unknown): value is JsonRecord {
   return !!value && typeof value === 'object' && !Array.isArray(value);
 }
 
-// Anthropic provider-defined tools: server tools (`web_search_*`, `bash_*`,
-// `computer_*`, `text_editor_*`, ...), `mcp_toolset`, and any future typed tool
-// that carries no `input_schema`. The provider executes them, not the caller,
-// so no non-Anthropic wire format can run them. `type: 'custom'` is Anthropic's
-// ordinary client tool and may legitimately omit a schema.
-function isProviderDefinedAnthropicTool(tool: JsonRecord): tool is JsonRecord & { type: string } {
-  return tool.input_schema === undefined && typeof tool.type === 'string' && tool.type !== 'custom';
-}
-
 /**
- * Names of Anthropic tools that another provider protocol cannot execute.
- * Native Anthropic routes keep them (their wire body bypasses translation); a
+ * Names of Anthropic tools that another provider protocol cannot execute:
+ * server tools (`web_search_*`, `code_execution_*`...), `mcp_toolset` and any
+ * typed tool without a schema that client-tools.ts does not know. Native
+ * Anthropic routes keep them (their wire body bypasses translation); a
  * cross-protocol target has no equivalent.
  */
 export function unsupportedAnthropicToolNames(body: JsonRecord): string[] {
@@ -46,8 +48,8 @@ export function unsupportedAnthropicToolNames(body: JsonRecord): string[] {
     ...new Set(
       body.tools
         .filter(isRecord)
-        .filter(isProviderDefinedAnthropicTool)
-        .map((tool) => (typeof tool.name === 'string' ? tool.name : tool.type)),
+        .filter(isHostedAnthropicTool)
+        .map((tool) => (typeof tool.name === 'string' ? tool.name : String(tool.type))),
     ),
   ];
 }
@@ -107,11 +109,15 @@ function imageBlockToImagePart(block: JsonRecord): JsonRecord | null {
   return null;
 }
 
-function buildAssistantMessage(content: unknown): OpenAIMessage[] {
+function buildAssistantMessage(
+  content: unknown,
+  toolsetNames: AnthropicToolsetNames,
+): OpenAIMessage[] {
   // Assistant turns flatten cleanly because chat_completions splits text and
   // tool_calls into separate fields (no array-content interleaving anyway).
   let text = '';
   let reasoning = '';
+  const images: JsonRecord[] = [];
   const toolCalls: NonNullable<OpenAIMessage['tool_calls']> = [];
 
   const collect = (block: JsonRecord) => {
@@ -119,12 +125,19 @@ function buildAssistantMessage(content: unknown): OpenAIMessage[] {
       text += block.text;
     } else if (block.type === 'thinking' && typeof block.thinking === 'string') {
       reasoning += block.thinking;
+    } else if (block.type === 'image') {
+      const image = imageBlockToImagePart(block);
+      if (image) images.push(image);
     } else if (block.type === 'tool_use') {
+      const name = typeof block.name === 'string' ? block.name : 'unknown';
       toolCalls.push({
         id: typeof block.id === 'string' ? block.id : randomUUID(),
         type: 'function',
         function: {
-          name: typeof block.name === 'string' ? block.name : 'unknown',
+          name:
+            typeof block.toolset_name === 'string'
+              ? toolsetFunctionName(block.toolset_name, name, toolsetNames)
+              : name,
           arguments: safeJsonStringify(block.input ?? {}),
         },
       });
@@ -139,10 +152,11 @@ function buildAssistantMessage(content: unknown): OpenAIMessage[] {
     }
   }
 
-  if (!text && toolCalls.length === 0 && !reasoning) return [];
+  if (!text && toolCalls.length === 0 && !reasoning && images.length === 0) return [];
   const message: OpenAIMessage = { role: 'assistant', content: text || null };
   if (toolCalls.length > 0) message.tool_calls = toolCalls;
   if (reasoning) message.reasoning_content = reasoning;
+  if (images.length > 0) message.images = images;
   return [message];
 }
 
@@ -153,13 +167,20 @@ function splitToolResultContent(content: unknown): {
   // Tool messages are text-only in chat_completions, so a nested image block
   // would otherwise ride inside the stringified tool output as raw base64 —
   // which downstream providers tokenize as TEXT at roughly 1.5 chars/token
-  // (a single screenshot becomes 100K+ input tokens). Pull images out for a
-  // follow-up user message and leave a short placeholder in the tool output.
+  // (a single screenshot becomes 100K+ input tokens). Pull images and inline
+  // documents out for a follow-up user message and leave a short placeholder
+  // in the tool output.
   if (!Array.isArray(content)) {
     return { toolContent: safeJsonStringify(content), imageParts: [] };
   }
   const imageParts: JsonRecord[] = [];
   const sanitized = content.map((block) => {
+    if (isRecord(block) && block.type === 'document') {
+      const file = documentBlockToParts(block).find((part) => part.type === 'file');
+      if (!file) return block;
+      imageParts.push(file);
+      return { type: 'text', text: '[file attached below]' };
+    }
     if (!isRecord(block) || block.type !== 'image') return block;
     const part = imageBlockToImagePart(block);
     if (!part) return block;
@@ -174,7 +195,12 @@ function flushToolImages(messages: OpenAIMessage[], pendingToolImages: JsonRecor
   messages.push({
     role: 'user',
     content: [
-      { type: 'text', text: 'Images from the preceding tool result:' },
+      {
+        type: 'text',
+        text: pendingToolImages.some((part) => part.type === 'file')
+          ? 'Files from the preceding tool result:'
+          : 'Images from the preceding tool result:',
+      },
       ...pendingToolImages,
     ],
   });
@@ -266,7 +292,9 @@ function buildUserMessages(content: unknown, pendingToolImages: JsonRecord[]): O
       messages.push({
         role: 'tool',
         tool_call_id: typeof block.tool_use_id === 'string' ? block.tool_use_id : 'unknown',
-        content: toolContent,
+        // Chat completions has no error flag on a tool message: the marker
+        // keeps the failure visible to the model (#752).
+        content: block.is_error === true ? markToolError(toolContent) : toolContent,
       });
       pendingToolImages.push(...imageParts);
     } else if (block.type === 'text' && typeof block.text === 'string') {
@@ -290,9 +318,8 @@ function buildUserMessages(content: unknown, pendingToolImages: JsonRecord[]): O
   return messages;
 }
 
-// chatBody is fed to the routing/scoring layer when the inbound is Anthropic
-// Messages — `toolCount` and the specificity detector read `function.name`
-// and array length, nothing else. The Anthropic wire body is emitted by
+// chatBody is the internal chat-completions view of an inbound Anthropic
+// Messages body. The Anthropic wire body is emitted by
 // `applyAnthropicMessagesMutations` directly from the inbound body, so this
 // translation can lose Anthropic-only tool fields (e.g. server-tool `type`
 // tags, omitted input_schema) without affecting upstream behavior *when the
@@ -301,26 +328,37 @@ function buildUserMessages(content: unknown, pendingToolImages: JsonRecord[]): O
 // But `chatBody.tools` is also the literal wire payload forwarded to
 // non-Anthropic providers reached via the chat-completions wire format (see
 // `ProviderClient.forward`'s `needsChatBody` path) — those providers never
-// see the native Anthropic body. Anthropic server tools (`web_search_*`,
-// `bash_*`, `computer_*`, etc.) have no `input_schema`, and some strict
+// see the native Anthropic body. Tools the client runs (`bash_*`,
+// `text_editor_*`...) become functions (client-tools.ts). Server tools
+// (`web_search_*`, etc.) have no `input_schema`, and some strict
 // chat-completions providers (e.g. MiniMax) reject any function tool whose
 // `parameters` field is missing entirely — even though the tool itself can't
 // run there regardless. Emitting the same safe empty-object schema used for
 // unrecognized tool types (issue #1897) keeps the request well-formed
 // without pretending the schema is meaningful (fixes #2754).
-function toChatTools(tools: unknown[]): JsonRecord[] {
-  return tools.filter(isRecord).map((tool) => ({
-    type: 'function',
-    function: {
-      name: typeof tool.name === 'string' ? tool.name : 'unknown',
-      ...(typeof tool.description === 'string' && { description: tool.description }),
-      ...(tool.input_schema !== undefined
-        ? { parameters: normalizeOpenAiFunctionSchema(tool.input_schema) }
-        : typeof tool.type === 'string' && tool.type !== 'custom'
-          ? { parameters: DEFAULT_CUSTOM_TOOL_INPUT_SCHEMA }
-          : {}),
-    },
-  }));
+function toChatTools(tools: unknown[], toolsetNames: AnthropicToolsetNames): JsonRecord[] {
+  return tools.filter(isRecord).flatMap((tool) => {
+    const typed = typeof tool.type === 'string' && tool.type !== 'custom';
+    if (typed && tool.input_schema === undefined) {
+      const functions = anthropicClientToolFunctions(tool, toolsetNames);
+      if (functions) return functions;
+    }
+    return [
+      {
+        type: 'function',
+        function: {
+          // A toolset has no name: its type lets the hosted-tool filter find it.
+          name: typeof tool.name === 'string' ? tool.name : typed ? tool.type : 'unknown',
+          ...(typeof tool.description === 'string' && { description: tool.description }),
+          ...(tool.input_schema !== undefined
+            ? { parameters: normalizeOpenAiFunctionSchema(tool.input_schema) }
+            : typed
+              ? { parameters: DEFAULT_CUSTOM_TOOL_INPUT_SCHEMA }
+              : {}),
+        },
+      },
+    ];
+  });
 }
 
 /**
@@ -347,16 +385,19 @@ export function dropUnsupportedAnthropicTools(
   if (tools.length === chatBody.tools.length) return chatBody;
 
   const next: JsonRecord = { ...chatBody, tools };
-  // An empty array is invalid for some providers, and `required` with no tool
-  // to call is nonsensical; drop both rather than forward the husk.
-  if (tools.length === 0) delete next.tools;
+  // OpenAI refuses an empty list, and a tool choice without tools.
+  if (tools.length === 0) {
+    delete next.tools;
+    delete next.tool_choice;
+    delete next.parallel_tool_calls;
+    return next;
+  }
   const choice = next.tool_choice;
   const chosenName =
     isRecord(choice) && isRecord(choice.function) && typeof choice.function.name === 'string'
       ? choice.function.name
       : undefined;
   if (chosenName !== undefined && unsupported.has(chosenName)) next.tool_choice = 'auto';
-  if (next.tool_choice === 'required' && !Array.isArray(next.tools)) next.tool_choice = 'auto';
   return next;
 }
 
@@ -371,10 +412,31 @@ function toChatToolChoice(choice: unknown): unknown {
   return undefined;
 }
 
+/**
+ * Messages `output_config.format` (json_schema) → Chat `response_format` (#593).
+ * Chat Completions requires a schema name, which Messages does not carry.
+ */
+function toChatResponseFormat(outputConfig: unknown): JsonRecord | undefined {
+  if (!isRecord(outputConfig) || !isRecord(outputConfig.format)) return undefined;
+  const format = outputConfig.format;
+  if (format.type !== 'json_schema' || !isRecord(format.schema)) return undefined;
+
+  const jsonSchema: JsonRecord = {
+    name: typeof format.name === 'string' && format.name ? format.name : 'response',
+    schema: format.schema,
+  };
+  if (format.strict !== undefined) jsonSchema.strict = format.strict;
+  if (typeof format.description === 'string' && format.description) {
+    jsonSchema.description = format.description;
+  }
+  return { type: 'json_schema', json_schema: jsonSchema };
+}
+
 /** Anthropic Messages request → chat_completions request (used for routing/forwarding). */
 export function messagesToChatCompletionsRequest(body: JsonRecord): JsonRecord {
   const messages: OpenAIMessage[] = [];
   const pendingToolImages: JsonRecord[] = [];
+  const toolsetNames = anthropicToolsetNames(body.tools);
 
   // API 2026-10-21 allows `role: system` inside `messages`. Many Chat hosts
   // reject a system message mid-conversation, so its text joins the leading
@@ -393,7 +455,7 @@ export function messagesToChatCompletionsRequest(body: JsonRecord): JsonRecord {
     const role = item.role === 'assistant' ? 'assistant' : 'user';
     if (role === 'assistant') {
       flushToolImages(messages, pendingToolImages);
-      messages.push(...buildAssistantMessage(item.content));
+      messages.push(...buildAssistantMessage(item.content, toolsetNames));
     } else {
       messages.push(...buildUserMessages(item.content, pendingToolImages));
     }
@@ -423,7 +485,10 @@ export function messagesToChatCompletionsRequest(body: JsonRecord): JsonRecord {
   if (body.thinking !== undefined) chatBody.thinking = body.thinking;
   if (body.top_k !== undefined) chatBody.top_k = body.top_k;
 
-  if (Array.isArray(body.tools)) chatBody.tools = toChatTools(body.tools);
+  const responseFormat = toChatResponseFormat(body.output_config);
+  if (responseFormat) chatBody.response_format = responseFormat;
+
+  if (Array.isArray(body.tools)) chatBody.tools = toChatTools(body.tools, toolsetNames);
   const toolChoice = toChatToolChoice(body.tool_choice);
   if (toolChoice !== undefined) chatBody.tool_choice = toolChoice;
   // Anthropic carries the parallel switch on tool_choice; chat_completions has
@@ -504,20 +569,60 @@ function safeParseJson(value: unknown): unknown {
   }
 }
 
+/**
+ * Reasoning trace of an OpenAI-compatible message or stream delta. DeepSeek
+ * names it `reasoning_content`; Ollama and OpenRouter name it `reasoning` (#594).
+ */
+function reasoningText(record: JsonRecord): string {
+  if (typeof record.reasoning_content === 'string' && record.reasoning_content) {
+    return record.reasoning_content;
+  }
+  return typeof record.reasoning === 'string' ? record.reasoning : '';
+}
+
+/**
+ * A generated image as a content block. Messages has no block for one in an
+ * answer, so it takes the shape of an image in a request: a client that knows
+ * Messages can read it, and the base64 stays out of the text.
+ */
+function generatedImageBlock(url: string): JsonRecord {
+  const inline = parseDataUrl(url);
+  return {
+    type: 'image',
+    source: inline
+      ? { type: 'base64', media_type: inline.mimeType || 'image/png', data: inline.data }
+      : { type: 'url', url },
+  };
+}
+
+export interface ChatToMessagesOptions {
+  toolsetNames?: AnthropicToolsetNames;
+}
+
+/** Name fields of a tool_use block: a toolset member gets its own name back. */
+function toolUseName(name: unknown, options: ChatToMessagesOptions): JsonRecord {
+  const wireName = typeof name === 'string' ? name : '';
+  return { name: wireName, ...options.toolsetNames?.get(wireName) };
+}
+
 /** chat_completions response → Anthropic Messages response. */
-export function chatCompletionsResponseToMessages(body: JsonRecord, model: string): JsonRecord {
+export function chatCompletionsResponseToMessages(
+  body: JsonRecord,
+  model: string,
+  options: ChatToMessagesOptions = {},
+): JsonRecord {
   const choices = Array.isArray(body.choices) ? body.choices : [];
   const firstChoice = isRecord(choices[0]) ? choices[0] : {};
   const message = isRecord(firstChoice.message) ? firstChoice.message : {};
 
   const content: JsonRecord[] = [];
 
-  // DeepSeek-style reasoning_content surfaced as Anthropic `thinking` blocks.
-  // Anthropic clients can echo these back on subsequent turns to satisfy
-  // providers (DeepSeek, etc.) that require the reasoning trace.
-  if (typeof message.reasoning_content === 'string' && message.reasoning_content) {
-    content.push({ type: 'thinking', thinking: message.reasoning_content });
-  }
+  // DeepSeek-style reasoning_content (or Ollama/OpenRouter `reasoning`)
+  // surfaced as Anthropic `thinking` blocks. Anthropic clients can echo these
+  // back on subsequent turns to satisfy providers (DeepSeek, etc.) that
+  // require the reasoning trace.
+  const reasoning = reasoningText(message);
+  if (reasoning) content.push({ type: 'thinking', thinking: reasoning });
 
   const text =
     typeof message.content === 'string'
@@ -530,6 +635,8 @@ export function chatCompletionsResponseToMessages(body: JsonRecord, model: strin
         : '';
   if (text) content.push({ type: 'text', text });
 
+  content.push(...generatedImageUrls(message).map(generatedImageBlock));
+
   if (Array.isArray(message.tool_calls)) {
     for (const call of message.tool_calls) {
       if (!isRecord(call) || !isRecord(call.function)) continue;
@@ -539,7 +646,7 @@ export function chatCompletionsResponseToMessages(body: JsonRecord, model: strin
           typeof call.id === 'string' && call.id !== ''
             ? sanitizeToolUseId(call.id)
             : `toolu_${randomUUID().replace(/-/g, '')}`,
-        name: typeof call.function.name === 'string' ? call.function.name : '',
+        ...toolUseName(call.function.name, options),
         input: safeParseJson(call.function.arguments),
       });
     }
@@ -560,6 +667,7 @@ export function chatCompletionsResponseToMessages(body: JsonRecord, model: strin
 }
 
 interface StreamState {
+  options: ChatToMessagesOptions;
   messageId: string;
   model: string;
   startedMessage: boolean;
@@ -587,8 +695,12 @@ export interface MessagesStreamTransformer {
   finalize: () => string | null;
 }
 
-export function createMessagesStreamTransformer(model: string): MessagesStreamTransformer {
+export function createMessagesStreamTransformer(
+  model: string,
+  options: ChatToMessagesOptions = {},
+): MessagesStreamTransformer {
   const state: StreamState = {
+    options,
     messageId: `msg_${randomUUID().replace(/-/g, '')}`,
     model,
     startedMessage: false,
@@ -645,7 +757,8 @@ function transformStreamChunk(chunk: string, state: StreamState): string | null 
     const delta = isRecord(choice.delta) ? choice.delta : {};
 
     // DeepSeek (and other thinking-mode providers) stream reasoning as
-    // `delta.reasoning_content` separately from `delta.content`. Surface it as
+    // `delta.reasoning_content` (Ollama/OpenRouter: `delta.reasoning`)
+    // separately from `delta.content`. Surface it as
     // an Anthropic `thinking` content block so clients can echo it back on the
     // next turn — the upstream rejects follow-ups that don't return the trace.
     // Reasoning can also arrive *after* text or a tool_use has already started
@@ -658,7 +771,8 @@ function transformStreamChunk(chunk: string, state: StreamState): string | null 
     // like `thinking → tool_use → thinking` would produce a stream we can't
     // safely replay. Keeping the tool_use block contiguous is the more
     // defensible tradeoff than surfacing a fragment that breaks replay.
-    if (typeof delta.reasoning_content === 'string' && delta.reasoning_content.length > 0) {
+    const reasoningDelta = reasoningText(delta);
+    if (reasoningDelta) {
       if (!hasOpenToolCall(state)) {
         closeTextBlock(state, events);
         if (!state.thinkingOpened) {
@@ -676,7 +790,7 @@ function transformStreamChunk(chunk: string, state: StreamState): string | null 
           formatMessagesEvent('content_block_delta', {
             type: 'content_block_delta',
             index: state.thinkingIndex,
-            delta: { type: 'thinking_delta', thinking: delta.reasoning_content },
+            delta: { type: 'thinking_delta', thinking: reasoningDelta },
           }),
         );
       }
@@ -703,6 +817,21 @@ function transformStreamChunk(chunk: string, state: StreamState): string | null 
           index: state.textIndex,
           delta: { type: 'text_delta', text: delta.content },
         }),
+      );
+    }
+
+    for (const url of generatedImageUrls(delta)) {
+      closeThinkingBlock(state, events);
+      closeTextBlock(state, events);
+      closeOpenToolCalls(state, events);
+      const index = nextBlockIndex(state);
+      events.push(
+        formatMessagesEvent('content_block_start', {
+          type: 'content_block_start',
+          index,
+          content_block: generatedImageBlock(url),
+        }),
+        formatMessagesEvent('content_block_stop', { type: 'content_block_stop', index }),
       );
     }
 
@@ -751,7 +880,7 @@ function transformStreamChunk(chunk: string, state: StreamState): string | null 
               content_block: {
                 type: 'tool_use',
                 id: entry.id,
-                name: typeof fn.name === 'string' ? fn.name : '',
+                ...toolUseName(fn.name, state.options),
                 input: {},
               },
             }),

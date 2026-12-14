@@ -70,6 +70,11 @@ export const COMMANDS: Record<string, Handler> = {
   'routing virtual delete': routing.routingVirtual.delete,
   'routing virtual enable': routing.routingVirtual.enable,
   'routing virtual disable': routing.routingVirtual.disable,
+  'routing global list': routing.routingGlobal.list,
+  'routing global create': routing.routingGlobal.create,
+  'routing global update': routing.routingGlobal.update,
+  'routing global delete': routing.routingGlobal.delete,
+  'routing global link': routing.routingGlobal.link,
   'routing recording get': routing.routingRecording.get,
   'routing recording set': routing.routingRecording.set,
   'routing params get': routing.routingParams.get,
@@ -155,6 +160,13 @@ Routing readouts and virtual models (default-route writes go through thinker age
   thinker routing virtual update <agent> <name> [--name <new>] [--model <m> [--provider <p>] [--auth-type <a>] [--key-label <l>]] [--fallback <m> ... | --clear-fallbacks] [--clear-model] [--[no-]continue-on-default] [--response-mode <r>]
   thinker routing virtual enable|disable <agent> <name>
   thinker routing virtual delete <agent> <name> --yes
+  thinker routing global list
+  thinker routing global create --name <n> [--model <m>] [--provider <p>] [--auth-type <a>] [--key-label <l>] [--fallback <m> ...] [--continue-on-default] [--response-mode buffered|stream] [--all-harnesses] [--agent <a> ...]
+  thinker routing global update <name> [same flags] [--clear-fallbacks] [--clear-model] [--no-continue-on-default] [--no-all-harnesses] [--enable | --disable]
+  thinker routing global link <agent> <name> [--name <alias>]
+  thinker routing global delete <name> --yes
+    (a global virtual model is one chain for the whole organization; a harness links it under its own
+     alias and cannot edit the chain. --agent on update sets the whole set of linked harnesses.)
     (a virtual model is a name the harness sends as model, listed by /v1/models after auto; its chain is
      the primary, up to 9 fallbacks, then the Default chain with --continue-on-default; routes are checked server-side)
   thinker routing recording get <agent> | thinker routing recording set <agent> --enabled true|false
@@ -163,10 +175,10 @@ Routing readouts and virtual models (default-route writes go through thinker age
 
 Local servers and connection settings
   thinker provider local defaults [--agent <name>]     (types, default host/port and config per runtime)
-  thinker provider local add --type ollama|lmstudio|llamacpp --name <n> [--host <h>] [--port <p>] [--scheme http|https]
+  thinker provider local add --type ollama|lmstudio|llamacpp|vllm|sglang|generic|searxng --name <n> [--host <h>] [--port <p>] [--scheme http|https]
       [--path-prefix <p>] [--alias <a>] [--request-timeout-ms <ms>] [--probe-timeout-ms <ms>] [--credential-stdin|--credential-env <e>] [--agent <name>]
     (probes the runtime's native API — models, context, capabilities — then registers it; remove with provider custom remove)
-  thinker connection set <connection-id> [--base-url <url>|default] [--stream-idle-ms <ms>|default] [--stream-warmup-ms <ms>|default]
+  thinker connection set <connection-id> [--base-url <url>|default] [--stream-idle-ms <ms>|default] [--stream-warmup-ms <ms>|default] [--loop-guard on|off]
 
 Body flags (create/update below): --data '<json>' | --data-file <path> | --data-stdin, then --set <path>=<value> (repeatable;
   dotted paths nest, values parse as JSON when they can). Typed flags fill the same fields; every API field is reachable.
@@ -202,8 +214,8 @@ Alerts
 
 Limits (per agent: notify, block or both when a threshold is crossed)
   thinker limit list <agent> | thinker limit logs <agent>
-  thinker limit create <agent> --metric tokens|cost --threshold <n> --period hour|day|week|month [--action notify|block|both]
-  thinker limit update <limit-id> [--metric ...] [--threshold ...] [--period ...] [--action ...] [--active true|false]
+  thinker limit create <agent> --metric tokens|cost --threshold <n> --period hour|day|week|month [--action notify|block|both] [--warnings 50,80,100]
+  thinker limit update <limit-id> [--metric ...] [--threshold ...] [--period ...] [--action ...] [--warnings 50,80|none] [--active true|false]
   thinker limit delete <limit-id> --yes
 
 Organizations (workspaces) and users

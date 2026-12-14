@@ -1,0 +1,12 @@
+Thinker
+Copyright (c) 2026 Patrick Brandão and Thinker contributors
+
+This product includes the default base instructions of the OpenAI Codex CLI
+(packages/backend/src/routing/proxy/codex-base-instructions.ts), taken verbatim
+from https://github.com/openai/codex (codex-rs/models-manager/prompt.md, tag
+rust-v0.177.4).
+
+  OpenAI Codex
+  Copyright 2025 OpenAI
+  Licensed under the Apache License, Version 2.0
+  (https://www.apache.org/licenses/LICENSE-2.0)

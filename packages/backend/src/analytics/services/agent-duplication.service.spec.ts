@@ -53,7 +53,6 @@ describe('AgentDuplicationService', () => {
       const agentRepo = makeRepoMock('Agent');
       const apiKeyRepo = makeRepoMock('AgentApiKey');
       const tierRepo = makeRepoMock('TierAssignment');
-      const specRepo = makeRepoMock('SpecificityAssignment');
       const modelParamsRepo = makeRepoMock('AgentModelParams');
       const agentProviderAccessRepo = makeRepoMock('AgentEnabledProvider');
       const manager = {
@@ -65,8 +64,6 @@ describe('AgentDuplicationService', () => {
               return apiKeyRepo;
             case 'TierAssignment':
               return tierRepo;
-            case 'SpecificityAssignment':
-              return specRepo;
             case 'AgentModelParams':
               return modelParamsRepo;
             case 'AgentEnabledProvider':
@@ -131,7 +128,6 @@ describe('AgentDuplicationService', () => {
       repoCounts = {
         AgentEnabledProvider: 3,
         TierAssignment: 4,
-        SpecificityAssignment: 2,
         AgentModelParams: 5,
       };
 
@@ -139,7 +135,6 @@ describe('AgentDuplicationService', () => {
       expect(result).toEqual({
         providers: 3,
         tierAssignments: 4,
-        specificityAssignments: 2,
         modelParams: 5,
       });
     });
@@ -160,17 +155,11 @@ describe('AgentDuplicationService', () => {
       repoCounts = {
         AgentEnabledProvider: 1,
         TierAssignment: 0,
-        SpecificityAssignment: 0,
         AgentModelParams: 0,
       };
 
       const result = await service.getCopySummary('tenant-1', 'source-agent');
-      expect(Object.keys(result).sort()).toEqual([
-        'modelParams',
-        'providers',
-        'specificityAssignments',
-        'tierAssignments',
-      ]);
+      expect(Object.keys(result).sort()).toEqual(['modelParams', 'providers', 'tierAssignments']);
     });
   });
 
@@ -239,7 +228,6 @@ describe('AgentDuplicationService', () => {
           description: 'a desc',
           agent_category: 'personal',
           agent_platform: 'openclaw',
-          complexity_routing_enabled: true,
         })
         .mockResolvedValueOnce(null);
 
@@ -252,21 +240,10 @@ describe('AgentDuplicationService', () => {
           {
             id: 't1',
             agent_id: 'src-1',
-            tier: 'standard',
+            tier: 'default',
             override_route: null,
             auto_assigned_route: null,
             fallback_routes: ['x'],
-          },
-        ],
-        SpecificityAssignment: [
-          {
-            id: 's1',
-            agent_id: 'src-1',
-            category: 'coding',
-            is_active: true,
-            override_route: null,
-            auto_assigned_route: 'auto',
-            fallback_routes: null,
           },
         ],
         AgentModelParams: [
@@ -304,7 +281,6 @@ describe('AgentDuplicationService', () => {
       expect(result.copied).toEqual({
         providers: 2,
         tierAssignments: 1,
-        specificityAssignments: 1,
         modelParams: 2,
       });
 
@@ -313,7 +289,6 @@ describe('AgentDuplicationService', () => {
       expect(agentRow['name']).toBe('source-copy');
       expect(agentRow['tenant_id']).toBe('t1');
       expect(agentRow['agent_category']).toBe('personal');
-      expect(agentRow['complexity_routing_enabled']).toBe(true);
 
       expect(insertedRows['AgentApiKey']).toHaveLength(1);
       const [apiKeyRow] = insertedRows['AgentApiKey'] as Array<Record<string, unknown>>;
@@ -366,11 +341,9 @@ describe('AgentDuplicationService', () => {
       expect(result.copied).toEqual({
         providers: 0,
         tierAssignments: 0,
-        specificityAssignments: 0,
         modelParams: 0,
       });
       expect(insertedRows['TierAssignment']).toBeUndefined();
-      expect(insertedRows['SpecificityAssignment']).toBeUndefined();
       expect(insertedRows['AgentModelParams']).toBeUndefined();
       expect(insertedRows['AgentEnabledProvider']).toBeUndefined();
     });

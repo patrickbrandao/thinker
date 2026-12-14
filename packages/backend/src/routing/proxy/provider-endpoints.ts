@@ -27,8 +27,11 @@ import { getZaiCodingPlanBaseUrl } from '../zai-region';
 import {
   buildLocalServerHeaders,
   getLocalServerBaseUrl,
+  isLocalServerType,
   type LocalServerId,
+  type LocalServerType,
 } from '../../common/constants/local-servers';
+import { cloudSafeHeaders } from '../cloud-credentials/cloud-credentials';
 import { buildKiroHeaders, KIRO_BASE_URL, KIRO_CHAT_TARGET } from './kiro-adapter';
 import type { DecisionWireFormat } from 'thinker-shared';
 
@@ -88,6 +91,15 @@ export interface ProviderEndpoint {
    * the caller's `anthropic-beta` flags go, though the host is not.
    */
   anthropicAccountOverride?: boolean;
+  /** A host of Claude models that takes Anthropic's beta flags (Microsoft Foundry). */
+  forwardsAnthropicBeta?: boolean;
+  /**
+   * OpenAI's models under a host-chosen name (an Azure deployment): the body
+   * follows OpenAI's own rules for this base model.
+   */
+  openAiModel?: string;
+  /** Another variant of this endpoint that this request needs, if any. */
+  variantFor?: (body: Record<string, unknown> | undefined) => ProviderEndpoint | undefined;
   /**
    * Upper bound of one forwarded request, overriding PROVIDER_TIMEOUT_MS.
    * Set per local server, whose first call may have to load the model.
@@ -100,6 +112,8 @@ export interface ProviderEndpoint {
    * `thinking` becomes `none`.
    */
   nativeReasoningEffort?: boolean;
+  /** A registered local server: its runtime's dialect applies (local-runtime-wire.ts). */
+  localType?: LocalServerType;
   /**
    * When `true`, the proxy wraps the outgoing Google-shape request body in
    * the CodeAssist envelope (`{ model, project, request }`) and unwraps
@@ -113,6 +127,16 @@ export interface ProviderEndpoint {
    * endpoints that only reuse the Anthropic protocol shape.
    */
   skipSubscriptionIdentity?: boolean;
+  /**
+   * Anthropic format where the URL names the model: `model` leaves the body
+   * and this value goes in it as `anthropic_version` (Vertex AI).
+   */
+  anthropicBodyVersion?: string;
+  /**
+   * Chat body rules (provider-client-converters) of an endpoint that reaches
+   * the client as a stored-region override, where the key is only `custom`.
+   */
+  chatDialect?: string;
   /** Forward the caller's streaming choice to a Responses-shaped endpoint. */
   forwardResponsesStream?: boolean;
   /** Map Chat Completions token caps to `max_output_tokens`. */
@@ -136,6 +160,11 @@ const pioneerHeaders = (apiKey: string) => ({
 });
 
 const openaiPath = () => '/v1/chat/completions';
+
+const vertexHeaders = cloudSafeHeaders((apiKey: string) => ({
+  'Content-Type': 'application/json',
+  'x-goog-api-key': apiKey,
+}));
 
 /**
  * LM Studio and llama-server speak OpenAI Chat Completions under `/v1`. The
@@ -312,7 +341,7 @@ export const PROVIDER_ENDPOINTS: Record<string, ProviderEndpoint> = {
   },
   bedrock: {
     baseUrl: getBedrockMantleBaseUrl(),
-    buildHeaders: openaiHeaders,
+    buildHeaders: cloudSafeHeaders(openaiHeaders),
     // GPT models served only on Mantle use the `/openai/v1` prefix (api-bedrock G1).
     buildPath: (model: string) =>
       BEDROCK_NAMESPACED_GPT_MODEL_RE.test(stripVendorPrefix(model))
@@ -323,7 +352,7 @@ export const PROVIDER_ENDPOINTS: Record<string, ProviderEndpoint> = {
   },
   'bedrock-responses': {
     baseUrl: getBedrockMantleBaseUrl(),
-    buildHeaders: openaiHeaders,
+    buildHeaders: cloudSafeHeaders(openaiHeaders),
     buildPath: bedrockResponsesPath,
     format: 'chatgpt',
     forwardResponsesStream: true,
@@ -331,7 +360,7 @@ export const PROVIDER_ENDPOINTS: Record<string, ProviderEndpoint> = {
   },
   'bedrock-runtime': {
     baseUrl: getBedrockRuntimeBaseUrl(),
-    buildHeaders: openaiHeaders,
+    buildHeaders: cloudSafeHeaders(openaiHeaders),
     buildPath: () => '/openai/v1/chat/completions',
     format: 'openai',
     acceptsPromptCacheKey: true,
@@ -339,7 +368,7 @@ export const PROVIDER_ENDPOINTS: Record<string, ProviderEndpoint> = {
   },
   'bedrock-runtime-responses': {
     baseUrl: getBedrockRuntimeBaseUrl(),
-    buildHeaders: openaiHeaders,
+    buildHeaders: cloudSafeHeaders(openaiHeaders),
     buildPath: () => '/openai/v1/responses',
     format: 'chatgpt',
     forwardResponsesStream: true,
@@ -349,7 +378,7 @@ export const PROVIDER_ENDPOINTS: Record<string, ProviderEndpoint> = {
   },
   'bedrock-anthropic': {
     baseUrl: getBedrockMantleBaseUrl(),
-    buildHeaders: anthropicApiKeyHeaders,
+    buildHeaders: cloudSafeHeaders(anthropicApiKeyHeaders),
     buildPath: () => '/anthropic/v1/messages',
     format: 'anthropic',
     skipSubscriptionIdentity: true,
@@ -359,7 +388,7 @@ export const PROVIDER_ENDPOINTS: Record<string, ProviderEndpoint> = {
   // regions.
   'bedrock-runtime-anthropic': {
     baseUrl: getBedrockRuntimeBaseUrl(),
-    buildHeaders: anthropicApiKeyHeaders,
+    buildHeaders: cloudSafeHeaders(anthropicApiKeyHeaders),
     buildPath: () => '/anthropic/v1/messages',
     format: 'anthropic',
     skipSubscriptionIdentity: true,
@@ -398,6 +427,53 @@ export const PROVIDER_ENDPOINTS: Record<string, ProviderEndpoint> = {
     buildPath: openaiPath,
     format: 'openai',
     ...openaiStreamUsage,
+  },
+  // Chat goes through Cohere's OpenAI compatibility API; the services use the
+  // native `/v2` routes of the same host (api-cohere).
+  cohere: {
+    baseUrl: 'https://api.cohere.com',
+    buildHeaders: openaiHeaders,
+    buildPath: () => '/compatibility/v1/chat/completions',
+    format: 'openai',
+    ...openaiStreamUsage,
+  },
+  // Deepgram, ElevenLabs, Jina, Tavily and Voyage serve no chat: only the routed
+  // services (`routing/services/`, `/v1/rerank`) reach them.
+  deepgram: {
+    baseUrl: 'https://api.deepgram.com',
+    buildHeaders: (apiKey: string) => ({
+      Authorization: `Token ${apiKey}`,
+      'Content-Type': 'application/json',
+    }),
+    buildPath: openaiPath,
+    format: 'openai',
+  },
+  elevenlabs: {
+    baseUrl: 'https://api.elevenlabs.io',
+    buildHeaders: (apiKey: string) => ({
+      'xi-api-key': apiKey,
+      'Content-Type': 'application/json',
+    }),
+    buildPath: openaiPath,
+    format: 'openai',
+  },
+  jina: {
+    baseUrl: 'https://api.jina.ai',
+    buildHeaders: openaiHeaders,
+    buildPath: openaiPath,
+    format: 'openai',
+  },
+  tavily: {
+    baseUrl: 'https://api.tavily.com',
+    buildHeaders: openaiHeaders,
+    buildPath: openaiPath,
+    format: 'openai',
+  },
+  voyage: {
+    baseUrl: 'https://api.voyageai.com',
+    buildHeaders: openaiHeaders,
+    buildPath: openaiPath,
+    format: 'openai',
   },
   'cline-pass': {
     baseUrl: 'https://api.cline.bot',
@@ -637,15 +713,44 @@ export const PROVIDER_ENDPOINTS: Record<string, ProviderEndpoint> = {
   // on everyone for no gain.
   vertex: {
     baseUrl: 'https://aiplatform.googleapis.com/v1beta1',
-    buildHeaders: (apiKey: string) => ({
-      'Content-Type': 'application/json',
-      'x-goog-api-key': apiKey,
-    }),
+    buildHeaders: vertexHeaders,
     buildPath: (model: string) => `/publishers/google/models/${model}:generateContent`,
     // No `?alt=sse` here: provider-client appends it for every google-format
     // stream, so adding it would produce the query string twice.
     buildStreamPath: (model: string) => `/publishers/google/models/${model}:streamGenerateContent`,
     format: 'google',
+  },
+  // Claude on Vertex: the Messages API behind `rawPredict`. The URL names the
+  // model and the body carries the API version instead of a header. Google
+  // takes an access token here, so the connection needs a service account.
+  'vertex-anthropic': {
+    baseUrl: 'https://aiplatform.googleapis.com/v1',
+    buildHeaders: vertexHeaders,
+    buildPath: (model: string) => `/publishers/anthropic/models/${model}:rawPredict`,
+    buildStreamPath: (model: string) => `/publishers/anthropic/models/${model}:streamRawPredict`,
+    format: 'anthropic',
+    skipSubscriptionIdentity: true,
+    anthropicBodyVersion: 'vertex-2023-10-16',
+  },
+  // Mistral on Vertex: Mistral's chat body behind `rawPredict`. Also needs a
+  // service account, and a location that serves it (us-central1, europe-west4).
+  'vertex-mistral': {
+    baseUrl: 'https://aiplatform.googleapis.com/v1',
+    buildHeaders: vertexHeaders,
+    buildPath: (model: string) => `/publishers/mistralai/models/${model}:rawPredict`,
+    buildStreamPath: (model: string) => `/publishers/mistralai/models/${model}:streamRawPredict`,
+    format: 'openai',
+    chatDialect: 'vertex-mistral',
+  },
+  // Grok and the open models (`-maas`): Vertex's OpenAI-compatible route, with
+  // `publisher/model` in the body. Project-scoped, service account only.
+  'vertex-openapi': {
+    baseUrl: 'https://aiplatform.googleapis.com/v1',
+    buildHeaders: vertexHeaders,
+    buildPath: () => '/endpoints/openapi/chat/completions',
+    format: 'openai',
+    chatDialect: 'vertex-openapi',
+    ...openaiStreamUsage,
   },
   // Gemini OAuth (gemini-cli flow) routes through the CodeAssist API, which
   // wraps the standard Gemini request/response in a small envelope and
@@ -788,10 +893,78 @@ function opencodeEndpoints(id: string, base: string): Record<string, ProviderEnd
   };
 }
 
+export type CustomEndpointApiKind = 'openai' | 'anthropic' | 'responses' | 'google' | 'azure';
+
+/** Header names a custom provider's default key transport may use. */
+const DEFAULT_AUTH_HEADERS = new Set(['authorization', 'x-api-key', 'api-key', 'x-goog-api-key']);
+
+/**
+ * The header(s) a custom provider's `auth_header` setting sends the key in:
+ * `bearer` and `authorization-key` use `Authorization`, any other value is
+ * the header name that carries the raw key.
+ */
+export function customAuthHeaders(authHeader: string, apiKey: string): Record<string, string> {
+  const scheme = authHeader.trim();
+  const lower = scheme.toLowerCase();
+  if (lower === 'bearer') return { Authorization: `Bearer ${apiKey}` };
+  if (lower === 'authorization-key') return { Authorization: `Key ${apiKey}` };
+  return { [scheme]: apiKey };
+}
+
+function withCustomAuth(endpoint: ProviderEndpoint, authHeader?: string | null): ProviderEndpoint {
+  const scheme = authHeader?.trim();
+  if (!scheme) return endpoint;
+  const build = endpoint.buildHeaders;
+  return {
+    ...endpoint,
+    buildHeaders: (apiKey, authType, oauth) => {
+      const headers = build(apiKey, authType, oauth);
+      if (!apiKey) return headers;
+      for (const name of Object.keys(headers)) {
+        if (DEFAULT_AUTH_HEADERS.has(name.toLowerCase())) delete headers[name];
+      }
+      return { ...headers, ...customAuthHeaders(scheme, apiKey) };
+    },
+  };
+}
+
+/**
+ * Azure OpenAI's v1 surface of a resource: the endpoint as the portal shows
+ * it, with or without `/openai` or `/openai/v1`.
+ */
+export function azureOpenAiV1Base(baseUrl: string): string {
+  return `${azureResourceRoot(baseUrl)}/openai/v1`;
+}
+
+/**
+ * Root of an Azure resource. On Azure's own hosts every path the portal may
+ * show (a deployment's target URI, a Foundry project) is dropped; a gateway in
+ * front keeps its prefix.
+ */
+export function azureResourceRoot(baseUrl: string): string {
+  const base = baseUrl.trim().replace(/\/+$/, '');
+  if (/^https?:\/\/[^/?#]+\.azure\.(?:com|us)(?:[/?#:]|$)/i.test(base)) return new URL(base).origin;
+  return base.replace(/\/(?:openai(?:\/v1)?|anthropic(?:\/v1)?)$/i, '');
+}
+
+/** Root of a Gemini-format server: the base without a trailing API version. */
+export function googleApiRoot(baseUrl: string): string {
+  return baseUrl.replace(/\/+$/, '').replace(/\/v1(?:beta|alpha)?\d*$/i, '');
+}
+
 /** Build a ProviderEndpoint for a custom provider with the given base URL. */
 export function buildCustomEndpoint(
   baseUrl: string,
-  apiKind: 'openai' | 'anthropic' = 'openai',
+  apiKind: CustomEndpointApiKind = 'openai',
+  local?: { timeoutMs?: number; localType?: string | null },
+  authHeader?: string | null,
+): ProviderEndpoint {
+  return withCustomAuth(buildCustomEndpointBase(baseUrl, apiKind, local), authHeader);
+}
+
+function buildCustomEndpointBase(
+  baseUrl: string,
+  apiKind: CustomEndpointApiKind,
   local?: { timeoutMs?: number; localType?: string | null },
 ): ProviderEndpoint {
   // Strip trailing /v1 (or /v1/) since both buildPath callbacks include /v1.
@@ -806,7 +979,9 @@ export function buildCustomEndpoint(
       ...openaiStreamUsage,
       requiresSsrfRevalidation: true,
       ...(local.timeoutMs ? { timeoutMs: local.timeoutMs } : {}),
-      ...(local.localType === 'llamacpp' ? { nativeReasoningEffort: true } : {}),
+      ...(isLocalServerType(local.localType)
+        ? { nativeReasoningEffort: true, localType: local.localType }
+        : {}),
     };
   }
   if (apiKind === 'anthropic') {
@@ -815,6 +990,43 @@ export function buildCustomEndpoint(
       buildHeaders: anthropicHeaders,
       buildPath: () => '/v1/messages',
       format: 'anthropic',
+      requiresSsrfRevalidation: true,
+    };
+  }
+  if (apiKind === 'responses') {
+    return {
+      baseUrl: normalized,
+      buildHeaders: openaiHeaders,
+      buildPath: () => '/v1/responses',
+      format: 'chatgpt',
+      forwardResponsesStream: true,
+      acceptsMaxOutputTokens: true,
+      requiresSsrfRevalidation: true,
+    };
+  }
+  if (apiKind === 'google') {
+    return {
+      baseUrl: googleApiRoot(baseUrl),
+      buildHeaders: (apiKey: string) => ({
+        'Content-Type': 'application/json',
+        ...(apiKey ? { 'x-goog-api-key': apiKey } : {}),
+      }),
+      buildPath: (model: string) => `/v1beta/models/${model}:generateContent`,
+      buildStreamPath: (model: string) => `/v1beta/models/${model}:streamGenerateContent`,
+      format: 'google',
+      requiresSsrfRevalidation: true,
+    };
+  }
+  if (apiKind === 'azure') {
+    return {
+      baseUrl: azureOpenAiV1Base(baseUrl),
+      buildHeaders: (apiKey: string) => ({
+        'Content-Type': 'application/json',
+        ...(apiKey ? { 'api-key': apiKey } : {}),
+      }),
+      buildPath: () => '/chat/completions',
+      format: 'openai',
+      ...openaiStreamUsage,
       requiresSsrfRevalidation: true,
     };
   }

@@ -5,8 +5,9 @@ import { providerIcon } from '../../components/ProviderIcon.jsx';
 import { Button, FloatingWindow, Skel } from '../../components/ui.js';
 import { t } from '../../i18n/index.js';
 import { useResource } from '../../lib/use-resource.js';
+import { SortableTh, useTableSort } from '../../lib/table-sort.js';
 import { getProviderModels, type ProviderModelEntry } from '../../services/api/provider-models.js';
-import { refreshConnectionModels } from '../../services/api/routing.js';
+import { refreshConnectionModels, refreshProviderModels } from '../../services/api/routing.js';
 import { formatNumber } from '../../services/formatters.js';
 import { toast } from '../../services/toast-store.js';
 import {
@@ -14,25 +15,37 @@ import {
   Details,
   ModelCell,
   ProviderCell,
+  accountBilling,
+  capabilityCount,
   contextCell,
   priceCell,
+  priceSortValue,
+  providerName,
 } from './ProviderModels.jsx';
+
+/** Billing filters of the list; a model of unknown price or a local one is only under "all". */
+const BILLING_FILTERS = ['all', 'free', 'subscription', 'priced'] as const;
+type BillingFilter = (typeof BILLING_FILTERS)[number];
 
 /** Every model one account (connection) offers, with this account's price. */
 export default function ConnectionModels({
   connectionId,
   canRefresh,
+  localServer,
   onRefreshed,
   reloadKey = 0,
 }: {
   connectionId: string;
   /** Changes when the account's models were edited elsewhere: refetch. */
   reloadKey?: number;
-  /** Custom providers list their models by hand; discovery skips them. */
+  /** Custom endpoints list their models by hand; discovery skips them. */
   canRefresh: boolean;
+  /** A registered local server: only it is read again, and its answer is shown. */
+  localServer?: { agentName: string; provider: string };
   onRefreshed?: () => void;
 }) {
   const [search, setSearch] = useState('');
+  const [billing, setBilling] = useState<BillingFilter>('all');
   const [open, setOpen] = useState<ProviderModelEntry | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const data = useResource(() => getProviderModels(true), [connectionId, reloadKey]);
@@ -50,18 +63,36 @@ export default function ConnectionModels({
   );
   const shown = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return q
-      ? models.filter(
-          (m) => m.id.toLowerCase().includes(q) || m.display_name.toLowerCase().includes(q),
-        )
-      : models;
-  }, [models, search]);
+    return models.filter(
+      (m) =>
+        (billing === 'all' || accountBilling(m.accounts[0]!, m.provider) === billing) &&
+        (!q || m.id.toLowerCase().includes(q) || m.display_name.toLowerCase().includes(q)),
+    );
+  }, [models, search, billing]);
+
+  const { sorted, sort, toggle } = useTableSort(
+    shown,
+    (m, key: 'model' | 'provider' | 'price' | 'context' | 'capabilities') =>
+      key === 'model'
+        ? m.display_name
+        : key === 'provider'
+          ? providerName(m)
+          : key === 'price'
+            ? priceSortValue(m.accounts[0], m.provider)
+            : key === 'context'
+              ? m.context_window || null
+              : capabilityCount(m),
+  );
 
   const refresh = async () => {
     setRefreshing(true);
     try {
-      await refreshConnectionModels();
-      toast.success(t('providers.detail.modelsRefreshed'));
+      const result: { ok: boolean; error?: string | null } = localServer
+        ? await refreshProviderModels(localServer.agentName, localServer.provider, 'local')
+        : await refreshConnectionModels();
+      if (result.error) toast.warning(result.error);
+      else if (!result.ok) toast.error(t('providers.detail.refreshFailed'));
+      else toast.success(t('providers.detail.modelsRefreshed'));
       await data.reload();
       onRefreshed?.();
     } catch {
@@ -82,6 +113,22 @@ export default function ConnectionModels({
           value={search}
           onChange={(e) => setSearch(e.currentTarget.value)}
         />
+        <div
+          className="segmented"
+          role="group"
+          aria-label={t('providers.models.billingFilter.label')}
+        >
+          {BILLING_FILTERS.map((f) => (
+            <button
+              key={f}
+              type="button"
+              aria-pressed={billing === f}
+              onClick={() => setBilling(f)}
+            >
+              {t(`providers.models.billingFilter.${f}` as 'providers.models.billingFilter.all')}
+            </button>
+          ))}
+        </div>
         <span className="ml-auto text-xs text-muted">
           {t('providers.models.count', {
             shown: formatNumber(shown.length),
@@ -118,15 +165,25 @@ export default function ConnectionModels({
           <table className="data data-table">
             <thead>
               <tr>
-                <th>{t('providers.models.col.model')}</th>
-                <th>{t('providers.models.col.provider')}</th>
-                <th className="text-right">{t('providers.models.col.price')}</th>
-                <th className="text-right">{t('providers.models.col.context')}</th>
-                <th>{t('providers.models.col.capabilities')}</th>
+                <SortableTh sortKey="model" sort={sort} onSort={toggle}>
+                  {t('providers.models.col.model')}
+                </SortableTh>
+                <SortableTh sortKey="provider" sort={sort} onSort={toggle}>
+                  {t('providers.models.col.provider')}
+                </SortableTh>
+                <SortableTh sortKey="price" sort={sort} onSort={toggle} className="text-right">
+                  {t('providers.models.col.price')}
+                </SortableTh>
+                <SortableTh sortKey="context" sort={sort} onSort={toggle} className="text-right">
+                  {t('providers.models.col.context')}
+                </SortableTh>
+                <SortableTh sortKey="capabilities" sort={sort} onSort={toggle}>
+                  {t('providers.models.col.capabilities')}
+                </SortableTh>
               </tr>
             </thead>
             <tbody>
-              {shown.map((m) => (
+              {sorted.map((m) => (
                 <tr
                   key={m.key}
                   className="msg-row--clickable cursor-pointer"
@@ -138,7 +195,9 @@ export default function ConnectionModels({
                   <td>
                     <ProviderCell m={m} />
                   </td>
-                  <td className="whitespace-nowrap text-right">{priceCell(m.accounts[0]!)}</td>
+                  <td className="whitespace-nowrap text-right">
+                    {priceCell(m.accounts[0]!, m.provider)}
+                  </td>
                   <td className="text-right tabular-nums">{contextCell(m)}</td>
                   <td>
                     <Capabilities m={m} />

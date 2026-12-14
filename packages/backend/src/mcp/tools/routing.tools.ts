@@ -13,6 +13,7 @@ import {
 } from '../../routing/routing-core/resolve-model-route';
 import type { RouteParamsTarget } from '../../routing/model-params/route-model-params.service';
 import { registerVirtualModelTools, summarizeVirtualModel } from './virtual-models.tools';
+import { registerGlobalVirtualModelTools } from './global-virtual-models.tools';
 
 const AUTH_TYPES = ['api_key', 'subscription', 'local'] as const;
 const ROUTE_TEST_TIMEOUT_MS = 120_000;
@@ -548,4 +549,5 @@ export function registerRoutingTools(
     );
 
   registerVirtualModelTools(server, deps, operator);
+  registerGlobalVirtualModelTools(server, deps, operator);
 }

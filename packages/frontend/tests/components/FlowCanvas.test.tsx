@@ -44,7 +44,11 @@ const edge = (id: string, source: string, target: string): FlowEdge =>
 const graph = (nodes: FlowNode[], edges: FlowEdge[] = []): Graph => ({ nodes, edges });
 
 describe('flow nodes (nodeTypes)', () => {
-  function renderNode(kind: 'node' | 'source', data: Record<string, unknown>, selected = false) {
+  function renderNode(
+    kind: 'node' | 'source' | 'list',
+    data: Record<string, unknown>,
+    selected = false,
+  ) {
     const Comp = nodeTypes[kind] as unknown as React.ComponentType<Record<string, unknown>>;
     return render(
       <ReactFlowProvider>
@@ -66,8 +70,21 @@ describe('flow nodes (nodeTypes)', () => {
     );
   }
 
-  it('registers a source and a node view', () => {
-    expect(Object.keys(nodeTypes).sort()).toEqual(['node', 'source']);
+  it('registers a source, a node and a list view', () => {
+    expect(Object.keys(nodeTypes).sort()).toEqual(['list', 'node', 'source']);
+  });
+
+  it('list: one dot per member with its state, the name in a hover pill', () => {
+    const { container } = renderNode('list', {
+      items: [
+        { id: 's1', label: 'proxy-a', state: 'active' },
+        { id: 's2', label: 'proxy-b', state: 'idle', disabled: true },
+      ],
+    });
+    const dots = [...container.querySelectorAll('.n8n-dot')];
+    expect(dots.map((d) => d.getAttribute('data-label'))).toEqual(['proxy-a', 'proxy-b']);
+    expect(dots[0]!.className).toContain('is-active');
+    expect(dots[1]!.className).toContain('is-disabled');
   });
 
   it('step: icon in the box, title and subtitle below, tooltip as title attribute', () => {

@@ -6,6 +6,22 @@ import {
   contextWindowFields,
 } from './model-fetcher';
 import { parseModalities } from './model-capabilities';
+import {
+  parseCohere,
+  parseDeepgram,
+  parseElevenLabs,
+  parseJina,
+  tavilyModels,
+  voyageModels,
+} from './media-provider-parsers';
+import {
+  asServiceModel,
+  providerServes,
+  SERVICE_OUTPUTS,
+  serviceOutputFromId,
+  serviceOutputOf,
+  type ServiceOutput,
+} from './service-models';
 import { OLLAMA_CLOUD_HOST, OLLAMA_HOST } from '../common/constants/ollama';
 import {
   CODEX_CLI_ORIGINATOR,
@@ -28,6 +44,8 @@ import {
   isQwenResolvedEndpoint,
   normalizeQwenCompatibleBaseUrl,
 } from '../routing/qwen-region';
+import { errorMessageFrom } from '../live-session/live-wire';
+import { anthropicWorkspaceHeaders } from '../routing/anthropic-workspace';
 import {
   getBedrockControlPlaneBaseUrl,
   getBedrockMantleBaseUrl,
@@ -35,6 +53,11 @@ import {
   isBedrockRegion,
   normalizeBedrockMantleBaseUrl,
 } from '../routing/bedrock-region';
+import { authorizeCloudRequest } from '../routing/cloud-credentials/authorize-request';
+import {
+  cloudSafeHeaders,
+  isCloudCredential,
+} from '../routing/cloud-credentials/cloud-credentials';
 import { getBedrockRuntimeSupportedEndpoints } from '../routing/bedrock-runtime-capabilities';
 import {
   getXiaomiTokenPlanBaseUrl,
@@ -67,6 +90,8 @@ import {
 import {
   getSubscriptionCapabilities,
   getSubscriptionKnownModels,
+  knownModelRetirement,
+  normalizeRetiresAt,
   META_MODEL_API_CONTEXT_WINDOW,
   META_MODEL_API_MODEL_BY_ID,
   type ModelCapability,
@@ -119,6 +144,8 @@ interface ModelParserConfig<T> {
   inputModalities?: PerEntry<T, readonly ModelModality[] | undefined>;
   outputModalities?: PerEntry<T, readonly ModelModality[] | undefined>;
   supportedEndpoints?: (entry: T) => readonly string[] | undefined;
+  /** Announced retirement date the listing reports (any form normalizeRetiresAt reads). */
+  retiresAt?: (entry: T) => unknown;
   qualityScore?: number;
 }
 
@@ -145,6 +172,7 @@ function createModelParser<T>(
         const supportedEndpoints = config.supportedEndpoints?.(entry);
         const inputModalities = resolvePerEntry(config.inputModalities, entry);
         const outputModalities = resolvePerEntry(config.outputModalities, entry);
+        const retiresAt = config.retiresAt ? normalizeRetiresAt(config.retiresAt(entry)) : null;
         return {
           id,
           displayName: config.getDisplayName(entry, id),
@@ -161,6 +189,7 @@ function createModelParser<T>(
           ...(inputModalities ? { inputModalities } : {}),
           ...(outputModalities ? { outputModalities } : {}),
           ...(supportedEndpoints && supportedEndpoints.length > 0 ? { supportedEndpoints } : {}),
+          ...(retiresAt ? { retiresAt } : {}),
           qualityScore: config.qualityScore ?? 3,
         };
       });
@@ -456,8 +485,18 @@ const parseMeta = createModelParser<OpenAIModelEntry>({
 /** Date-suffixed snapshots returned by OpenAI (e.g. gpt-4o-mini-2024-07-18). */
 const OPENAI_DATE_SUFFIX_RE = /-\d{4}-\d{2}-\d{2}$/;
 
+/**
+ * OpenAI chat models that also answer `POST /v1/decisions`. `GET /v1/models`
+ * has no field for it; the decisions guide names this one only.
+ */
+const OPENAI_DECISION_MODELS: ReadonlySet<string> = new Set(['gpt-6-luna']);
+
 function parseOpenAIDeduped(body: unknown, provider: string): DiscoveredModel[] {
-  const parsed = parseOpenAI(body, provider);
+  const parsed = parseOpenAI(body, provider).map((m) =>
+    OPENAI_DECISION_MODELS.has(m.id)
+      ? { ...m, outputModalities: ['text', 'decisions'] as const }
+      : m,
+  );
   // Deduplicate: if both an alias (gpt-4o-mini) and a dated snapshot
   // (gpt-4o-mini-2024-07-18) exist, keep only the alias.
   const ids = new Set(parsed.map((m) => m.id));
@@ -556,44 +595,48 @@ export const PROVIDER_BLOCKLIST: Record<string, ReadonlySet<string>> = {
   ]),
 };
 
-/** Filter models that are not compatible with chat completions. */
 /**
- * Model retirements with a known date, per provider (api-vertex G2). After the
- * date the id answers 404, so discovery stops offering it.
+ * True once a model's announced retirement date passed (`KNOWN_MODEL_RETIREMENTS`
+ * in thinker-shared): the id answers 404, so discovery stops offering it.
+ * `configKey` is a provider id or `<provider>-subscription`.
  */
-const PROVIDER_RETIREMENTS: Record<string, Record<string, string>> = {
-  vertex: {
-    'gemini-2.0-flash': '2026-06-01',
-    'gemini-2.0-flash-lite': '2026-06-01',
-    'gemini-2.5-pro': '2026-10-20',
-    'gemini-2.5-flash': '2026-10-20',
-    'gemini-2.5-flash-lite': '2026-10-20',
-    'gemini-3.6-flash': '2026-11-19',
-    'gemini-3.7-flash': '2027-01-28',
-    'gemini-2.5-flash-image': '2027-03-15',
-  },
-};
-
 function isRetired(configKey: string, modelId: string, now = Date.now()): boolean {
-  const date = PROVIDER_RETIREMENTS[configKey]?.[modelId.replace(/^google\//, '')];
-  return !!date && Date.parse(`${date}T00:00:00Z`) <= now;
+  const subscription = configKey.endsWith('-subscription');
+  const provider = subscription ? configKey.slice(0, -'-subscription'.length) : configKey;
+  const date = knownModelRetirement(provider, subscription ? 'subscription' : null, modelId);
+  return !!date && Date.parse(date) <= now;
 }
 
+/**
+ * Drop the models no Thinker route serves. Embedding, rerank and transcription
+ * models stay, typed by `outputModalities`, where their route reaches the
+ * provider (`service-models.ts`).
+ */
 export function filterNonChatModels(
   models: DiscoveredModel[],
   configKey: string,
 ): DiscoveredModel[] {
   const providerFilter = PROVIDER_NON_CHAT[configKey];
   const blocklist = PROVIDER_BLOCKLIST[configKey];
-  return models.filter((m) => {
+  return models.flatMap((m) => {
     // Decision models are first-class citizens routed via /v1/systemone and /v1/decisions.
-    if (m.outputModalities?.includes('decisions')) return true;
-    if (UNIVERSAL_NON_CHAT_RE.test(m.id)) return false;
-    if (isRetired(configKey, m.id)) return false;
-    if (providerFilter && providerFilter.test(m.id)) return false;
-    if (blocklist && blocklist.has(m.id)) return false;
-    return true;
+    if (m.outputModalities?.includes('decisions')) return [m];
+    if (isRetired(configKey, m.id)) return [];
+    if (blocklist && blocklist.has(m.id)) return [];
+    const stated = serviceOutputOf(m);
+    if (stated) return providerServes(configKey, stated) ? [asServiceModel(m, stated)] : [];
+    const named = serviceOutputFromId(configKey, m.id);
+    if (named) return [asServiceModel(m, named)];
+    if (UNIVERSAL_NON_CHAT_RE.test(m.id)) return [];
+    if (providerFilter && providerFilter.test(m.id)) return [];
+    return [m];
   });
+}
+
+/** `{ retiresAt }` when the listing reports a usable date, else nothing. */
+function retiresAtField(value: unknown): { retiresAt?: string } {
+  const retiresAt = normalizeRetiresAt(value);
+  return retiresAt ? { retiresAt } : {};
 }
 
 function bearerHeaders(key: string): Record<string, string> {
@@ -625,11 +668,14 @@ const parseMistral = createModelParser<MistralModelEntry>({
       const retiresAt = Date.parse(String(entry.deprecation));
       if (!Number.isFinite(retiresAt) || retiresAt <= Date.now()) return false;
     }
-    if (entry.capabilities && entry.capabilities.completion_chat === false) return false;
+    if (entry.capabilities && entry.capabilities.completion_chat === false) {
+      return serviceOutputFromId('mistral', entry.id) !== null;
+    }
     return true;
   },
   getId: (entry) => entry.id,
   getDisplayName: (_entry, id) => id,
+  retiresAt: (entry) => entry.deprecation,
 });
 
 const parseMistralVibeSubscription = (body: unknown, provider: string): DiscoveredModel[] => {
@@ -644,6 +690,7 @@ interface AnthropicModelEntry {
   /** Per-model input window (api-anthropic G1). */
   max_input_tokens?: number;
   lifecycle?: string;
+  retires_at?: string | null;
 }
 
 const parseAnthropic = createModelParser<AnthropicModelEntry>({
@@ -656,6 +703,7 @@ const parseAnthropic = createModelParser<AnthropicModelEntry>({
     typeof entry.max_input_tokens === 'number' && entry.max_input_tokens > 0
       ? entry.max_input_tokens
       : ANTHROPIC_DEFAULT_CONTEXT,
+  retiresAt: (entry) => entry.retires_at,
 });
 
 interface GroqModelEntry extends OpenAIModelEntry {
@@ -685,6 +733,8 @@ interface GeminiModelEntry {
 }
 
 const GEMINI_VERSION_SUFFIX_RE = /-\d{3}$/;
+/** Served by `/v1beta/decisions`, not by `generateContent`. */
+const GEMINI_DECISION_RE = /^models\/gemini-decision-/;
 
 function parseGemini(body: unknown, provider: string): DiscoveredModel[] {
   const models = (body as { models?: unknown[] })?.models;
@@ -693,6 +743,7 @@ function parseGemini(body: unknown, provider: string): DiscoveredModel[] {
     .filter((m: unknown) => {
       const entry = m as GeminiModelEntry;
       if (typeof entry.name !== 'string') return false;
+      if (GEMINI_DECISION_RE.test(entry.name)) return true;
       const methods = entry.supportedGenerationMethods;
       return Array.isArray(methods) && methods.includes('generateContent');
     })
@@ -700,7 +751,14 @@ function parseGemini(body: unknown, provider: string): DiscoveredModel[] {
       const entry = m as GeminiModelEntry;
       // name is like "models/gemini-2.5-pro" — strip prefix
       const id = entry.name.replace(/^models\//, '');
+      const isDecision = GEMINI_DECISION_RE.test(entry.name);
       return {
+        ...(isDecision
+          ? {
+              inputModalities: ['text', 'image', 'audio', 'video'] as const,
+              outputModalities: ['decisions'] as const,
+            }
+          : {}),
         id,
         displayName: entry.displayName || id,
         provider,
@@ -770,7 +828,8 @@ function parseOpenRouter(body: unknown, provider: string): DiscoveredModel[] {
       if (
         output &&
         output.length > 0 &&
-        !output.every((o) => o === 'text' || o === 'decisions' || o === 'decision')
+        !output.every((o) => o === 'text' || o === 'decisions' || o === 'decision') &&
+        !(output.length === 1 && (SERVICE_OUTPUTS as readonly string[]).includes(output[0]!))
       ) {
         return false;
       }
@@ -778,8 +837,11 @@ function parseOpenRouter(body: unknown, provider: string): DiscoveredModel[] {
     })
     .map((m: unknown) => {
       const entry = m as OpenRouterModelEntry;
-      const prompt = entry.pricing?.prompt ? Number(entry.pricing.prompt) : null;
-      const completion = entry.pricing?.completion ? Number(entry.pricing.completion) : null;
+      // Some rerankers are billed per call, with token prices of zero: not free.
+      const perCall = Number(entry.pricing?.request) > 0 && Number(entry.pricing?.prompt) === 0;
+      const prompt = entry.pricing?.prompt && !perCall ? Number(entry.pricing.prompt) : null;
+      const completion =
+        entry.pricing?.completion && !perCall ? Number(entry.pricing.completion) : null;
       const inputModalities = parseModalities(entry.architecture?.input_modalities);
       const outputModalities = parseModalities(entry.architecture?.output_modalities);
       return {
@@ -792,6 +854,7 @@ function parseOpenRouter(body: unknown, provider: string): DiscoveredModel[] {
         outputPricePerToken:
           completion !== null && Number.isFinite(completion) && completion >= 0 ? completion : null,
         ...openRouterCachePrices(entry.pricing),
+        ...retiresAtField(entry.expiration_date),
         capabilityReasoning: false,
         capabilityCode: false,
         ...(inputModalities ? { inputModalities } : {}),
@@ -805,6 +868,8 @@ function parseOpenRouter(body: unknown, provider: string): DiscoveredModel[] {
 interface OpenRouterStylePricing {
   prompt?: string;
   completion?: string;
+  /** Price per call. */
+  request?: string;
   input_cache_read?: string;
   input_cache_write?: string;
 }
@@ -873,6 +938,7 @@ function parseKilo(body: unknown, provider: string): DiscoveredModel[] {
         outputPricePerToken:
           completion !== null && Number.isFinite(completion) && completion >= 0 ? completion : null,
         ...openRouterCachePrices(entry.pricing),
+        ...retiresAtField(entry.expiration_date),
         capabilityReasoning:
           supported.includes('reasoning') || supported.includes('include_reasoning'),
         capabilityCode: supported.includes('tools'),
@@ -889,6 +955,31 @@ interface LmStudioModelEntry extends OpenAIModelEntry {
   max_context_length?: number;
   loaded_context_length?: number;
   capabilities?: string[];
+}
+
+/**
+ * LM Studio 0.4+ answers `/api/v1/models` with `models[]`, whose capabilities
+ * are an object and whose running window sits in `loaded_instances` (#748).
+ * Rewritten to the `data[]` shape the parser reads; any other body is kept.
+ */
+function lmStudioV1AsList(body: unknown): unknown {
+  const models = (body as { models?: unknown } | undefined)?.models;
+  if (!Array.isArray(models)) return body;
+  return {
+    data: models
+      .filter((m): m is Record<string, unknown> => !!m && typeof m === 'object')
+      .map((m) => {
+        const caps = (m.capabilities ?? {}) as { trained_for_tool_use?: unknown };
+        const instances = m.loaded_instances as
+          { config?: { context_length?: number } }[] | undefined;
+        return {
+          ...m,
+          id: m.key,
+          loaded_context_length: instances?.[0]?.config?.context_length,
+          capabilities: caps.trained_for_tool_use === true ? ['tool_use'] : [],
+        };
+      }),
+  };
 }
 
 /** LM Studio `/api/v1/models` and `/api/v0/models`: chat (`llm`, `vlm`) and `decision` models. */
@@ -1370,6 +1461,7 @@ function parseRequesty(body: unknown, provider: string): DiscoveredModel[] {
         ...(cacheReadPricePerToken !== null ? { cacheReadPricePerToken } : {}),
         ...(cacheWritePricePerToken !== null ? { cacheWritePricePerToken } : {}),
         ...(longContextPricing ? { longContextPricing } : {}),
+        ...retiresAtField(entry.retires),
         capabilityReasoning: !isDecisionApi && entry.supports_reasoning === true,
         capabilityCode: tools,
         capabilities: isDecisionApi ? inputModalities : gatewayCapabilities(inputModalities, tools),
@@ -1408,6 +1500,42 @@ function parseRequestyDecision(body: unknown, provider: string): DiscoveredModel
         capabilityCode: false,
         inputModalities,
         outputModalities: ['decisions'],
+        qualityScore: 3,
+      },
+    ];
+  });
+}
+
+/**
+ * Requesty `GET /v1/models/embedding` and `/v1/models/transcription`: same
+ * envelope as the chat list, with `pricing` as an object of unit prices
+ * (`input_text` per token, `input_second` per second).
+ */
+function parseRequestyService(
+  body: unknown,
+  provider: string,
+  output: ServiceOutput,
+): DiscoveredModel[] {
+  const data = (body as { data?: unknown })?.data;
+  if (!Array.isArray(data)) return [];
+  const api = output === 'embeddings' ? 'embedding' : output;
+  return data.flatMap((raw): DiscoveredModel[] => {
+    const entry = raw as { id?: unknown; api?: unknown; pricing?: Record<string, unknown> };
+    if (typeof entry.id !== 'string' || entry.id.length === 0 || entry.api !== api) return [];
+    return [
+      {
+        id: entry.id,
+        displayName: entry.id,
+        provider,
+        ...contextWindowFields(null),
+        inputPricePerToken: nonNegativePrice(entry.pricing?.input_text),
+        outputPricePerToken: 0,
+        capabilityReasoning: false,
+        capabilityCode: false,
+        inputModalities: (['text', 'image', 'audio', 'video'] as const).filter(
+          (modality) => modality === 'text' || entry.pricing?.[`input_${modality}`] !== undefined,
+        ),
+        outputModalities: [output],
         qualityScore: 3,
       },
     ];
@@ -1509,6 +1637,27 @@ export const PROVIDER_CONFIGS: Record<string, FetcherConfig> = {
     endpoint: 'https://api.cerebras.ai/v1/models',
     buildHeaders: bearerHeaders,
     parse: parseOpenAI,
+  },
+  cohere: {
+    // Without `page_size` it answers 20 models and no next page token.
+    endpoint: 'https://api.cohere.com/v1/models?page_size=1000',
+    buildHeaders: bearerHeaders,
+    parse: parseCohere,
+  },
+  deepgram: {
+    endpoint: 'https://api.deepgram.com/v1/models',
+    buildHeaders: (key: string) => ({ Authorization: `Token ${key}` }),
+    parse: parseDeepgram,
+  },
+  elevenlabs: {
+    endpoint: 'https://api.elevenlabs.io/v1/models',
+    buildHeaders: (key: string) => ({ 'xi-api-key': key }),
+    parse: parseElevenLabs,
+  },
+  jina: {
+    endpoint: 'https://api.jina.ai/v1/models',
+    buildHeaders: bearerHeaders,
+    parse: parseJina,
   },
   groq: {
     endpoint: 'https://api.groq.com/openai/v1/models',
@@ -1651,7 +1800,7 @@ export const PROVIDER_CONFIGS: Record<string, FetcherConfig> = {
   },
   bedrock: {
     endpoint: `${getBedrockMantleBaseUrl()}/v1/models`,
-    buildHeaders: bearerHeaders,
+    buildHeaders: cloudSafeHeaders(bearerHeaders),
     parse: parseOpenAI,
   },
   gemini: {
@@ -1713,6 +1862,18 @@ export type ModelUrlOverrides = Partial<
   >
 >;
 
+const MAX_REFUSAL_REASON = 300;
+
+/** Why the provider refused, on one line and without credentials; '' when it did not say. */
+async function refusalReason(res: Response, hideKey: (text: string) => string): Promise<string> {
+  try {
+    const reason = errorMessageFrom(hideKey(await res.text())).replace(/\s+/g, ' ');
+    return reason.length > MAX_REFUSAL_REASON ? `${reason.slice(0, MAX_REFUSAL_REASON)}…` : reason;
+  } catch {
+    return '';
+  }
+}
+
 export interface ProviderModelFetchOptions {
   /**
    * The connection's overridden listing URLs (ADR 0012), resolved by
@@ -1723,6 +1884,8 @@ export interface ProviderModelFetchOptions {
   /** The connection's region (Bedrock CRIS profiles are listed in it). */
   region?: string | null;
   forceRefresh?: boolean;
+  /** The connection's label, named in the warning when its listing fails. */
+  connectionLabel?: string;
   /**
    * Bedrock only: the connection's last discovered models. Their CRIS profiles
    * are kept when the control plane can't be reached.
@@ -1742,7 +1905,14 @@ export function modelsConfigKey(providerId: string, authType?: string | null): s
     const sub = `${key}-subscription`;
     if (PROVIDER_CONFIGS[sub]) return sub;
   }
-  if (key === 'opencode' || key === 'opencode-go' || key === 'cline-pass' || key === 'kiro') {
+  if (
+    key === 'opencode' ||
+    key === 'opencode-go' ||
+    key === 'cline-pass' ||
+    key === 'kiro' ||
+    key === 'tavily' ||
+    key === 'voyage'
+  ) {
     return key;
   }
   if (key === 'google') return 'gemini';
@@ -1869,7 +2039,9 @@ export function defaultModelsUrl(
   if (configKey === 'opencode' || configKey === 'opencode-go') {
     return OPENCODE_CATALOG_URLS[configKey];
   }
-  if (configKey === 'cline-pass') return null;
+  if (configKey === 'cline-pass' || configKey === 'tavily' || configKey === 'voyage') {
+    return null;
+  }
   if (configKey === 'kiro') return KIRO_BASE_URL;
   return regionalModelsUrl(configKey, '', modelsRegionEndpoint(provider, authType, region));
 }
@@ -1903,6 +2075,12 @@ export class ProviderModelFetcherService {
       return this.fetchClinePassModels(options?.urls?.models_recommended);
     }
     if (configKey === 'kiro') return this.fetchKiroModels(apiKey, modelsUrl);
+    if (configKey === 'tavily') {
+      return filterNonChatModels(tavilyModels(providerId), configKey);
+    }
+    if (configKey === 'voyage') {
+      return filterNonChatModels(voyageModels(providerId), configKey);
+    }
     // Kimi Code documents a fixed subscription model catalog, and CodeAssist
     // (`cloudcode-pa.googleapis.com`) has no `/models` endpoint: the
     // discovery fallback chain fills them in.
@@ -1932,14 +2110,20 @@ export class ProviderModelFetcherService {
       modelsUrl?.url ??
       regionalModelsUrl(configKey, apiKey, endpointOverride, (m) => this.logger.warn(m))!;
 
-    const headers = config.buildHeaders(apiKey, authType);
+    const headers = {
+      ...config.buildHeaders(apiKey, authType),
+      ...(configKey === 'anthropic'
+        ? anthropicWorkspaceHeaders('anthropic', authType, options?.region)
+        : undefined),
+    };
+    const label = options?.connectionLabel;
 
     if (configKey === 'bedrock') {
       // Mantle lists no CRIS profiles, so they come from the control plane of
       // the connection's own region (never parsed back from a possibly
       // overridden Mantle host).
       const [mantleModels, crisProfiles] = await Promise.all([
-        this.fetchModelList(url, headers, config, apiKey, providerId, configKey, modelsUrl),
+        this.fetchModelList(url, headers, config, apiKey, providerId, configKey, modelsUrl, label),
         this.fetchBedrockCrisProfiles(
           apiKey,
           options?.urls?.cris_profiles ??
@@ -1970,7 +2154,16 @@ export class ProviderModelFetcherService {
       return this.fetchOllamaLocalModels(config, url, headers, apiKey, providerId, modelsUrl);
     }
 
-    return this.fetchModelList(url, headers, config, apiKey, providerId, configKey, modelsUrl);
+    return this.fetchModelList(
+      url,
+      headers,
+      config,
+      apiKey,
+      providerId,
+      configKey,
+      modelsUrl,
+      label,
+    );
   }
 
   private async fetchModelList(
@@ -1981,8 +2174,9 @@ export class ProviderModelFetcherService {
     providerId: string,
     configKey: string,
     resolved?: ResolvedProviderUrl,
+    label?: string,
   ): Promise<DiscoveredModel[]> {
-    const body = await this.requestModelsJson(url, headers, apiKey, providerId, resolved);
+    const body = await this.requestModelsJson(url, headers, apiKey, providerId, resolved, label);
     if (body === undefined) return [];
     return filterNonChatModels(config.parse(body, providerId), configKey);
   }
@@ -1994,6 +2188,7 @@ export class ProviderModelFetcherService {
     apiKey: string,
     providerId: string,
     resolved?: ResolvedProviderUrl,
+    label?: string,
   ): Promise<unknown> {
     try {
       const controller = new AbortController();
@@ -2001,13 +2196,21 @@ export class ProviderModelFetcherService {
 
       // A URL the connection set gets the proxy's SSRF guard: revalidated,
       // pinned to the validated address and no redirects (fetchProviderUrl).
-      const init: RequestInit = { headers, signal: controller.signal };
+      const init: RequestInit = {
+        headers: isCloudCredential(apiKey)
+          ? await authorizeCloudRequest(apiKey, { method: 'GET', url, headers })
+          : headers,
+        signal: controller.signal,
+      };
       const res = await fetchProviderUrl(resolved ?? builtInProviderUrl(url), init, url);
       clearTimeout(timeout);
 
       if (!res.ok) {
+        const hideKey = (text: string) => (apiKey ? text.replaceAll(apiKey, '***') : text);
+        const connection = label ? ` (connection "${label}")` : '';
+        const reason = await refusalReason(res, hideKey);
         this.logger.warn(
-          `Provider ${providerId} returned ${res.status} from ${apiKey ? url.replace(apiKey, '***') : url}`,
+          `Provider ${providerId}${connection} returned ${res.status} from ${hideKey(url)}${reason && `: ${reason}`}`,
         );
         return undefined;
       }
@@ -2035,7 +2238,7 @@ export class ProviderModelFetcherService {
     providerId: string,
   ): Promise<DiscoveredModel[]> {
     const headers = config.buildHeaders(apiKey);
-    const richV1 = await this.requestModelsJson(url, headers, apiKey, providerId);
+    const richV1 = lmStudioV1AsList(await this.requestModelsJson(url, headers, apiKey, providerId));
     if (Array.isArray((richV1 as { data?: unknown } | undefined)?.data)) {
       return filterNonChatModels(config.parse(richV1, providerId), 'lmstudio');
     }
@@ -2069,11 +2272,23 @@ export class ProviderModelFetcherService {
     resolved?: ResolvedProviderUrl,
   ): Promise<DiscoveredModel[]> {
     const decisionUrl = url.replace(/\/models(?:\?.*)?$/, '/models/decision');
-    const [chatBody, decisionBody] = await Promise.all([
+    const serviceUrl = (kind: string) => decisionUrl.replace(/decision$/, kind);
+    const [chatBody, decisionBody, embeddingBody, transcriptionBody] = await Promise.all([
       this.requestModelsJson(url, headers, apiKey, providerId, resolved),
       this.requestModelsJson(decisionUrl, headers, apiKey, providerId),
+      this.requestModelsJson(serviceUrl('embedding'), headers, apiKey, providerId),
+      this.requestModelsJson(serviceUrl('transcription'), headers, apiKey, providerId),
     ]);
-    const chatModels = chatBody !== undefined ? config.parse(chatBody, providerId) : [];
+    const parsedChat = chatBody !== undefined ? config.parse(chatBody, providerId) : [];
+    // Without the chat list the fetch failed: report nothing rather than half a catalog.
+    const chatModels =
+      parsedChat.length === 0
+        ? []
+        : [
+            ...parsedChat,
+            ...parseRequestyService(embeddingBody, providerId, 'embeddings'),
+            ...parseRequestyService(transcriptionBody, providerId, 'transcription'),
+          ];
     const decisionModels =
       decisionBody !== undefined && decisionBody !== chatBody
         ? parseRequestyDecision(decisionBody, providerId)
@@ -2184,7 +2399,11 @@ export class ProviderModelFetcherService {
   ): Promise<DiscoveredModel[]> {
     try {
       const res = await fetchProviderUrl(profiles, {
-        headers: bearerHeaders(apiKey),
+        headers: await authorizeCloudRequest(apiKey, {
+          method: 'GET',
+          url: profiles.url,
+          headers: cloudSafeHeaders(bearerHeaders)(apiKey),
+        }),
         signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);

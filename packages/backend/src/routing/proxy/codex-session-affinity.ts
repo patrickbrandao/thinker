@@ -118,24 +118,42 @@ export class CodexSessionAffinity {
    * Store the response's sticky-routing token for the next request in this
    * session, or evict the stale one when the upstream rejected the request.
    */
-  capture(storeKey: string | undefined, response: Response, incarnation?: number): void {
-    if (!storeKey) return;
+  capture(
+    storeKey: string | undefined,
+    response: Response,
+    incarnation?: number,
+  ): string | undefined {
+    if (!storeKey) return undefined;
     const session = this.sessions.get(storeKey);
     // The session can be gone when a request outlives the TTL; the next
     // prepare() starts a fresh one, so there is nothing to record here.
-    if (!session) return;
+    if (!session) return undefined;
     // A request that outlived its entry (expired or evicted, then replaced
     // under the same key) must not hand its token to the replacement: the
     // ids match, but the token belongs to a turn the new entry never saw.
-    if (incarnation !== undefined && incarnation !== session.incarnation) return;
+    if (incarnation !== undefined && incarnation !== session.incarnation) return undefined;
     if (!response.ok) {
       delete session.turnState;
-      return;
+      return undefined;
     }
     const token = response.headers.get('x-codex-turn-state');
-    if (!token) return;
+    if (!token) return undefined;
     session.turnState = token;
     session.expiresAt = Date.now() + SESSION_TTL_MS;
+    return token;
+  }
+
+  /**
+   * The stream behind a captured 200 failed (interrupted, idle, error event):
+   * drop the token it set, so the next turn does not stick to the shard that
+   * just failed. A newer token from a later request is kept.
+   */
+  release(storeKey: string | undefined, incarnation: number | undefined, token: string): void {
+    if (!storeKey) return;
+    const session = this.sessions.get(storeKey);
+    if (!session) return;
+    if (incarnation !== undefined && incarnation !== session.incarnation) return;
+    if (session.turnState === token) delete session.turnState;
   }
 
   private getOrCreateSession(storeKey: string, callerCacheKey: string | null): CodexSession {

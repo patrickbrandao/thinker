@@ -6,6 +6,7 @@ import Pagination from '../components/Pagination.js';
 import { providerIcon } from '../components/ProviderIcon.js';
 import { Badge, Button, Skel } from '../components/ui.js';
 import { getModelPrices } from '../services/api.js';
+import { billingClass, billingHint, billingLabel } from '../services/model-billing.js';
 import { getModelDisplayName, preloadModelDisplayNames } from '../services/model-display.js';
 import { useClientPagination } from '../services/pagination.js';
 import { resolveProviderId } from '../services/routing-utils.js';
@@ -271,8 +272,20 @@ export default function ModelPrices() {
                             {model.provider}
                           </span>
                         </td>
-                        <td className="num">{formatPrice(model.input_price_per_million)}</td>
-                        <td className="num">{formatPrice(model.output_price_per_million)}</td>
+                        {model.input_price_per_million === 0 &&
+                        model.output_price_per_million === 0 ? (
+                          // A list price of zero both ways: one label, no zeros.
+                          <td className="num" colSpan={2}>
+                            <span className={billingClass('free')} title={billingHint('free')}>
+                              {billingLabel('free')}
+                            </span>
+                          </td>
+                        ) : (
+                          <>
+                            <td className="num">{formatPrice(model.input_price_per_million)}</td>
+                            <td className="num">{formatPrice(model.output_price_per_million)}</td>
+                          </>
+                        )}
                       </tr>
                     );
                   })}

@@ -18,7 +18,7 @@ O Thinker é desenvolvido por agentes do Claude Code. O **Principal** é a sess�
 | Arquiteto | `architect.md` | herda | Desenho de features e ADRs | Só `docs/` e issues (também planeja milestones e abre as issues) |
 | DevOps | `devops.md` | herda | CI, imagem multi-arch, Docker Hub, releases | Sim (infra) |
 | Docs PT-BR | `docs-ptbr.md` | Sonnet | Documentação e notas de release | Só docs |
-| Pesquisadores de sistemas externos (71) | `api-*.md`, `sub-*.md`, `local-*.md`, `harness-*.md` | herda | Um por entidade externa: mantém o dossiê em [`docs/externos/`](externos/README.md) e abre issues `externo` | Não (só o próprio dossiê) |
+| Pesquisadores de sistemas externos (85) | `api-*.md`, `sub-*.md`, `local-*.md`, `harness-*.md` | herda | Um por entidade externa: mantém o dossiê em [`docs/externos/`](externos/README.md) e abre issues `externo` | Não (só o próprio dossiê) |
 
 ## LiteLLM
 
@@ -27,6 +27,12 @@ O `litellm-expert` responde tudo sobre o [LiteLLM Proxy](https://github.com/Berr
 ## Outros gateways
 
 O `omniroute-expert`, o `portkey-expert` e o `bifrost-expert` seguem o mesmo molde do `litellm-expert`: cada um lê um clone raso do código atual em `~/.cache/thinker/<nome>`, grava em `docs/referencia/<nome>/` um índice com o SHA revisado, o ranking `recursos.md` e um `<tema>.md` por pergunta, e não abre issues nem faz commit. Recursos que só existem na plataforma hospedada da Portkey ou na edição enterprise do Bifrost são marcados como tal e julgados pela documentação.
+
+## Comunidade dos gateways
+
+Os quatro especialistas em gateways (LiteLLM, OmniRoute, Portkey e Bifrost) também acompanham a comunidade de cada projeto: Discussions, pull requests e issues no GitHub. Eles catalogam sugestões de recursos, pedidos de correção e melhoria, funcionalidades novas e bugs, conferem cada item contra o código do Thinker (inclusive se o mesmo bug pode acontecer aqui) e mantêm `docs/referencia/<nome>/comunidade.md`. O procedimento comum está em [`.claude/community-research.md`](../.claude/community-research.md).
+
+As descobertas são só relatórios. O que pode virar algo no Thinker entra como proposta `P<n>`, com valor, esforço, impacto e a recomendação do agente, e fica `pendente`. Sempre que uma rodada cria ou reabre propostas, o Principal entrevista você sobre todas as pendentes, com a recomendação e a análise de impacto dele, e registra a decisão (`aceita`, `recusada` ou `adiada`) no próprio relatório. Só uma proposta aceita vira issue ou mudança.
 
 ## Pesquisadores de sistemas externos
 

@@ -34,6 +34,8 @@ export interface ProviderModelEntry {
     inputPricePerToken?: number;
     outputPricePerToken?: number;
   } | null;
+  /** When the provider retires the model (ISO instant), if announced. */
+  retires_at?: string | null;
   accounts: ProviderModelAccount[];
 }
 

@@ -2,8 +2,17 @@ import { Fragment, useState, type MouseEvent, type ReactNode } from 'react';
 import { ChevronDown } from 'lucide-react';
 import type { MessageRow, MessageColumnKey } from './message-table-types.js';
 import MessageDetails from './MessageDetails.js';
-import { columnHeader, renderCell, type CellRenderContext } from './message-table-cells.js';
+import {
+  columnHeader,
+  renderCell,
+  statusShape,
+  type CellRenderContext,
+  type StatusShape,
+} from './message-table-cells.js';
 import { t } from '../i18n/index.js';
+import { SortableTh, useTableSort, type SortValue } from '../lib/table-sort.js';
+import { getModelDisplayName } from '../services/model-display.js';
+import { stripCustomPrefix } from '../services/routing-utils.js';
 import { cx } from './ui.js';
 
 export interface MessageTableProps {
@@ -26,6 +35,60 @@ export interface MessageTableProps {
 }
 
 const noCustomName = () => undefined;
+
+/** Healthy first when sorting the status column ascending. */
+const STATUS_RANK: Record<StatusShape, number> = {
+  success: 0,
+  fallback: 1,
+  pending: 2,
+  cancelled: 3,
+  limit: 4,
+  failed: 5,
+};
+
+/** The value a column sorts by: the underlying number or name, not the formatted text. */
+function sortValue(item: MessageRow, col: MessageColumnKey): SortValue {
+  switch (col) {
+    case 'date':
+      return Date.parse(item.timestamp);
+    case 'message':
+      return item.id;
+    case 'cost':
+      return item.cost;
+    case 'totalTokens':
+      return item.total_tokens;
+    case 'input':
+      return item.input_tokens;
+    case 'output':
+      return item.output_tokens;
+    case 'model':
+      return item.model
+        ? item.model.startsWith('custom:')
+          ? stripCustomPrefix(item.model)
+          : getModelDisplayName(item.model)
+        : null;
+    case 'cache': {
+      const total = (item.cache_read_tokens ?? 0) + (item.cache_creation_tokens ?? 0);
+      return total > 0 ? total : null;
+    }
+    case 'duration':
+      return item.duration_ms;
+    case 'ttft':
+      return item.ttft_ms;
+    case 'tps':
+      return item.tokens_per_second;
+    case 'status':
+      return STATUS_RANK[statusShape(item)];
+    case 'attempts': {
+      const recovery = item.recovery_count ?? (item.fallback_from_model ? 1 : 0);
+      return (item.attempt_count ?? 1) * 1000 + recovery;
+    }
+    case 'agent':
+      return item.agent_name;
+    case 'clientIp':
+      return item.client_ip;
+  }
+}
 
 function cellContext(props: MessageTableProps): CellRenderContext {
   return {
@@ -115,20 +178,28 @@ export default function MessageTable(props: MessageTableProps) {
   const ctx = cellContext(props);
   const rowId = (item: MessageRow) =>
     props.rowIdPrefix ? `${props.rowIdPrefix}${item.id}` : undefined;
+  const { sorted, sort, toggle } = useTableSort(props.items, sortValue);
   return (
     <table className="data data-table">
       <thead>
         <tr>
           {props.columns.map((col) => (
-            <th key={col} data-col={col}>
-              {columnHeader(col, props.showHeaderTooltips)}
-            </th>
+            <SortableTh key={col} sortKey={col} sort={sort} onSort={toggle}>
+              {/* A click on a header's info icon opens its tooltip without sorting. */}
+              <span
+                onClick={(e) => {
+                  if ((e.target as HTMLElement).closest('.info-tooltip')) e.stopPropagation();
+                }}
+              >
+                {columnHeader(col, props.showHeaderTooltips)}
+              </span>
+            </SortableTh>
           ))}
           {props.expandable ? <th className="msg-detail__chevron-th" /> : null}
         </tr>
       </thead>
       <tbody>
-        {props.items.map((item) =>
+        {sorted.map((item) =>
           props.expandable ? (
             <ExpandableRow key={item.id} item={item} tableProps={props} rowId={rowId(item)} />
           ) : (

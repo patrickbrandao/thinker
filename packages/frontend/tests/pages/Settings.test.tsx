@@ -29,8 +29,11 @@ vi.mock('../../src/services/api', () => ({
   updateRecording: (...args: unknown[]) => mockUpdateRecording(...args),
   getModelListing: () => Promise.resolve({ mode: 'open' }),
   updateModelListing: (_agent: string, mode: string) => Promise.resolve({ mode }),
+  getHostedToolsPolicy: () => Promise.resolve({ policy: 'drop' }),
+  updateHostedToolsPolicy: (_agent: string, policy: string) => Promise.resolve({ policy }),
 }));
 
+vi.mock('../../src/pages/SettingsClaudeCodeSection', () => ({ default: () => null }));
 vi.mock('../../src/services/toast-store', () => ({
   toast: { error: vi.fn(), success: vi.fn(), warning: vi.fn() },
 }));
@@ -140,6 +143,9 @@ import Settings from '../../src/pages/Settings';
 
 const render = (ui: () => React.ReactElement) => rtlRender(ui());
 
+/** The rename button; the compaction model has a Save of its own below it. */
+const renameSave = () => screen.getAllByText('Save')[0]!;
+
 describe('Settings', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -226,7 +232,7 @@ describe('Settings', () => {
     render(() => <Settings />);
     const input = screen.getByLabelText('Harness name') as HTMLInputElement;
     fireEvent.change(input, { target: { value: 'new-name' } });
-    const saveBtn = screen.getByText('Save') as HTMLButtonElement;
+    const saveBtn = renameSave() as HTMLButtonElement;
     expect(saveBtn.disabled).toBe(false);
   });
 
@@ -240,7 +246,7 @@ describe('Settings', () => {
     });
     render(() => <Settings />);
     fireEvent.change(screen.getByLabelText('Harness name'), { target: { value: 'new-name' } });
-    fireEvent.click(screen.getByText('Save'));
+    fireEvent.click(renameSave());
     await vi.waitFor(() => {
       expect(mockRenameAgent).toHaveBeenCalledWith('test-agent', 'new-name');
     });
@@ -259,7 +265,7 @@ describe('Settings', () => {
     render(() => <Settings />);
     const input = screen.getByLabelText('Harness name') as HTMLInputElement;
     fireEvent.change(input, { target: { value: 'bad-name' } });
-    fireEvent.click(screen.getByText('Save'));
+    fireEvent.click(renameSave());
     await vi.waitFor(() => {
       expect(input.value).toBe('test-agent');
     });

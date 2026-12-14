@@ -15,7 +15,7 @@ const ptBR: Catalog<typeof en> = {
     variant: {
       zen: { label: 'Zen (pago)', hint: 'Sua chave de API do OpenCode, cobrada por uso.' },
       free: {
-        label: 'Grátis',
+        label: 'Gratuito',
         hint: 'A chave pública `public`: só os modelos gratuitos, e só para pedidos do app OpenCode.',
       },
       console: { label: 'Console', hint: 'Entrar no OpenCode Console.' },
@@ -27,7 +27,42 @@ const ptBR: Catalog<typeof en> = {
         label: 'Projeto',
         hint: 'Projeto e localização do Google Cloud (projeto/local).',
       },
+      vertexServiceAccount: {
+        label: 'Conta de serviço',
+        hint: 'JSON de uma conta de serviço do Google Cloud: Gemini, Claude e outros parceiros no seu projeto.',
+      },
+      bedrockApiKey: { label: 'Chave de API', hint: 'Uma chave de API do Bedrock (bearer token).' },
+      bedrockAccessKey: {
+        label: 'Chave de acesso',
+        hint: 'Chave de acesso e segredo da AWS, com uma role opcional para assumir.',
+      },
     },
+  },
+  cloud: {
+    access_key_id: 'ID da chave de acesso',
+    secret_access_key: 'Chave de acesso secreta',
+    session_token: 'Token de sessão (opcional)',
+    role_arn: 'ARN da role a assumir (opcional)',
+    awsHint:
+      'O Thinker assina cada requisição com estas chaves (SigV4). Elas precisam de permissão para invocar e listar os modelos do Bedrock.',
+    serviceAccount: 'Chave da conta de serviço (JSON)',
+    serviceAccountHint:
+      'Cole o arquivo de chave inteiro. A conta precisa do papel Vertex AI User no projeto.',
+    serviceAccountInvalid: 'Este não é um arquivo de chave de conta de serviço.',
+  },
+  azure: {
+    resourceUrl: 'URL do recurso',
+    resourceUrlHint:
+      'O endpoint mostrado no portal do Azure ou no AI Foundry. Um caminho é ignorado.',
+    deployments: 'Implantações',
+    deploymentsHint:
+      'Uma chave de API não lista as implantações; informe as que serão usadas. O modelo define os limites, o preço e, no caso do Claude, a API; deixe vazio quando a implantação tem o mesmo nome.',
+    deploymentPlaceholder: 'Nome da implantação',
+    deploymentAria: 'Nome da implantação {{ n }}',
+    servedPlaceholder: 'Modelo servido',
+    servedAria: 'Modelo servido pela implantação {{ n }}',
+    removeAria: 'Remover a implantação {{ n }}',
+    addDeployment: 'Adicionar implantação',
   },
   urls: {
     tab: 'URLs',
@@ -111,14 +146,6 @@ const ptBR: Catalog<typeof en> = {
     baseUrlRequired: 'A URL base é obrigatória',
     getProduct: 'Obter {{ name }} ↗',
     beta: 'beta',
-  },
-  goUsage: {
-    title: 'Uso do OpenCode Go',
-    rolling: '5 horas',
-    weekly: 'Semana',
-    monthly: 'Mês',
-    limited: 'Limite atingido',
-    resetsAt: 'Renova em {{ time }}',
   },
   keyForm: {
     nameTaken: 'Já existe uma conexão chamada {{ label }}. Escolha outro nome.',
@@ -256,8 +283,24 @@ const ptBR: Catalog<typeof en> = {
     reachable: 'Acessível em {{ url }}',
     reachableVersion: 'Acessível em {{ url }} (versão {{ version }})',
     ctx: '{{ n }} ctx',
+    ctxMax: 'até {{ n }} ctx',
+    ctxMaxHint:
+      'O máximo que o modelo aceita. O servidor pode usar uma janela menor; atualize com o modelo carregado para ler a real.',
+    efforts: 'Esforço: {{ levels }}',
+    manual: 'Editado à mão',
+    followServer: 'Usar os valores do servidor',
+    followServerHint:
+      'Esquece o que foi digitado aqui; a próxima atualização lê os valores do servidor.',
     loaded: 'Carregado',
     cap: { tools: 'Ferramentas', vision: 'Visão', reasoning: 'Raciocínio' },
+    out: {
+      text: 'Texto',
+      decisions: 'Decisões',
+      embeddings: 'Embeddings',
+      rerank: 'Rerank',
+      transcription: 'Transcrição',
+      search: 'Busca na web',
+    },
     remove: 'Remover servidor',
     addServer: 'Adicionar servidor',
     edit: 'Editar',
@@ -276,6 +319,7 @@ const ptBR: Catalog<typeof en> = {
     modelName: 'Nome do modelo',
     modelNameHint: 'Exatamente como o servidor identifica o modelo.',
     contextWindow: 'Janela de contexto (tokens)',
+    contextWindowHint: 'Deixe vazio para usar o que o servidor informar.',
     capabilities: 'Recursos',
     editModel: 'Editar modelo {{ name }}',
     removeModel: 'Remover modelo {{ name }}',
@@ -358,6 +402,12 @@ const ptBR: Catalog<typeof en> = {
     subtitles: {
       atlascloud: 'DeepSeek, Qwen, GLM, Kimi, Claude e mais com uma chave',
       cerebras: 'GPT-OSS, GLM, Gemma na inferência da Cerebras',
+      cohere: 'Chat Command, Embed, Rerank e transcrição',
+      deepgram: 'Transcrição Nova e vozes Aura',
+      elevenlabs: 'Texto para voz e transcrição Scribe',
+      jina: 'Embeddings, rerankers, classificação e segmentação',
+      tavily: 'Busca na web e extração de páginas',
+      voyage: 'Embeddings e rerankers para busca e código',
       edenai: 'Gateway europeu para OpenAI, Anthropic, Mistral, Google e mais',
       pioneer: 'Inferência compatível com OpenAI e modelos Fastino ajustados (antiga Pioneer)',
       groq: 'Llama 4, Qwen, GPT-OSS. Inferência rápida',
@@ -366,6 +416,10 @@ const ptBR: Catalog<typeof en> = {
       requesty: 'Roteador compatível com OpenAI, com fallback e roteamento na UE',
       typesafe: 'Modelos de decisão System One (Jev 1.14 / 1.13, probabilidades calibradas)',
       llamacpp: 'Servidor compatível com OpenAI para modelos GGUF em CPU / Metal / CUDA',
+      vllm: 'Servidor de alta vazão para modelos do Hugging Face nas suas GPUs',
+      sglang: 'Servidor rápido de modelos de linguagem e multimodais nas suas GPUs',
+      searxng: 'O seu próprio buscador na web, para o /v1/search',
+      generic: 'Qualquer outro servidor que fale a API da OpenAI',
       lmstudio: 'Rode modelos GGUF com um servidor local',
       meta: 'Muse Spark 1.2, Contributor e 1.1',
       ollama: 'Llama, Qwen, Gemma e mais',
@@ -434,6 +488,10 @@ const ptBR: Catalog<typeof en> = {
       mimoCn: 'China (token-plan-cn)',
       mimoSgp: 'Singapura (token-plan-sgp)',
       mimoAms: 'Europa (token-plan-ams)',
+      anthropicKeyScope: 'Escopo da chave',
+      anthropicWorkspaceId: 'ID do workspace',
+      anthropicWorkspaceKey: 'Chave com escopo de workspace (sem ID de workspace)',
+      anthropicOrganizationKey: 'Chave com escopo de organização (ID do workspace)',
       vertexExpress: 'Modo express (só a chave; poucos modelos)',
       vertexProject: 'Projeto e localização (projeto/localização)',
       zaiGlobal: 'Fora da China (api.z.ai)',
@@ -442,49 +500,6 @@ const ptBR: Catalog<typeof en> = {
   },
   stages: {
     default: { label: 'Padrão', desc: 'Atende todas as requisições.' },
-    simple: {
-      label: 'Simples',
-      desc: 'Heartbeats, saudações e tarefas de baixo custo que qualquer modelo resolve.',
-    },
-    standard: {
-      label: 'Médio',
-      desc: 'Requisições de uso geral que pedem um bom equilíbrio entre qualidade e custo.',
-    },
-    complex: {
-      label: 'Complexo',
-      desc: 'Tarefas que exigem alta qualidade, nuance ou raciocínio em várias etapas.',
-    },
-    reasoning: {
-      label: 'Raciocínio',
-      desc: 'Raciocínio avançado, planejamento e decisões críticas.',
-    },
-    coding: { label: 'Programação', desc: 'Escrever, depurar e refatorar código.' },
-    web_browsing: {
-      label: 'Navegação web',
-      desc: 'Navegar em páginas, buscar e extrair conteúdo.',
-    },
-    data_analysis: {
-      label: 'Análise de dados',
-      desc: 'Processar números, rodar estatísticas, montar gráficos.',
-    },
-    image_generation: {
-      label: 'Geração de imagens',
-      desc: 'Criar e editar imagens, logos e visuais.',
-    },
-    video_generation: { label: 'Geração de vídeos', desc: 'Produzir clipes, animações e edições.' },
-    social_media: {
-      label: 'Redes sociais',
-      desc: 'Escrever posts, planejar conteúdo, acompanhar engajamento.',
-    },
-    email_management: {
-      label: 'E-mail',
-      desc: 'Escrever, responder e organizar sua caixa de entrada.',
-    },
-    calendar_management: {
-      label: 'Agenda',
-      desc: 'Marcar reuniões, ver disponibilidade, remarcar.',
-    },
-    trading: { label: 'Trading', desc: 'Analisar mercados, fazer operações, acompanhar posições.' },
   },
 };
 

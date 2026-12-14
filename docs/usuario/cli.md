@@ -48,6 +48,28 @@ thinker routing virtual delete meu-app deepseek/flash --yes
 | `routing virtual enable\|disable <agente> <nome>` | Ativa ou desativa. Desativado, o virtual some de `/v1/models` e deixa de sombrear. |
 | `routing virtual delete <agente> <nome> --yes` | Apaga o virtual e os parâmetros por modelo dele. A flag `--yes` é obrigatória. |
 
+### Modelos virtuais globais
+
+Um [modelo virtual global](provedores-e-roteamento.md#modelos-virtuais-globais) é uma cadeia da organização que os harnesses vinculam com o próprio apelido.
+
+```bash
+thinker routing global list
+thinker routing global create --name haiku --model claude-haiku-5-5 --fallback gpt-5.5-mini
+thinker routing global link meu-app haiku --name haiku-low-cost
+thinker routing global update haiku --all-harnesses
+thinker routing global delete haiku --yes
+```
+
+| Comando | Flags |
+| --- | --- |
+| `routing global list` | Lista os globais com cadeia, `all_harnesses` e `links` (harness e apelido). |
+| `routing global create` | `--name <nome>` (obrigatória) e as flags de cadeia de `routing virtual create`; `--all-harnesses`; `--agent <harness>` (repetível) para já vincular. |
+| `routing global update <nome>` | Muda só o que você passa, numa requisição: as flags de `create`, mais `--clear-fallbacks`, `--clear-model`, `--no-continue-on-default`, `--no-all-harnesses`, `--enable` ou `--disable`. `--agent` define o conjunto inteiro de harnesses vinculados. |
+| `routing global link <agente> <nome>` | Vincula o global ao harness; `--name <apelido>` dá outro nome no harness. |
+| `routing global delete <nome> --yes` | Apaga o global e os vínculos. |
+
+O vínculo é renomeado, desativado ou removido com `routing virtual update|disable|delete`; mudar a cadeia de um vínculo responde 409.
+
 As rotas são validadas no servidor: um modelo que o harness não consegue rotear responde 400, e não há `--force`. Um nome repetido responde 409. No `update`, as escritas são requisições separadas; se uma falha depois de outra aplicada, a mensagem lista o que já foi gravado.
 
 ### Status

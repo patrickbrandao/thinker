@@ -8,6 +8,7 @@ import {
   Req,
   Res,
   UploadedFile,
+  UploadedFiles,
   UseGuards,
   UseFilters,
   UseInterceptors,
@@ -15,16 +16,15 @@ import {
   HttpException,
   Optional,
 } from '@nestjs/common';
-import { FileInterceptor } from '@nestjs/platform-express';
+import {
+  AnyFilesInterceptor,
+  FileFieldsInterceptor,
+  FileInterceptor,
+} from '@nestjs/platform-express';
 import { outboundFetch, runWithOutboundScope } from '../../common/outbound/outbound-proxy';
 import { estimateRequestTokens } from './context-window-fit';
 import { applyParamPolicy } from './param-policy';
-import {
-  countTokensBody,
-  passthroughUrl,
-  resolvePassthroughTarget,
-  type PassthroughKind,
-} from './passthrough';
+import { countTokensBody, passthroughUrl, resolvePassthroughTarget } from './passthrough';
 import { Request, Response as ExpressResponse } from 'express';
 import { SkipThrottle } from '@nestjs/throttler';
 import { randomUUID } from 'node:crypto';
@@ -39,20 +39,15 @@ import { ThoughtSignatureCache } from './thought-signature-cache';
 import { ThinkingBlockCache } from './thinking-block-cache';
 import { ReasoningContentCache } from './reasoning-content-cache';
 import { ModelDiscoveryService } from '../../model-discovery/model-discovery.service';
+import { servesChat } from '../../model-discovery/model-capabilities';
 import { ModelsDevSyncService } from '../../database/models-dev-sync.service';
 import { ProviderParamSpecService } from '../routing-core/provider-param-spec.service';
-import {
-  resolveModelCapabilityMetadata,
-  type ResolvedCapabilityMetadata,
-} from '../../model-discovery/model-capabilities';
-import type { DiscoveredModel } from '../../model-discovery/model-fetcher';
-import type { ModelRoute } from 'thinker-shared';
+import type { ModelModality, ModelRoute } from 'thinker-shared';
 import {
   anthropicCapabilities,
-  modelFacts,
   openRouterFields,
+  resolveCatalogFacts,
   routedFacts,
-  UNKNOWN_FACTS,
   type ModelFacts,
   type OpenRouterModelFields,
 } from './model-list-facts';
@@ -60,6 +55,8 @@ import { classifyCaller } from './caller-classifier';
 import { clientIpInfo } from '../../common/utils/client-ip';
 import { requestReceivedAtMs } from '../../common/utils/request-received';
 import { buildRequestTimeline, type TimelineAttempt } from './request-timeline';
+import { azureDeployment } from '../../common/middleware/proxy-path-aliases';
+import { nativeFormFields, nativeModelListing } from '../protocols/protocol-middleware';
 import { recordedRequestHeaders } from './request-headers';
 import { detectHarnessSession, stripHarnessPrivateFields } from './harness-session';
 import { EgressAffinityInterceptor } from '../../proxy-servers/egress-affinity.interceptor';
@@ -76,6 +73,7 @@ import {
   recordSuccess,
   paramsAdjustedHeader,
 } from './proxy-response-handler';
+import { droppedToolsHeader } from './translated-request';
 import { ProxyExceptionFilter, isChatRenderingClient } from './proxy-exception.filter';
 import { sendFriendlyResponse, sendThinkerStubError } from './proxy-friendly-response';
 import { formatThinkerError, type ThinkerErrorCode } from '../../common/errors/error-codes';
@@ -110,6 +108,64 @@ import {
 import { listedCatalogModels } from '../virtual-models/model-list';
 import { LiveSessionHubService } from '../../live-session/live-session-hub.service';
 import { DecisionProxyService } from '../decisions/decision-proxy.service';
+import { anthropicWorkspaceHeaders } from '../anthropic-workspace';
+import { RerankProxyService } from '../rerank/rerank-proxy.service';
+import { codexModelCatalog } from './codex-model-catalog';
+import { AsyncJobsService } from '../responses-state/async-jobs.service';
+import {
+  type ConnectionMemory,
+  ownerOf,
+  type ProxyRequest,
+  type ProxyRunner,
+  ResponsesStateService,
+} from '../responses-state/responses-state.service';
+import { ResponsesStoreService } from '../responses-state/responses-store.service';
+import { DetachedResponse, detachedRequest } from '../responses-state/detached-response';
+import { tapChatCompletion } from '../responses-state/stored-chat';
+import { normalizeCursorChat } from './cursor-chat';
+import { ExtractionError, extractionFromChat, extractionToChat } from './extraction';
+import {
+  LimitCheckService,
+  limitWindowMinutes,
+} from '../../notifications/services/limit-check.service';
+import { ServiceProxyService } from '../services/service-proxy.service';
+import type {
+  ServiceDefinition,
+  ServiceParseResult,
+  ServiceRequest,
+} from '../services/service-types';
+import {
+  completionsService,
+  moderationsService,
+  ocrService,
+  parseCompletionsRequest,
+  parseModerationsRequest,
+  parseOcrRequest,
+  classifyService,
+  segmentService,
+  parseClassifyRequest,
+  parseSegmentRequest,
+} from '../services/text-services';
+import {
+  parseSearchRequest,
+  parseWebFetchRequest,
+  searchService,
+  webFetchService,
+} from '../services/search-services';
+import { embeddingsService, parseEmbeddingsRequest } from '../services/embedding-services';
+import {
+  imagesService,
+  parseImageEditRequest,
+  parseImageGenerationRequest,
+  type UploadedImage,
+} from '../services/image-services';
+import { parseSpeechRequest, speechService } from '../services/speech-services';
+import {
+  audioTranslationsService,
+  transcriptionsService,
+  parseAudioFileRequest,
+  type UploadedAudio,
+} from '../services/audio-services';
 
 const MAX_SEEN_TENANTS = 10_000;
 const SEEN_TENANT_TTL_MS = 24 * 60 * 60 * 1000;
@@ -127,6 +183,11 @@ interface OpenAiModelObject {
    * window, omitted when only a stand-in default is known.
    */
   context_length?: number;
+  /** OpenRouter's field for the model type; only on models that do not answer chat. */
+  architecture?: {
+    input_modalities: readonly ModelModality[];
+    output_modalities: readonly ModelModality[];
+  };
   provider_model_id?: string;
   auth_type?: string;
   capabilities?: OpenAiModelCapabilities;
@@ -142,6 +203,8 @@ interface ModelListEntry {
   entry: OpenAiModelObject;
   displayName: string;
   facts: ModelFacts;
+  /** Answers decisions, embeddings, rerank or transcription, never chat. */
+  notChat?: boolean;
 }
 
 interface OpenAiModelCost {
@@ -232,7 +295,8 @@ function toAnthropicModel({ entry, displayName, facts }: ModelListEntry) {
 
 /** `/v1/models` in Anthropic's list shape (harness-anthropic-sdk G2). */
 function toAnthropicModelList(entries: ModelListEntry[]) {
-  const models = entries.map(toAnthropicModel);
+  // Claude Code offers every entry for chat.
+  const models = entries.filter((e) => !e.notChat).map(toAnthropicModel);
   return {
     data: models,
     has_more: false,
@@ -301,6 +365,18 @@ export class ProxyController {
     private readonly liveSessions?: LiveSessionHubService,
     @Optional()
     private readonly decisionProxy?: DecisionProxyService,
+    @Optional()
+    private readonly rerankProxy?: RerankProxyService,
+    @Optional()
+    private readonly serviceProxy?: ServiceProxyService,
+    @Optional()
+    private readonly limitCheck?: LimitCheckService,
+    @Optional()
+    private readonly responsesState?: ResponsesStateService,
+    @Optional()
+    private readonly stateStore?: ResponsesStoreService,
+    @Optional()
+    private readonly asyncJobs?: AsyncJobsService,
   ) {}
 
   /**
@@ -326,6 +402,7 @@ export class ProxyController {
     @Query('capabilities') capabilities?: string,
     @Query('cost') cost?: string,
     @Query('route_metadata') routeMetadata?: string,
+    @Query('client_version') clientVersion?: string,
   ): Promise<OpenAiModelList> {
     if (isTypeSafeCaller(req) && this.decisionProxy) {
       const { tenantId, agentId } = req.ingestionContext;
@@ -339,6 +416,22 @@ export class ProxyController {
       cost: cost === 'true',
       routeMetadata: routeMetadata === 'true',
     });
+    const native = nativeModelListing(req);
+    if (native) return native(entries) as OpenAiModelList;
+    // Only Codex sends `client_version`, and it takes only its own catalog shape.
+    if (clientVersion) {
+      return codexModelCatalog(
+        entries
+          .filter((e) => !e.notChat)
+          .map((e) => ({
+            id: e.entry.id,
+            displayName: e.displayName,
+            contextLength: e.entry.context_length ?? null,
+            facts: e.facts,
+            ...(e.entry.owned_by !== 'thinker' ? { group: e.entry.owned_by } : {}),
+          })),
+      ) as unknown as OpenAiModelList;
+    }
     if (isAnthropicCaller(req) && req.method === 'GET' && !req.params?.id) {
       return toAnthropicModelList(entries) as unknown as OpenAiModelList;
     }
@@ -346,6 +439,64 @@ export class ProxyController {
       object: 'list',
       data: entries.map((e) => e.entry),
     };
+  }
+
+  /**
+   * The harness's spend in the current calendar month, in the shape Codex
+   * reads from a gateway's `usage_url` and shows in `/status`.
+   */
+  @Get('usage/me')
+  async usageMe(@Req() req: Request & { ingestionContext: IngestionContext }) {
+    const { tenantId, agentName } = req.ingestionContext;
+    const now = new Date();
+    const month = this.limitCheck
+      ? await this.limitCheck.monthlyCost(tenantId, agentName)
+      : {
+          used: 0,
+          limit: null,
+          periodStart: new Date(now.getFullYear(), now.getMonth(), 1),
+          periodEnd: new Date(now.getFullYear(), now.getMonth() + 1, 1),
+        };
+    const usd = (amount: number) => ({ amount: Math.max(0, amount).toFixed(4), unit: 'usd' });
+    return {
+      reached: month.limit !== null && month.used >= month.limit,
+      usage_periods: [
+        {
+          period: 'month',
+          period_start: Math.floor(month.periodStart.getTime() / 1000),
+          period_end: Math.floor(month.periodEnd.getTime() / 1000),
+          current_usage_amount: usd(month.used),
+          effective_usage_limit: month.limit !== null ? usd(month.limit) : null,
+        },
+      ],
+    };
+  }
+
+  /**
+   * Codex reads a provider's limits from `x-<id>-primary-*` headers of every
+   * `/responses` answer: the harness's two most consumed hard limits go out
+   * as the `thinker` family. Best effort; never fails the request.
+   */
+  private async setLimitHeaders(
+    req: Request & { ingestionContext: IngestionContext },
+    res: ExpressResponse,
+  ): Promise<void> {
+    if (!this.limitCheck || typeof req.headers['originator'] !== 'string') return;
+    try {
+      const { tenantId, agentName } = req.ingestionContext;
+      const windows = await this.limitCheck.limitWindows(tenantId, agentName);
+      windows.slice(0, 2).forEach((w, i) => {
+        if (!(w.threshold > 0)) return;
+        const slot = i === 0 ? 'primary' : 'secondary';
+        const percent = Math.round((w.actual / w.threshold) * 1000) / 10;
+        res.setHeader(`x-thinker-${slot}-used-percent`, String(percent));
+        res.setHeader(`x-thinker-${slot}-window-minutes`, String(limitWindowMinutes(w.period)));
+        res.setHeader(`x-thinker-${slot}-reset-at`, String(Math.floor(w.resetAt.getTime() / 1000)));
+      });
+      if (windows.length > 0) res.setHeader('x-thinker-limit-name', 'Thinker');
+    } catch {
+      // Status headers are informational.
+    }
   }
 
   /**
@@ -369,19 +520,11 @@ export class ProxyController {
 
     // Same resolution as the dashboard's model picker, so agents and the
     // routing UI report identical capability facts.
-    const resolved = new Map<DiscoveredModel, ResolvedCapabilityMetadata>();
-    const facts = new Map<DiscoveredModel, ModelFacts>();
-    await Promise.all(
-      models.map(async (model) => {
-        const [meta, specs] = await Promise.all([
-          resolveModelCapabilityMetadata(model, this.providerParamSpecs, this.modelsDevSync),
-          this.providerParamSpecs.getSpecs(model.provider, model.authType ?? 'api_key', model.id),
-        ]);
-        resolved.set(model, meta);
-        facts.set(model, modelFacts(model, specs, meta));
-      }),
+    const { resolved, factsOf } = await resolveCatalogFacts(
+      models,
+      this.providerParamSpecs,
+      this.modelsDevSync,
     );
-    const factsOf = (model: DiscoveredModel) => facts.get(model) ?? UNKNOWN_FACTS;
 
     // The synthetic `auto` route and the agent's virtual models never carry
     // capabilities, cost or route metadata: they resolve to a different
@@ -423,6 +566,14 @@ export class ProxyController {
       // the same snapshot as `auto`: a stand-in default is never published.
       const contextLength = publishedContextWindow(model, models);
       if (contextLength !== null) entry.context_length = contextLength;
+      // Always typed, unlike chat models: a client must not offer it for chat.
+      const chat = servesChat(model);
+      if (!chat) {
+        entry.architecture = {
+          input_modalities: resolved.get(model)?.inputModalities ?? ['text'],
+          output_modalities: model.outputModalities ?? [],
+        };
+      }
       Object.assign(entry, openRouterFields(factsOf(model), contextLength));
       if (flags.routeMetadata) {
         entry.provider_model_id = model.id;
@@ -436,7 +587,12 @@ export class ProxyController {
         const modelCost = openAiModelCost(model.inputPricePerToken, model.outputPricePerToken);
         if (modelCost) entry.cost = modelCost;
       }
-      data.push({ entry, displayName: model.displayName || id, facts: factsOf(model) });
+      data.push({
+        entry,
+        displayName: model.displayName || id,
+        facts: factsOf(model),
+        ...(chat ? {} : { notChat: true }),
+      });
     }
     return data;
   }
@@ -464,48 +620,254 @@ export class ProxyController {
     res.json(isAnthropicCaller(req) ? toAnthropicModel(found) : found.entry);
   }
 
-  /** `POST /v1/embeddings`: passthrough to the provider the model names. */
+  /**
+   * `POST /v1/embeddings`: routed like rerank (virtual model or explicit
+   * model, fallbacks, recorded with cost), translated for providers with
+   * their own embedding shape (ADR 0016).
+   */
   @Post('embeddings')
   async embeddings(
     @Req() req: Request & { ingestionContext: IngestionContext },
     @Res() res: ExpressResponse,
   ): Promise<void> {
-    const body = (req.body ?? {}) as Record<string, unknown>;
-    await this.passthrough(req, res, 'embeddings', body.model, (target) =>
-      JSON.stringify({ ...body, model: target.model }),
+    await this.runService(req, res, embeddingsService, parseEmbeddingsRequest(req.body));
+  }
+
+  /**
+   * `POST /v1/rerank` (Cohere/Jina shape, issue #768): routed by `model` like
+   * chat (virtual model, then explicit model; never `auto`), recorded with
+   * `api_mode = 'rerank'` and costed from the provider's usage.
+   */
+  @Post('rerank')
+  async rerank(
+    @Req() req: Request & { ingestionContext: IngestionContext },
+    @Res() res: ExpressResponse,
+  ): Promise<void> {
+    if (!this.rerankProxy) {
+      res.status(404).json(passthroughError('Rerank is not available.', 404));
+      return;
+    }
+    const { tenantId, agentId, agentName, userId } = req.ingestionContext;
+    this.rateLimiter.checkLimit(tenantId);
+    this.rateLimiter.checkIpLimit(req.ip ?? '');
+    this.rateLimiter.acquireSlot(tenantId);
+    const abort = passthroughAbort(res);
+    try {
+      const result = await this.rerankProxy.execute({
+        tenantId,
+        agentId,
+        agentName,
+        userId: userId ?? null,
+        body: req.body,
+        callerAttribution: classifyCaller(req.headers),
+        signal: abort.signal,
+      });
+      if (res.writableEnded || res.destroyed) return;
+      for (const [k, v] of Object.entries(result.headers)) res.setHeader(k, v);
+      res.status(result.status).json(result.body);
+    } finally {
+      abort.dispose();
+      this.rateLimiter.releaseSlot(tenantId);
+    }
+  }
+
+  /**
+   * Routed non-chat services: the model is resolved like `/v1/rerank` (a
+   * virtual model of the agent, then the explicit model), with fallback, one
+   * recorded request per call (`api_mode` = the service) and cost.
+   */
+  private async runService<R extends ServiceRequest>(
+    req: Request & { ingestionContext: IngestionContext },
+    res: ExpressResponse,
+    def: ServiceDefinition<R>,
+    parsed: ServiceParseResult<R>,
+  ): Promise<void> {
+    if (!this.serviceProxy) {
+      res.status(404).json(passthroughError(`${def.label} is not available.`, 404));
+      return;
+    }
+    if (!parsed.ok) {
+      res.status(400).json(passthroughError(parsed.message, 400));
+      return;
+    }
+    const { tenantId, agentId, agentName, userId } = req.ingestionContext;
+    this.rateLimiter.checkLimit(tenantId);
+    this.rateLimiter.checkIpLimit(req.ip ?? '');
+    this.rateLimiter.acquireSlot(tenantId);
+    const abort = passthroughAbort(res);
+    try {
+      await this.serviceProxy.execute(
+        {
+          tenantId,
+          agentId,
+          agentName,
+          userId: userId ?? null,
+          def,
+          request: parsed.request,
+          callerAttribution: classifyCaller(req.headers),
+          signal: abort.signal,
+        },
+        res,
+      );
+    } finally {
+      abort.dispose();
+      this.rateLimiter.releaseSlot(tenantId);
+    }
+  }
+
+  /**
+   * `POST /v1/completions`: text completions and fill-in-the-middle, on
+   * providers with a real route for them. Never emulated through chat.
+   */
+  @Post('completions')
+  async completions(
+    @Req() req: Request & { ingestionContext: IngestionContext },
+    @Res() res: ExpressResponse,
+  ): Promise<void> {
+    await this.runService(req, res, completionsService, parseCompletionsRequest(req.body));
+  }
+
+  /** `POST /v1/moderations` (OpenAI shape). */
+  @Post('moderations')
+  async moderations(
+    @Req() req: Request & { ingestionContext: IngestionContext },
+    @Res() res: ExpressResponse,
+  ): Promise<void> {
+    await this.runService(req, res, moderationsService, parseModerationsRequest(req.body));
+  }
+
+  /** `POST /v1/ocr` (Mistral OCR shape). */
+  @Post('ocr')
+  async ocr(
+    @Req() req: Request & { ingestionContext: IngestionContext },
+    @Res() res: ExpressResponse,
+  ): Promise<void> {
+    await this.runService(req, res, ocrService, parseOcrRequest(req.body));
+  }
+
+  /** `POST /v1/audio/translations` (multipart): speech to English text. */
+  @Post('audio/translations')
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 100 * 1024 * 1024 } }))
+  async audioTranslations(
+    @Req() req: Request & { ingestionContext: IngestionContext },
+    @Res() res: ExpressResponse,
+    @UploadedFile() file?: UploadedAudio,
+  ): Promise<void> {
+    const fields = (req.body ?? {}) as Record<string, unknown>;
+    await this.runService(
+      req,
+      res,
+      audioTranslationsService,
+      parseAudioFileRequest(fields, file, azureDeployment(req)),
     );
   }
 
-  /** `POST /v1/audio/transcriptions` (multipart): passthrough like embeddings. */
+  /**
+   * `POST /v1/audio/transcriptions` (multipart): routed like embeddings; a
+   * `stream=true` answer is relayed event by event (ADR 0016).
+   */
   @Post('audio/transcriptions')
   @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 100 * 1024 * 1024 } }))
   async transcriptions(
     @Req() req: Request & { ingestionContext: IngestionContext },
     @Res() res: ExpressResponse,
-    @UploadedFile() file?: { buffer: Buffer; originalname?: string; mimetype?: string },
+    @UploadedFile() file?: UploadedAudio,
+  ): Promise<void> {
+    const fields = nativeFormFields(req, (req.body ?? {}) as Record<string, unknown>);
+    // Multipart is parsed here, after the middleware that applies an Azure
+    // deployment to JSON bodies.
+    await this.runService(
+      req,
+      res,
+      transcriptionsService,
+      parseAudioFileRequest(fields, file, azureDeployment(req)),
+    );
+  }
+
+  /** `POST /v1/audio/speech`: text to speech; the audio is relayed as it arrives. */
+  @Post('audio/speech')
+  async audioSpeech(
+    @Req() req: Request & { ingestionContext: IngestionContext },
+    @Res() res: ExpressResponse,
+  ): Promise<void> {
+    await this.runService(req, res, speechService, parseSpeechRequest(req.body));
+  }
+
+  /** `POST /v1/images/generations`: text to image. */
+  @Post('images/generations')
+  async imageGenerations(
+    @Req() req: Request & { ingestionContext: IngestionContext },
+    @Res() res: ExpressResponse,
+  ): Promise<void> {
+    await this.runService(req, res, imagesService, parseImageGenerationRequest(req.body));
+  }
+
+  /** `POST /v1/images/edits` (multipart): one or more source images and a prompt. */
+  @Post('images/edits')
+  @UseInterceptors(
+    FileFieldsInterceptor(
+      [
+        { name: 'image', maxCount: 16 },
+        { name: 'image[]', maxCount: 16 },
+        { name: 'mask', maxCount: 1 },
+      ],
+      { limits: { fileSize: 50 * 1024 * 1024 } },
+    ),
+  )
+  async imageEdits(
+    @Req() req: Request & { ingestionContext: IngestionContext },
+    @Res() res: ExpressResponse,
+    @UploadedFiles()
+    files?: { image?: UploadedImage[]; 'image[]'?: UploadedImage[]; mask?: UploadedImage[] },
   ): Promise<void> {
     const fields = (req.body ?? {}) as Record<string, unknown>;
-    if (!file) {
-      res.status(400).json(passthroughError('A `file` part is required.', 400));
-      return;
-    }
-    await this.passthrough(req, res, 'transcriptions', fields.model, (target) => {
-      const form = new FormData();
-      form.append(
-        'file',
-        new Blob([new Uint8Array(file.buffer)], {
-          type: file.mimetype || 'application/octet-stream',
-        }),
-        file.originalname || 'audio',
-      );
-      for (const [key, value] of Object.entries(fields)) {
-        if (key === 'model' || value === undefined) continue;
-        if (Array.isArray(value)) value.forEach((v) => form.append(key, String(v)));
-        else form.append(key, String(value));
-      }
-      form.append('model', target.model);
-      return form;
-    });
+    await this.runService(
+      req,
+      res,
+      imagesService,
+      parseImageEditRequest(
+        fields,
+        [...(files?.image ?? []), ...(files?.['image[]'] ?? [])],
+        files?.mask?.[0],
+        azureDeployment(req),
+      ),
+    );
+  }
+
+  /** `POST /v1/classify` (Jina shape): zero-shot classification. */
+  @Post('classify')
+  async classify(
+    @Req() req: Request & { ingestionContext: IngestionContext },
+    @Res() res: ExpressResponse,
+  ): Promise<void> {
+    await this.runService(req, res, classifyService, parseClassifyRequest(req.body));
+  }
+
+  /** `POST /v1/search` (Perplexity shape): web search. */
+  @Post('search')
+  async search(
+    @Req() req: Request & { ingestionContext: IngestionContext },
+    @Res() res: ExpressResponse,
+  ): Promise<void> {
+    await this.runService(req, res, searchService, parseSearchRequest(req.body));
+  }
+
+  /** `POST /v1/web/fetch`: the readable content of web pages. */
+  @Post('web/fetch')
+  async webFetch(
+    @Req() req: Request & { ingestionContext: IngestionContext },
+    @Res() res: ExpressResponse,
+  ): Promise<void> {
+    await this.runService(req, res, webFetchService, parseWebFetchRequest(req.body));
+  }
+
+  /** `POST /v1/segment` (Jina shape): splits a text into chunks. */
+  @Post('segment')
+  async segment(
+    @Req() req: Request & { ingestionContext: IngestionContext },
+    @Res() res: ExpressResponse,
+  ): Promise<void> {
+    await this.runService(req, res, segmentService, parseSegmentRequest(req.body));
   }
 
   /**
@@ -520,18 +882,31 @@ export class ProxyController {
     @Res() res: ExpressResponse,
   ): Promise<void> {
     const body = (req.body ?? {}) as Record<string, unknown>;
+    await this.countInputTokens(req, res, body, 'count_tokens', (count) => ({
+      input_tokens: count,
+    }));
+  }
+
+  /** Counts a prompt at its provider, or estimates it when that can't be done. */
+  private async countInputTokens(
+    req: ProxyRequest,
+    res: ExpressResponse,
+    body: Record<string, unknown>,
+    kind: 'count_tokens' | 'input_tokens',
+    answer: (count: number) => Record<string, unknown>,
+  ): Promise<void> {
     const target = resolvePassthroughTarget(body.model);
-    const url = target ? passthroughUrl(target, 'count_tokens') : null;
+    const url = target ? passthroughUrl(target, kind) : null;
     const { agentId, tenantId } = req.ingestionContext;
     const credentials =
       target && url
         ? await this.proxyService.resolvePassthroughCredentials(agentId, tenantId, target.provider)
         : null;
     if (!target || !url || !credentials) {
-      res.json({ input_tokens: estimateRequestTokens(body) });
+      res.json(answer(estimateRequestTokens(body)));
       return;
     }
-    const upstreamBody = countTokensBody(body, target.model);
+    const upstreamBody = countTokensBody(body, target.model, kind);
     applyParamPolicy(upstreamBody, {
       endpointKey: target.provider,
       format: target.endpoint.format,
@@ -542,14 +917,21 @@ export class ProxyController {
       const upstream = await runWithOutboundScope(credentials.egressScope, () =>
         outboundFetch(url, {
           method: 'POST',
-          headers: target.endpoint.buildHeaders(credentials.apiKey, credentials.authType),
+          headers: {
+            ...target.endpoint.buildHeaders(credentials.apiKey, credentials.authType),
+            ...anthropicWorkspaceHeaders(
+              target.provider,
+              credentials.authType,
+              credentials.providerRegion,
+            ),
+          },
           body: JSON.stringify(upstreamBody),
           signal: abort.signal,
         }),
       );
       if (!upstream.ok) {
         // An estimate beats a failed count: clients use it to plan compaction.
-        res.json({ input_tokens: estimateRequestTokens(body) });
+        res.json(answer(estimateRequestTokens(body)));
         return;
       }
       res
@@ -558,88 +940,10 @@ export class ProxyController {
         .send(await upstream.text());
     } catch {
       if (!res.headersSent && !res.writableEnded) {
-        res.json({ input_tokens: estimateRequestTokens(body) });
+        res.json(answer(estimateRequestTokens(body)));
       }
     } finally {
       abort.dispose();
-    }
-  }
-
-  private async passthrough(
-    req: Request & { ingestionContext: IngestionContext },
-    res: ExpressResponse,
-    kind: PassthroughKind,
-    model: unknown,
-    buildBody: (
-      target: NonNullable<ReturnType<typeof resolvePassthroughTarget>>,
-    ) => string | FormData,
-  ): Promise<void> {
-    const target = resolvePassthroughTarget(model);
-    if (!target) {
-      res
-        .status(400)
-        .json(
-          passthroughError(
-            'Name the model with its provider (for example `openai/text-embedding-3-small`).',
-            400,
-          ),
-        );
-      return;
-    }
-    const url = passthroughUrl(target, kind);
-    if (!url) {
-      res
-        .status(400)
-        .json(
-          passthroughError(`Provider ${target.provider} has no ${kind} route in Thinker.`, 400),
-        );
-      return;
-    }
-    const { agentId, tenantId } = req.ingestionContext;
-    // Embeddings and transcriptions cost money like chat: same per-tenant,
-    // per-IP and concurrency limits (M201/M202/M203, rendered by the filter).
-    this.rateLimiter.checkLimit(tenantId);
-    this.rateLimiter.checkIpLimit(req.ip ?? '');
-    const credentials = await this.proxyService.resolvePassthroughCredentials(
-      agentId,
-      tenantId,
-      target.provider,
-    );
-    if (!credentials) {
-      res
-        .status(400)
-        .json(passthroughError(`This agent has no connection for ${target.provider}.`, 400));
-      return;
-    }
-    const body = buildBody(target);
-    const headers: Record<string, string> = {
-      ...target.endpoint.buildHeaders(credentials.apiKey, credentials.authType),
-    };
-    // fetch sets the multipart boundary itself.
-    if (typeof body !== 'string') {
-      for (const key of Object.keys(headers)) {
-        if (key.toLowerCase() === 'content-type') delete headers[key];
-      }
-    }
-    this.rateLimiter.acquireSlot(tenantId);
-    const abort = passthroughAbort(res);
-    try {
-      const upstream = await runWithOutboundScope(credentials.egressScope, () =>
-        outboundFetch(url, { method: 'POST', headers, body, signal: abort.signal }),
-      );
-      const contentType = upstream.headers.get('content-type') ?? 'application/json';
-      res
-        .status(upstream.status)
-        .type(contentType)
-        .send(Buffer.from(await upstream.arrayBuffer()));
-    } catch (err) {
-      this.logger.warn(`Passthrough ${kind} to ${target.provider} failed: ${String(err)}`);
-      if (!res.headersSent && !res.writableEnded) {
-        res.status(502).json(passthroughError(`Provider ${target.provider} did not answer.`, 502));
-      }
-    } finally {
-      abort.dispose();
-      this.rateLimiter.releaseSlot(tenantId);
     }
   }
 
@@ -648,7 +952,81 @@ export class ProxyController {
     @Req() req: Request & { ingestionContext: IngestionContext },
     @Res() res: ExpressResponse,
   ): Promise<void> {
+    if (req.body && typeof req.body === 'object') req.body = normalizeCursorChat(req.body);
+    this.storeCompletion(req, res);
     await this.handleProxyRequest(req, res, 'chat_completions');
+  }
+
+  /** `POST /v1/extraction`: typed fields out of a text or images, answered by a chat model. */
+  @Post('extraction')
+  @HttpCode(200)
+  async extraction(@Req() req: ProxyRequest, @Res() res: ExpressResponse): Promise<void> {
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    let chat: Record<string, unknown>;
+    try {
+      chat = extractionToChat(body);
+    } catch (err) {
+      if (!(err instanceof ExtractionError)) throw err;
+      res.status(400).json(passthroughError(err.message, 400));
+      return;
+    }
+    let text = '';
+    const answer = new DetachedResponse(req, {
+      onHead: (status, headers) => {
+        res.status(status);
+        for (const [name, value] of Object.entries(headers)) {
+          if (name.startsWith('x-') || name === 'retry-after') res.setHeader(name, value);
+        }
+      },
+      onChunk: (chunk) => (text += chunk),
+    });
+    res.on('close', () => answer.cancel());
+    await this.handleProxyRequest(
+      detachedRequest(req, chat),
+      answer.asExpress(),
+      'chat_completions',
+    );
+    if (res.writableEnded || res.destroyed) return;
+    let completion: Record<string, unknown> | null = null;
+    try {
+      completion = JSON.parse(text) as Record<string, unknown>;
+    } catch {
+      // Not JSON: reported below as an unusable answer.
+    }
+    if (completion && res.statusCode >= 400) {
+      res.json(completion);
+      return;
+    }
+    const result = completion && extractionFromChat(body, completion);
+    if (!result) {
+      res
+        .status(502)
+        .json(passthroughError('The model did not answer with the requested fields.', 502));
+      return;
+    }
+    res.json(result);
+  }
+
+  /** Keeps a `store: true` chat completion readable by id (ADR 0021). */
+  private storeCompletion(
+    req: Request & { ingestionContext: IngestionContext },
+    res: ExpressResponse,
+  ): void {
+    const body = req.body as Record<string, unknown> | undefined;
+    if (body?.store !== true || !this.stateStore) return;
+    const owner = ownerOf(req);
+    const { messages, metadata } = body;
+    tapChatCompletion(res, (completion) => {
+      void this.stateStore!.save(owner, {
+        id: String(completion.id),
+        kind: 'chat',
+        status: 'completed',
+        model: typeof completion.model === 'string' ? completion.model : null,
+        metadata,
+        input: Array.isArray(messages) ? (messages as Record<string, unknown>[]) : [],
+        response: { ...completion, metadata: metadata ?? {} },
+      });
+    });
   }
 
   @Post('responses')
@@ -656,7 +1034,86 @@ export class ProxyController {
     @Req() req: Request & { ingestionContext: IngestionContext },
     @Res() res: ExpressResponse,
   ): Promise<void> {
-    await this.handleProxyRequest(req, res, 'responses');
+    await this.setLimitHeaders(req, res);
+    await this.runResponses(req, res);
+  }
+
+  /** A Responses request with the state it names resolved (ADR 0021). */
+  async runResponses(
+    req: ProxyRequest,
+    res: ExpressResponse,
+    memory?: ConnectionMemory,
+  ): Promise<void> {
+    const run = this.responsesRunner;
+    await (this.responsesState?.handle(req, res, run, memory) ?? run(req, res));
+  }
+
+  private readonly responsesRunner = (req: ProxyRequest, res: ExpressResponse): Promise<void> =>
+    this.handleProxyRequest(req, res, 'responses');
+
+  /** `POST /v1/responses/compact`: a conversation in, its compacted form out. */
+  @Post('responses/compact')
+  async compactResponses(@Req() req: ProxyRequest, @Res() res: ExpressResponse): Promise<void> {
+    if (!this.responsesState) {
+      res.status(404).json(passthroughError('Compaction is not available.', 404));
+      return;
+    }
+    await this.responsesState.compactRoute(req, res, this.responsesRunner);
+  }
+
+  /**
+   * `POST /v1/responses/input_tokens`: counted by OpenAI when the model is one
+   * of its own the agent can reach, estimated for everything else.
+   */
+  @Post('responses/input_tokens')
+  @HttpCode(200)
+  async responsesInputTokens(@Req() req: ProxyRequest, @Res() res: ExpressResponse): Promise<void> {
+    const body = (await this.responsesState?.expand(req)) ?? (req.body as Record<string, unknown>);
+    await this.countInputTokens(req, res, body, 'input_tokens', (count) => ({
+      object: 'response.input_tokens',
+      input_tokens: count,
+    }));
+  }
+
+  /**
+   * `POST /v1/async/<route>`: the request runs behind a job id and its answer
+   * is read later (`GET /v1/async/<route>/<id>` or `x-thinker-webhook`).
+   */
+  @Post('async/*path')
+  @UseInterceptors(AnyFilesInterceptor({ limits: { fileSize: 100 * 1024 * 1024 } }))
+  asyncRequest(
+    @Req() req: ProxyRequest,
+    @Res() res: ExpressResponse,
+    @Param('path') path: string[],
+    @UploadedFiles() files?: Array<UploadedAudio & UploadedImage & { fieldname: string }>,
+  ): void {
+    const named = (...names: string[]) =>
+      (files ?? []).filter((file) => names.includes(file.fieldname));
+    const routes: Record<string, ProxyRunner> = {
+      'chat/completions': (rq, rs) => this.chatCompletions(rq, rs),
+      responses: (rq, rs) => this.runResponses(rq, rs),
+      messages: (rq, rs) => this.messages(rq, rs),
+      completions: (rq, rs) => this.completions(rq, rs),
+      embeddings: (rq, rs) => this.embeddings(rq, rs),
+      rerank: (rq, rs) => this.rerank(rq, rs),
+      moderations: (rq, rs) => this.moderations(rq, rs),
+      ocr: (rq, rs) => this.ocr(rq, rs),
+      classify: (rq, rs) => this.classify(rq, rs),
+      extraction: (rq, rs) => this.extraction(rq, rs),
+      'audio/speech': (rq, rs) => this.audioSpeech(rq, rs),
+      'audio/transcriptions': (rq, rs) => this.transcriptions(rq, rs, named('file')[0]),
+      'audio/translations': (rq, rs) => this.audioTranslations(rq, rs, named('file')[0]),
+      'images/generations': (rq, rs) => this.imageGenerations(rq, rs),
+      'images/edits': (rq, rs) =>
+        this.imageEdits(rq, rs, { image: named('image', 'image[]'), mask: named('mask') }),
+    };
+    const route = path.join('/');
+    const run = Object.hasOwn(routes, route) ? routes[route] : undefined;
+    if (!run || !this.asyncJobs) {
+      res.status(404).json(passthroughError(`No async route for /v1/${route}.`, 404));
+      return;
+    }
+    this.asyncJobs.start(req, res, route, run);
   }
 
   @Post('messages')
@@ -703,6 +1160,7 @@ export class ProxyController {
 
     const startTime = Date.now();
     const timelineAttempts: TimelineAttempt[] = [];
+    const timelineRouting: { limitSkippedModels?: string[] } = {};
     const saveTimeline = this.trackTimeline(
       req,
       res,
@@ -710,6 +1168,7 @@ export class ProxyController {
       tenantId,
       startTime,
       timelineAttempts,
+      timelineRouting,
     );
     const clientAbort = new AbortController();
     res.once('close', () => {
@@ -849,7 +1308,6 @@ export class ProxyController {
       this.rateLimiter.acquireSlot(tenantId);
       slotAcquired = true;
       routingBody = redactInlineImageDataUrls(body);
-      const specificityOverride = req.headers['x-thinker-specificity'] as string | undefined;
       const { forward, meta, failedFallbacks } = await this.proxyService.proxyRequest({
         agentId: req.ingestionContext.agentId,
         tenantId,
@@ -860,21 +1318,22 @@ export class ProxyController {
         sessionKey,
         sessionCacheKey: sessionScope.cacheKey,
         providerCacheKey: sessionScope.providerCacheKey,
-        sessionMomentumKey: sessionScope.momentumKey,
         agentName: req.ingestionContext.agentName,
         signal: clientAbort.signal,
-        specificityOverride,
         headers: req.headers,
         apiMode,
         startProviderAttempt,
       });
       currentMeta = meta;
+      timelineRouting.limitSkippedModels = meta.limit_skipped_models;
 
       this.trackFirstProxyRequest(tenantId);
 
       const metaHeaders = buildMetaHeaders(meta);
       const adjustedHeader = paramsAdjustedHeader(forward.attempt?.paramAdjustments);
       if (adjustedHeader) metaHeaders['X-Thinker-Params-Adjusted'] = adjustedHeader;
+      const droppedHeader = droppedToolsHeader(forward.attempt?.droppedTools);
+      if (droppedHeader) metaHeaders['X-Thinker-Dropped-Tools'] = droppedHeader;
       const providerResponse = forward.response;
       const responseCapture = live
         ? live.responseCapture(forward.attempt, forward.attempt?.recordingCapture)
@@ -959,7 +1418,11 @@ export class ProxyController {
           apiMode,
           this.reasoningCache,
           responseCapture,
-        );
+        ).catch((err: unknown) => {
+          // A stream that fails after the 200 must not keep its session pinned.
+          if (err instanceof StreamFailure) forward.onStreamFailure?.();
+          throw err;
+        });
       } else {
         streamUsage = await handleNonStreamResponse(
           res,
@@ -1087,6 +1550,7 @@ export class ProxyController {
     tenantId: string,
     startTime: number,
     attempts: TimelineAttempt[],
+    routing: { limitSkippedModels?: string[] } = {},
   ): () => void {
     let responseStartedAtMs: number | undefined;
     let responseCompletedAtMs: number | undefined;
@@ -1106,6 +1570,7 @@ export class ProxyController {
         attempts,
         responseStartedAtMs,
         responseCompletedAtMs,
+        limitSkippedModels: routing.limitSkippedModels,
       });
       void this.recorder
         .recordRequestTimeline(tenantId, requestId, timeline)
@@ -1262,7 +1727,6 @@ export class ProxyController {
                 fallbackIndex: meta.fallbackIndex,
                 authType: meta.auth_type,
                 reason: meta.reason,
-                specificityCategory: meta.specificity_category,
                 providerKeyLabel: meta.provider_key_label,
                 tenantProviderId: meta.tenantProviderId,
                 requestParams: meta.request_params,
@@ -1324,7 +1788,8 @@ export class ProxyController {
     }
 
     const isStream = (req.body as Record<string, unknown>)?.stream === true;
-    if (isChatRenderingClient(req)) {
+    const lostState = err instanceof ThinkerError && err.code === 'M303';
+    if (isChatRenderingClient(req) && !lostState) {
       const clientMessage = status >= 500 ? formatThinkerError('M500') : message;
       sendFriendlyResponse(res, clientMessage, isStream);
       return;
@@ -1339,6 +1804,10 @@ export class ProxyController {
       error: {
         message: errorMessage,
         type: status >= 500 ? 'server_error' : 'invalid_request_error',
+        // What clients look for to resend the whole conversation instead.
+        ...(lostState
+          ? { code: 'previous_response_not_found', param: 'previous_response_id' }
+          : {}),
       },
     };
     capture?.setJson(responseBody);
@@ -1462,13 +1931,12 @@ export class ProxyController {
         durationMs,
         apiMode,
         // A friendly stub's meta is a placeholder (provider 'thinker', tier
-        // 'simple'), not a routing decision, so only a real route stamps tiers.
+        // 'default'), not a routing decision, so only a real route stamps tiers.
         // The virtual model the caller named is real either way.
         ...(meta && meta.provider !== 'thinker'
           ? {
               routing: {
                 tier: meta.tier,
-                specificityCategory: meta.specificity_category,
                 virtualModelId: meta.virtual_model_id,
                 virtualModelName: meta.virtual_model_name,
               },

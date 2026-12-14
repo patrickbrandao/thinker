@@ -21,7 +21,6 @@ import { MessagesQueryService } from '../analytics/services/messages-query.servi
 import { ApiKeyGeneratorService } from '../otlp/services/api-key.service';
 import { ProviderService } from '../routing/routing-core/provider.service';
 import { TierService } from '../routing/routing-core/tier.service';
-import { SpecificityService } from '../routing/routing-core/specificity.service';
 import { ResolveAgentService } from '../routing/routing-core/resolve-agent.service';
 import { CustomProviderService } from '../routing/custom-provider/custom-provider.service';
 import { ModelDiscoveryService } from '../model-discovery/model-discovery.service';
@@ -38,6 +37,7 @@ import { buildMcpServer } from './mcp-server.factory';
 import { McpToolDeps } from './tool-deps';
 import { RouteModelParamsService } from '../routing/model-params/route-model-params.service';
 import { VirtualModelService } from '../routing/virtual-models/virtual-model.service';
+import { GlobalVirtualModelService } from '../routing/virtual-models/global-virtual-model.service';
 
 /**
  * The remote MCP endpoint.
@@ -69,9 +69,9 @@ export class McpController {
     private readonly messages: MessagesQueryService,
     private readonly providers: ProviderService,
     private readonly tiers: TierService,
-    private readonly specificity: SpecificityService,
     private readonly resolveAgentService: ResolveAgentService,
     private readonly virtualModels: VirtualModelService,
+    private readonly globalVirtualModels: GlobalVirtualModelService,
     private readonly customProviders: CustomProviderService,
     private readonly routeModelParams: RouteModelParamsService,
     private readonly modelDiscovery: ModelDiscoveryService,
@@ -146,9 +146,9 @@ export class McpController {
       messages: this.messages,
       providers: this.providers,
       tiers: this.tiers,
-      specificity: this.specificity,
       resolveAgent: this.resolveAgentService,
       virtualModels: this.virtualModels,
+      globalVirtualModels: this.globalVirtualModels,
       customProviders: this.customProviders,
       routeModelParams: this.routeModelParams,
       modelDiscovery: this.modelDiscovery,

@@ -89,7 +89,7 @@ export function deleteModelParams(
 
 /**
  * Stable key for indexing `AgentModelParamsRow[]` in a Map. Scope separates
- * complexity, task-specific, and custom tiers; provider is lowercased so case
+ * the Default tier and virtual models; provider is lowercased so case
  * differences between save and lookup don't break the index.
  */
 export function modelParamsKey(

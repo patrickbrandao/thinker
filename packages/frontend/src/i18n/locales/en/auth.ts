@@ -134,6 +134,21 @@ export default {
     connected: 'Connected',
     closePage: 'You can close this page and return to your terminal.',
   },
+  connect: {
+    pageTitle: 'Connect a harness',
+    title: 'Connect {{ client }}?',
+    grant:
+      'It gets a key of the harness you pick, valid for 90 days. Revoke it any time in the harness keys.',
+    invalid: 'This link is missing or malformed. Start the login again in your terminal.',
+    codeTitle: 'Enter the code',
+    codeHint: 'Type the code your terminal shows.',
+    code: 'Code',
+    checkCode: 'Check that your terminal shows this code:',
+    harness: 'Harness',
+    continue: 'Continue',
+    deny: 'Deny',
+    denied: 'Denied',
+  },
   oauthError: {
     pageTitle: 'MCP authorization error',
     title: 'Cannot authorize this MCP client',

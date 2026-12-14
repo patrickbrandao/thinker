@@ -3,10 +3,8 @@ import { agentPath } from '../../src/services/routing';
 import {
   connectProvider,
   disconnectProvider,
-  getComplexityStatus,
   renameProviderKey,
   reorderProviderKeys,
-  toggleComplexity,
 } from '../../src/services/api/routing';
 
 describe('agentPath', () => {
@@ -18,57 +16,6 @@ describe('agentPath', () => {
   });
   it('returns root when agent is null', () => {
     expect(agentPath(null, '/overview')).toBe('/');
-  });
-});
-describe('getComplexityStatus', () => {
-  beforeEach(() => {
-    vi.stubGlobal('fetch', vi.fn());
-  });
-  afterEach(() => {
-    vi.unstubAllGlobals();
-  });
-
-  it('calls the correct endpoint and returns the parsed response', async () => {
-    const payload = { enabled: true };
-    vi.mocked(fetch).mockResolvedValue({
-      ok: true,
-      status: 200,
-      json: () => Promise.resolve(payload),
-    } as Response);
-
-    const result = await getComplexityStatus('my-agent');
-
-    expect(fetch).toHaveBeenCalledWith(
-      expect.stringContaining('/routing/my-agent/complexity/status'),
-      expect.objectContaining({ credentials: 'include' }),
-    );
-    expect(result).toEqual(payload);
-  });
-});
-
-describe('toggleComplexity', () => {
-  beforeEach(() => {
-    vi.stubGlobal('fetch', vi.fn());
-  });
-  afterEach(() => {
-    vi.unstubAllGlobals();
-  });
-
-  it('calls the correct endpoint with POST and returns the parsed response', async () => {
-    const payload = { enabled: false };
-    vi.mocked(fetch).mockResolvedValue({
-      ok: true,
-      status: 200,
-      text: () => Promise.resolve(JSON.stringify(payload)),
-    } as Response);
-
-    const result = await toggleComplexity('my-agent');
-
-    expect(fetch).toHaveBeenCalledWith(
-      expect.stringContaining('/routing/my-agent/complexity/toggle'),
-      expect.objectContaining({ method: 'POST' }),
-    );
-    expect(result).toEqual(payload);
   });
 });
 

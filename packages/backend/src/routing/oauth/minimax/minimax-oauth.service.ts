@@ -8,6 +8,7 @@ import {
   coordinateOAuthRefresh,
   oauthRefreshKey,
   subscriptionCredentialLock,
+  throwIfReconnectRequired,
   type OAuthTokenBlob,
 } from '../core';
 import {
@@ -295,6 +296,8 @@ export class MinimaxOauthService {
     if (!response.ok) {
       const text = await response.text();
       this.logger.error(`MiniMax token refresh failed: ${scrubSecrets(text)}`);
+      // The client treats any 4xx on refresh as a lost session (sub-minimax).
+      throwIfReconnectRequired('minimax', response.status, text, { anyClientError: true });
       throw new Error('Token refresh failed');
     }
     const payload = (await response.json()) as MinimaxTokenResponse;

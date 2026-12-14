@@ -221,6 +221,26 @@ function geminiThinkingConfig(
   return levels[level] ? { thinkingLevel: levels[level] } : undefined;
 }
 
+/**
+ * Gemini 2.5 counts thinking inside `maxOutputTokens`: a budget at or above the
+ * caller's cap leaves no room for the answer, which comes back empty with
+ * MAX_TOKENS (#770). The budget keeps at most half the cap, never below the
+ * model's minimum (0 where thinking can be disabled, 128 on 2.5 Pro).
+ */
+function fitGeminiThinkingBudget(
+  model: string,
+  thinkingConfig: Record<string, unknown>,
+  maxOutputTokens: unknown,
+): Record<string, unknown> {
+  const budget = thinkingConfig.thinkingBudget;
+  if (typeof budget !== 'number' || budget <= 0) return thinkingConfig;
+  if (typeof maxOutputTokens !== 'number' || maxOutputTokens <= 0) return thinkingConfig;
+  const half = Math.floor(maxOutputTokens / 2);
+  if (budget <= half) return thinkingConfig;
+  const minimum = /^gemini-2\.5-pro/i.test(model) ? 128 : 0;
+  return { ...thinkingConfig, thinkingBudget: Math.max(minimum, half) };
+}
+
 const RULES: ParamRule[] = [
   {
     // docs/externos/api/api-anthropic.md G3 (#403)
@@ -279,7 +299,10 @@ const RULES: ParamRule[] = [
         sourceThinking(ctx.source),
       );
       if (!thinkingConfig) return false;
-      inner.generationConfig = { ...config, thinkingConfig };
+      inner.generationConfig = {
+        ...config,
+        thinkingConfig: fitGeminiThinkingBudget(ctx.model, thinkingConfig, config.maxOutputTokens),
+      };
       return true;
     },
   },

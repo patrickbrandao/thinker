@@ -1,15 +1,25 @@
+import {
+  linkedGlobalRoutes,
+  routesUseProvider,
+} from '../routing/routing-core/global-virtual-grants';
 import { Injectable, Logger, Inject, Optional } from '@nestjs/common';
 import { emitAlert } from '../common/services/alert-sink';
 import { modelChangeAlerts } from './model-change-alerts';
+import { withRetirement } from './model-retirement';
 import { diffModelIds, notifyModelCatalogChange } from './model-catalog-change';
 import { ProxyEgressService } from '../proxy-servers/proxy-egress.service';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { type AuthType, type ModelModality } from 'thinker-shared';
+import { asServiceModel, serviceOutputOf } from './service-models';
 import { OPENCODE_FREE_KEY } from '../common/constants/subscription-clients';
 import { TenantProvider } from '../entities/tenant-provider.entity';
 import { AgentEnabledProvider } from '../entities/agent-enabled-provider.entity';
-import { CustomProvider } from '../entities/custom-provider.entity';
+import {
+  CustomProvider,
+  type CustomProviderModel,
+  type LocalModelCapability,
+} from '../entities/custom-provider.entity';
 import {
   ProviderModelFetcherService,
   PROVIDER_BLOCKLIST,
@@ -21,7 +31,7 @@ import {
 } from './provider-model-fetcher.service';
 import { connectionUrls, resolveProviderUrl } from '../routing/provider-urls/provider-urls';
 import { ProviderModelRegistryService } from './provider-model-registry.service';
-import { DiscoveredModel, contextWindowFields } from './model-fetcher';
+import { DiscoveredModel, contextWindowFields, type RuntimeModelFacts } from './model-fetcher';
 import { decryptWithAny, getDecryptionSecrets } from '../common/utils/crypto.util';
 import { computeQualityScore } from '../database/quality-score.util';
 import { PricingSyncService } from '../database/pricing-sync.service';
@@ -31,6 +41,8 @@ import {
 } from '../database/models-dev-sync.service';
 import { parseOAuthTokenBlob } from '../routing/oauth/core';
 import { isBedrockProvider } from '../routing/bedrock-region';
+import { isServiceAccountKey } from '../routing/cloud-credentials/cloud-credentials';
+import { vertexEndpointKey } from '../routing/vertex-deployment';
 import { CopilotTokenService } from '../routing/proxy/copilot-token.service';
 import {
   findOpenRouterPrefix,
@@ -44,10 +56,32 @@ import {
 import { resolveMetadataEntry } from './metadata-identity';
 import { lookupKnownPrice } from './known-model-prices';
 import { lookupKnownModalities } from './known-model-modalities';
-import { mergeModelCapabilities, modelSupportsStreaming } from './model-capabilities';
+import {
+  mergeModelCapabilities,
+  modelSupportsStreaming,
+  supportsDecisionModality,
+} from './model-capabilities';
 import { LiveContextService } from './live-context';
-import { localServerRootUrl } from '../common/constants/local-servers';
+import { LocalServerRefreshService } from './local-server-refresh.service';
+import { localServerRootUrl, type LocalServerType } from '../common/constants/local-servers';
 // Import static helpers directly to avoid circular dependency with RoutingModule
+/** What a local server said its model does; null = it did not say. */
+function localRuntimeFacts(type: LocalServerType, model: CustomProviderModel): RuntimeModelFacts {
+  const fact = (capability: LocalModelCapability): boolean | null =>
+    model.capabilities?.includes(capability)
+      ? true
+      : model.unsupported?.includes(capability)
+        ? false
+        : null;
+  return {
+    reasoning: fact('reasoning'),
+    tools: fact('tools'),
+    imageInput: fact('vision'),
+    // Every known runtime constrains output to a JSON schema; another server may not.
+    structuredOutputs: type === 'generic' ? null : true,
+  };
+}
+
 const customProviderKey = (id: string) => `custom:${id}`;
 const customModelKey = (id: string, modelName: string) => `custom:${id}/${modelName}`;
 
@@ -127,6 +161,9 @@ export class ModelDiscoveryService {
     @Optional()
     @Inject(LiveContextService)
     private readonly liveContext: LiveContextService | null = null,
+    @Optional()
+    @Inject(LocalServerRefreshService)
+    private readonly localRefresh: LocalServerRefreshService | null = null,
   ) {}
 
   /** Discovery goes out through the connection's outbound proxy chain. */
@@ -227,13 +264,17 @@ export class ModelDiscoveryService {
 
     const fetchOptions: ProviderModelFetchOptions = {
       ...(options.forceRefresh ? { forceRefresh: true } : {}),
+      ...(provider.label ? { connectionLabel: provider.label } : {}),
       // Bedrock keeps its last discovered CRIS profiles if the control plane fails.
       ...(isBedrockProvider(provider.provider)
         ? { previousModels: provider.cached_models ?? [] }
         : {}),
       ...(Object.keys(urlOverrides).length > 0 ? { urls: urlOverrides } : {}),
       // Bedrock lists its CRIS profiles in the connection's own region.
-      ...(isBedrockProvider(provider.provider) ? { region: provider.region ?? null } : {}),
+      // An organization-scoped Anthropic key lists under its workspace id.
+      ...(isBedrockProvider(provider.provider) || lowerProvider === 'anthropic'
+        ? { region: provider.region ?? null }
+        : {}),
     };
     const fetchProviderModels = () =>
       this.fetcher.fetch(
@@ -251,6 +292,10 @@ export class ModelDiscoveryService {
       // The free OpenCode key reaches only the models without a price.
       if (lowerProvider === 'opencode' && apiKey === OPENCODE_FREE_KEY) {
         return models.filter((m) => m.inputPricePerToken === 0 && m.outputPricePerToken === 0);
+      }
+      // Google serves Claude and the other partners to access tokens only.
+      if (lowerProvider === 'vertex' && !isServiceAccountKey(apiKey)) {
+        return models.filter((m) => vertexEndpointKey(m.id) === 'vertex');
       }
       if (lowerProvider !== 'opencode-go') return models;
       // OpenCode Go is a subscription: its quota cost is recorded per request
@@ -342,15 +387,20 @@ export class ModelDiscoveryService {
           })
         : enriched;
 
-    // Drop models that cannot hold a text conversation: no text in (speech
-    // recognition, video analysis) or no text out (video, image, speech
-    // generation). Modalities are the ones enrichment resolved from the
+    // Drop models that Thinker cannot serve: no text in (video analysis), or
+    // neither text nor decisions out (video, image, speech generation).
+    // Decision models are served by /v1/systemone and /v1/decisions; the
+    // embedding, rerank and transcription models that got this far have a
+    // route too (`filterNonChatModels`). Modalities are the ones enrichment resolved from the
     // provider's own /models response, models.dev, or the curated list; a
     // model no source describes is kept. Tool support is deliberately NOT a
     // criterion: routes are user-chosen, and a tool-less chat model (Groq's
     // allam-2-7b, #2963) still serves requests that send no tools.
     const filtered = reconciled.filter(
-      (model) => carriesText(model.inputModalities) && carriesText(model.outputModalities),
+      (model) =>
+        serviceOutputOf(model) !== null ||
+        (carriesText(model.inputModalities) &&
+          (carriesText(model.outputModalities) || supportsDecisionModality(model))),
     );
 
     const previousCachedCount = Array.isArray(provider.cached_models)
@@ -398,15 +448,24 @@ export class ModelDiscoveryService {
     const providers = await this.providerRepo.find({
       where: { tenant_id: tenantId, is_active: true },
     });
+    const customSeen = new Set<string>();
     await Promise.all(
-      providers
-        .filter((p) => !p.provider.startsWith('custom:'))
-        .map((p) =>
-          this.discoverModels(p, discoveryOptions).catch((err) => {
-            this.logger.warn(`Discovery failed for ${p.provider}: ${err}`);
-            alertDiscoveryFailure(p, err);
-          }),
-        ),
+      providers.map((p) => {
+        if (p.provider.startsWith('custom:')) {
+          // One server may have several keys; it is read once.
+          if (customSeen.has(p.provider)) return undefined;
+          customSeen.add(p.provider);
+          this.liveContext?.expire(p.provider);
+          // Not `byUser`: this refreshes every account, not this server.
+          return this.localRefresh?.refresh(p, { byUser: false }).catch((err) => {
+            this.logger.warn(`Local server refresh failed for ${p.provider}: ${err}`);
+          });
+        }
+        return this.discoverModels(p, discoveryOptions).catch((err) => {
+          this.logger.warn(`Discovery failed for ${p.provider}: ${err}`);
+          alertDiscoveryFailure(p, err);
+        });
+      }),
     );
   }
 
@@ -445,6 +504,9 @@ export class ModelDiscoveryService {
     }
 
     if (providers[0].provider.startsWith('custom:')) {
+      this.liveContext?.expire(providers[0].provider);
+      const refreshed = await this.localRefresh?.refresh(providers[0], { byUser: true });
+      if (refreshed) return refreshed;
       // A custom provider's models live on its custom_providers row, entered by
       // hand. The connection row's discovery cache is never filled, so report
       // the real list rather than a 0 that reads like a wiped catalog.
@@ -574,6 +636,11 @@ export class ModelDiscoveryService {
     }
   }
 
+  /** Register a callback for a refresh that changed a local server's models. */
+  onLocalServerChanged(listener: (tenantId: string) => void): void {
+    this.localRefresh?.onChanged(listener);
+  }
+
   private async invalidateProviderAccess(provider: TenantProvider): Promise<void> {
     if (provider.agent_id) this.invalidate(provider.agent_id);
     if (!this.enabledProviderRepo) return;
@@ -609,10 +676,12 @@ export class ModelDiscoveryService {
       const filterKey = nonChatFilterKey(providerId, providerAuthType);
       const cached = filterNonChatModels(rawCached, filterKey);
       for (const cachedModel of cached) {
-        const m =
+        const reconciled =
           providerAuthType === 'subscription'
             ? reconcileCachedSubscriptionContextWindow(cachedModel, p.provider)
             : cachedModel;
+        const m = withRetirement(reconciled, providerId, providerAuthType);
+        if (!m) continue;
         const effectiveAuthType = m.authType ?? providerAuthType;
         // Deduplicate by the routable tuple, not just model ID. Multiple
         // providers can expose the same native model name, and the picker must
@@ -682,6 +751,7 @@ export class ModelDiscoveryService {
           outputPricePerToken: outputPerToken,
           capabilityReasoning: m.capabilities?.includes('reasoning') === true,
           capabilityCode: false,
+          ...(cp.local_type ? { runtimeFacts: localRuntimeFacts(cp.local_type, m) } : {}),
           // Local servers report tools/vision at probe time.
           ...(m.capabilities?.includes('tools')
             ? { capabilities: ['text', 'tools'] as const }
@@ -689,6 +759,7 @@ export class ModelDiscoveryService {
           ...(m.capabilities?.includes('vision')
             ? { inputModalities: ['text', 'image'] as const }
             : {}),
+          ...(m.output_modalities ? { outputModalities: m.output_modalities } : {}),
           qualityScore: 2,
           providerName: cp.name,
           ...(cp.alias ? { providerAlias: cp.alias } : {}),
@@ -704,10 +775,14 @@ export class ModelDiscoveryService {
     agentId?: string,
   ): Promise<TenantProvider[]> {
     if (!agentId || !this.enabledProviderRepo) return providers;
-    const rows = await this.enabledProviderRepo.find({ where: { agent_id: agentId } });
-    if (rows.length === 0) return [];
+    const [rows, granted] = await Promise.all([
+      this.enabledProviderRepo.find({ where: { agent_id: agentId } }),
+      // Connections a linked global virtual model's chain uses (ADR 0019).
+      linkedGlobalRoutes(this.enabledProviderRepo.manager, agentId),
+    ]);
+    if (rows.length === 0 && granted.length === 0) return [];
     const enabledIds = new Set(rows.map((r) => r.tenant_provider_id));
-    return providers.filter((p) => enabledIds.has(p.id));
+    return providers.filter((p) => enabledIds.has(p.id) || routesUseProvider(granted, p));
   }
 
   async getModelForAgent(
@@ -728,6 +803,13 @@ export class ModelDiscoveryService {
    * every source.
    */
   private enrichModel(model: DiscoveredModel, providerId: string): DiscoveredModel {
+    const service = serviceOutputOf(model);
+    if (service) {
+      // Only embeddings are billed per token, the unit the catalogs price in.
+      return service === 'embeddings'
+        ? asServiceModel(this.enrichFromCatalogs(model, providerId), service)
+        : model;
+    }
     const known = lookupKnownModalities(providerId, model.id);
     if (!known) return this.enrichFromCatalogs(model, providerId);
     const enriched = this.enrichFromCatalogs(

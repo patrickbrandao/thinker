@@ -33,6 +33,7 @@ import {
   type ResolvedProviderUrl,
 } from '../../provider-urls/provider-url-scope';
 import { applyFlowUrls } from './flow-urls';
+import { throwIfReconnectRequired } from './oauth-reconnect';
 
 export interface RedirectPkceOauthConfig {
   /** Provider id stored on `tenant_providers.provider_id`. */
@@ -294,6 +295,7 @@ export abstract class RedirectPkceOauthBaseService {
       this.logger.error(
         `${this.oauthConfig.providerId} token refresh failed: ${scrubSecrets(text)}`,
       );
+      throwIfReconnectRequired(this.oauthConfig.providerId, response.status, text);
       throw new Error('Token refresh failed');
     }
     const data = (await response.json()) as OAuthTokenResponse;

@@ -12,7 +12,6 @@ describe('OpencodeOauthController', () => {
   let oauthService: {
     startAuthorization: jest.Mock;
     pollAuthorization: jest.Mock;
-    readGoUsage: jest.Mock;
   };
   let resolveAgent: { resolve: jest.Mock };
   let providerService: { removeProvider: jest.Mock };
@@ -25,7 +24,6 @@ describe('OpencodeOauthController', () => {
     oauthService = {
       startAuthorization: jest.fn(),
       pollAuthorization: jest.fn(),
-      readGoUsage: jest.fn(),
     };
     resolveAgent = { resolve: jest.fn().mockResolvedValue(agent) };
     providerService = { removeProvider: jest.fn().mockResolvedValue({ notifications: ['n1'] }) };
@@ -44,97 +42,6 @@ describe('OpencodeOauthController', () => {
         role: 'admin',
         includeReads: true,
       });
-    });
-  });
-
-  describe('GET usage', () => {
-    it('rejects a missing agentName', async () => {
-      await expect(controller.usage('', undefined, ctx)).rejects.toMatchObject({
-        status: HttpStatus.BAD_REQUEST,
-      });
-      expect(resolveAgent.resolve).not.toHaveBeenCalled();
-    });
-
-    it('rejects a label sent more than once', async () => {
-      await expect(controller.usage('a', ['x', 'y'], ctx)).rejects.toMatchObject({
-        status: HttpStatus.BAD_REQUEST,
-      });
-    });
-
-    it('resolves the agent inside the caller tenant and reads the stored OpenCode Go login', async () => {
-      providerKeys.selectProviderKey.mockResolvedValue({ apiKey: 'stored-blob' });
-      const usage = { rolling: null, weekly: null, monthly: null };
-      oauthService.readGoUsage.mockResolvedValue(usage);
-
-      const result = await controller.usage('my-agent', '  work  ', ctx);
-
-      expect(resolveAgent.resolve).toHaveBeenCalledWith('tenant-1', 'my-agent');
-      expect(providerKeys.selectProviderKey).toHaveBeenCalledWith(
-        'tenant-1',
-        'opencode-go',
-        'subscription',
-        'work',
-        'agent-1',
-      );
-      expect(oauthService.readGoUsage).toHaveBeenCalledWith(
-        'stored-blob',
-        'agent-1',
-        'tenant-1',
-        'work',
-      );
-      expect(result).toEqual({ usage });
-    });
-
-    it('scopes by the resolved agent tenant, not by the user id', async () => {
-      resolveAgent.resolve.mockResolvedValue({ id: 'agent-9', tenant_id: 'tenant-9' });
-      providerKeys.selectProviderKey.mockResolvedValue(null);
-      await controller.usage('a', undefined, ctx);
-      expect(providerKeys.selectProviderKey.mock.calls[0][0]).toBe('tenant-9');
-      expect(JSON.stringify(providerKeys.selectProviderKey.mock.calls)).not.toContain('user-1');
-    });
-
-    it('returns a null usage when no login is stored, without calling the service', async () => {
-      providerKeys.selectProviderKey.mockResolvedValue(null);
-      await expect(controller.usage('a', undefined, ctx)).resolves.toEqual({ usage: null });
-      expect(oauthService.readGoUsage).not.toHaveBeenCalled();
-    });
-
-    it('treats a blank label as no label', async () => {
-      providerKeys.selectProviderKey.mockResolvedValue(null);
-      await controller.usage('a', '   ', ctx);
-      expect(providerKeys.selectProviderKey.mock.calls[0][3]).toBeUndefined();
-    });
-
-    it('maps a usage failure to 503 with the error message', async () => {
-      providerKeys.selectProviderKey.mockResolvedValue({ apiKey: 'blob' });
-      oauthService.readGoUsage.mockRejectedValue(new Error('OpenCode Go usage returned 500'));
-      await expect(controller.usage('a', undefined, ctx)).rejects.toMatchObject({
-        message: 'OpenCode Go usage returned 500',
-        status: HttpStatus.SERVICE_UNAVAILABLE,
-      });
-    });
-
-    it('uses a generic message for a non-Error failure', async () => {
-      providerKeys.selectProviderKey.mockResolvedValue({ apiKey: 'blob' });
-      oauthService.readGoUsage.mockRejectedValue('boom');
-      await expect(controller.usage('a', undefined, ctx)).rejects.toMatchObject({
-        message: 'Failed to read OpenCode Go usage',
-        status: HttpStatus.SERVICE_UNAVAILABLE,
-      });
-    });
-
-    it('never puts the stored credential in the response', async () => {
-      providerKeys.selectProviderKey.mockResolvedValue({ apiKey: 'SECRET-TOKEN-BLOB' });
-      oauthService.readGoUsage.mockResolvedValue({ rolling: null, weekly: null, monthly: null });
-      const result = await controller.usage('a', undefined, ctx);
-      expect(JSON.stringify(result)).not.toContain('SECRET-TOKEN-BLOB');
-    });
-
-    it('does not leak the credential through an error', async () => {
-      providerKeys.selectProviderKey.mockResolvedValue({ apiKey: 'SECRET-TOKEN-BLOB' });
-      oauthService.readGoUsage.mockRejectedValue(new Error('upstream failed'));
-      const err = await controller.usage('a', undefined, ctx).catch((e) => e);
-      expect(JSON.stringify(err.getResponse())).not.toContain('SECRET-TOKEN-BLOB');
     });
   });
 

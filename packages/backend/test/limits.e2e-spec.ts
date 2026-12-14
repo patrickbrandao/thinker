@@ -68,6 +68,41 @@ describe('Limits API', () => {
     expect(actions).toContain('notify');
   });
 
+  it('stores percent warnings and lists the budget used (#765)', async () => {
+    const created = await request(app.getHttpServer())
+      .post('/api/v1/notifications')
+      .set('x-api-key', TEST_API_KEY)
+      .send({
+        agent_name: AGENT_NAME,
+        metric_type: 'cost',
+        threshold: 20,
+        period: 'week',
+        action: 'notify',
+        warning_thresholds: [80, 50, 80],
+      })
+      .expect(201);
+    expect(created.body.warning_thresholds).toEqual([50, 80]);
+
+    await request(app.getHttpServer())
+      .patch(`/api/v1/notifications/${created.body.id}`)
+      .set('x-api-key', TEST_API_KEY)
+      .send({ warning_thresholds: [0] })
+      .expect(400);
+
+    const res = await request(app.getHttpServer())
+      .get(`/api/v1/notifications?agent_name=${AGENT_NAME}`)
+      .set('x-api-key', TEST_API_KEY)
+      .expect(200);
+    const listed = res.body.find((r: { id: string }) => r.id === created.body.id);
+    expect(listed).toMatchObject({ warning_thresholds: [50, 80], percent_used: 0 });
+    expect(typeof listed.current_value).toBe('number');
+
+    await request(app.getHttpServer())
+      .delete(`/api/v1/notifications/${created.body.id}`)
+      .set('x-api-key', TEST_API_KEY)
+      .expect(200);
+  });
+
   it('PATCH /api/v1/notifications/:id updates action field', async () => {
     const res = await request(app.getHttpServer())
       .patch(`/api/v1/notifications/${blockRuleId}`)

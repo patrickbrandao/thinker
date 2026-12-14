@@ -27,6 +27,13 @@ function routeHasSpecs(agentName: string, provider: string, authType: AuthType, 
   if (provider.toLowerCase() === 'openrouter' && authType === 'api_key') {
     return Promise.resolve(true);
   }
+  // A local server's model list changes with a refresh or an edit: always ask.
+  if (authType === 'local') {
+    return getModelParamSpecs(agentName, provider, authType, model).then(
+      (specs) => specs.length > 0,
+      () => false,
+    );
+  }
   let hit = hasSpecsCache.get(key);
   if (!hit) {
     hit = getModelParamSpecs(agentName, provider, authType, model).then(
@@ -77,7 +84,11 @@ export default function ModelParamsAffordance(props: Props) {
     { enabled: dialogOpen && !!provider && !!authType },
   );
 
-  const routable = provider !== undefined && authType !== undefined && authType !== 'local';
+  // The embedded local providers have no param specs; registered servers do.
+  const routable =
+    provider !== undefined &&
+    authType !== undefined &&
+    (authType !== 'local' || provider.startsWith('custom:'));
   const hasSpecs = useResource(
     () => routeHasSpecs(agentName, provider!, authType!, model),
     [agentName, provider, authType, model],

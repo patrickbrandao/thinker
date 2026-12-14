@@ -15,6 +15,24 @@ vi.mock('../../src/services/api/agent-keys', () => ({
 
 vi.mock('../../src/services/api/virtual-models', () => ({
   listVirtualModels: () => Promise.resolve([{ name: 'fast', enabled: true }]),
+  getHarnessModelList: () =>
+    Promise.resolve({
+      listing: 'open',
+      data: [
+        { id: 'auto', kind: 'auto', owned_by: 'thinker', context_length: null },
+        {
+          id: 'fast',
+          kind: 'virtual',
+          owned_by: 'thinker',
+          context_length: 200000,
+          max_output_tokens: 64000,
+          efforts: ['low', 'high'],
+          image_input: false,
+          tools: true,
+        },
+        { id: 'openai/gpt-5.5', kind: 'model', owned_by: 'openai', context_length: 400000 },
+      ],
+    }),
 }));
 
 vi.mock('../../src/components/SetupStepAddProvider', () => ({
@@ -26,6 +44,7 @@ vi.mock('../../src/components/SetupStepAddProvider', () => ({
       data-key-prefix={props.keyPrefix ?? ''}
       data-api-key={props.apiKey ?? ''}
       data-base-url={props.baseUrl}
+      data-model-details={JSON.stringify(props.modelDetails ?? null)}
     />
   ),
 }));
@@ -54,6 +73,25 @@ describe('AgentConnection', () => {
       id === 'p'
         ? { keyPrefix: 'thk_abc', apiKey: 'thk_abc_full' }
         : { keyPrefix: 'thk_ci', apiKey: 'thk_ci_full' },
+    );
+  });
+
+  it('hands the setup what Thinker publishes about auto and the virtual models', async () => {
+    render(<AgentConnection />);
+    await vi.waitFor(() =>
+      expect(
+        JSON.parse(screen.getByTestId('setup-add-provider').getAttribute('data-model-details')!),
+      ).toEqual([
+        { id: 'auto' },
+        {
+          id: 'fast',
+          contextWindow: 200000,
+          maxOutputTokens: 64000,
+          efforts: ['low', 'high'],
+          imageInput: false,
+          tools: true,
+        },
+      ]),
     );
   });
 

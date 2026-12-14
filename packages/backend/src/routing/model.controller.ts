@@ -1,4 +1,4 @@
-import { Controller, Get, Param, Post, Query } from '@nestjs/common';
+import { Controller, Get, NotFoundException, Param, Post, Query } from '@nestjs/common';
 import { TenantCtx, TenantContext } from '../common/decorators/tenant-context.decorator';
 import { ResolveAgentService } from './routing-core/resolve-agent.service';
 import { CustomProviderService } from './custom-provider/custom-provider.service';
@@ -25,6 +25,7 @@ import {
   RemoveProviderQueryDto,
 } from './dto/routing.dto';
 import { MinRole } from '../common/decorators/roles.decorator';
+import { serviceOutputOf } from '../model-discovery/service-models';
 
 function formatModelSlug(slug: string): string {
   return slug.replace(/[-_]/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
@@ -130,7 +131,21 @@ export class ModelController {
     const agent = await this.resolveAgentService.resolve(ctx.tenantId, params.agentName, {
       allowPlayground: true,
     });
-    const models = await this.discoveryService.getModelsForAgent(agent.tenant_id, agent.id);
+    return this.availableModels(agent.tenant_id, agent.id);
+  }
+
+  /**
+   * Every model of the organization's connections, whatever each harness has
+   * enabled: what a global virtual model's chain can use (ADR 0019).
+   */
+  @Get('available-models')
+  async getTenantAvailableModels(@TenantCtx() ctx: TenantContext) {
+    if (!ctx.tenantId) throw new NotFoundException('Tenant not found');
+    return this.availableModels(ctx.tenantId);
+  }
+
+  private async availableModels(tenantId: string, agentId?: string) {
+    const models = await this.discoveryService.getModelsForAgent(tenantId, agentId);
     // Resolved after the rows are built: whether two OpenCode Go ids are the
     // same model is a question about the names the picker prints, not the ids.
     const publishedGatewayIds = await publishedOpencodeGoIds(
@@ -140,7 +155,7 @@ export class ModelController {
     );
 
     // Build display name map for custom providers (tenant-global)
-    const customProviders = await this.customProviderService.list(agent.tenant_id);
+    const customProviders = await this.customProviderService.list(tenantId);
     const cpNameMap = new Map<string, string>();
     for (const cp of customProviders) {
       cpNameMap.set(CustomProviderService.providerKey(cp.id), cp.name);
@@ -153,6 +168,7 @@ export class ModelController {
         const {
           capabilities: modelCapabilities,
           inputModalities: knownInputModalities,
+          outputModalities,
           modelsDevEntry,
         } = await resolveModelCapabilityMetadata(m, this.providerParamSpecs, this.modelsDevSync);
         const inputModalities =
@@ -169,8 +185,13 @@ export class ModelController {
           capability_code: m.capabilityCode,
           ...(modelCapabilities ? { capabilities: modelCapabilities } : {}),
           input_modalities: inputModalities,
-          output_modalities: ['text'],
+          output_modalities:
+            outputModalities &&
+            (outputModalities.includes('decisions') || serviceOutputOf({ outputModalities }))
+              ? outputModalities
+              : ['text'],
           quality_score: m.qualityScore,
+          ...(m.retiresAt ? { retires_at: m.retiresAt } : {}),
           display_name: isCustom
             ? CustomProviderService.rawModelName(m.id)
             : displayNameForModel(m.provider, m.id, m.displayName, modelsDevEntry?.name),

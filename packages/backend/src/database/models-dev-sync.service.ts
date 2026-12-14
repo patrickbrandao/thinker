@@ -29,6 +29,7 @@ import { outboundFetch } from '../common/outbound/outbound-proxy';
 const PROVIDER_ID_MAP: Readonly<Record<string, string>> = {
   anthropic: 'anthropic',
   cerebras: 'cerebras',
+  cohere: 'cohere',
   openai: 'openai',
   gemini: 'google',
   vertex: 'google-vertex',
@@ -150,7 +151,21 @@ interface RawModelsDevModel {
 interface RawModelsDevProvider {
   id: string;
   name?: string;
+  /** OpenAI-style base URL, AI SDK package and documentation page. */
+  api?: string;
+  npm?: string;
+  doc?: string;
   models?: Record<string, RawModelsDevModel>;
+}
+
+/** How a models.dev provider is reached; absent fields were not published. */
+export interface CatalogProvider {
+  id: string;
+  name: string;
+  api?: string;
+  npm?: string;
+  doc?: string;
+  modelCount: number;
 }
 
 type RawModelsDevResponse = Record<string, RawModelsDevProvider>;
@@ -273,6 +288,7 @@ export class ModelsDevSyncService implements OnModuleInit {
   private capabilityCache = new Map<string, Map<string, ModelsDevModelEntry>>();
   /** Map: models.dev provider ID → Map<model ID, entry>. Includes providers Thinker does not natively know. */
   private customProviderCache = new Map<string, Map<string, ModelsDevModelEntry>>();
+  private catalogProviders = new Map<string, CatalogProvider>();
   /** Map: provider id/display-name aliases → models.dev provider ID. */
   private customProviderIndex = new Map<string, string>();
   private lastFetchedAt: Date | null = null;
@@ -333,6 +349,7 @@ export class ModelsDevSyncService implements OnModuleInit {
     const newCache = new Map<string, Map<string, ModelsDevModelEntry>>();
     const newCustomProviderCache = new Map<string, Map<string, ModelsDevModelEntry>>();
     const newCustomProviderIndex = new Map<string, string>();
+    const newCatalogProviders = new Map<string, CatalogProvider>();
     let totalModels = 0;
 
     for (const [modelsDevId, provider] of Object.entries(raw)) {
@@ -347,6 +364,14 @@ export class ModelsDevSyncService implements OnModuleInit {
       if (modelMap.size > 0) {
         newCustomProviderCache.set(modelsDevId, modelMap);
         this.indexCustomProvider(newCustomProviderIndex, modelsDevId, provider);
+        newCatalogProviders.set(modelsDevId, {
+          id: modelsDevId,
+          name: provider.name ?? modelsDevId,
+          ...(typeof provider.api === 'string' ? { api: provider.api } : {}),
+          ...(typeof provider.npm === 'string' ? { npm: provider.npm } : {}),
+          ...(typeof provider.doc === 'string' ? { doc: provider.doc } : {}),
+          modelCount: modelMap.size,
+        });
       }
     }
 
@@ -396,6 +421,7 @@ export class ModelsDevSyncService implements OnModuleInit {
     this.capabilityCache = newCapabilityCache;
     this.customProviderCache = newCustomProviderCache;
     this.customProviderIndex = newCustomProviderIndex;
+    this.catalogProviders = newCatalogProviders;
     this.lastFetchedAt = fetchedAt;
     return totalModels;
   }
@@ -667,6 +693,19 @@ export class ModelsDevSyncService implements OnModuleInit {
     const providerModels = this.cache.get(resolveProviderId(providerId));
     if (!providerModels) return [];
     return [...providerModels.values()];
+  }
+
+  /** Every provider of the catalog, known to Thinker or not, by its models.dev id. */
+  listCatalogProviders(): CatalogProvider[] {
+    return [...this.catalogProviders.values()];
+  }
+
+  getCatalogProvider(modelsDevId: string): CatalogProvider | null {
+    return this.catalogProviders.get(modelsDevId) ?? null;
+  }
+
+  getCatalogModels(modelsDevId: string): ModelsDevModelEntry[] {
+    return [...(this.customProviderCache.get(modelsDevId)?.values() ?? [])];
   }
 
   /** Whether a provider ID is mapped for models.dev lookups. */

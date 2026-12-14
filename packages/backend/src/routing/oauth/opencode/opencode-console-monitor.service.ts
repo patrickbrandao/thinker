@@ -75,9 +75,10 @@ interface LoginState {
  *   `Effect.sleep(1 min)` then `check()`, forever).
  * - New logins are picked up and removed or disabled ones dropped by a 60 s
  *   rescan; each check also re-reads its rows, so a deletion stops it at once.
- * - `invalid_grant` stops the loop. The refresh token is remembered as signed
- *   out, so the proxy stops refreshing it and, once the access token expires,
- *   answers M102 ("Reconnect OAuth"). A new login (a new refresh token)
+ * - `invalid_grant` stops the loop and marks the connection "reconnect
+ *   required" (`OpencodeSignedOutError` is an `OAuthReconnectRequiredError`,
+ *   persisted by the row lock like every subscription, #757): routing skips
+ *   it (M102) and the rescan ignores it. A new login clears the mark and
  *   resumes the loop on the next rescan.
  * - Calls go through the connection's outbound proxy chain. Failures are
  *   logged once per state change and never escape a timer.
@@ -284,6 +285,8 @@ export class OpencodeConsoleMonitor implements OnApplicationBootstrap, OnModuleD
     for (const row of rows) {
       const provider = opencodeCatalogProvider(row.provider);
       if (!provider || !row.api_key_encrypted) continue;
+      // Signed out (#757): nothing to keep alive until a new login clears it.
+      if (row.reconnect_required_at) continue;
       let raw: string;
       try {
         raw = decryptWithAny(row.api_key_encrypted, getDecryptionSecrets()).plaintext;

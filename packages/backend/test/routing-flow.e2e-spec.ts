@@ -1,7 +1,7 @@
 /**
  * End-to-end test validating:
  * 1. Routing DISABLED → resolve returns null model (OpenClaw falls back to Gemini)
- * 2. Routing ENABLED  → scorer picks tier based on query complexity and returns a model
+ * 2. Routing ENABLED  → resolve always answers with the Default tier (ADR 0018)
  */
 import { INestApplication } from '@nestjs/common';
 import { DataSource } from 'typeorm';
@@ -22,7 +22,7 @@ let app: INestApplication;
 
 /**
  * Model routing is user-controlled now (no auto-assign service): pin an
- * override route on each tier the way the dashboard would, then flush the
+ * override route on the Default tier the way the dashboard would, then flush the
  * routing caches so resolve() sees the new rows.
  */
 async function setTierOverrides(
@@ -90,12 +90,11 @@ describe('Routing disabled → null model (OpenClaw uses Gemini default)', () =>
       .expect(200);
 
     expect(res.body.route).toBeNull();
-    expect(res.body.route).toBeNull();
-    expect(res.body.tier).toBeDefined();
-    expect(res.body.score).toBeDefined();
+    expect(res.body.tier).toBe('default');
+    expect(res.body.reason).toBe('default');
   });
 
-  it('resolve returns null for complex queries too when disabled', async () => {
+  it('resolve returns null for long, complex-looking queries too when disabled', async () => {
     const res = await bearer(api().post('/api/v1/routing/resolve'))
       .send({
         messages: [
@@ -108,15 +107,12 @@ describe('Routing disabled → null model (OpenClaw uses Gemini default)', () =>
       })
       .expect(200);
 
-    // Scorer still runs and classifies complexity correctly...
-    expect(['complex', 'reasoning']).toContain(res.body.tier);
-    // ...but no model is assigned because routing is disabled
-    expect(res.body.route).toBeNull();
+    expect(res.body.tier).toBe('default');
     expect(res.body.route).toBeNull();
   });
 });
 
-describe('Routing enabled → scorer routes by query complexity', () => {
+describe('Routing enabled → resolve always answers with the Default tier', () => {
   beforeAll(async () => {
     await auth(api().post('/api/v1/routing/test-agent/providers'))
       .send({ provider: 'openai' })
@@ -175,68 +171,25 @@ describe('Routing enabled → scorer routes by query complexity', () => {
     );
 
     // Drop the discovery cache so the seeded cached_models is visible, then pin
-    // per-tier routes against the seeded models (cheapest on simple,
-    // higher-quality models on complex/reasoning — what the auto-assigner
-    // used to compute, now user-controlled).
+    // the Default tier route.
     app.get(ModelDiscoveryService).invalidate(TEST_AGENT_ID);
     await setTierOverrides(ds, {
-      simple: { provider: 'openai', model: 'gpt-4o-mini' },
-      standard: { provider: 'anthropic', model: 'claude-sonnet-4' },
-      complex: { provider: 'anthropic', model: 'claude-sonnet-4' },
-      reasoning: { provider: 'anthropic', model: 'claude-opus-4-6' },
+      default: { provider: 'anthropic', model: 'claude-sonnet-4' },
     });
   });
 
-  it('routes "hi" → simple tier with cheapest model', async () => {
+  it('routes a short greeting to the Default tier model', async () => {
     const res = await bearer(api().post('/api/v1/routing/resolve'))
       .send({ messages: [{ role: 'user', content: 'hi' }] })
       .expect(200);
 
-    expect(res.body.tier).toBe('simple');
-    expect(res.body.route.model).toBe('gpt-4o-mini');
-    expect(res.body.route.provider.toLowerCase()).toContain('open');
-    expect(res.body.confidence).toBeGreaterThan(0.8);
+    expect(res.body.tier).toBe('default');
+    expect(res.body.reason).toBe('default');
+    expect(res.body.route.model).toBe('claude-sonnet-4');
+    expect(res.body.route.provider.toLowerCase()).toContain('anthropic');
   });
 
-  it('routes "thanks" → simple tier', async () => {
-    const res = await bearer(api().post('/api/v1/routing/resolve'))
-      .send({ messages: [{ role: 'user', content: 'thanks' }] })
-      .expect(200);
-
-    expect(res.body.tier).toBe('simple');
-    expect(res.body.route).not.toBeNull();
-  });
-
-  it('routes "what is a dog" → simple tier', async () => {
-    const res = await bearer(api().post('/api/v1/routing/resolve'))
-      .send({ messages: [{ role: 'user', content: 'what is a dog' }] })
-      .expect(200);
-
-    expect(res.body.tier).toBe('simple');
-    expect(res.body.route).not.toBeNull();
-  });
-
-  it('routes complex React request → complex tier with high-quality model', async () => {
-    const res = await bearer(api().post('/api/v1/routing/resolve'))
-      .send({
-        messages: [
-          {
-            role: 'user',
-            content:
-              'Write a React component that fetches user data from an API, handles loading states with a skeleton UI, implements pagination with infinite scroll, and renders a sortable table with filtering',
-          },
-        ],
-      })
-      .expect(200);
-
-    expect(['complex', 'reasoning']).toContain(res.body.tier);
-    expect(res.body.route).not.toBeNull();
-    expect(res.body.route?.provider).toBeDefined();
-    // Complex tier should pick a high-quality model (not gpt-4o-mini)
-    expect(res.body.route.model).not.toBe('gpt-4o-mini');
-  });
-
-  it('routes math proof → reasoning tier with reasoning-capable model', async () => {
+  it('routes a reasoning-style request to the same Default tier model', async () => {
     const res = await bearer(api().post('/api/v1/routing/resolve'))
       .send({
         messages: [
@@ -249,65 +202,25 @@ describe('Routing enabled → scorer routes by query complexity', () => {
       })
       .expect(200);
 
-    expect(res.body.tier).toBe('reasoning');
-    expect(res.body.route.model).toBe('claude-opus-4-6');
-    expect(res.body.route.provider.toLowerCase()).toContain('anthropic');
-    expect(res.body.confidence).toBeGreaterThan(0.9);
+    expect(res.body.tier).toBe('default');
+    expect(res.body.route.model).toBe('claude-sonnet-4');
   });
 
-  it('routes multi-step security audit → complex tier', async () => {
+  it('still accepts the legacy scoring fields and ignores them', async () => {
     const res = await bearer(api().post('/api/v1/routing/resolve'))
       .send({
-        messages: [
-          {
-            role: 'user',
-            content:
-              'First, scan all repositories for security vulnerabilities. Then, triage the findings by severity. After that, create a report with remediation steps. Finally, schedule a review meeting.',
-          },
-        ],
-      })
-      .expect(200);
-
-    expect(['complex', 'reasoning']).toContain(res.body.tier);
-    expect(res.body.route).not.toBeNull();
-  });
-
-  it('tools floor query to at least standard tier', async () => {
-    // Long enough to bypass the short-message fast path so the tools-floor
-    // branch in applyTierFloors is the thing being exercised.
-    const res = await bearer(api().post('/api/v1/routing/resolve'))
-      .send({
-        messages: [
-          {
-            role: 'user',
-            content: 'Search the web for recent news about cats and summarise the top results.',
-          },
-        ],
+        messages: [{ role: 'user', content: 'Search the web for recent news about cats.' }],
         tools: [{ name: 'web_search' }],
         tool_choice: 'auto',
+        max_tokens: 64,
+        recentTiers: ['reasoning', 'reasoning'],
+        specificity: 'coding',
       })
       .expect(200);
 
-    expect(res.body.tier).not.toBe('simple');
-    expect(res.body.route).not.toBeNull();
-  });
-
-  it('system messages do not inflate scoring', async () => {
-    const res = await bearer(api().post('/api/v1/routing/resolve'))
-      .send({
-        messages: [
-          {
-            role: 'system',
-            content:
-              'You are an expert at proving theorems and formal logic with induction and deduction.',
-          },
-          { role: 'user', content: 'hi there' },
-        ],
-      })
-      .expect(200);
-
-    // "hi there" alone is simple — system prompt keywords shouldn't push it up
-    expect(res.body.tier).toBe('simple');
+    expect(res.body.tier).toBe('default');
+    expect(res.body.reason).toBe('default');
+    expect(res.body.route.model).toBe('claude-sonnet-4');
   });
 });
 
@@ -378,9 +291,7 @@ describe('Routing disabled after deactivation → falls back to null', () => {
       .expect(200);
 
     expect(res.body.route).toBeNull();
-    expect(res.body.route).toBeNull();
-    // Tier is still determined by the scorer
-    expect(res.body.tier).toBeDefined();
+    expect(res.body.tier).toBe('default');
   });
 
   it('re-enabling providers restores model routing', async () => {
@@ -409,16 +320,33 @@ describe('Routing disabled after deactivation → falls back to null', () => {
     );
 
     // The reset-all in the subscription describe cleared the pinned routes —
-    // re-pin the simple tier the way the user would after reconnecting.
+    // re-pin the Default tier the way the user would after reconnecting.
     // Invalidate discovery first so the re-seeded cached_models is picked up.
     app.get(ModelDiscoveryService).invalidate(TEST_AGENT_ID);
-    await setTierOverrides(ds, { simple: { provider: 'openai', model: 'gpt-4o-mini' } });
+    await setTierOverrides(ds, { default: { provider: 'openai', model: 'gpt-4o-mini' } });
 
     const res = await bearer(api().post('/api/v1/routing/resolve'))
       .send({ messages: [{ role: 'user', content: 'hi' }] })
       .expect(200);
 
     expect(res.body.route).not.toBeNull();
-    expect(res.body.tier).toBe('simple');
+    expect(res.body.tier).toBe('default');
+  });
+});
+
+describe('RemoveComplexityAndSpecificityRouting migration (ADR 0018)', () => {
+  it('dropped the task-category table and the per-agent complexity flag', async () => {
+    const ds = app.get(DataSource);
+    const [{ table }] = await ds.query(
+      `SELECT to_regclass('public.specificity_assignments') AS "table"`,
+    );
+    expect(table).toBeNull();
+    const columns: Array<{ name: string }> = await ds.query(
+      `SELECT table_name || '.' || column_name AS name
+       FROM information_schema.columns
+       WHERE table_schema = 'public'
+         AND (column_name = 'complexity_routing_enabled' OR column_name LIKE 'specificity%')`,
+    );
+    expect(columns).toEqual([]);
   });
 });

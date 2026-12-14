@@ -5,7 +5,6 @@ import { createTestApp, TEST_API_KEY, TEST_AGENT_ID, TEST_TENANT_ID } from './he
 import { TenantProvider } from '../src/entities/tenant-provider.entity';
 import { CustomProvider } from '../src/entities/custom-provider.entity';
 import { TierAssignment } from '../src/entities/tier-assignment.entity';
-import { SpecificityAssignment } from '../src/entities/specificity-assignment.entity';
 import { Agent } from '../src/entities/agent.entity';
 import { AgentApiKey } from '../src/entities/agent-api-key.entity';
 import { AgentEnabledProvider } from '../src/entities/agent-enabled-provider.entity';
@@ -60,7 +59,7 @@ describe('Agent Duplication (e2e)', () => {
     await ds.getRepository(TierAssignment).insert({
       id: 'ta-e2e-1',
       agent_id: TEST_AGENT_ID,
-      tier: 'standard',
+      tier: 'default',
       override_route: {
         provider: 'anthropic',
         authType: 'api_key',
@@ -70,20 +69,6 @@ describe('Agent Duplication (e2e)', () => {
       fallback_routes: [
         { provider: 'openai', authType: 'api_key', model: 'openai/gpt-4o-mini' },
       ],
-      updated_at: now,
-    });
-    await ds.getRepository(SpecificityAssignment).insert({
-      id: 'sa-e2e-1',
-      agent_id: TEST_AGENT_ID,
-      category: 'coding',
-      is_active: true,
-      override_route: {
-        provider: 'anthropic',
-        authType: 'api_key',
-        model: 'anthropic/claude-opus-4-6',
-      },
-      auto_assigned_route: null,
-      fallback_routes: null,
       updated_at: now,
     });
   });
@@ -102,7 +87,6 @@ describe('Agent Duplication (e2e)', () => {
     expect(res.body.copied).toEqual({
       providers: 1,
       tierAssignments: 1,
-      specificityAssignments: 1,
       modelParams: 0,
     });
     expect(res.body.suggested_name).toBe('test-agent-copy');
@@ -128,7 +112,6 @@ describe('Agent Duplication (e2e)', () => {
     expect(res.body.copied).toEqual({
       providers: 1,
       tierAssignments: 1,
-      specificityAssignments: 1,
       modelParams: 0,
     });
 
@@ -172,14 +155,8 @@ describe('Agent Duplication (e2e)', () => {
       .getRepository(TierAssignment)
       .find({ where: { agent_id: res.body.agent.id } });
     expect(newTiers).toHaveLength(1);
-    expect(newTiers[0].tier).toBe('standard');
+    expect(newTiers[0].tier).toBe('default');
     expect(newTiers[0].override_route?.model).toBe('anthropic/claude-opus-4-6');
-
-    const newSpec = await ds
-      .getRepository(SpecificityAssignment)
-      .find({ where: { agent_id: res.body.agent.id } });
-    expect(newSpec).toHaveLength(1);
-    expect(newSpec[0].category).toBe('coding');
   });
 
   it('POST /agents/:name/duplicate copies a custom provider enablement verbatim (shared row, not re-credentialed)', async () => {

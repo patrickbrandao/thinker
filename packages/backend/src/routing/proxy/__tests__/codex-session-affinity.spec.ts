@@ -209,6 +209,24 @@ describe('CodexSessionAffinity', () => {
       expect(next.headers['session-id']).toBe(first.headers['session-id']);
     });
 
+    it('drops the token of a 200 whose stream then failed, keeping a newer one', () => {
+      const first = affinity.prepare('token', { prompt_cache_key: 'conv-1' });
+      const token = affinity.capture(first.storeKey, okResponseWithTurnState('turn-abc'));
+      expect(token).toBe('turn-abc');
+
+      affinity.release(first.storeKey, first.incarnation, token!);
+      const next = affinity.prepare('token', { prompt_cache_key: 'conv-1' });
+      expect(next.headers).not.toHaveProperty('x-codex-turn-state');
+      expect(next.headers['session-id']).toBe(first.headers['session-id']);
+
+      // A later request already replaced the token: the late failure keeps it.
+      affinity.capture(next.storeKey, okResponseWithTurnState('turn-new'));
+      affinity.release(first.storeKey, first.incarnation, 'turn-abc');
+      expect(
+        affinity.prepare('token', { prompt_cache_key: 'conv-1' }).headers['x-codex-turn-state'],
+      ).toBe('turn-new');
+    });
+
     it('expires tokens after the TTL', () => {
       const { storeKey } = affinity.prepare('token', { prompt_cache_key: 'conv-1' });
       affinity.capture(storeKey, okResponseWithTurnState('turn-abc'));

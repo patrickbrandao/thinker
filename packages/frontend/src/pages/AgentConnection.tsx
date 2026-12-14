@@ -6,7 +6,8 @@ import SetupStepAddProvider, { PLATFORM_TO_TOOLKIT } from '../components/SetupSt
 import Select from '../components/Select.js';
 import { Panel, Skel } from '../components/ui.js';
 import { getAgentKeySecret, listAgentKeys } from '../services/api/agent-keys.js';
-import { listVirtualModels } from '../services/api/virtual-models.js';
+import type { SnippetModelDetail } from 'thinker-shared';
+import { getHarnessModelList, listVirtualModels } from '../services/api/virtual-models.js';
 import { installOrigin } from '../services/install-endpoints.js';
 import { agentDisplayName } from '../services/agent-display-name.js';
 import { agentPlatformSignal } from '../services/agent-platform-store.js';
@@ -48,6 +49,22 @@ export default function AgentConnection() {
     [agentName],
   );
   const virtualModels = (virtualModelList.data ?? []).filter((v) => v.enabled).map((v) => v.name);
+  // What `/v1/models` publishes about `auto` and each virtual model, for the
+  // detailed configuration of harnesses that never read that list.
+  const modelList = useResource(
+    () => getHarnessModelList(agentName).catch(() => null),
+    [agentName],
+  );
+  const modelDetails = modelList.data?.data
+    .filter((m) => m.kind !== 'model')
+    .map((m): SnippetModelDetail => ({
+      id: m.id,
+      ...(m.context_length ? { contextWindow: m.context_length } : {}),
+      ...(m.max_output_tokens ? { maxOutputTokens: m.max_output_tokens } : {}),
+      ...(m.efforts ? { efforts: m.efforts } : {}),
+      ...(m.image_input !== undefined ? { imageInput: m.image_input } : {}),
+      ...(m.tools !== undefined ? { tools: m.tools } : {}),
+    }));
 
   const keyData = apiKeyData.error ? undefined : apiKeyData.data;
   const apiKey = keyData?.apiKey ?? null;
@@ -107,6 +124,7 @@ export default function AgentConnection() {
             hideFullKey
             platform={platform}
             virtualModels={virtualModels}
+            modelDetails={modelDetails}
           />
         )}
       </Panel>

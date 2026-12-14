@@ -72,6 +72,10 @@ export type ResolvedRouteCredentials =
       streamWarmupMs: number | null;
       /** The selected row's stream idle timeout override. */
       streamIdleTimeoutMs: number | null;
+      /** The selected row's same-route retry mode override (#764). */
+      upstreamRetryMode: string | null;
+      /** The selected row's degenerate stream guard (#766). */
+      streamLoopGuard: boolean;
       /** Outbound proxy scope of the selected connection (Proxy Servers). */
       egressScope?: OutboundScope;
     }
@@ -260,6 +264,13 @@ export async function resolveRouteCredentials(
     providerKeyLabel = key.label;
   }
 
+  // Signed out by the provider (#757): out of rotation until a new login.
+  // No refresh and no provider call; the hop fails as M102 and the chain
+  // moves on to its fallback.
+  if (key.reconnectRequired) {
+    return { ok: false, reason: 'subscription_credentials_unusable', tenantProviderId };
+  }
+
   // OAuth refreshes go out through the same chain as the inference call.
   const egressScope = await deps.egress?.scopeForConnection(tenantId, provider, tenantProviderId);
   // ...and to the connection's own OAuth URLs (ADR 0012).
@@ -330,6 +341,8 @@ export async function resolveRouteCredentials(
     keyLabel: key.label,
     streamWarmupMs: key.streamWarmupMs ?? null,
     streamIdleTimeoutMs: key.streamIdleTimeoutMs ?? null,
+    upstreamRetryMode: key.upstreamRetryMode ?? null,
+    streamLoopGuard: key.streamLoopGuard === true,
     ...(egressScope ? { egressScope } : {}),
   };
 }

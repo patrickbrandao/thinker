@@ -6,7 +6,6 @@ import { Agent } from '../../entities/agent.entity';
 import { AgentApiKey } from '../../entities/agent-api-key.entity';
 import { AgentEnabledProvider } from '../../entities/agent-enabled-provider.entity';
 import { TierAssignment } from '../../entities/tier-assignment.entity';
-import { SpecificityAssignment } from '../../entities/specificity-assignment.entity';
 import { AgentModelParams } from '../../entities/agent-model-params.entity';
 import { hashKey, keyPrefix } from '../../common/utils/hash.util';
 import { encrypt, getEncryptionSecret } from '../../common/utils/crypto.util';
@@ -17,7 +16,6 @@ import { RoutingCacheService } from '../../routing/routing-core/routing-cache.se
 export interface DuplicateAgentSummary {
   providers: number;
   tierAssignments: number;
-  specificityAssignments: number;
   modelParams: number;
 }
 
@@ -64,19 +62,16 @@ export class AgentDuplicationService {
     const source = await this.findOwnedAgent(tenantId, sourceName);
     if (!source) throw new NotFoundException(`Agent "${sourceName}" not found`);
 
-    const [providers, tierAssignments, specificityAssignments, modelParams] = await Promise.all([
+    const [providers, tierAssignments, modelParams] = await Promise.all([
       // Providers (including custom providers) are tenant-global; access is the
       // agent_enabled_providers row, so the copyable unit is the enabled-provider count,
       // not the credential rows.
       this.dataSource.getRepository(AgentEnabledProvider).count({ where: { agent_id: source.id } }),
       this.dataSource.getRepository(TierAssignment).count({ where: { agent_id: source.id } }),
-      this.dataSource
-        .getRepository(SpecificityAssignment)
-        .count({ where: { agent_id: source.id } }),
       this.dataSource.getRepository(AgentModelParams).count({ where: { agent_id: source.id } }),
     ]);
 
-    return { providers, tierAssignments, specificityAssignments, modelParams };
+    return { providers, tierAssignments, modelParams };
   }
 
   async suggestName(tenantId: string | null, sourceName: string): Promise<string> {
@@ -124,7 +119,6 @@ export class AgentDuplicationService {
         description: source.description,
         agent_category: source.agent_category,
         agent_platform: source.agent_platform,
-        complexity_routing_enabled: source.complexity_routing_enabled,
         is_active: true,
         tenant_id: source.tenant_id,
       });
@@ -179,26 +173,6 @@ export class AgentDuplicationService {
         );
       }
 
-      const specificity = await manager
-        .getRepository(SpecificityAssignment)
-        .find({ where: { agent_id: source.id } });
-      if (specificity.length > 0) {
-        await manager.getRepository(SpecificityAssignment).insert(
-          specificity.map((s) => ({
-            id: randomUUID(),
-            agent_id: newAgentId,
-            category: s.category,
-            is_active: s.is_active,
-            override_route: s.override_route,
-            auto_assigned_route: s.auto_assigned_route,
-            fallback_routes: s.fallback_routes,
-            output_modality: s.output_modality,
-            response_mode: s.response_mode,
-            updated_at: now,
-          })),
-        );
-      }
-
       // Per-route model params travel with the agent — duplicating an agent
       // without copying these would silently reset the new agent's DeepSeek
       // thinking-mode (and any future per-model knob) back to the provider's
@@ -243,7 +217,6 @@ export class AgentDuplicationService {
       return {
         providers: providersEnabled,
         tierAssignments: tiers.length,
-        specificityAssignments: specificity.length,
         modelParams: modelParams.length,
       };
     });

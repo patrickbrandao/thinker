@@ -3,6 +3,7 @@ import { Link, useParams, useSearchParams } from 'react-router';
 import ErrorState from '../components/ErrorState.js';
 import MessageTable from '../components/MessageTable.js';
 import RequestDrawerStack from '../components/RequestDrawerStack.js';
+import { SessionCost } from '../components/ZeroCost.js';
 import { WatchLiveButton } from '../components/live-session/WatchLiveButton.js';
 import { useLiveSessions } from '../components/live-session/LiveSessionWindows.js';
 import { DETAILED_COLUMNS, type MessageRow } from '../components/message-table-types.js';
@@ -13,7 +14,7 @@ import { getMessages } from '../services/api.js';
 import { getSession } from '../services/api/sessions.js';
 import { formatDateTime, formatNumber } from '../services/formatters.js';
 import { getModelDisplayName, preloadModelDisplayNames } from '../services/model-display.js';
-import { costLabel, isActive, shortId, spanLabel } from './sessions/session-format.js';
+import { isActive, shortId, spanLabel } from './sessions/session-format.js';
 
 const PAGE_SIZE = '50';
 
@@ -163,7 +164,7 @@ export default function SessionDetail() {
                 value={formatNumber(s.output_tokens)}
                 hint={String(s.output_tokens)}
               />
-              <Stat label={t('sessions.detail.cost')} value={costLabel(s.cost)} />
+              <Stat label={t('sessions.detail.cost')} value={<SessionCost session={s} />} />
             </div>
             <div className="mt-4 flex flex-col gap-2 border-t border-line pt-3 text-sm">
               {s.cache_read_tokens > 0 ? (
@@ -263,7 +264,7 @@ export default function SessionDetail() {
                           {formatNumber(p.input_tokens + p.output_tokens)}
                         </td>
                         <td className="whitespace-nowrap text-right tabular-nums">
-                          {costLabel(p.cost)}
+                          <SessionCost session={p} />
                         </td>
                       </tr>
                     ))}

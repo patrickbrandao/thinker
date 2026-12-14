@@ -1,12 +1,17 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Pencil, Plus, RefreshCw, Server, Trash2 } from 'lucide-react';
+import { LOCAL_DEFAULT_CONTEXT_WINDOW, mergeLocalModel } from 'thinker-shared';
 import {
   createCustomProvider,
   deleteCustomProvider,
+  getCustomProviders,
   getLocalServerDefaults,
+  invalidateCustomProvidersCache,
   probeLocalServer,
+  refreshProviderModels,
   updateCustomProvider,
   type CustomProviderData,
+  type CustomProviderModel,
   type LocalModelCapability,
   type LocalProbeModel,
   type LocalServerConfig,
@@ -23,6 +28,10 @@ export const LOCAL_SERVER_TYPE_NAMES: Record<LocalServerType, string> = {
   ollama: 'Ollama',
   lmstudio: 'LM Studio',
   llamacpp: 'llama.cpp',
+  vllm: 'vLLM',
+  sglang: 'SGLang',
+  generic: 'OpenAI-compatible',
+  searxng: 'SearXNG',
 };
 
 interface Props {
@@ -33,6 +42,8 @@ interface Props {
   /** Names already taken in the organization (new servers get a free default). */
   takenNames?: readonly string[];
   onSaved: () => void;
+  /** False stops the save: another tab of the window has an invalid field. */
+  canSave?: () => boolean;
   /** After Remove server; defaults to onSaved. */
   onDeleted?: () => void;
   onCancel: () => void;
@@ -61,10 +72,21 @@ interface ProbeState {
 
 const CAPABILITIES: LocalModelCapability[] = ['tools', 'vision', 'reasoning'];
 
+/** A model as first picked from what the server reports: nothing typed yet. */
+function pickedModel({
+  loaded: _loaded,
+  aliases: _aliases,
+  ...model
+}: LocalProbeModel): CustomProviderModel {
+  return { ...model, manual: [] };
+}
+
 /** The model being added (index null) or edited in the Models tab. */
 interface ModelDraft {
   index: number | null;
   name: string;
+  /** The entry when the edit began: what differs from it was typed. */
+  before?: CustomProviderModel;
   ctx: string;
   caps: LocalModelCapability[];
 }
@@ -138,13 +160,30 @@ export default function LocalServerForm(props: Props) {
     () => new Set(props.editData?.models.map((m) => m.model_name) ?? []),
   );
   // Edit: the configured model list, changed by hand in the Models tab.
-  const [entries, setEntries] = useState<LocalProbeModel[]>(() =>
-    (props.editData?.models ?? []).map((m) => ({
-      model_name: m.model_name,
-      ...(m.context_window ? { context_window: m.context_window } : {}),
-      ...(m.capabilities?.length ? { capabilities: m.capabilities } : {}),
-    })),
-  );
+  const [entries, setEntries] = useState<CustomProviderModel[]>(() => props.editData?.models ?? []);
+  const entriesTouched = useRef(false);
+  const changeEntries = (update: (prev: CustomProviderModel[]) => CustomProviderModel[]) => {
+    entriesTouched.current = true;
+    setEntries(update);
+  };
+  const editId = props.editData?.id;
+  // The periodic refresh rewrites the stored models: start from the current
+  // ones, or saving would put back (and pin as typed) what the page had loaded.
+  useEffect(() => {
+    if (!editId) return;
+    let live = true;
+    invalidateCustomProvidersCache();
+    void getCustomProviders(props.agentName).then(
+      (list) => {
+        const stored = list.find((cp) => cp.id === editId);
+        if (live && stored && !entriesTouched.current) setEntries(stored.models);
+      },
+      () => undefined,
+    );
+    return () => {
+      live = false;
+    };
+  }, [editId, props.agentName]);
   const [draft, setDraft] = useState<ModelDraft | null>(null);
   const [draftError, setDraftError] = useState<string | null>(null);
   // Edit: drop the stored key on save (keyless server).
@@ -184,7 +223,17 @@ export default function LocalServerForm(props: Props) {
         ...(props.editData && !clearKey ? { provider_id: props.editData.id } : {}),
       });
       setProbe(result);
-      if (isEdit) return;
+      if (isEdit) {
+        // What the server says now replaces what it said before, not what was typed.
+        const reported = new Map(result.models.map((m) => [m.model_name, m]));
+        changeEntries((prev) =>
+          prev.map((m) => {
+            const found = reported.get(m.model_name);
+            return found ? mergeLocalModel(m, found, true) : m;
+          }),
+        );
+        return;
+      }
       const names = result.models.map((m) => m.model_name);
       setSelected((prev) => {
         // A new server starts with the models already in memory (or everything,
@@ -224,6 +273,7 @@ export default function LocalServerForm(props: Props) {
         setProbeError(t('providerSetup.localServer.errModelsEmpty'));
         return;
       }
+      if (props.canSave && !props.canSave()) return;
       setSaving(true);
       try {
         await updateCustomProvider(props.agentName, props.editData!.id, {
@@ -237,6 +287,15 @@ export default function LocalServerForm(props: Props) {
           })),
         });
         toast.success(t('providerSetup.local.updated', current.name.trim(), entries.length));
+        // A model added by hand with no window: read it from the server now. One
+        // that is off is read by the next periodic refresh.
+        if (entries.some((m) => m.context_window === undefined)) {
+          void refreshProviderModels(
+            props.agentName,
+            `custom:${props.editData!.id}`,
+            'local',
+          ).catch(() => undefined);
+        }
         props.onSaved();
       } catch (e) {
         setProbeError(
@@ -258,11 +317,9 @@ export default function LocalServerForm(props: Props) {
       .map((n) => {
         const m = known.get(n)!;
         return {
-          model_name: n,
+          ...pickedModel(m),
           input_price_per_million_tokens: 0,
           output_price_per_million_tokens: 0,
-          ...(m.context_window ? { context_window: m.context_window } : {}),
-          ...(m.capabilities?.length ? { capabilities: m.capabilities } : {}),
         };
       });
     if (models.length === 0) {
@@ -578,6 +635,13 @@ export default function LocalServerForm(props: Props) {
                   {'loaded' in m && m.loaded ? (
                     <Badge tone="ok">{t('providerSetup.localServer.loaded')}</Badge>
                   ) : null}
+                  {m.output_modalities
+                    ?.filter((kind) => kind !== 'text')
+                    .map((kind) => (
+                      <Badge key={kind} tone="outline">
+                        {t(`providerSetup.localServer.out.${kind}` as const)}
+                      </Badge>
+                    ))}
                   {m.capabilities?.map((c) => (
                     <Badge key={c} tone="outline">
                       {t(`providerSetup.localServer.cap.${c}` as const)}
@@ -604,18 +668,41 @@ export default function LocalServerForm(props: Props) {
       ) : null}
     </>
   );
-  const capBadges = (m: LocalProbeModel) => (
+  const capBadges = (m: CustomProviderModel | LocalProbeModel) => (
     <>
       {m.context_window ? (
-        <Badge mono>
-          {t('providerSetup.localServer.ctx', { n: m.context_window.toLocaleString('en-US') })}
+        <Badge
+          mono
+          title={m.context_source === 'max' ? t('providerSetup.localServer.ctxMaxHint') : undefined}
+        >
+          {t(
+            m.context_source === 'max'
+              ? 'providerSetup.localServer.ctxMax'
+              : 'providerSetup.localServer.ctx',
+            { n: m.context_window.toLocaleString('en-US') },
+          )}
         </Badge>
       ) : null}
+      {m.output_modalities
+        ?.filter((kind) => kind !== 'text')
+        .map((kind) => (
+          <Badge key={kind} tone="outline">
+            {t(`providerSetup.localServer.out.${kind}` as const)}
+          </Badge>
+        ))}
       {m.capabilities?.map((c) => (
         <Badge key={c} tone="outline">
           {t(`providerSetup.localServer.cap.${c}` as const)}
         </Badge>
       ))}
+      {m.reasoning?.efforts.length ? (
+        <span className="text-xs text-muted">
+          {t('providerSetup.localServer.efforts', { levels: m.reasoning.efforts.join(', ') })}
+        </span>
+      ) : null}
+      {'manual' in m && m.manual?.length ? (
+        <span className="text-xs text-muted">{t('providerSetup.localServer.manual')}</span>
+      ) : null}
     </>
   );
 
@@ -625,6 +712,7 @@ export default function LocalServerForm(props: Props) {
     setDraft({
       index,
       name: m?.model_name ?? '',
+      before: m ?? undefined,
       ctx: m?.context_window ? String(m.context_window) : '',
       caps: m?.capabilities ?? [],
     });
@@ -641,13 +729,59 @@ export default function LocalServerForm(props: Props) {
     if (ctx !== undefined && (!Number.isInteger(ctx) || ctx < 1)) {
       return setDraftError(t('providerSetup.localServer.errContext'));
     }
-    const entry: LocalProbeModel = {
-      model_name: name,
-      ...(ctx ? { context_window: ctx } : {}),
-      ...(draft.caps.length ? { capabilities: draft.caps } : {}),
-    };
-    setEntries((prev) =>
+    // A renamed entry is another model: nothing known about the old one applies.
+    const { before } = draft;
+    const known =
+      draft.index !== null && before?.model_name === name ? entries[draft.index] : undefined;
+    const manual = new Set(known?.manual);
+    const entry: CustomProviderModel = { ...known, model_name: name };
+    if (ctx !== before?.context_window) {
+      delete entry.context_source;
+      entry.context_window = ctx;
+      // Emptied: the next reading of the server fills it again.
+      if (ctx) manual.add('context_window');
+      else manual.delete('context_window');
+    }
+    const hadCaps = before?.capabilities ?? [];
+    if (CAPABILITIES.some((c) => hadCaps.includes(c) !== draft.caps.includes(c))) {
+      entry.capabilities = [
+        ...hadCaps.filter((c) => !CAPABILITIES.includes(c)),
+        ...draft.caps.filter((c) => CAPABILITIES.includes(c)),
+      ];
+      // Unticked by hand is "does not have it", not "unknown".
+      entry.unsupported = CAPABILITIES.filter(
+        (c) => !draft.caps.includes(c) && (hadCaps.includes(c) || before?.unsupported?.includes(c)),
+      );
+      manual.add('capabilities');
+      // An entry older than `manual`: its window may have been typed too.
+      if (
+        known &&
+        !known.manual &&
+        entry.context_window &&
+        entry.context_window !== LOCAL_DEFAULT_CONTEXT_WINDOW
+      ) {
+        manual.add('context_window');
+      }
+    }
+    // Opening and saving an older entry unchanged leaves it as it was.
+    if (manual.size > 0 || known?.manual || !known || ctx === undefined) entry.manual = [...manual];
+    changeEntries((prev) =>
       draft.index === null ? [...prev, entry] : prev.map((m, i) => (i === draft.index ? entry : m)),
+    );
+    setDraft(null);
+  };
+
+  /** Drop what was typed: the server's own answer applies from the next reading on. */
+  const followServer = () => {
+    if (!draft || draft.index === null) return;
+    const index = draft.index;
+    const report = probe?.models.find((m) => m.model_name === entries[index]?.model_name);
+    changeEntries((prev) =>
+      prev.map((m, i) => {
+        if (i !== index) return m;
+        const reset = { ...m, manual: [] };
+        return report ? mergeLocalModel(reset, report, true) : reset;
+      }),
     );
     setDraft(null);
   };
@@ -676,7 +810,11 @@ export default function LocalServerForm(props: Props) {
         />
       </Field>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <Field label={t('providerSetup.localServer.contextWindow')} htmlFor={id('m-ctx')}>
+        <Field
+          label={t('providerSetup.localServer.contextWindow')}
+          hint={t('providerSetup.localServer.contextWindowHint')}
+          htmlFor={id('m-ctx')}
+        >
           <input
             id={id('m-ctx')}
             className="field"
@@ -717,6 +855,17 @@ export default function LocalServerForm(props: Props) {
         </div>
       ) : null}
       <div className="flex justify-end gap-2">
+        {draft.index !== null && entries[draft.index]?.manual?.length ? (
+          <Button
+            size="sm"
+            variant="ghost"
+            className="mr-auto"
+            title={t('providerSetup.localServer.followServerHint')}
+            onClick={followServer}
+          >
+            {t('providerSetup.localServer.followServer')}
+          </Button>
+        ) : null}
         <Button size="sm" variant="ghost" onClick={() => setDraft(null)}>
           {t('common.cancel')}
         </Button>
@@ -786,7 +935,7 @@ export default function LocalServerForm(props: Props) {
                     aria-label={t('providerSetup.localServer.removeModel', { name: m.model_name })}
                     title={t('common.remove')}
                     disabled={!!draft}
-                    onClick={() => setEntries((prev) => prev.filter((_, j) => j !== i))}
+                    onClick={() => changeEntries((prev) => prev.filter((_, j) => j !== i))}
                   >
                     <Trash2 size={14} aria-hidden="true" />
                   </Button>
@@ -820,16 +969,7 @@ export default function LocalServerForm(props: Props) {
                   <Button
                     size="sm"
                     variant="ghost"
-                    onClick={() =>
-                      setEntries((prev) => [
-                        ...prev,
-                        {
-                          model_name: m.model_name,
-                          ...(m.context_window ? { context_window: m.context_window } : {}),
-                          ...(m.capabilities?.length ? { capabilities: m.capabilities } : {}),
-                        },
-                      ])
-                    }
+                    onClick={() => changeEntries((prev) => [...prev, pickedModel(m)])}
                   >
                     <Plus size={14} aria-hidden="true" />
                     {t('common.add')}

@@ -104,6 +104,7 @@ describe('modelFacts', () => {
       thinkingTypes: [],
       reasoning: true,
       imageInput: true,
+      audioInput: false,
       structuredOutputs: true,
       tools: true,
     });

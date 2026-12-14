@@ -7,8 +7,7 @@ import type {
   RoutingProvider,
   TierAssignment,
 } from '../services/api.js';
-import { DEFAULT_STAGE, STAGES, type StageDef } from '../services/providers.js';
-import RoutingDeprecationNotice from '../components/RoutingDeprecationNotice.js';
+import { DEFAULT_STAGE, type StageDef } from '../services/providers.js';
 import { cx } from '../components/ui.js';
 import RoutingTierCard from './RoutingTierCard.js';
 import { t } from '../i18n/index.js';
@@ -38,16 +37,6 @@ export interface RoutingDefaultTierSectionProps {
   onAddFallback: (tierId: string) => void;
   getFallbacksFor: (tierId: string) => string[];
   getTier: (tierId: string) => TierAssignment | undefined;
-  complexityEnabled: boolean;
-  togglingComplexity: boolean;
-  onToggleComplexity: () => void;
-  /**
-   * Gate for the deprecated "Route by complexity" toggle. When false the
-   * toggle is hidden entirely and the section shows only the single default
-   * model + fallbacks. Hidden for agents that never enabled complexity
-   * routing (see `legacyComplexityVisible` in Routing.tsx). Defaults to shown.
-   */
-  showComplexityToggle?: boolean;
   responseMode: ResponseMode;
   changingResponseMode: boolean;
   onResponseModeChange: (mode: ResponseMode) => void | Promise<void>;
@@ -105,57 +94,18 @@ export default function RoutingDefaultTierSection(props: RoutingDefaultTierSecti
     />
   );
 
-  const cards = props.complexityEnabled ? (
-    <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-      {STAGES.map((stage) => card(stage, props.getTier(stage.id)))}
-    </div>
-  ) : (
+  const cards = (
     <div className={cx('grid grid-cols-1', props.embedded && 'mx-auto w-full max-w-2xl')}>
       {card(DEFAULT_STAGE, props.tier)}
     </div>
   );
 
-  const subtitle = props.complexityEnabled
-    ? t('routing.defaultTier.complexitySubtitle')
-    : t('routing.defaultSubtitle');
-
-  const showComplexityToggle = props.showComplexityToggle ?? true;
-  const controls = showComplexityToggle ? (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={props.complexityEnabled}
-      className="flex shrink-0 items-center gap-2 text-sm text-dim disabled:opacity-50"
-      disabled={props.togglingComplexity}
-      onClick={() => props.onToggleComplexity()}
-    >
-      <span>{t('routing.defaultTier.routeByComplexity')}</span>
-      {/* Visual track only; the button above carries the switch semantics. */}
-      <span
-        className="switch pointer-events-none"
-        aria-hidden="true"
-        aria-checked={props.complexityEnabled}
-      />
-    </button>
-  ) : null;
-
-  // Deprecation banner: shown to legacy/invested agents (the only ones with the
-  // toggle) while complexity routing is actually active.
-  const deprecationNotice =
-    showComplexityToggle && props.complexityEnabled ? (
-      <RoutingDeprecationNotice title={t('routing.deprecation.title')}>
-        {t('routing.deprecation.body')}
-      </RoutingDeprecationNotice>
-    ) : null;
+  const subtitle = t('routing.defaultSubtitle');
 
   if (props.embedded) {
     return (
       <div className="flex flex-col gap-4">
-        {deprecationNotice}
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <span className="text-sm text-muted">{subtitle}</span>
-          {controls}
-        </div>
+        <span className="text-sm text-muted">{subtitle}</span>
         {cards}
       </div>
     );
@@ -163,13 +113,9 @@ export default function RoutingDefaultTierSection(props: RoutingDefaultTierSecti
 
   return (
     <section className="flex flex-col gap-4">
-      {deprecationNotice}
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="flex flex-col gap-0.5">
-          <h2 className="text-base font-semibold text-ink">{t('routing.defaultTier.title')}</h2>
-          <span className="text-sm text-muted">{subtitle}</span>
-        </div>
-        {controls}
+      <div className="flex flex-col gap-0.5">
+        <h2 className="text-base font-semibold text-ink">{t('routing.defaultTier.title')}</h2>
+        <span className="text-sm text-muted">{subtitle}</span>
       </div>
       {cards}
     </section>

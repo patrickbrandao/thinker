@@ -4,12 +4,23 @@
 
 import { randomUUID } from 'crypto';
 
+import { fileToInputFile, omittedFileNote, readAudioPart, toDataUrl } from './media-parts';
 import { OpenAIMessage } from './proxy-types';
 
 export const DEFAULT_INSTRUCTIONS = 'You are a helpful assistant.';
 
 export function convertAssistantToolCalls(toolCalls: unknown[]): Record<string, unknown>[] {
-  return toolCalls.flatMap((toolCall) => {
+  return toolCalls.flatMap((toolCall): Record<string, unknown>[] => {
+    if (isObjectRecord(toolCall) && isObjectRecord(toolCall.custom)) {
+      return [
+        {
+          type: 'custom_tool_call',
+          call_id: typeof toolCall.id === 'string' ? toolCall.id : randomUUID(),
+          name: toolCall.custom.name,
+          input: typeof toolCall.custom.input === 'string' ? toolCall.custom.input : '',
+        },
+      ];
+    }
     if (!isObjectRecord(toolCall) || !isObjectRecord(toolCall.function)) return [];
     return [
       {
@@ -31,7 +42,20 @@ export function convertTools(tools: Record<string, unknown>[]): Record<string, u
         name: tool.function.name,
         ...(tool.function.description !== undefined && { description: tool.function.description }),
         ...(tool.function.parameters !== undefined && { parameters: tool.function.parameters }),
-        ...(tool.function.strict !== undefined && { strict: tool.function.strict }),
+        // Chat Completions tools are non-strict by default, Responses ones strict.
+        strict: tool.function.strict ?? false,
+      };
+    }
+    if (tool.type === 'custom' && isObjectRecord(tool.custom)) {
+      const { name, description, format } = tool.custom;
+      return {
+        type: 'custom',
+        name,
+        ...(description !== undefined && { description }),
+        // Chat nests the grammar; Responses keeps it flat.
+        ...(isObjectRecord(format) && {
+          format: isObjectRecord(format.grammar) ? { type: 'grammar', ...format.grammar } : format,
+        }),
       };
     }
     return tool;
@@ -59,6 +83,14 @@ export function convertContent(content: unknown, role: string): unknown {
       if (imageUrl) {
         return { type: 'input_image', image_url: imageUrl, ...extractImageDetail(part) };
       }
+    }
+    if (part.type === 'file') {
+      return fileToInputFile(part) ?? { type: partType, text: omittedFileNote(null) };
+    }
+    if (part.type === 'input_audio') {
+      // The Responses API takes a data URL, not Chat's `{data, format}`.
+      const audio = readAudioPart(part);
+      if (audio) return { type: 'input_audio', audio_url: toDataUrl(audio) };
     }
     return part;
   });

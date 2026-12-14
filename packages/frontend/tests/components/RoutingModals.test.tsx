@@ -139,7 +139,6 @@ import type {
   AvailableModel,
   CustomProviderData,
   RoutingProvider,
-  SpecificityAssignment,
 } from '../../src/services/api';
 
 const sampleModels: AvailableModel[] = [
@@ -190,41 +189,15 @@ const tiers: TierAssignment[] = [
   },
 ];
 
-const specificityAssignments: SpecificityAssignment[] = [
-  {
-    id: 's1',
-    agent_id: 'a',
-    category: 'coding',
-    is_active: true,
-    override_route: null,
-    auto_assigned_route: null,
-    fallback_routes: null,
-    updated_at: '2025-01-01',
-  },
-  {
-    id: 's2',
-    agent_id: 'a',
-    category: 'trading',
-    is_active: false,
-    override_route: null,
-    auto_assigned_route: null,
-    fallback_routes: null,
-    updated_at: '2025-01-01',
-  },
-];
-
 const baseProps = {
   agentName: 'demo',
   onDropdownClose: vi.fn(),
-  onSpecificityDropdownClose: vi.fn(),
-  onSpecificityOverride: vi.fn(),
   onFallbackPickerClose: vi.fn(),
   onProviderModalClose: vi.fn(),
   onInstructionClose: vi.fn(),
   onProviderUpdate: vi.fn().mockResolvedValue(undefined),
   models: sampleModels,
   tiers: tiers,
-  specificityAssignments: specificityAssignments,
   customProviders: [] as CustomProviderData[],
   connectedProviders: [] as RoutingProvider[],
   getTier: (id: string) => tiers.find((t) => t.tier === id),
@@ -236,7 +209,6 @@ function makeProps(overrides: Partial<Parameters<typeof RoutingModals>[0]> = {})
   return {
     ...baseProps,
     dropdownTier: null,
-    specificityDropdown: null,
     fallbackPickerTier: null,
     showProviderModal: false,
     instructionModal: null,
@@ -281,19 +253,6 @@ describe('RoutingModals', () => {
     expect(pickerCalls[0].requiredCapability).toBe('stream');
   });
 
-  it('requires stream-capable models for stream-mode specificity pickers', async () => {
-    render(
-      <RoutingModals
-        {...makeProps({
-          specificityDropdown: 'coding',
-          specificityAssignments: [{ ...specificityAssignments[0]!, response_mode: 'stream' }],
-        })}
-      />,
-    );
-    await waitForPicker();
-    expect(pickerCalls[0].requiredCapability).toBe('stream');
-  });
-
   it('forwards onDropdownClose when picker closes', async () => {
     const onDropdownClose = vi.fn();
     const { getByTestId } = render(
@@ -312,23 +271,6 @@ describe('RoutingModals', () => {
     await waitForPicker();
     fireEvent.click(getByTestId('picker-simple'));
     expect(onOverride).toHaveBeenCalledWith('simple', 'gpt-4o', 'openai', 'api_key');
-  });
-
-  it('opens specificity picker only filtered to active assignments', async () => {
-    render(<RoutingModals {...makeProps({ specificityDropdown: 'coding' })} />);
-    await waitForPicker();
-    // 1 active assignment → tiersCount === 1
-    expect(pickerCalls[0].tiersCount).toBe(1);
-  });
-
-  it('invokes onSpecificityOverride with the category, model, provider, and authType', async () => {
-    const onSpecificityOverride = vi.fn();
-    const { getByTestId } = render(
-      <RoutingModals {...makeProps({ specificityDropdown: 'coding', onSpecificityOverride })} />,
-    );
-    await waitForPicker();
-    fireEvent.click(getByTestId('picker-coding'));
-    expect(onSpecificityOverride).toHaveBeenCalledWith('coding', 'gpt-4o', 'openai', 'api_key');
   });
 
   describe('fallback picker filtering', () => {
@@ -476,21 +418,6 @@ describe('RoutingModals', () => {
     );
     fireEvent.click(await findByTestId('picker-connect-simple'));
     expect(onFallbackPickerClose).toHaveBeenCalled();
-    expect(mockNavigate).toHaveBeenCalledWith('/harnesses/demo/providers');
-  });
-
-  it('navigates to the providers page when the specificity picker fires onConnectProviders', async () => {
-    const onSpecificityDropdownClose = vi.fn();
-    const { findByTestId } = render(
-      <RoutingModals
-        {...makeProps({
-          specificityDropdown: 'coding',
-          onSpecificityDropdownClose,
-        })}
-      />,
-    );
-    fireEvent.click(await findByTestId('picker-connect-coding'));
-    expect(onSpecificityDropdownClose).toHaveBeenCalled();
     expect(mockNavigate).toHaveBeenCalledWith('/harnesses/demo/providers');
   });
 

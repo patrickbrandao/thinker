@@ -19,6 +19,7 @@ import { formatDateTime, formatTimeAgo } from '../services/formatters.js';
 import { roleCan } from '../services/session-store.js';
 import { toast } from '../services/toast-store.js';
 import { useResource } from '../lib/use-resource.js';
+import { SortableTh, useTableSort } from '../lib/table-sort.js';
 import { t } from '../i18n/index.js';
 
 const MAX_KEYS = 50;
@@ -29,6 +30,16 @@ const STATUS_TONE: Record<AgentKeyStatus, 'ok' | 'neutral' | 'warn' | 'danger'> 
   expired: 'warn',
   revoked: 'danger',
 };
+
+/** Order of the status column: active, disabled, expired, revoked. */
+const STATUS_RANK: Record<AgentKeyStatus, number> = {
+  active: 0,
+  disabled: 1,
+  expired: 2,
+  revoked: 3,
+};
+
+const epoch = (ts: string | null) => (ts ? Date.parse(ts) : null);
 
 const keyName = (k: AgentKeyView) =>
   k.name || (k.isPrimary ? t('harnessKeys.primaryName') : t('harnessKeys.unnamed'));
@@ -175,6 +186,21 @@ export default function AgentKeysPanel({
   const live = keys.filter((k) => k.status !== 'revoked');
   const revoked = keys.filter((k) => k.status === 'revoked');
   const shown = showRevoked ? [...live, ...revoked] : live;
+  const { sorted, sort, toggle } = useTableSort(
+    shown,
+    (k, key: 'name' | 'prefix' | 'status' | 'sourceIp' | 'created' | 'lastUsed' | 'expires') => {
+      if (key === 'name') return keyName(k);
+      if (key === 'prefix') return k.keyPrefix;
+      if (key === 'status') return STATUS_RANK[k.status];
+      // Any IP first, then restricted; revoked keys show no restriction.
+      if (key === 'sourceIp') {
+        return k.status === 'revoked' ? null : k.ipRestriction.enabled ? 1 : 0;
+      }
+      if (key === 'created') return epoch(k.createdAt);
+      if (key === 'lastUsed') return epoch(k.lastUsedAt);
+      return epoch(k.expiresAt);
+    },
+  );
 
   const replace = (key: AgentKeyView) =>
     res.setData((prev) =>
@@ -292,13 +318,27 @@ export default function AgentKeysPanel({
           <table className="data">
             <thead>
               <tr>
-                <th>{t('harnessKeys.col.name')}</th>
-                <th>{t('harnessKeys.col.prefix')}</th>
-                <th>{t('harnessKeys.col.status')}</th>
-                <th>{t('harnessKeys.col.sourceIp')}</th>
-                <th>{t('harnessKeys.col.created')}</th>
-                <th>{t('harnessKeys.col.lastUsed')}</th>
-                <th>{t('harnessKeys.col.expires')}</th>
+                <SortableTh sortKey="name" sort={sort} onSort={toggle}>
+                  {t('harnessKeys.col.name')}
+                </SortableTh>
+                <SortableTh sortKey="prefix" sort={sort} onSort={toggle}>
+                  {t('harnessKeys.col.prefix')}
+                </SortableTh>
+                <SortableTh sortKey="status" sort={sort} onSort={toggle}>
+                  {t('harnessKeys.col.status')}
+                </SortableTh>
+                <SortableTh sortKey="sourceIp" sort={sort} onSort={toggle}>
+                  {t('harnessKeys.col.sourceIp')}
+                </SortableTh>
+                <SortableTh sortKey="created" sort={sort} onSort={toggle}>
+                  {t('harnessKeys.col.created')}
+                </SortableTh>
+                <SortableTh sortKey="lastUsed" sort={sort} onSort={toggle}>
+                  {t('harnessKeys.col.lastUsed')}
+                </SortableTh>
+                <SortableTh sortKey="expires" sort={sort} onSort={toggle}>
+                  {t('harnessKeys.col.expires')}
+                </SortableTh>
                 {canEdit ? (
                   <th>
                     <span className="sr-only">{t('harnessKeys.col.actions')}</span>
@@ -307,7 +347,7 @@ export default function AgentKeysPanel({
               </tr>
             </thead>
             <tbody>
-              {shown.map((k) => {
+              {sorted.map((k) => {
                 const items = canEdit ? actionsFor(k) : [];
                 return (
                   <tr key={k.id} data-testid={`agent-key-${k.id}`}>

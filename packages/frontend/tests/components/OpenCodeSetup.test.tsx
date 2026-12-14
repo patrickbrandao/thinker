@@ -14,6 +14,23 @@ describe('OpenCodeSetup', () => {
     writeText.mockClear();
   });
 
+  it('offers the detailed config only when the model details are loaded', () => {
+    const base = { apiKey: null, keyPrefix: 'thk_live', baseUrl: 'http://localhost:38240/v1' };
+    const simple = render(<OpenCodeSetup {...base} />);
+    expect(simple.container.querySelector('[role="tablist"]')).toBeNull();
+    simple.unmount();
+
+    const { container } = render(
+      <OpenCodeSetup {...base} modelDetails={[{ id: 'auto', efforts: ['low', 'high'] }]} />,
+    );
+    expect(container.textContent).toContain('aisdk:@ai-sdk/openai-compatible');
+    expect(container.textContent).not.toContain('"effort"');
+    fireEvent.click(screen.getByRole('tab', { name: 'Detailed' }));
+    expect(container.textContent).toContain('"effort"');
+    expect(container.textContent).toContain('thinker/auto#high');
+    expect(container.textContent).toContain('Copy this again');
+  });
+
   it('renders a paste-ready opencode.json block with a placeholder when the full key is unavailable', async () => {
     const { container } = render(
       <OpenCodeSetup apiKey={null} keyPrefix="thk_live" baseUrl="http://localhost:38240/v1" />,
@@ -84,5 +101,49 @@ describe('getOpenCodeConfig', () => {
         premium: { name: 'Thinker premium' },
       },
     });
+  });
+  it('declares limits, modalities and effort levels in the detailed config', () => {
+    const config = JSON.parse(
+      getOpenCodeConfig(
+        'http://localhost:38240/v1',
+        'thk_YOUR_KEY',
+        ['fast', 'plain', 'cold'],
+        [
+          {
+            id: 'auto',
+            contextWindow: 200000,
+            maxOutputTokens: 64000,
+            efforts: ['low', 'medium', 'high'],
+            imageInput: true,
+            tools: true,
+          },
+          { id: 'plain', contextWindow: 32000, efforts: [], imageInput: false },
+          { id: 'fast', efforts: ['none', 'max'] },
+        ],
+      ),
+    );
+    const provider = config.providers.thinker;
+    expect(provider.package).toBe('aisdk:@ai-sdk/openai-compatible');
+    expect(Object.keys(provider.models)).toEqual(['auto', 'fast', 'plain', 'cold']);
+    expect(provider.models.auto).toEqual({
+      name: 'Thinker Auto',
+      limit: { context: 200000, output: 64000 },
+      capabilities: {
+        tools: true,
+        input: ['text', 'image'],
+        output: ['text'],
+        reasoning: { supported: true, effort: ['low', 'medium', 'high'] },
+      },
+    });
+    expect(provider.models.plain).toEqual({
+      name: 'Thinker plain',
+      limit: { context: 32000 },
+      capabilities: { input: ['text'], output: ['text'], reasoning: { supported: false } },
+    });
+    expect(provider.models.fast.capabilities).toEqual({
+      reasoning: { supported: true, effort: ['none', 'max'] },
+    });
+    // Nothing known about the model: only its name, OpenCode's defaults apply.
+    expect(provider.models.cold).toEqual({ name: 'Thinker cold' });
   });
 });

@@ -7,6 +7,9 @@ import { ResolveAgentService } from '../routing-core/resolve-agent.service';
 import { ModelListRoutingService } from './model-list-routing.service';
 import { VirtualModelService } from './virtual-model.service';
 import { listedCatalogModels } from './model-list';
+import { ModelsDevSyncService } from '../../database/models-dev-sync.service';
+import { ProviderParamSpecService } from '../routing-core/provider-param-spec.service';
+import { resolveCatalogFacts, routedFacts, type ModelFacts } from '../proxy/model-list-facts';
 
 /** One row of a harness's Models tab: what `/v1/models` publishes, with details. */
 export interface HarnessModelEntry {
@@ -30,6 +33,28 @@ export interface HarnessModelEntry {
   fallbacks?: ModelRoute[];
   continue_on_default?: boolean;
   response_mode?: string;
+  /**
+   * `auto` and virtual models: what `/v1/models` publishes about them, from
+   * the routes they can reach. A field is present only when known.
+   */
+  max_output_tokens?: number;
+  /** Effort levels accepted, lowest first; empty when no route takes one. */
+  efforts?: readonly string[];
+  default_effort?: string;
+  image_input?: boolean;
+  tools?: boolean;
+}
+
+/** The known facts of a routed entry, in the model-list shape. */
+function factFields(facts: ModelFacts): Partial<HarnessModelEntry> {
+  return {
+    ...(facts.maxOutputTokens !== null ? { max_output_tokens: facts.maxOutputTokens } : {}),
+    ...(facts.efforts !== null ? { efforts: facts.efforts } : {}),
+    ...(facts.defaultEffort !== null ? { default_effort: facts.defaultEffort } : {}),
+    ...(facts.reasoning !== null ? { reasoning: facts.reasoning } : {}),
+    ...(facts.imageInput !== null ? { image_input: facts.imageInput } : {}),
+    ...(facts.tools !== null ? { tools: facts.tools } : {}),
+  };
 }
 
 /**
@@ -45,6 +70,8 @@ export class ModelListController {
     private readonly modelDiscovery: ModelDiscoveryService,
     private readonly modelListRouting: ModelListRoutingService,
     private readonly virtualModels: VirtualModelService,
+    private readonly providerParamSpecs: ProviderParamSpecService,
+    private readonly modelsDevSync: ModelsDevSyncService,
   ) {}
 
   @Get(':agentName/model-list')
@@ -56,6 +83,11 @@ export class ModelListController {
     ]);
     const routing = await this.modelListRouting.forAgent(agent.id, agent.tenant_id, models);
     const byName = new Map(rows.map((row) => [row.name, row]));
+    const { factsOf } = await resolveCatalogFacts(
+      models,
+      this.providerParamSpecs,
+      this.modelsDevSync,
+    );
 
     const data: HarnessModelEntry[] = [
       {
@@ -63,6 +95,7 @@ export class ModelListController {
         kind: 'auto',
         owned_by: 'thinker',
         context_length: routing.autoContextLength,
+        ...factFields(routedFacts(routing.autoRoutes, models, factsOf)),
       },
       ...routing.virtuals.map((v): HarnessModelEntry => {
         const row = byName.get(v.name);
@@ -75,6 +108,7 @@ export class ModelListController {
           fallbacks: row?.fallback_routes ?? [],
           continue_on_default: row?.continue_on_default ?? false,
           response_mode: row?.response_mode ?? 'buffered',
+          ...factFields(routedFacts(v.routes, models, factsOf)),
         };
       }),
       ...listedCatalogModels(models, routing).map(({ id, model }): HarnessModelEntry => ({

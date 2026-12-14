@@ -55,6 +55,34 @@ describe('LimitCheckService', () => {
     expect(result).toBeNull();
   });
 
+  it('a reached token rule wins over a reached cost rule listed first (#761)', async () => {
+    const base = { tenant_id: 'tenant-1', agent_name: 'my-agent', period: 'day' };
+    mockGetActiveBlockRules.mockResolvedValue([
+      { ...base, id: 'cost', metric_type: 'cost', threshold: 5 },
+      { ...base, id: 'tok', metric_type: 'tokens', threshold: 1000 },
+    ]);
+    mockGetConsumption.mockImplementation(async (_t, _a, metric: string) =>
+      metric === 'cost' ? 6 : 2000,
+    );
+
+    const result = await service.checkLimits('tenant-1', 'my-agent');
+    expect(result).toMatchObject({ ruleId: 'tok', metricType: 'tokens' });
+  });
+
+  it('returns the cost rule when only a cost limit is reached', async () => {
+    const base = { tenant_id: 'tenant-1', agent_name: 'my-agent', period: 'day' };
+    mockGetActiveBlockRules.mockResolvedValue([
+      { ...base, id: 'cost', metric_type: 'cost', threshold: 5 },
+      { ...base, id: 'tok', metric_type: 'tokens', threshold: 1000 },
+    ]);
+    mockGetConsumption.mockImplementation(async (_t, _a, metric: string) =>
+      metric === 'cost' ? 6 : 10,
+    );
+
+    const result = await service.checkLimits('tenant-1', 'my-agent');
+    expect(result).toMatchObject({ ruleId: 'cost', metricType: 'cost' });
+  });
+
   it('returns LimitExceeded when consumption meets threshold', async () => {
     mockGetActiveBlockRules.mockResolvedValue([
       {

@@ -6,6 +6,7 @@ import {
   rescuedCallId,
   type RepairHints,
 } from './completion-repair';
+import { DEFAULT_MAX_SSE_BUFFER_SIZE, SSE_BUFFER_OVERFLOW_MESSAGE } from './sse-parser';
 
 /**
  * Streaming counterpart of completion-repair.ts for OpenAI Chat Completions
@@ -207,6 +208,7 @@ function chunkFrom(template: Json, index: number, delta: Json): Json {
 
 export function createCompletionRepairStream(
   hints: RepairHints | undefined,
+  maxEventSize = DEFAULT_MAX_SSE_BUFFER_SIZE,
 ): TransformStream<Uint8Array, Uint8Array> {
   const toolsOffered = (hints?.tools.size ?? 0) > 0;
   const effective: RepairHints = hints ?? { tools: new Map(), wantsJson: false };
@@ -322,15 +324,24 @@ export function createCompletionRepairStream(
 
   return new TransformStream<Uint8Array, Uint8Array>({
     transform(chunk, controller) {
-      buffer += decoder.decode(chunk, { stream: true });
-      const events = buffer.split(/\r?\n\r?\n/);
-      buffer = events.pop() ?? '';
-      let out = '';
-      for (const event of events) {
-        if (event.length === 0) continue;
-        out += processEvent(event);
+      const text = decoder.decode(chunk, { stream: true });
+      buffer += text;
+      // An event boundary ends in a newline: a piece without one completes no
+      // event, so the held buffer is not re-split on every chunk.
+      if (text.includes('\n')) {
+        const events = buffer.split(/\r?\n\r?\n/);
+        buffer = events.pop() ?? '';
+        let out = '';
+        for (const event of events) {
+          if (event.length === 0) continue;
+          out += processEvent(event);
+        }
+        if (out) controller.enqueue(encoder.encode(out));
       }
-      if (out) controller.enqueue(encoder.encode(out));
+      // Same bound as the relay's SSE parser: never hold an unbounded event.
+      if (buffer.length > maxEventSize) {
+        throw new Error(SSE_BUFFER_OVERFLOW_MESSAGE);
+      }
     },
     flush(controller) {
       buffer += decoder.decode();

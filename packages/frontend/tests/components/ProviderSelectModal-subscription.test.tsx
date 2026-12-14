@@ -75,6 +75,7 @@ vi.mock('../../src/services/providers.js', () => {
     subscriptionKeyPlaceholder: 'Paste your TestSub token',
   };
   return {
+    LOCAL_PROVIDERS: [],
     PROVIDERS: [testProvider],
     validateApiKey: () => ({ valid: true }),
     validateSubscriptionKey: () => ({ valid: true }),

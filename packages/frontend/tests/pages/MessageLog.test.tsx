@@ -72,7 +72,6 @@ const mockGetMessageCount = vi.fn();
 const mockGetMessageFilterOptions = vi.fn();
 const mockGetAgents = vi.fn();
 const mockGetCustomProviders = vi.fn();
-const mockGetSpecificityAssignments = vi.fn();
 const mockGetMessageDetails = vi.fn();
 const mockGetRoutingStatus = vi.fn();
 const mockSetMessageFeedback = vi.fn();
@@ -83,9 +82,10 @@ vi.mock('../../src/services/api.js', () => ({
   getMessageFilterOptions: (...args: unknown[]) => mockGetMessageFilterOptions(...args),
   getAgents: (...args: unknown[]) => mockGetAgents(...args),
   getCustomProviders: (...args: unknown[]) => mockGetCustomProviders(...args),
-  getSpecificityAssignments: (...args: unknown[]) => mockGetSpecificityAssignments(...args),
   getMessageDetails: (...args: unknown[]) => mockGetMessageDetails(...args),
   getRoutingStatus: (...args: unknown[]) => mockGetRoutingStatus(...args),
+  getMessagesExportUrl: (params: Record<string, string>) =>
+    `/api/v1/messages/export?${new URLSearchParams(params).toString()}`,
   setMessageFeedback: (...args: unknown[]) => mockSetMessageFeedback(...args),
   clearMessageFeedback: (...args: unknown[]) => mockClearMessageFeedback(...args),
 }));
@@ -133,7 +133,7 @@ const mockGetProviderConnections = vi.fn().mockResolvedValue({
     {
       provider: 'custom:abc-123',
       auth_type: 'api_key',
-      display_name: 'Cohere',
+      display_name: 'SiliconFlow',
       connection_count: 1,
       total_models: 0,
       connections: [
@@ -353,7 +353,6 @@ describe('MessageLog', () => {
     mockGetMessageFilterOptions.mockResolvedValue({ providers: ['anthropic', 'openai'] });
     mockGetMessageCount.mockResolvedValue(undefined);
     mockGetCustomProviders.mockResolvedValue([]);
-    mockGetSpecificityAssignments.mockResolvedValue([]);
     mockGetRoutingStatus.mockResolvedValue({ enabled: false });
     messagePing.set(0);
   });
@@ -381,6 +380,21 @@ describe('MessageLog', () => {
     const { container } = render(<MessageLog />);
     await vi.waitFor(() => {
       expect(container.textContent).toContain('2 total');
+    });
+  });
+
+  it('links Export CSV to the export endpoint with the current filters', async () => {
+    setSearch({ status: 'failed' });
+    mockGetMessages.mockResolvedValue(messagesData);
+    const { container } = render(<MessageLog />);
+    await vi.waitFor(() => {
+      const link = container.querySelector<HTMLAnchorElement>('a.message-log__export');
+      expect(link?.textContent).toContain('Export CSV');
+      expect(link?.hasAttribute('download')).toBe(true);
+      const href = new URL(link!.getAttribute('href')!, 'http://x');
+      expect(href.pathname).toBe('/api/v1/messages/export');
+      expect(href.searchParams.get('status')).toBe('failed');
+      expect(href.searchParams.get('agent_name')).toBe('test-agent');
     });
   });
 
@@ -1179,7 +1193,7 @@ describe('MessageLog', () => {
           agent_name: 'test-agent',
           model: 'custom:abc-123/my-llama',
           provider: 'custom:abc-123',
-          custom_provider_name: 'Cohere',
+          custom_provider_name: 'SiliconFlow',
           input_tokens: 100,
           output_tokens: 50,
           total_tokens: 150,
@@ -1193,14 +1207,14 @@ describe('MessageLog', () => {
       next_cursor: null,
       total_count: 1,
       providers: ['custom:abc-123'],
-      provider_labels: { 'custom:abc-123': 'Cohere' },
+      provider_labels: { 'custom:abc-123': 'SiliconFlow' },
     };
 
     it('renders custom provider icon in message rows', async () => {
       mockGetMessages.mockResolvedValue(customMessagesData);
       const { container } = render(<MessageLog />);
       await vi.waitFor(() => {
-        const img = container.querySelector('img[alt="Cohere"]');
+        const img = container.querySelector('img[alt="SiliconFlow"]');
         expect(img).not.toBeNull();
       });
     });
@@ -1218,7 +1232,7 @@ describe('MessageLog', () => {
       mockGetMessages.mockResolvedValue(customMessagesData);
       const { container } = render(<MessageLog />);
       await vi.waitFor(() => {
-        expect(connectionMultiselect(container)?.textContent).toContain('Cohere · Default');
+        expect(connectionMultiselect(container)?.textContent).toContain('SiliconFlow · Default');
       });
     });
 
@@ -1246,7 +1260,7 @@ describe('MessageLog', () => {
       mockGetMessages.mockResolvedValue(customMessagesData);
       const { container } = render(<MessageLog />);
       await vi.waitFor(() => {
-        expect(container.querySelector('img[alt="Cohere"]')).not.toBeNull();
+        expect(container.querySelector('img[alt="SiliconFlow"]')).not.toBeNull();
         expect(container.textContent).not.toContain('custom:abc-123/');
       });
     });
@@ -1291,7 +1305,7 @@ describe('MessageLog', () => {
     });
   });
 
-  it('shows $0.00 cost for flat-fee subscription messages (cost null)', async () => {
+  it('shows Subscription as the cost of flat-fee plan messages (cost null)', async () => {
     const dataWithSub = {
       ...messagesData,
       items: [{ ...messagesData.items[0], auth_type: 'subscription', cost: null }],
@@ -1300,8 +1314,9 @@ describe('MessageLog', () => {
     mockGetMessages.mockResolvedValue(dataWithSub);
     const { container } = render(<MessageLog />);
     await vi.waitFor(() => {
-      expect(container.textContent).toContain('$0.00');
-      expect(container.querySelector('[title="Subscribed"]')).not.toBeNull();
+      expect(
+        container.querySelector('[title="Subscription: included in the plan"]')?.textContent,
+      ).toBe('Subscription');
     });
   });
 
@@ -1535,27 +1550,7 @@ describe('MessageLog', () => {
       const tierSelect = selectWithOption(container, 'All tiers');
       expect(tierSelect.textContent).toContain('All tiers');
       expect(tierSelect.textContent).toContain('Playground');
-      expect(tierSelect.textContent).toContain('Simple');
-    });
-
-    it('adds active task-specific categories to the tier options', async () => {
-      mockGetMessages.mockResolvedValue(messagesData);
-      mockGetSpecificityAssignments.mockResolvedValue([
-        { category: 'coding', is_active: true },
-        { category: 'trading', is_active: false },
-      ]);
-      mockGetMessageFilterOptions.mockResolvedValue({ providers: ['anthropic'] });
-
-      const { container } = render(<MessageLog />);
-      await vi.waitFor(() => {
-        const tierSelect = selectWithOption(container, 'All tiers');
-        expect(tierSelect.textContent).toContain('Coding');
-      });
-
-      const tierSelect = selectWithOption(container, 'All tiers');
-      expect(tierSelect.textContent).not.toContain('Trading');
-      expect(tierSelect.textContent).not.toContain('Task:');
-      expect(tierSelect.textContent).not.toContain('Custom:');
+      expect(tierSelect.textContent).toContain('Default');
     });
 
     it('sends routing_tier in the query when a tier is selected', async () => {
@@ -1573,31 +1568,6 @@ describe('MessageLog', () => {
         const calls = mockGetMessages.mock.calls;
         const lastQ = calls[calls.length - 1]?.[0] ?? {};
         expect(lastQ.routing_tier).toBe('playground');
-      });
-    });
-
-    it('sends specificity_category in the query when a task category is selected', async () => {
-      mockGetMessages.mockResolvedValue(messagesData);
-      mockGetSpecificityAssignments.mockResolvedValue([{ category: 'coding', is_active: true }]);
-
-      const { container } = render(<MessageLog />);
-      await vi.waitFor(() => {
-        expect(container.querySelectorAll('[data-testid="select"]').length).toBeGreaterThanOrEqual(
-          2,
-        );
-        // A <select> ignores a value it has no option for, so wait for the option.
-        expect(selectWithOption(container, 'All tiers').textContent).toContain('Coding');
-      });
-
-      const tierSelect = selectWithOption(container, 'All tiers');
-      mockGetMessages.mockClear();
-      fireEvent.change(tierSelect, { target: { value: 'specificity:coding' } });
-
-      await vi.waitFor(() => {
-        const calls = mockGetMessages.mock.calls;
-        const lastQ = calls[calls.length - 1]?.[0] ?? {};
-        expect(lastQ.specificity_category).toBe('coding');
-        expect(lastQ.routing_tier).toBeUndefined();
       });
     });
   });

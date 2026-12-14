@@ -27,8 +27,17 @@ import {
   bodyParserErrorHandler,
   createProxyBodyBudgetMiddleware,
   createProxyPreAuthMiddleware,
+  skipPassthroughBodies,
   skipRefusedProxyBodies,
 } from './common/middleware/body-parser-limits';
+import {
+  createAzureDeploymentModelMiddleware,
+  createProxyPathAliasMiddleware,
+} from './common/middleware/proxy-path-aliases';
+import {
+  createProtocolRequestMiddleware,
+  createProtocolRouteMiddleware,
+} from './routing/protocols/protocol-middleware';
 import { createSystemOneBodyMiddleware } from './common/middleware/systemone-body.middleware';
 import { AgentKeyAuthGuard } from './otlp/guards/agent-key-auth.guard';
 import {
@@ -174,6 +183,9 @@ export async function bootstrap() {
 
   const expressApp = app.getHttpAdapter().getInstance();
 
+  // Native Gemini, Ollama, Cohere, ElevenLabs, Mistral, Bedrock and Vertex
+  // routes become a `/v1` one. Before the logger: it takes keys out of URLs.
+  expressApp.use(createProtocolRouteMiddleware());
   expressApp.use(httpErrorLogger);
 
   // X-Forwarded-Proto / -Host and express-rate-limit follow the same trusted
@@ -226,6 +238,19 @@ export async function bootstrap() {
   expressApp.use('/api/auth/verify-email', verifyEmailLimiter);
   expressApp.use('/api/auth/send-verification-email', verifyEmailLimiter);
 
+  // Harness logins are public: cap what one address may start. Polling is not counted.
+  expressApp.use(
+    '/connect/oauth/device_authorization',
+    rateLimit({
+      windowMs: 10 * 60 * 1000,
+      max: 30,
+      standardHeaders: true,
+      legacyHeaders: false,
+      message: { error: 'slow_down' },
+      handler: createRateLimitReachedHandler('harness-login'),
+    }),
+  );
+
   // Mount Better Auth handler (needs raw body, before express.json)
   const { toNodeHandler } = await import('better-auth/node');
   const authHandler = (request: Request) =>
@@ -242,6 +267,9 @@ export async function bootstrap() {
   // checked from the headers first: a caller without a valid key reserves no
   // body budget and its body is never read (the guard answers it as before).
   const agentKeyGuard = app.get(AgentKeyAuthGuard, { strict: false });
+  // Azure OpenAI and Cohere v2 URL shapes become their `/v1` route first, so
+  // everything below treats them like the route they stand for.
+  expressApp.use(createProxyPathAliasMiddleware());
   expressApp.use(
     '/v1',
     createProxyPreAuthMiddleware((req) => agentKeyGuard.authenticate(req)),
@@ -261,9 +289,15 @@ export async function bootstrap() {
     '/v1',
     skipRefusedProxyBodies(express.urlencoded({ extended: true, limit: PROXY_BODY_LIMIT })),
   );
-  expressApp.use(skipRefusedProxyBodies(express.json({ limit: API_BODY_LIMIT })));
+  expressApp.use('/v1', createAzureDeploymentModelMiddleware());
+  expressApp.use(createProtocolRequestMiddleware());
   expressApp.use(
-    skipRefusedProxyBodies(express.urlencoded({ extended: true, limit: API_BODY_LIMIT })),
+    skipPassthroughBodies(skipRefusedProxyBodies(express.json({ limit: API_BODY_LIMIT }))),
+  );
+  expressApp.use(
+    skipPassthroughBodies(
+      skipRefusedProxyBodies(express.urlencoded({ extended: true, limit: API_BODY_LIMIT })),
+    ),
   );
   expressApp.use(bodyParserErrorHandler);
 

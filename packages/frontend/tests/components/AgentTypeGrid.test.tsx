@@ -34,8 +34,8 @@ vi.mock('thinker-shared', async (importOriginal) => ({
   PLATFORM_ICONS: {
     openclaw: '/icons/openclaw.png',
     hermes: '/icons/hermes.png',
-    nanobot: '/icons/nanobot.png',
-    craft: '/icons/craft.png',
+    nanobot: '/icons/nanobot.svg',
+    craft: '/icons/craft.svg',
     n8n: '/icons/n8n.svg',
     'openai-sdk': '/icons/providers/openai.svg',
     'vercel-ai-sdk': '/icons/vercel.svg',

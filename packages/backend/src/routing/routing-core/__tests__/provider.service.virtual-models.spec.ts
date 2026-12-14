@@ -3,7 +3,6 @@ import { FindOperator, type Repository } from 'typeorm';
 import { ProviderService } from '../provider.service';
 import type { TenantProvider } from '../../../entities/tenant-provider.entity';
 import type { TierAssignment } from '../../../entities/tier-assignment.entity';
-import type { SpecificityAssignment } from '../../../entities/specificity-assignment.entity';
 import type { Agent } from '../../../entities/agent.entity';
 import type { AgentEnabledProvider } from '../../../entities/agent-enabled-provider.entity';
 import type { VirtualModel } from '../../../entities/virtual-model.entity';
@@ -122,7 +121,6 @@ function build(setup: Setup = {}) {
   const providers = setup.providers ?? [providerRow()];
   const providerRepo = memoryRepo<TenantProvider>(providers);
   const tierRepo = memoryRepo<Partial<TierAssignment>>(setup.tiers ?? []);
-  const specRepo = memoryRepo<Partial<SpecificityAssignment>>([]);
   const vmRepo = memoryRepo<VirtualModel>(setup.virtualModels ?? []);
   const agents = [
     { id: 'agent-a', name: 'a', tenant_id: TENANT },
@@ -142,7 +140,6 @@ function build(setup: Setup = {}) {
   const svc = new ProviderService(
     providerRepo as unknown as Repository<TenantProvider>,
     tierRepo as unknown as Repository<TierAssignment>,
-    specRepo as unknown as Repository<SpecificityAssignment>,
     agentRepoFor(agents) as unknown as Repository<Agent>,
     { getByModel: jest.fn().mockReturnValue(undefined) } as unknown as ModelPricingCacheService,
     routingCache as unknown as RoutingCacheService,

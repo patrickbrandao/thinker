@@ -15,6 +15,7 @@ import { me, roleCan } from '../services/session-store.js';
 import { formatCost, formatNumber, formatTime } from '../services/formatters.js';
 import { agentPing, analyticsPing } from '../services/sse.js';
 import { useSignal } from '../lib/signal.js';
+import { SortableTh, useTableSort, type SortState } from '../lib/table-sort.js';
 import { useResource } from '../lib/use-resource.js';
 import { t } from '../i18n/index.js';
 import { cx } from '../components/ui.js';
@@ -49,15 +50,33 @@ function readStoredView(): HarnessView {
 
 const harnessPath = (name: string) => `/harnesses/${encodeURIComponent(name)}`;
 
-function TableHead() {
+type SortKey = 'harness' | 'requests' | 'tokens' | 'cost' | 'lastActive';
+
+function TableHead({
+  sort,
+  onSort,
+}: {
+  sort: SortState<SortKey> | null;
+  onSort: (key: SortKey) => void;
+}) {
   return (
     <thead>
       <tr>
-        <th>{t('harnesses.workspace.colHarness')}</th>
-        <th className="num">{t('harnesses.workspace.colRequests')}</th>
-        <th className="num">{t('harnesses.workspace.colTokens')}</th>
-        <th className="num">{t('harnesses.workspace.colCost')}</th>
-        <th>{t('harnesses.workspace.colLastActive')}</th>
+        <SortableTh sortKey="harness" sort={sort} onSort={onSort}>
+          {t('harnesses.workspace.colHarness')}
+        </SortableTh>
+        <SortableTh sortKey="requests" sort={sort} onSort={onSort} num>
+          {t('harnesses.workspace.colRequests')}
+        </SortableTh>
+        <SortableTh sortKey="tokens" sort={sort} onSort={onSort} num>
+          {t('harnesses.workspace.colTokens')}
+        </SortableTh>
+        <SortableTh sortKey="cost" sort={sort} onSort={onSort} num>
+          {t('harnesses.workspace.colCost')}
+        </SortableTh>
+        <SortableTh sortKey="lastActive" sort={sort} onSort={onSort}>
+          {t('harnesses.workspace.colLastActive')}
+        </SortableTh>
         <th aria-label={t('common.actions')} />
       </tr>
     </thead>
@@ -157,6 +176,17 @@ export default function Workspace() {
 
   const agents = data.data?.agents ?? [];
   const firstLoad = data.loading && !data.data && !data.error;
+  const { sorted, sort, toggle } = useTableSort(agents, (agent, key: SortKey) =>
+    key === 'harness'
+      ? (agent.display_name ?? agent.agent_name)
+      : key === 'requests'
+        ? agent.message_count
+        : key === 'tokens'
+          ? agent.total_tokens
+          : key === 'cost'
+            ? agent.total_cost
+            : agent.last_active && Date.parse(agent.last_active),
+  );
 
   const viewToggle = (
     <div className="segmented" role="group" aria-label={t('harnesses.workspace.layout')}>
@@ -185,7 +215,7 @@ export default function Workspace() {
     view === 'table' ? (
       <div className="table-wrap">
         <table className="data">
-          <TableHead />
+          <TableHead sort={sort} onSort={toggle} />
           <tbody>
             {[1, 2, 3, 4, 5].map((i) => (
               <tr key={i}>
@@ -229,9 +259,9 @@ export default function Workspace() {
   const tableView = (
     <div className="table-wrap">
       <table className="data">
-        <TableHead />
+        <TableHead sort={sort} onSort={toggle} />
         <tbody>
-          {agents.map((agent) => {
+          {sorted.map((agent) => {
             const icon = platformIcon(agent.agent_platform, agent.agent_category);
             return (
               <tr key={agent.agent_name}>

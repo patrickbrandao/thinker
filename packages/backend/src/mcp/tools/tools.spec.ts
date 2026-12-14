@@ -118,10 +118,16 @@ function makeDeps(): McpToolDeps {
       clearFallbacks: jest.fn().mockResolvedValue(undefined),
       setOverride: jest.fn().mockResolvedValue({}),
     } as never,
-    specificity: { getAssignments: jest.fn().mockResolvedValue([]) } as never,
     resolveAgent: {
       resolve: jest.fn().mockResolvedValue(AGENT),
       invalidate: jest.fn(),
+    } as never,
+    globalVirtualModels: {
+      list: jest.fn().mockResolvedValue([]),
+      create: jest.fn(),
+      update: jest.fn(),
+      delete: jest.fn(),
+      link: jest.fn(),
     } as never,
     virtualModels: {
       list: jest.fn().mockResolvedValue([VIRTUAL_ROW]),
@@ -492,26 +498,7 @@ describe('MCP tools', () => {
       expect(deps.agentEnabledProviderRepo.delete).not.toHaveBeenCalled();
     });
 
-    it('covers the specificity branch of the route-impact scan', async () => {
-      const deps = makeDeps();
-      (deps.tiers.getTiers as jest.Mock).mockResolvedValue([
-        { tier: 'default', override_route: null, fallback_routes: [] },
-      ]);
-      (deps.specificity.getAssignments as jest.Mock).mockResolvedValue([
-        {
-          category: 'coding',
-          override_route: { provider: 'openai', authType: 'api_key', model: 'gpt-4o' },
-          fallback_routes: [],
-        },
-      ]);
-      const blocked = await call(registerAll(deps), 'thinker_agent_provider_disable', {
-        agent: 'demo',
-        provider: 'openai',
-      });
-      expect(blocked.error).toBe(true);
-    });
-
-    it('scans tier and specificity fallbacks for the disabled provider', async () => {
+    it('scans tier fallbacks for the disabled provider', async () => {
       const deps = makeDeps();
       (deps.providers.getProviders as jest.Mock).mockResolvedValue([
         { ...CONNECTION, priority: 1, label: 'work' },
@@ -530,10 +517,6 @@ describe('MCP tools', () => {
           fallback_routes: [],
         },
         { tier: 'team', override_route: null, fallback_routes: [matching] },
-      ]);
-      (deps.specificity.getAssignments as jest.Mock).mockResolvedValue([
-        // No provider field → matched by model id.
-        { category: 'coding', override_route: null, fallback_routes: [{ model: 'gpt-4o' }] },
       ]);
       const blocked = await call(registerAll(deps), 'thinker_agent_provider_disable', {
         agent: 'demo',

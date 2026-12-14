@@ -886,35 +886,6 @@ describe('MessagesQueryService', () => {
     ).toBeDefined();
   });
 
-  it('passes specificity_category filter through to the query builder', async () => {
-    mockGetRawOne.mockResolvedValueOnce({ total: 1 });
-    mockGetRawMany
-      .mockResolvedValueOnce([
-        { id: 'msg-1', timestamp: '2026-04-24 10:00:00', model: 'gpt-4o-mini', cost: 0 },
-      ])
-      .mockResolvedValueOnce([{ model: 'gpt-4o-mini' }]);
-
-    const mockQb = (
-      service as unknown as { turnRepo: { createQueryBuilder: jest.Mock } }
-    ).turnRepo.createQueryBuilder();
-    const andWhereSpy = mockQb.andWhere as jest.Mock;
-    andWhereSpy.mockClear();
-
-    const result = await service.getMessages({
-      range: '24h',
-      tenantId: 'test-user',
-      limit: 20,
-      specificity_category: 'coding',
-    });
-
-    expect(result.total_count).toBe(1);
-    const specificityCall = andWhereSpy.mock.calls.find(
-      ([clause]) => typeof clause === 'string' && clause.includes('specificity_category'),
-    );
-    expect(specificityCall).toBeDefined();
-    expect(specificityCall?.[1]).toEqual({ specificityFilter: 'coding' });
-  });
-
   it('different routing_tier values produce different count cache keys', async () => {
     mockGetRawOne.mockResolvedValueOnce({ total: 3 });
     mockGetRawMany
@@ -1251,34 +1222,5 @@ describe('MessagesQueryService', () => {
       expect(result.total_count).toBe(0);
       expect(result.items).toEqual([]);
     });
-  });
-
-  // Shared contract with TimeseriesQueriesService.getRecentActivity:
-  // both endpoints must project `specificity_category` so the frontend
-  // MessageTable/ModelCell badge renders the specificity category instead of
-  // falling back to the complexity tier. See selectMessageRowColumns helper.
-  it('propagates specificity_category rows returned by the helper projection', async () => {
-    mockGetRawOne.mockResolvedValueOnce({ total: 1 });
-    mockGetRawMany
-      .mockResolvedValueOnce([
-        {
-          id: 'msg-spec',
-          timestamp: '2026-02-16 10:00:00',
-          model: 'claude-opus-4-6',
-          cost: 0.1,
-          routing_tier: 'standard',
-          routing_reason: 'specificity',
-          specificity_category: 'coding',
-        },
-      ])
-      .mockResolvedValueOnce([{ model: 'claude-opus-4-6' }]);
-
-    const result = await service.getMessages({
-      range: '24h',
-      tenantId: 'test-user',
-      limit: 20,
-    });
-
-    expect(result.items[0]).toHaveProperty('specificity_category', 'coding');
   });
 });

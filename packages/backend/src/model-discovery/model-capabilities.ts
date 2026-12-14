@@ -5,6 +5,7 @@ import type { AuthType, ModelCapability, ModelModality } from 'thinker-shared';
 import type { DiscoveredModel } from './model-fetcher';
 import type { ModelsDevModelEntry } from '../database/models-dev-sync.service';
 import { lookupKnownModalities } from './known-model-modalities';
+import { serviceOutputOf } from './service-models';
 
 type RawModalities = { input?: string[]; output?: string[] } | undefined;
 
@@ -53,7 +54,8 @@ export function parseModalities(value: unknown): readonly ModelModality[] | unde
       .filter((entry): entry is string => typeof entry === 'string')
       .map((entry) => {
         const lowered = entry.toLowerCase();
-        return lowered === 'decision' ? 'decisions' : lowered;
+        if (lowered === 'decision') return 'decisions';
+        return lowered === 'embedding' ? 'embeddings' : lowered;
       }),
   );
   const modalities = MODEL_MODALITIES.filter((modality) => upstream.has(modality));
@@ -66,6 +68,14 @@ export function isDecisionOnlyModel(
 ): boolean {
   const out = model?.outputModalities;
   return Array.isArray(out) && out.length > 0 && out.includes('decisions') && !out.includes('text');
+}
+
+/** True when a model answers chat. One whose outputs nobody stated counts as chat. */
+export function servesChat(
+  model: Pick<DiscoveredModel, 'outputModalities'> | null | undefined,
+): boolean {
+  const out = model?.outputModalities;
+  return !out || out.length === 0 || out.includes('text');
 }
 
 /** True when a model supports the `decisions` output modality (exclusive or hybrid like gpt-6-luna). */
@@ -175,6 +185,15 @@ export async function resolveModelCapabilityMetadata(
     model.id,
     (providerId, modelId) => modelsDevSync.lookupModelCapabilities(providerId, modelId),
   );
+  // What models.dev and the streaming heuristic say is about chat.
+  if (serviceOutputOf(model)) {
+    return {
+      capabilities: model.capabilities,
+      inputModalities: model.inputModalities ?? modelsDevEntry?.inputModalities,
+      outputModalities: model.outputModalities,
+      modelsDevEntry,
+    };
+  }
   const metadataProvider = metadata.provider ?? model.provider;
   // Modalities the provider stated in its own /models response win; models.dev
   // fills gaps. Curated facts are the last resort, and applying them here (not

@@ -72,6 +72,13 @@ export class AgentMessage {
   @Column('integer', { nullable: true })
   duration_ms!: number | null;
 
+  /**
+   * Time to first token (#756): ms from the provider request leaving Thinker
+   * to the first SSE data event of the answer. Null for a JSON answer.
+   */
+  @Column('integer', { nullable: true, default: null })
+  ttft_ms!: number | null;
+
   @Column('integer', { default: 0 })
   input_tokens!: number;
 
@@ -86,6 +93,10 @@ export class AgentMessage {
 
   @Column('decimal', { precision: 16, scale: 10, nullable: true })
   cost_usd!: number | null;
+
+  /** `cost_usd` was priced from the base model's rate, not the host's own (#763). */
+  @Column('boolean', { default: false })
+  cost_estimated!: boolean;
 
   @Column('varchar', { default: 'pending' })
   status!: string;
@@ -196,12 +207,6 @@ export class AgentMessage {
    */
   @Column('varchar', { nullable: true })
   user_id!: string | null;
-
-  @Column('varchar', { nullable: true })
-  specificity_category!: string | null;
-
-  @Column('boolean', { default: false })
-  specificity_miscategorized!: boolean;
 
   @Column('simple-json', { nullable: true })
   caller_attribution!: CallerAttribution | null;

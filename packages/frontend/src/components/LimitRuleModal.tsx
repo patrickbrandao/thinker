@@ -7,7 +7,25 @@ export interface LimitRuleData {
   threshold: number;
   period: string;
   action: string;
+  warning_thresholds: number[];
 }
+
+/** "50, 80, 100" → [50, 80, 100]; null when any part is not a whole percentage 1-1000. */
+export function parseWarnings(raw: string): number[] | null {
+  const parts = raw
+    .split(',')
+    .map((p) => p.trim())
+    .filter(Boolean);
+  const out = new Set<number>();
+  for (const part of parts) {
+    const n = Number(part);
+    if (!Number.isInteger(n) || n < 1 || n > 1000) return null;
+    out.add(n);
+  }
+  return [...out].sort((a, b) => a - b);
+}
+
+const SUGGESTED_WARNINGS = '50, 80, 100';
 
 interface Props {
   open: boolean;
@@ -22,19 +40,22 @@ export default function LimitRuleModal({ open, onClose, onSave, editData }: Prop
   const [metricType, setMetricType] = useState('tokens');
   const [threshold, setThreshold] = useState('');
   const [period, setPeriod] = useState('day');
+  const [warnings, setWarnings] = useState('');
   const [saving, setSaving] = useState(false);
+  const parsedWarnings = parseWarnings(warnings);
 
   const reset = () => {
     setBlockEnabled(false);
     setMetricType('tokens');
     setThreshold('');
     setPeriod('day');
+    setWarnings('');
   };
 
   // The parent rebuilds `editData` on every render, so key the prefill on its
   // fields: opening (or switching the edited rule) fills the form once.
   const editKey = editData
-    ? `${editData.metric_type}|${editData.threshold}|${editData.period}|${editData.action}`
+    ? `${editData.metric_type}|${editData.threshold}|${editData.period}|${editData.action}|${editData.warning_thresholds.join(',')}`
     : null;
   useEffect(() => {
     if (!open) return;
@@ -43,6 +64,7 @@ export default function LimitRuleModal({ open, onClose, onSave, editData }: Prop
       setThreshold(String(editData.threshold));
       setPeriod(editData.period);
       setBlockEnabled(editData.action === 'block' || editData.action === 'both');
+      setWarnings(editData.warning_thresholds.join(', '));
     } else {
       reset();
     }
@@ -53,6 +75,7 @@ export default function LimitRuleModal({ open, onClose, onSave, editData }: Prop
     if (saving) return;
     const val = Number(threshold);
     if (isNaN(val) || val <= 0) return;
+    if (!parsedWarnings) return;
     setSaving(true);
     try {
       await onSave({
@@ -60,6 +83,7 @@ export default function LimitRuleModal({ open, onClose, onSave, editData }: Prop
         threshold: val,
         period,
         action: blockEnabled ? 'both' : 'notify',
+        warning_thresholds: parsedWarnings,
       });
       reset();
     } finally {
@@ -156,12 +180,47 @@ export default function LimitRuleModal({ open, onClose, onSave, editData }: Prop
               label={t('limits.modal.blockWhenExceeded')}
             />
           </div>
+          {blockEnabled && metricType === 'cost' ? (
+            <p className="hint">{t('limits.modal.costBlockHint')}</p>
+          ) : null}
+
+          <div>
+            <div className="flex items-center justify-between gap-2">
+              <label className="label" htmlFor="limit-warnings-input">
+                {t('limits.modal.warnings')}
+              </label>
+              {warnings.trim() === '' ? (
+                <button
+                  type="button"
+                  className="link-action text-xs"
+                  onClick={() => setWarnings(SUGGESTED_WARNINGS)}
+                >
+                  {t('limits.modal.warningsSuggest')}
+                </button>
+              ) : null}
+            </div>
+            <input
+              id="limit-warnings-input"
+              className="field"
+              type="text"
+              inputMode="numeric"
+              placeholder={t('limits.modal.warningsPlaceholder')}
+              value={warnings}
+              aria-invalid={parsedWarnings === null}
+              onChange={(e) => setWarnings(e.currentTarget.value)}
+            />
+            <p className="hint mt-0.5">
+              {parsedWarnings === null
+                ? t('limits.modal.warningsInvalid')
+                : t('limits.modal.warningsHint')}
+            </p>
+          </div>
         </div>
 
         <div className="actions">
           <Button
             size="sm"
-            disabled={!threshold || Number(threshold) <= 0}
+            disabled={!threshold || Number(threshold) <= 0 || parsedWarnings === null}
             busy={saving}
             onClick={() => void handleSave()}
           >

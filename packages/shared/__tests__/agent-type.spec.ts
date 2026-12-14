@@ -21,6 +21,7 @@ describe('agent-type', () => {
       'nanobot',
       'craft',
       'claude-app',
+      'nod',
       'n8n',
       'zapier',
       'langflow',
@@ -223,8 +224,10 @@ describe('agent-type', () => {
       expect(platformIcon('openclaw', 'coding')).toBe(PLATFORM_ICONS.openclaw);
     });
 
-    it('returns undefined for platforms with no registered icon', () => {
-      expect(platformIcon('curl', 'app')).toBeUndefined();
+    it('every platform has a registered icon', () => {
+      for (const platform of AGENT_PLATFORMS) {
+        expect(platformIcon(platform, 'app')).toBeDefined();
+      }
     });
 
     it('returns undefined for unknown platform strings (no injection via string)', () => {

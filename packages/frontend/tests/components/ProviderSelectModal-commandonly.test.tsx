@@ -66,6 +66,7 @@ vi.mock('../../src/services/providers.js', () => {
     // No subscriptionAuthMode
   };
   return {
+    LOCAL_PROVIDERS: [],
     PROVIDERS: [commandOnlyProvider],
     validateApiKey: () => ({ valid: true }),
     validateSubscriptionKey: () => ({ valid: true }),

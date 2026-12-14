@@ -106,10 +106,6 @@ beforeAll(async () => {
     ],
   );
 
-  // Lock routing to the default tier so the scorer can't pick something else.
-  await ds.query(`UPDATE agents SET complexity_routing_enabled = false WHERE id = $1`, [
-    TEST_AGENT_ID,
-  ]);
 
   // Stub Anthropic upstream. Returns whatever `nextAnthropicUsage` says, so
   // each test case can dial in cache_creation vs cache_read independently.

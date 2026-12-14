@@ -111,13 +111,6 @@ async function setTier(
   app.get(RoutingCacheService).invalidateAgent(agentId);
 }
 
-async function setComplexity(agentId: string, enabled: boolean): Promise<void> {
-  await ds.query(`UPDATE agents SET complexity_routing_enabled = $2 WHERE id = $1`, [
-    agentId,
-    enabled,
-  ]);
-}
-
 beforeAll(async () => {
   app = await createTestApp();
   ds = app.get(DataSource);
@@ -142,13 +135,10 @@ afterAll(async () => {
 
 describe('auto context_length', () => {
   beforeAll(async () => {
-    for (const slot of ['simple', 'standard', 'complex', 'reasoning', 'default']) {
-      await setTier(TEST_AGENT_ID, slot, {});
-    }
+    await setTier(TEST_AGENT_ID, 'default', {});
   });
 
   it('is omitted when no destination has a route', async () => {
-    await setComplexity(TEST_AGENT_ID, true);
     const res = await listAs(TEST_OTLP_KEY);
     expect(res.body.data[0]).toEqual({
       id: 'auto',
@@ -158,8 +148,7 @@ describe('auto context_length', () => {
     });
   });
 
-  it('with complexity routing on, is the minimum across the slots and the default', async () => {
-    await setTier(TEST_AGENT_ID, 'simple', { override: route('openai', 'gpt-4o-mini') });
+  it('is the Default chain only', async () => {
     await setTier(TEST_AGENT_ID, 'default', { override: route('anthropic', 'claude-sonnet-4-5') });
     const res = await listAs(TEST_OTLP_KEY);
     // Shared route facts (supported_parameters, reasoning...) may come along.
@@ -168,32 +157,8 @@ describe('auto context_length', () => {
       object: 'model',
       created: 0,
       owned_by: 'thinker',
-      context_length: 100000,
+      context_length: 200000,
     });
-  });
-
-  it('with complexity routing on, includes active specificity assignments only', async () => {
-    await ds.query(
-      `INSERT INTO specificity_assignments
-         (id, agent_id, category, is_active, override_route, auto_assigned_route, fallback_routes,
-          output_modality, response_mode, updated_at)
-       VALUES ('vml-spec', $1, 'coding', false, $2::jsonb, NULL, NULL, 'text', 'buffered', now())`,
-      [TEST_AGENT_ID, JSON.stringify(route('deepseek', 'deepseek-chat'))],
-    );
-    app.get(RoutingCacheService).invalidateAgent(TEST_AGENT_ID);
-    expect(entry((await listAs(TEST_OTLP_KEY)).body, 'auto')?.context_length).toBe(100000);
-
-    await ds.query(`UPDATE specificity_assignments SET is_active = true WHERE id = 'vml-spec'`);
-    app.get(RoutingCacheService).invalidateAgent(TEST_AGENT_ID);
-    expect(entry((await listAs(TEST_OTLP_KEY)).body, 'auto')?.context_length).toBe(64000);
-
-    await ds.query(`DELETE FROM specificity_assignments WHERE id = 'vml-spec'`);
-    app.get(RoutingCacheService).invalidateAgent(TEST_AGENT_ID);
-  });
-
-  it('with complexity routing off, is the Default chain only', async () => {
-    await setComplexity(TEST_AGENT_ID, false);
-    expect(entry((await listAs(TEST_OTLP_KEY)).body, 'auto')?.context_length).toBe(200000);
   });
 
   it('stays present when the Default has only the legacy auto-assigned route', async () => {
@@ -262,11 +227,6 @@ describe('virtual models in the list', () => {
 
   it('follows the harness model listing mode', async () => {
     const LISTING = '/api/v1/routing/test-agent/model-listing';
-    const [{ complexity_routing_enabled: complexity }] = await ds.query(
-      `SELECT complexity_routing_enabled FROM agents WHERE id = $1`,
-      [TEST_AGENT_ID],
-    );
-    await setComplexity(TEST_AGENT_ID, false);
     try {
       expect((await asA(api().get(LISTING)).expect(200)).body).toEqual({ mode: 'open' });
       await asA(api().patch(LISTING)).send({ mode: 'bogus' }).expect(400);
@@ -291,7 +251,6 @@ describe('virtual models in the list', () => {
       expect(restricted).not.toContain('openai/gpt-4o-mini');
     } finally {
       await asA(api().patch(LISTING)).send({ mode: 'open' }).expect(200);
-      await setComplexity(TEST_AGENT_ID, complexity);
     }
   });
 

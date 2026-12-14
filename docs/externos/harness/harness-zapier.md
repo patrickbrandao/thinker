@@ -4,8 +4,8 @@ categoria: harness
 entidade: Zapier
 agente: harness-zapier
 thinker_ids: [zapier]
-revisado_em: 2026-11-03
-versao_observada: help center Zapier 2026-11-03 (artigos atualizados entre 2026-07 e 2026-10); Zapier é SaaS, sem versão
+revisado_em: 2026-12-09
+versao_observada: help center Zapier 2026-12-09 (artigos atualizados até 2026-12-04); Zapier é SaaS, sem versão
 ---
 
 # Zapier (harness)
@@ -14,105 +14,136 @@ Especificação mantida pelo agente `harness-zapier` conforme [`.claude/external
 
 ## Resumo
 
-- Identificação: o harness é o **Zapier** (zapier.com, SaaS de automação). Identidade confirmada com confiança alta (a fonte semente `help.zapier.com` está correta). Zapier é **fechado e hospedado**: não há repositório do cliente; a verdade é o help center e os docs da Plataforma (`docs.zapier.com`). Nada foi verificado em código-fonte; tudo abaixo é de documentação (`(não confirmado)` onde só há relato de comunidade).
-- **Nenhum app de IA nativo do Zapier aceita Base URL personalizada.** O app ChatGPT (OpenAI) conecta só com API key (+ Organization ID opcional); o AI by Zapier tem BYOK apenas para OpenAI, Anthropic, Google, Azure OpenAI e Bedrock; os apps diretos (OpenRouter, Groq, DeepSeek, Mistral, xAI etc.) usam a própria chave do provedor. Logo, o Zapier **não é um cliente OpenAI-compatível apontável para um gateway** da forma de n8n ou Open WebUI.
-- O caminho viável é **Webhooks by Zapier > Custom Request** (POST com URL, cabeçalhos e corpo JSON livres) para `POST /v1/chat/completions` do Thinker, ou um app privado criado na Plataforma Zapier. Isso é uma chamada HTTP genérica, sem modelo de sessão nem descoberta de modelos.
-- Restrições práticas: o Thinker precisa estar em **URL pública** (a execução é na nuvem do Zapier; `localhost` não serve); cada ação tem **limite fixo de 30 s**, então só chamadas sem `stream` e com modelo rápido; payload máximo de 5 MB.
-- O Zapier **não envia cabeçalho de sessão**; só o que o usuário colocar em Headers. O Thinker classifica o chamador como `unknown`.
-- O Thinker tem Zapier cadastrado (Chat Completions) mas **sem snippet, guia nem seção na documentação** (G1, issue #391).
+- Identificação: o harness é o **Zapier** (zapier.com, SaaS de automação). Zapier é **fechado e hospedado**: não há repositório do cliente; a verdade é o help center (`help.zapier.com`) e os docs da Plataforma (`docs.zapier.com`). Tudo abaixo vem de documentação; relatos de comunidade estão marcados `(não confirmado)`.
+- **Nenhum app de IA nativo do Zapier aceita Base URL personalizada** (conferido de novo em 2026-12-09). O app ChatGPT (OpenAI) conecta só com API key (+ Organization ID); o AI by Zapier tem modelos embutidos e BYOK só para provedores fixos; os apps diretos (OpenRouter, Groq, DeepSeek, Mistral, xAI etc.) usam a chave do próprio provedor. O Zapier **não é um cliente OpenAI-compatível apontável para um gateway**.
+- Dois caminhos genéricos alcançam o Thinker, ambos com `POST /v1/chat/completions` montado à mão:
+  1. **Webhooks by Zapier > Custom Request** (todos os planos): chave `thk_` digitada em Headers de cada Zap. É o que o guia do Thinker ensina.
+  2. **API by Zapier > API Request** (beta, novo, só planos pagos): a chave fica numa conexão reutilizável (`Static Headers`), com `Domain filter` e `Test URL`. Não coberto pelo Thinker (G4, #713).
+- Restrições comuns: Thinker em **URL pública** (execução na nuvem do Zapier), **30 s** por ação (sem `stream`, modelo rápido), payload até 5 MB.
+- Sem cabeçalho de sessão; só `x-session-key` fixo posto pelo usuário. `User-Agent` padrão `Zapier` `(não confirmado)`; o Thinker classifica como `unknown` (G3, #709).
 
 ## Fontes da verdade
 
 | Fonte | Link | Última versão vista |
 |---|---|---|
-| Zapier help center (semente confirmada) | <https://help.zapier.com> | 2026-11-03 |
-| Send webhooks in Zaps (ação Webhooks by Zapier) | <https://help.zapier.com/hc/en-us/articles/8496326446989-Send-webhooks-in-Zaps> | atualizado 2026-08-10 |
-| ChatGPT (OpenAI) on Zapier | <https://help.zapier.com/hc/en-us/articles/14860148802829-How-to-get-started-with-ChatGPT-OpenAI-on-Zapier> | atualizado 2026-10-01 |
-| Use your own AI accounts in Zapier (Enterprise, Bedrock) | <https://help.zapier.com/hc/en-us/articles/44335174141581-Use-your-own-AI-accounts-in-Zapier> | atualizado 2026-07-31 |
-| Which AI models can you automate on Zapier? (blog) | <https://zapier.com/blog/ai-models-on-zapier/> | publicado 2026-03, atualizado 2026-10 |
-| Timeouts de ação (Plataforma) | <https://docs.zapier.com/platform/build/troubleshoot-action-timeouts> | 2026-11-03 (sem data na página) |
-| Static IP para Zapier | <https://help.zapier.com/hc/en-us/articles/15406083674509-Use-a-static-IP-address-to-connect-to-Zapier> | 2026-11-03 |
-| Zapier MCP (Zapier como servidor MCP) | <https://docs.zapier.com/mcp/get-started/connect> | 2026-11-03 |
-| Integração Helicone x Zapier (exemplo de gateway) | <https://docs.helicone.ai/gateway/integrations/zapier> | 2026-11-03 |
+| Zapier help center (semente confirmada) | <https://help.zapier.com> | 2026-12-09 |
+| Send webhooks in Zaps (Webhooks by Zapier) | <https://help.zapier.com/hc/en-us/articles/8496326446989-Send-webhooks-in-Zaps> | atualizado 2026-12-01 |
+| How to get started with API by Zapier (conexões) | <https://help.zapier.com/hc/en-us/articles/44391660158733> | atualizado 2026-12-01 |
+| Send API requests in Classic Zaps (API by Zapier) | <https://help.zapier.com/hc/en-us/articles/44391650357005> | atualizado 2026-12-01 |
+| Troubleshooting API by Zapier | <https://help.zapier.com/hc/en-us/articles/44391666408077> | atualizado 2026-06-29 |
+| ChatGPT (OpenAI) on Zapier | <https://help.zapier.com/hc/en-us/articles/14860148802829-How-to-get-started-with-ChatGPT-OpenAI-on-Zapier> | atualizado 2026-12-04 |
+| Use your own AI accounts in Zapier (Enterprise) | <https://help.zapier.com/hc/en-us/articles/44335174141581-Use-your-own-AI-accounts-in-Zapier> | atualizado 2026-11-16 |
+| Which AI models can you automate on Zapier? (blog) | <https://zapier.com/blog/ai-models-on-zapier/> | atualizado 2026-11 |
+| Timeouts de ação (Plataforma) | <https://docs.zapier.com/platform/build/troubleshoot-action-timeouts> | 2026-12-09 (sem data na página) |
+| Static IP para Zapier | <https://help.zapier.com/hc/en-us/articles/15406083674509-Use-a-static-IP-address-to-connect-to-Zapier> | 2026-11-03 (não relido) |
+| Zapier MCP (Zapier como servidor MCP) | <https://docs.zapier.com/mcp/get-started/connect> | 2026-11-03 (não relido; fora do escopo do gateway) |
+| Comunidade: User-Agent do Webhooks | <https://community.zapier.com/code-webhooks-52/how-to-change-user-agent-in-header-10938> | lido 2026-12-09 (não confirmado) |
+
+Descartada: integração Helicone x Zapier (exemplo de terceiro, sem informação nova sobre o Zapier).
 
 ## Contrato
 
 ### Configuração do gateway
 
-- **Apps nativos de IA:** sem campo de URL base. ChatGPT (OpenAI): API key e Organization ID opcional. AI by Zapier: modelos embutidos (cobrados em tasks) ou BYOK com OpenAI, Anthropic, Google, Azure OpenAI e Amazon Bedrock. Apps diretos adicionais (blog, 2026-10): Gemini (Vertex), DeepSeek, Grok, Mistral, OpenRouter, Groq, AssemblyAI. Nenhum permite apontar a um endpoint arbitrário (não encontrado nas páginas lidas; confirmar na interface).
-- **Admin Center (Enterprise):** "Use your own AI accounts" só cobre AWS Bedrock hoje (Vertex e Foundry pedidos como feature); vale para Agents e Knowledge, não para o AI by Zapier. Sem endpoint custom.
-- **Webhooks by Zapier > Custom Request:** o usuário digita URL, método, cabeçalhos (campo Headers) e corpo bruto (JSON/XML). O Zapier envia o corpo sem reformatar; o `Content-Type: application/json` deve ser posto à mão (relato da comunidade, não confirmado em doc oficial). Basic Auth existe; auth mais elaborada exige app privado. Para o Thinker: `POST https://<host>/v1/chat/completions` com `Authorization: Bearer thk_...`.
-- **App privado (Plataforma Zapier CLI):** permite uma integração própria com auth arbitrária e ações com chamadas HTTP; custo de manutenção alto, não avaliado em detalhe.
-- **Alcance de rede:** execução na nuvem do Zapier (AWS us-east-1, faixas dinâmicas). Plano pago pode usar IP estático (`44.214.195.64/28`, `18.246.81.208/28`) para liberar firewall do Thinker. Um Thinker em `localhost`/LAN é inalcançável sem túnel ou proxy público.
+- **Apps nativos de IA:** sem campo de URL base.
+  - ChatGPT (OpenAI): API Key + Organization ID opcional (help, 2026-12-04). Ações recomendadas agora usam a **Responses API** (Conversation, Analyze Images, Analyze Text, Extract Structured Data); as de Chat Completions viraram "Legacy". Há uma ação avançada **API Request** que reusa a autenticação da conexão, mas presa ao domínio do app (filtro de domínio por conexão; não serve para apontar ao Thinker, `(não confirmado)` para este app especificamente). Ações de Assistants API param em 2026-08-26.
+  - AI by Zapier: modelos embutidos cobrados em tasks (OpenAI, Anthropic, Google, Moonshot, Z.ai, Meta, DeepSeek) ou BYOK com OpenAI, Anthropic, Google, Azure OpenAI e Amazon Bedrock (blog, 2026-11). Sem endpoint custom.
+  - Apps diretos: Gemini (Vertex), DeepSeek, Grok, Mistral, OpenRouter, Groq, AssemblyAI, Bedrock, Azure OpenAI (blog, 2026-11).
+- **Admin Center (Enterprise) "Use your own AI accounts":** só AWS Bedrock (Vertex e Foundry ainda não); vale para Agents e Knowledge (help, 2026-11-16). Sem endpoint custom.
+- **Webhooks by Zapier > Custom Request:** URL, método, Headers e Data (corpo bruto enviado sem reformatar; validar o JSON antes). Se Data ficar vazio, o Zapier manda todos os campos do passo anterior (help, 2026-12-01). O `Content-Type: application/json` deve ser posto à mão em Headers `(não confirmado em doc; a página manda escolher o tipo de payload)`. Para o Thinker: `POST https://<host>/v1/chat/completions` com `Authorization: Bearer thk_...`.
+- **API by Zapier > API Request (beta, Professional/Team/Enterprise, app premium):**
+  - Conexão com auth `None`, `Static Headers (API key)` (pares `Nome: valor` por linha), `Query Parameter (API key)` ou `OAuth2`; campos `Domain filter` (lista por vírgula, aceita `*.dominio`) e `Test URL` opcional que deve responder 2xx com credencial válida (help 44391660158733, 2026-12-01).
+  - Ação: método (GET/POST/PUT/PATCH/DELETE), URL completa (precisa casar o Domain filter, senão "Domain not allowed"), query params, Headers extras (auth vem da conexão), Body JSON; `Content-Type: application/json` é posto automaticamente quando o corpo é JSON válido (help 44391650357005, 2026-12-01).
+  - Para o Thinker: conexão Static Headers `Authorization: Bearer thk_...`, Domain filter = host do Thinker, Test URL `https://<host>/v1/models`; ação POST `/v1/chat/completions`.
+- **App privado (Plataforma CLI):** possível, custo de manutenção alto; não avaliado.
+- **Alcance de rede:** nuvem do Zapier (AWS us-east-1). Plano pago pode usar IP estático (`44.214.195.64/28`, `18.246.81.208/28`, lido em 2026-11-03). `localhost`/LAN inalcançável sem túnel.
 
 ### Seleção de modelo
 
-- No Webhooks Custom Request o `model` é uma string do corpo escolhida pelo usuário: `auto` ou um modelo virtual do Thinker. Não há `GET /models` nem descoberta.
-- Nos apps nativos, o modelo vem de listas fixas do Zapier (o Send Prompt legado do ChatGPT lista só `babbage-002`, `davinci-002`, `gpt-3.5-turbo-instruct`). Irrelevante para o Thinker.
+- Nos caminhos Webhooks e API by Zapier, `model` é uma string do corpo: `auto` ou um modelo virtual do Thinker. O Zapier não chama `GET /models` (exceto se o usuário puser `/v1/models` como Test URL da conexão API by Zapier).
 
 ### Cabeçalhos e sessão
 
 | Cabeçalho | Valor | Quando |
 |---|---|---|
-| `User-Agent` | contém `Zapier` (relato de staff da comunidade, valor exato não confirmado) | chamadas do Webhooks; app privado pode definir outro |
-| `Content-Type` | o que o usuário definir | Custom Request |
-| cabeçalhos customizados | livres, no campo Headers | só se configurados |
+| `User-Agent` | `Zapier` (valor nu) `(não confirmado: comunidade)`; um `User-Agent` com essa capitalização em Headers substitui o padrão | Webhooks by Zapier; API by Zapier não verificado |
+| `Authorization` | `Bearer thk_...` | Headers (Webhooks) ou conexão Static Headers (API by Zapier) |
+| `Content-Type` | posto pelo usuário (Webhooks) ou automático `application/json` (API by Zapier) | sempre que há corpo |
+| `x-session-key` | fixo por Zap, se o usuário puser | opcional |
 
-- Não há id de sessão, de Zap nem de execução. O usuário pode colocar `x-session-key` fixo (por Zap) em Headers. Mapear valor dinâmico (id do Zap run) não foi confirmado; o editor permite inserir campos de passos anteriores em Headers (comportamento padrão de campos mapeáveis, não confirmado para este campo).
+- Não há id de sessão, de Zap nem de execução no tráfego. Mapear valor dinâmico em Headers `(não confirmado)`.
 
 ### Outros endpoints
 
-- Nenhum: sem count_tokens, models, health ou telemetria dirigidos ao gateway. O Zapier não chama o Thinker além do POST configurado.
+- Nenhum além do POST configurado. Exceção opcional: `Test URL` da conexão API by Zapier (GET) ao criar/validar a conexão.
 
 ### Recursos usados
 
-- Só o que o usuário colocar no corpo: `messages`, `temperature`, `response_format`, `tools` etc. como JSON livre. A resposta é entregue ao próximo passo como campos parseados; **SSE não é tratado**, então `stream` deve ficar desligado.
-- Ação com limite de **30 s** (`perform`); passado disso o editor mostra "The app did not respond in-time" e o Zap History registra timeout. Não pode ser aumentado; apps privados podem usar callback assíncrono, o Webhooks não.
-- Payload máximo de 5 MB nas ações de webhook.
+- Só o que o usuário puser no corpo (`messages`, `temperature`, `response_format`, `tools`), sem laço de ferramentas: o Zapier não executa `tool_calls`. A resposta vira campos parseados para o passo seguinte; SSE não é tratado, então `stream` deve ficar desligado.
+- Limite de **30 s** por ação, inalterável; erro no editor "The app did not respond in-time" (docs Plataforma, lido 2026-12-09).
+- Payload máximo de 5 MB nas ações de webhook (help, 2026-12-01).
 
 ### Erros e retentativas
 
-- Falha HTTP (4xx/5xx) faz o passo falhar; retentativas automáticas e Autoreplay dependem do plano e da configuração do Zap (não detalhado nas páginas lidas, `(não confirmado)`). O corpo de erro do Thinker (`error.message`) fica visível no Zap History.
-- 429/529 não têm tratamento especial documentado para o Webhooks.
+- 4xx/5xx fazem o passo falhar; o corpo de erro aparece no Zap History. O troubleshooting do API by Zapier sugere passo Delay para 429 e retentativa manual para 500/502/503; nenhuma retentativa automática documentada para esses apps (help 44391666408077, 2026-06-29). Autoreplay depende do plano `(não confirmado)`.
 
 ### Snippet de setup do Thinker
 
-- Não existe. Proposta (G1): ação Webhooks by Zapier > Custom Request, POST, URL pública `/v1/chat/completions`, Headers `Authorization: Bearer thk_...` e `Content-Type: application/json`, corpo `{"model":"auto","messages":[{"role":"user","content":"..."}]}`, ler `choices[0].message.content`.
+- Webhooks Custom Request: o snippet e o guia atuais estão corretos (POST, URL pública `/v1/chat/completions`, `Authorization`, `Content-Type`, `x-session-key` opcional, sem `stream`, ler `choices[0].message.content`).
+- Falta a alternativa API by Zapier para planos pagos (G4).
 
 ### Formato na rede
 
-Pendente: estrutura de pedido e resposta ainda não pesquisada (regras em [`.claude/external-research.md`](../../../.claude/external-research.md#wire-format)). Até a revisão, use a seção canônica do protocolo base listada no [índice](../README.md#formato-na-rede) e trate qualquer diferença desta entidade como não verificada.
+O Zapier fala [OpenAI Chat Completions](../api/api-openai.md#formato-na-rede) só porque o usuário monta o corpo à mão; não há cliente que gere ou exija campos próprios.
+
+#### POST /v1/chat/completions (diferenças em relação a OpenAI Chat Completions)
+
+| Item | Formato | Fonte | Ao vivo |
+|---|---|---|---|
+| Pedido | Corpo JSON livre digitado pelo usuário, enviado sem reformatar (Webhooks) ou validado como JSON (API by Zapier). Mínimo: `{model, messages}`. Nenhum campo extra, `metadata` ou cabeçalho de sessão do próprio Zapier. Valores mapeados de passos anteriores podem quebrar o JSON (aspas) | doc https://help.zapier.com/hc/en-us/articles/8496326446989 (2026-12-09); doc https://help.zapier.com/hc/en-us/articles/44391650357005 (2026-12-09) | não verificado em produção |
+| Resposta | Exige JSON não-stream; o Zapier expõe os campos parseados (ex. `choices[0].message.content`) ao passo seguinte. Ignora campos desconhecidos | doc https://help.zapier.com/hc/en-us/articles/8496326446989 (2026-12-09) | não verificado em produção |
+| Uso | n/a (o Zapier não lê `usage`) | — | não verificado em produção |
+| Stream | Não suportado: `stream` deve ser omitido/`false`; resposta precisa terminar em 30 s | doc https://docs.zapier.com/platform/build/troubleshoot-action-timeouts (2026-12-09) | não verificado em produção |
+| Ferramentas | Só se o usuário puser `tools`; `tool_calls` chegam como dados, sem execução nem segundo turno | doc (inferência das páginas acima, 2026-12-09) | não verificado em produção |
+| Raciocínio | n/a | — | não verificado em produção |
+| Erro | Qualquer 4xx/5xx falha o passo; o corpo (`error.message`) aparece no Zap History; sem retentativa automática | doc https://help.zapier.com/hc/en-us/articles/44391666408077 (2026-12-09) | não verificado em produção |
 
 ## Como o Thinker implementa hoje
 
-Estado conferido no código em 2026-11-03:
+Estado conferido no código em 2026-12-09:
 
-- Superfície: Chat Completions (`packages/shared/src/agent-type.ts:81`), categoria `automation` (`agent-type.ts:130`), rótulo `Zapier` (`:107`), ícone `/icons/zapier.svg` (`:142`).
-- Endpoint servido: `POST /v1/chat/completions` (`packages/backend/src/routing/proxy/proxy.controller.ts:246`); stream só se `body.stream === true` (`:290`).
-- Sessão: só `x-session-key` (`proxy.controller.ts:277`, `:899`; `proxy-session-scope.ts`); sem o cabeçalho, sessão `default`, sem `providerCacheKey` nem `momentumKey`.
-- Classificação do chamador: `classifyCaller` não reconhece o UA do Zapier e devolve `sdk: 'unknown'` (`packages/backend/src/routing/proxy/caller-classifier.ts:91-131`).
-- Setup: **nenhum snippet** (`packages/shared/src/setup-snippets.ts:117-125` só tem openclaw, claude-code, nanobot, codex, n8n), **nenhum guia** (`packages/frontend/src/components/SetupStepAddProvider.tsx:85-110`, `harnessGuide` devolve `null` e `PLATFORM_TO_TOOLKIT` (`:34`) não tem zapier, então o modal fica só com o título) e nenhuma menção em `docs/usuario/conectar-harnesses.md`.
-- Testes: `packages/shared/__tests__/agent-type.spec.ts:25,197-205` (apenas presença na categoria e ícone).
+- Registro: id `zapier` (`packages/shared/src/agent-type.ts:32`), superfície `chat_completions` (`:86`), rótulo `Zapier` (`:115`), categoria `automation` (`:138`), ícone `/icons/zapier.svg` (`:151`).
+- Endpoint: `POST /v1/chat/completions` (`packages/backend/src/routing/proxy/proxy.controller.ts:645`); stream só se `body.stream === true` (`:694`); `GET /v1/models` existe (`:318`) e serviria de Test URL.
+- Sessão: `x-session-key` lido em `packages/backend/src/routing/proxy/harness-session.ts:5`; sem ele, sessão `default`.
+- Classificação: `classifyCaller` não tem regra para `Zapier` e devolve `sdk: 'unknown'` (`packages/backend/src/routing/proxy/caller-classifier.ts:154`); o padrão de UA nu já existe para o Nod (`:129`).
+- Snippet: `getZapierSnippet` com Webhooks Custom Request, `Authorization`, `Content-Type`, `x-session-key` opcional, aviso de 30 s e sem stream (`packages/shared/src/setup-snippets.ts:528-546`, registrado em `:565`); teste em `packages/shared/__tests__/setup-snippets.spec.ts:115-125`.
+- Guia: `ZapierSetup` (Method, URL, Authorization, Content-Type, corpo, dica de `x-session-key`) em `packages/frontend/src/components/ZapierSetup.tsx`, ligado em `packages/frontend/src/components/SetupStepAddProvider.tsx:154-155`; textos em `packages/frontend/src/i18n/locales/{en,pt-BR}/harnesses.ts` (chaves `zapier`, `zapierBody`, `zapierSession`).
+- Docs: seção "Zapier" em `docs/usuario/conectar-harnesses.md:386-397` e `:456`, `:486`. Nenhuma menção a API by Zapier.
 
 Pontos no código:
 
 - `packages/shared/src/agent-type.ts`
-- `packages/backend/src/routing/proxy/proxy.controller.ts`
-- `packages/backend/src/routing/proxy/proxy-session-scope.ts`
-- `packages/backend/src/routing/proxy/provider-hooks.ts`
-- `packages/backend/src/routing/proxy/caller-classifier.ts`
 - `packages/shared/src/setup-snippets.ts`
+- `packages/shared/__tests__/setup-snippets.spec.ts`
+- `packages/backend/src/routing/proxy/proxy.controller.ts`
+- `packages/backend/src/routing/proxy/harness-session.ts`
+- `packages/backend/src/routing/proxy/caller-classifier.ts`
+- `packages/frontend/src/components/ZapierSetup.tsx`
 - `packages/frontend/src/components/SetupStepAddProvider.tsx`
+- `packages/frontend/src/i18n/locales/en/harnesses.ts`, `pt-BR/harnesses.ts`
+- `packages/frontend/tests/components/HarnessGuides.test.tsx`
 - `docs/usuario/conectar-harnesses.md`
 
 ## Lacunas
 
 | ID | Severidade | Lacuna | Dono | Issue | Status |
 |---|---|---|---|---|---|
-| G1 | degradação | Sem snippet, guia nem seção de docs do Zapier. O único caminho é Webhooks by Zapier > Custom Request (URL pública, limite de 30 s, sem stream); os apps de IA nativos não aceitam Base URL. O modal de setup do agente Zapier fica vazio. | frontend-dev, docs-ptbr | [#391](https://github.com/patrickbrandao/thinker/issues/391) | resolvida (guia e snippet Webhooks Custom Request) |
-| G2 | degradação | O Zapier não envia cabeçalho de sessão; só dá para fixar `x-session-key` em Headers. Toda chamada cai na sessão `default`. Mesma causa de #380. | frontend-dev | [#380](https://github.com/patrickbrandao/thinker/issues/380) (comentado) | resolvida (snippet e guia com x-session-key) |
-| G3 | oportunidade | Reconhecer o User-Agent do Zapier em `classifyCaller` para atribuir os logs (hoje `unknown`). Depende de confirmar o UA exato em um log real. | backend-dev | — | aberta |
+| G1 | degradação | Sem snippet, guia nem seção de docs do Zapier. | frontend-dev, docs-ptbr | [#391](https://github.com/patrickbrandao/thinker/issues/391) | resolvida em #463 (`f0b19a6d`) |
+| G2 | degradação | Sem cabeçalho de sessão; só `x-session-key` fixo em Headers. | frontend-dev | [#380](https://github.com/patrickbrandao/thinker/issues/380) | resolvida em #463 (snippet e guia com `x-session-key`) |
+| G3 | oportunidade | O Webhooks envia `User-Agent: Zapier` (comunidade, não confirmado); `classifyCaller` devolve `unknown` (`caller-classifier.ts:154`). Sugestão: casar `^zapier$` (case-insensitive) e devolver `sdk: 'zapier'`, como o Nod. | backend-dev | [#709](https://github.com/patrickbrandao/thinker/issues/709) | aberta |
+| G4 | oportunidade | API by Zapier (beta, planos pagos) guarda a chave numa conexão `Static Headers` com Domain filter e Test URL, sem expô-la no Zap; o guia e o snippet só ensinam Webhooks. Sugestão: acrescentar a alternativa (Test URL `/v1/models`). | frontend-dev, docs-ptbr | [#713](https://github.com/patrickbrandao/thinker/issues/713) | aberta |
 
 ## Histórico
 
 - 2026-11-03: primeira revisão completa, só documentação pública (sem acesso ao código do Zapier). Identidade do harness confirmada; conclusão central: nenhum app de IA nativo aceita Base URL, só Webhooks Custom Request ou app privado. Lacunas G1 a G3; G1 aberta como #391, G2 vinculada a #380.
+- 2026-12-09: revisão periódica (corte 2026-11-03). Novo caminho API by Zapier (beta, planos pagos: conexão Static Headers, Domain filter, Test URL) vira G4 (#713). User-Agent padrão do Webhooks identificado como `Zapier` (comunidade, não confirmado); G3 ganha issue #709. App ChatGPT passou a destacar ações via Responses API e ganhou ação API Request (presa ao domínio da OpenAI); sem Base URL. G1 e G2 confirmadas resolvidas no código (#463). `### Formato na rede` escrito (nível doc).

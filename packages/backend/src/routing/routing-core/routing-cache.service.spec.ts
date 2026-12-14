@@ -2,7 +2,6 @@ import { CachedProviderKey, RoutingCacheService } from './routing-cache.service'
 import { TierAssignment } from '../../entities/tier-assignment.entity';
 import { TenantProvider } from '../../entities/tenant-provider.entity';
 import { CustomProvider } from '../../entities/custom-provider.entity';
-import { SpecificityAssignment } from '../../entities/specificity-assignment.entity';
 import { AgentModelParams } from '../../entities/agent-model-params.entity';
 import { VirtualModel } from '../../entities/virtual-model.entity';
 
@@ -12,8 +11,6 @@ const tier = (name: string): TierAssignment => ({ id: name }) as unknown as Tier
 const provider = (name: string): TenantProvider => ({ id: name }) as unknown as TenantProvider;
 const customProvider = (name: string): CustomProvider =>
   ({ id: name }) as unknown as CustomProvider;
-const specificity = (name: string): SpecificityAssignment =>
-  ({ id: name }) as unknown as SpecificityAssignment;
 const modelParams = (name: string): AgentModelParams =>
   ({ id: name }) as unknown as AgentModelParams;
 const providerKey = (label: string, apiKey: string | null = 'sk-test'): CachedProviderKey => ({
@@ -57,17 +54,14 @@ describe('RoutingCacheService', () => {
     });
   });
 
-  describe('provider, customProvider and specificity caches', () => {
+  describe('provider and customProvider caches', () => {
     it('store and return data independently', () => {
       const p = [provider('p1')];
       const c = [customProvider('c1')];
-      const s = [specificity('s1')];
       svc.setProviders('a', p);
       svc.setCustomProviders('a', c);
-      svc.setSpecificity('a', s);
       expect(svc.getProviders('a')).toBe(p);
       expect(svc.getCustomProviders('a')).toBe(c);
-      expect(svc.getSpecificity('a')).toBe(s);
     });
 
     it('return null for a different agent id', () => {
@@ -106,12 +100,11 @@ describe('RoutingCacheService', () => {
   });
 
   describe('invalidateAgent', () => {
-    it('clears agent-scoped caches (tiers, specificity, modelParams, providerKeys); providers remain tenant-scoped', () => {
+    it('clears agent-scoped caches (tiers, modelParams, providerKeys); providers remain tenant-scoped', () => {
       svc.setTiers('a', [tier('t1')]);
       // Providers and customProviders are now tenant-scoped — stored under tenantId 'u1', not agentId 'a'.
       svc.setProviders('u1', [provider('p1')]);
       svc.setCustomProviders('u1', [customProvider('c1')]);
-      svc.setSpecificity('a', [specificity('s1')]);
       svc.setModelParams('a', [modelParams('mp1')]);
       // Agent-scoped key chains carry the agentId as the trailing segment.
       svc.setProviderKeys('u1', 'openai', [providerKey('Default', 'k')], undefined, 'a');
@@ -126,7 +119,6 @@ describe('RoutingCacheService', () => {
 
       // Agent-scoped caches cleared
       expect(svc.getTiers('a')).toBeNull();
-      expect(svc.getSpecificity('a')).toBeNull();
       expect(svc.getModelParams('a')).toBeNull();
       expect(svc.getProviderKeys('u1', 'openai', undefined, 'a')).toBeUndefined();
       expect(svc.getProviderKeys('u1', 'anthropic', 'subscription', 'a')).toBeUndefined();

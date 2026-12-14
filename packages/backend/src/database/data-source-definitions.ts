@@ -15,9 +15,11 @@ import { EmailProviderConfig } from '../entities/email-provider-config.entity';
 import { TenantProvider } from '../entities/tenant-provider.entity';
 import { TierAssignment } from '../entities/tier-assignment.entity';
 import { CustomProvider } from '../entities/custom-provider.entity';
-import { SpecificityAssignment } from '../entities/specificity-assignment.entity';
 import { VirtualModel } from '../entities/virtual-model.entity';
+import { GlobalVirtualModel } from '../entities/global-virtual-model.entity';
 import { BackfillState } from '../entities/backfill-state.entity';
+import { InstanceSetting } from '../entities/instance-setting.entity';
+import { InvalidKeyRequest } from '../entities/invalid-key-request.entity';
 import { AgentModelParams } from '../entities/agent-model-params.entity';
 import { PlaygroundRun } from '../entities/playground-run.entity';
 import { PlaygroundColumn } from '../entities/playground-column.entity';
@@ -27,6 +29,13 @@ import { CliAuthCode } from '../entities/cli-auth-code.entity';
 import { AgentUsageDaily } from '../entities/agent-usage-daily.entity';
 import { OrganizationMember } from '../entities/organization-member.entity';
 import { UserProfile } from '../entities/user-profile.entity';
+import { StoredResponse } from '../entities/stored-response.entity';
+import {
+  GatewayConversation,
+  GatewayConversationItem,
+} from '../entities/gateway-conversation.entity';
+import { GatewayFile } from '../entities/gateway-file.entity';
+import { HarnessLogin } from '../entities/harness-login.entity';
 import { AgentTrigger, Trigger, TriggerEvent, TriggerEventLog } from '../entities/trigger.entity';
 import {
   ProxyAssignment,
@@ -39,6 +48,7 @@ import {
 } from '../entities/proxy-server.entity';
 import { TopologyPosition } from '../entities/topology-position.entity';
 import { ProviderAttemptRecording } from '../entities/provider-attempt-recording.entity';
+import { ProviderQuotaSnapshot } from '../entities/provider-quota-snapshot.entity';
 import { AgentApiKeyIpPrefixList, IpPrefixList } from '../entities/ip-prefix-list.entity';
 import { RenameWaitlistClaimsTable1800000000000 } from './migrations/1800000000000-RenameWaitlistClaimsTable';
 import { ReclassifyPlanRequestLimitMessages1800100000000 } from './migrations/1800100000000-ReclassifyPlanRequestLimitMessages';
@@ -105,6 +115,20 @@ import { KeyIpRestriction1806300000000 } from './migrations/1806300000000-KeyIpR
 import { TriggerAllowPrivateDestination1806400000000 } from './migrations/1806400000000-TriggerAllowPrivateDestination';
 import { ParamFit1806500000000 } from './migrations/1806500000000-ParamFit';
 import { SystemOneDecisionSupport1806600000000 } from './migrations/1806600000000-SystemOneDecisionSupport';
+import { ProviderQuotaSnapshots1806700000000 } from './migrations/1806700000000-ProviderQuotaSnapshots';
+import { CostEstimated1806800000000 } from './migrations/1806800000000-CostEstimated';
+import { LimitWarningThresholds1806800000001 } from './migrations/1806800000001-LimitWarningThresholds';
+import { AgentMessageTtft1806900000000 } from './migrations/1806900000000-AgentMessageTtft';
+import { InstanceSettingsAndInvalidKeyLog1806900000001 } from './migrations/1806900000001-InstanceSettingsAndInvalidKeyLog';
+import { ConnectionReconnectRequired1806900000002 } from './migrations/1806900000002-ConnectionReconnectRequired';
+import { StreamLoopGuard1806900000003 } from './migrations/1806900000003-StreamLoopGuard';
+import { ProviderAdminKey1807000000000 } from './migrations/1807000000000-ProviderAdminKey';
+import { RemoveComplexityAndSpecificityRouting1807100000000 } from './migrations/1807100000000-RemoveComplexityAndSpecificityRouting';
+import { GlobalVirtualModels1807200000000 } from './migrations/1807200000000-GlobalVirtualModels';
+import { CustomProviderAuthHeader1807300000000 } from './migrations/1807300000000-CustomProviderAuthHeader';
+import { GatewayState1807400000000 } from './migrations/1807400000000-GatewayState';
+import { AgentHostedToolsPolicy1807500000000 } from './migrations/1807500000000-AgentHostedToolsPolicy';
+import { HarnessLogin1807700000000 } from './migrations/1807700000000-HarnessLogin';
 import { InitialSchema1771464895790 } from './migrations/1771464895790-InitialSchema';
 import { HashApiKeys1771500000000 } from './migrations/1771500000000-HashApiKeys';
 import { ModelPricingImprovements1771600000000 } from './migrations/1771600000000-ModelPricingImprovements';
@@ -245,8 +269,8 @@ export const entities = [
   TenantProvider,
   TierAssignment,
   CustomProvider,
-  SpecificityAssignment,
   VirtualModel,
+  GlobalVirtualModel,
   AgentModelParams,
   PlaygroundRun,
   PlaygroundColumn,
@@ -261,6 +285,11 @@ export const entities = [
   AgentTrigger,
   TriggerEvent,
   TriggerEventLog,
+  StoredResponse,
+  GatewayConversation,
+  GatewayConversationItem,
+  GatewayFile,
+  HarnessLogin,
   ProxyServer,
   ProxyBinding,
   ProxyProfile,
@@ -270,6 +299,9 @@ export const entities = [
   ProxyUsageDaily,
   TopologyPosition,
   ProviderAttemptRecording,
+  ProviderQuotaSnapshot,
+  InstanceSetting,
+  InvalidKeyRequest,
   IpPrefixList,
   AgentApiKeyIpPrefixList,
 ];
@@ -458,4 +490,18 @@ export const migrations = [
   TriggerAllowPrivateDestination1806400000000,
   ParamFit1806500000000,
   SystemOneDecisionSupport1806600000000,
+  ProviderQuotaSnapshots1806700000000,
+  CostEstimated1806800000000,
+  LimitWarningThresholds1806800000001,
+  AgentMessageTtft1806900000000,
+  InstanceSettingsAndInvalidKeyLog1806900000001,
+  ConnectionReconnectRequired1806900000002,
+  StreamLoopGuard1806900000003,
+  ProviderAdminKey1807000000000,
+  RemoveComplexityAndSpecificityRouting1807100000000,
+  GlobalVirtualModels1807200000000,
+  CustomProviderAuthHeader1807300000000,
+  GatewayState1807400000000,
+  AgentHostedToolsPolicy1807500000000,
+  HarnessLogin1807700000000,
 ];

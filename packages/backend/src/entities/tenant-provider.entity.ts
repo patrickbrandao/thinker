@@ -27,6 +27,14 @@ export class TenantProvider {
   @Column('varchar', { nullable: true, default: null })
   key_prefix!: string | null;
 
+  /**
+   * Optional admin key (encrypted), read only by the quota poller: OpenAI's
+   * organization usage, costs and spend-limit routes reject project keys.
+   * Never sent on inference and never returned in clear except by reveal.
+   */
+  @Column('varchar', { nullable: true, default: null })
+  admin_key_encrypted!: string | null;
+
   @Column('varchar', { default: 'api_key' })
   auth_type!: AuthType;
 
@@ -62,6 +70,18 @@ export class TenantProvider {
   @Column('boolean', { default: true })
   is_active!: boolean;
 
+  /**
+   * Set when the provider refused this subscription's refresh token for good
+   * (revoked, expired, signed out): routing skips the connection until a new
+   * login replaces the credential, which clears it (#757). Null = usable.
+   */
+  @Column(timestampType(), { nullable: true, default: null })
+  reconnect_required_at!: string | null;
+
+  /** The provider's refusal code behind `reconnect_required_at` (`invalid_grant`, …). */
+  @Column('varchar', { nullable: true, default: null })
+  reconnect_reason!: string | null;
+
   /** Stream warm-up override in ms (#244). Null inherits the local/global default. */
   @Column('integer', { nullable: true, default: null })
   stream_warmup_ms!: number | null;
@@ -73,6 +93,20 @@ export class TenantProvider {
    */
   @Column('integer', { nullable: true, default: null })
   stream_idle_timeout_ms!: number | null;
+
+  /**
+   * Same-route retry mode override (#764): `off`, `last-route` or `always`.
+   * Null follows the instance setting, then THINKER_UPSTREAM_RETRY_MODE.
+   */
+  @Column('varchar', { length: 16, nullable: true, default: null })
+  upstream_retry_mode!: string | null;
+
+  /**
+   * Degenerate stream guard (#766): end this connection's streams cleanly
+   * once the generated text repeats in a loop. Off by default.
+   */
+  @Column('boolean', { default: false })
+  stream_loop_guard!: boolean;
 
   @Column(timestampType(), { default: timestampDefault() })
   connected_at!: string;

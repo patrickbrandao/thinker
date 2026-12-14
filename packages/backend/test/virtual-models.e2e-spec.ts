@@ -69,8 +69,8 @@ beforeAll(async () => {
   ]);
 
   await ds.query(
-    `INSERT INTO agents (id, name, display_name, is_active, complexity_routing_enabled, tenant_id, created_at, updated_at)
-     VALUES ($1, 'vm-other', 'Other', true, false, $2, $3, $3)`,
+    `INSERT INTO agents (id, name, display_name, is_active, tenant_id, created_at, updated_at)
+     VALUES ($1, 'vm-other', 'Other', true, $2, $3, $3)`,
     [OTHER_AGENT_ID, TEST_TENANT_ID, now],
   );
   await asB(api().post('/api/v1/agents')).send({ name: B_AGENT_NAME }).expect(201);

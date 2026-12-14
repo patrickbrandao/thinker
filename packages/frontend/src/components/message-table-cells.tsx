@@ -7,6 +7,7 @@ import {
   formatNumber,
   formatDateTime,
   formatDuration,
+  formatTokensPerSecond,
   customProviderColor,
   usd,
 } from '../services/formatters.js';
@@ -17,6 +18,7 @@ import {
   stripCustomPrefix,
 } from '../services/routing-utils.js';
 import { PROVIDERS } from '../services/providers.js';
+import { isPlanAccount } from '../services/model-billing.js';
 import { getModelDisplayName } from '../services/model-display.js';
 import { providerIcon, customProviderLogo } from './ProviderIcon.js';
 import { authBadgeFor, authLabel } from './AuthBadge.js';
@@ -24,6 +26,7 @@ import { platformIcon, isSuccessStatus } from 'thinker-shared';
 import { tMaybe, t } from '../i18n/index.js';
 import { cx } from './ui.js';
 import { ThemedIcon } from './setup-ui.js';
+import { ZeroCost, requestZeroCost } from './ZeroCost.js';
 
 const MONO = 'font-mono';
 const MONO_XS = 'font-mono text-xs text-muted';
@@ -112,29 +115,38 @@ export function MessageCell(item: MessageRow) {
 }
 
 export function CostCell(item: MessageRow) {
-  // Subscription rows with a non-zero cost are per-request subscriptions
-  // like OpenCode Go (docs-attributed $/request). Flat-fee subscriptions
-  // (Claude Max, ChatGPT Plus, GLM Coding, Copilot) report $0 and keep the
-  // "Included in subscription" treatment.
-  const isPerRequestSubscription =
-    item.auth_type === 'subscription' && item.cost != null && item.cost > 0;
-  if (item.auth_type === 'subscription' && !isPerRequestSubscription) {
+  // A zero never shows as an amount: it reads Subscription on a flat-fee plan
+  // (Claude Max, ChatGPT Plus, GLM Coding, Copilot) and Free otherwise.
+  const zero = requestZeroCost(item);
+  if (zero) {
     return (
       <td className={MONO}>
-        <span className="text-muted" title={t('messages.table.includedInSubscription')}>
-          {usd(0, 2)}
-        </span>
+        <ZeroCost kind={zero} />
       </td>
     );
   }
+  // Plans with a non-zero cost charge per request, like OpenCode Go
+  // (docs-attributed $/request).
+  const isPerRequestSubscription =
+    isPlanAccount(item.auth_type, item.provider) && item.cost != null && item.cost > 0;
   const title = isPerRequestSubscription
     ? t('messages.table.perRequestCost', { amount: usd(Number(item.cost!), 6) })
     : item.cost != null && Number(item.cost) > 0 && Number(item.cost) < 0.01
       ? usd(Number(item.cost), 6)
       : undefined;
+  const formatted = item.cost != null ? formatCost(item.cost) : null;
+  // Priced from the base model's rate: the serving host had no price (#763).
+  if (formatted && item.cost_estimated) {
+    const estimatedTitle = t('messages.table.estimatedCost');
+    return (
+      <td className={MONO}>
+        <span title={title ? `${estimatedTitle}: ${title}` : estimatedTitle}>~{formatted}</span>
+      </td>
+    );
+  }
   return (
     <td className={MONO}>
-      <span title={title}>{item.cost != null ? (formatCost(item.cost) ?? DASH) : DASH}</span>
+      <span title={title}>{formatted ?? DASH}</span>
     </td>
   );
 }
@@ -188,13 +200,6 @@ function ModelTierBadge({ item }: { item: MessageRow }) {
         title={t('messages.table.virtualModel', { name: item.virtual_model_name })}
       >
         {item.virtual_model_name}
-      </span>
-    );
-  }
-  if (item.specificity_category) {
-    return (
-      <span className="tier-badge tier-badge--specificity badge is-info">
-        {item.specificity_category.replace(/_/g, ' ')}
       </span>
     );
   }
@@ -284,6 +289,22 @@ export function DurationCell(item: MessageRow) {
   return (
     <td className={cx('whitespace-nowrap', MONO_XS)}>
       {item.duration_ms != null ? formatDuration(item.duration_ms) : DASH}
+    </td>
+  );
+}
+
+export function TtftCell(item: MessageRow) {
+  return (
+    <td className={cx('whitespace-nowrap', MONO_XS)}>
+      {item.ttft_ms != null ? formatDuration(item.ttft_ms) : DASH}
+    </td>
+  );
+}
+
+export function TokensPerSecondCell(item: MessageRow) {
+  return (
+    <td className={cx('whitespace-nowrap', MONO_XS)}>
+      {item.tokens_per_second != null ? formatTokensPerSecond(item.tokens_per_second) : DASH}
     </td>
   );
 }
@@ -456,6 +477,10 @@ export function renderCell(key: MessageColumnKey, item: MessageRow, ctx: CellRen
       return CacheCell(item);
     case 'duration':
       return DurationCell(item);
+    case 'ttft':
+      return TtftCell(item);
+    case 'tps':
+      return TokensPerSecondCell(item);
     case 'status':
       return StatusCell(item, ctx.agentName);
     case 'attempts':

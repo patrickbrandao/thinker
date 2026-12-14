@@ -9,7 +9,6 @@ import type {
   CustomProviderData,
   AvailableModel,
   RoutingProvider,
-  SpecificityAssignment,
   ModelCapability,
   ResponseMode,
 } from '../services/api.js';
@@ -28,14 +27,6 @@ interface RoutingModalsProps {
   agentName: string;
   dropdownTier: string | null;
   onDropdownClose: () => void;
-  specificityDropdown?: string | null;
-  onSpecificityDropdownClose?: () => void;
-  onSpecificityOverride?: (
-    category: string,
-    model: string,
-    provider: string,
-    authType?: AuthType,
-  ) => void;
   fallbackPickerTier: string | null;
   onFallbackPickerClose: () => void;
   /** Inert: provider connection moved to the sidebar provider pages. */
@@ -48,7 +39,6 @@ interface RoutingModalsProps {
   onInstructionClose: () => void;
   models: AvailableModel[];
   tiers: TierAssignment[];
-  specificityAssignments?: SpecificityAssignment[];
   customProviders: CustomProviderData[];
   connectedProviders: RoutingProvider[];
   getTier: (tierId: string) => TierAssignment | undefined;
@@ -99,11 +89,6 @@ export default function RoutingModals(props: RoutingModalsProps) {
 
   const requiredCapabilityForTier = (tierId: string): ModelCapability | undefined =>
     requiredCapabilityForResponseMode(props.getTier(tierId)?.response_mode);
-  const requiredCapabilityForSpecificity = (category: string): ModelCapability | undefined =>
-    requiredCapabilityForResponseMode(
-      props.specificityAssignments?.find((assignment) => assignment.category === category)
-        ?.response_mode,
-    );
   const openProviders = () => {
     if (props.onOpenProviderModal) {
       props.onOpenProviderModal();
@@ -150,7 +135,6 @@ export default function RoutingModals(props: RoutingModalsProps) {
   };
 
   const dropdownTier = props.dropdownTier;
-  const category = props.specificityDropdown ?? null;
   const fallbackTier = props.fallbackPickerTier;
 
   const renderFallbackPicker = (tierId: string) => {
@@ -274,31 +258,6 @@ export default function RoutingModals(props: RoutingModalsProps) {
             onClose={props.onDropdownClose}
             onConnectProviders={() => {
               props.onDropdownClose();
-              openProviders();
-            }}
-            onProviderRefreshed={props.onProviderUpdate}
-          />
-        </Suspense>
-      ) : null}
-
-      {category ? (
-        <Suspense fallback={null}>
-          <ModelPickerModal
-            tierId={category}
-            agentName={props.agentName}
-            models={props.models}
-            tiers={(props.specificityAssignments ?? [])
-              .filter((a) => a.is_active)
-              .map((a) => ({ ...a, tier: a.category }))}
-            customProviders={props.customProviders}
-            connectedProviders={props.connectedProviders}
-            requiredCapability={requiredCapabilityForSpecificity(category)}
-            onSelect={(_, model, provider, authType) =>
-              props.onSpecificityOverride?.(category, model, provider, authType)
-            }
-            onClose={() => props.onSpecificityDropdownClose?.()}
-            onConnectProviders={() => {
-              props.onSpecificityDropdownClose?.();
               openProviders();
             }}
             onProviderRefreshed={props.onProviderUpdate}

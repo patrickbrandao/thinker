@@ -17,6 +17,7 @@ import {
   type TriggerView,
 } from '../../services/api/triggers.js';
 import { useResource } from '../../lib/use-resource.js';
+import { SortableTh, useTableSort } from '../../lib/table-sort.js';
 import ErrorState from '../ErrorState.js';
 import { Badge, Button, EmptyState, Modal } from '../ui.js';
 import { TriggerTypeIcon } from './TriggerParts.js';
@@ -63,6 +64,23 @@ export default function TriggerDeliveries({ triggers }: { triggers: TriggerView[
   const [error, setError] = useState<unknown>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const generation = useRef(0);
+  const { sorted, sort, toggle } = useTableSort(
+    events,
+    (ev, key: 'time' | 'trigger' | 'event' | 'harness' | 'status' | 'attempts' | 'lastError') =>
+      key === 'time'
+        ? Date.parse(ev.created_at)
+        : key === 'trigger'
+          ? ev.trigger_name
+          : key === 'event'
+            ? eventLabel(ev.event_type)
+            : key === 'harness'
+              ? ev.agent_name
+              : key === 'status'
+                ? statusLabel(ev.status)
+                : key === 'attempts'
+                  ? ev.attempts
+                  : ev.last_error,
+  );
 
   const load = useCallback(async () => {
     const id = ++generation.current;
@@ -178,13 +196,27 @@ export default function TriggerDeliveries({ triggers }: { triggers: TriggerView[
           <table className="data">
             <thead>
               <tr>
-                <th>{t('triggers.deliveries.time')}</th>
-                <th>{t('triggers.deliveries.trigger')}</th>
-                <th>{t('triggers.deliveries.event')}</th>
-                <th>{t('triggers.deliveries.harness')}</th>
-                <th>{t('triggers.deliveries.status')}</th>
-                <th className="num">{t('triggers.deliveries.attempts')}</th>
-                <th>{t('triggers.deliveries.lastError')}</th>
+                <SortableTh sortKey="time" sort={sort} onSort={toggle}>
+                  {t('triggers.deliveries.time')}
+                </SortableTh>
+                <SortableTh sortKey="trigger" sort={sort} onSort={toggle}>
+                  {t('triggers.deliveries.trigger')}
+                </SortableTh>
+                <SortableTh sortKey="event" sort={sort} onSort={toggle}>
+                  {t('triggers.deliveries.event')}
+                </SortableTh>
+                <SortableTh sortKey="harness" sort={sort} onSort={toggle}>
+                  {t('triggers.deliveries.harness')}
+                </SortableTh>
+                <SortableTh sortKey="status" sort={sort} onSort={toggle}>
+                  {t('triggers.deliveries.status')}
+                </SortableTh>
+                <SortableTh sortKey="attempts" sort={sort} onSort={toggle} num>
+                  {t('triggers.deliveries.attempts')}
+                </SortableTh>
+                <SortableTh sortKey="lastError" sort={sort} onSort={toggle}>
+                  {t('triggers.deliveries.lastError')}
+                </SortableTh>
               </tr>
             </thead>
             <tbody>
@@ -195,7 +227,7 @@ export default function TriggerDeliveries({ triggers }: { triggers: TriggerView[
                   </td>
                 </tr>
               ) : null}
-              {events.map((ev) => (
+              {sorted.map((ev) => (
                 <tr
                   key={ev.id}
                   className="cursor-pointer"

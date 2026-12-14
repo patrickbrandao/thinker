@@ -425,4 +425,97 @@ describe('Decisions E2E (System One, OpenAI Decisions, Vercel Evaluate)', () => 
     expect(Number(msgRows[0].cost_usd)).toBeGreaterThan(0);
     expect(Number(msgRows[1].cost_usd)).toBeGreaterThan(0);
   });
+
+  it('lists and calls the decision model of a registered local server with its key', async () => {
+    const calls: { path: string; auth?: string; model?: unknown }[] = [];
+    const lmStudio = await serveOnLoopback(async (req, res) => {
+      const body = await readJson(req);
+      const path = (req.url ?? '').split('?')[0]!;
+      calls.push({ path, auth: req.headers.authorization, model: body?.model });
+      if (path === '/api/v1/models') {
+        return sendJson(res, 200, {
+          models: [
+            { type: 'decision', key: 'cloudflare/clef', loaded_instances: [] },
+            { type: 'llm', key: 'gemma', loaded_instances: [] },
+          ],
+        });
+      }
+      if (path !== '/v1/systemone') return sendJson(res, 404, { error: 'not found' });
+      return sendJson(res, 200, {
+        model: 'cloudflare/clef',
+        answers: { billing: { type: 'noul', noul: 0.7 } },
+        usage: { input_tokens: 10, output_tokens: 0 },
+      });
+    });
+    try {
+      const local_config = {
+        scheme: 'http',
+        host: '127.0.0.1',
+        port: (lmStudio.address() as { port: number }).port,
+        path_prefix: '',
+      };
+      const dashboard = (path: string) =>
+        request(app.getHttpServer())
+          .post(`/api/v1/routing/test-agent${path}`)
+          .set('X-API-Key', TEST_API_KEY);
+      const probe = await dashboard('/custom-providers/probe').send({
+        local_type: 'lmstudio',
+        local_config,
+        apiKey: 'lm-secret',
+      });
+      const saved = await dashboard('/custom-providers')
+        .send({
+          name: 'lm-box',
+          alias: 'lmbox',
+          local_type: 'lmstudio',
+          local_config,
+          apiKey: 'lm-secret',
+          models: probe.body.models.map(
+            ({ loaded: _loaded, ...model }: Record<string, unknown>) => model,
+          ),
+        })
+        .expect(201);
+
+      const harness = (r: request.Test) => r.set('Authorization', `Bearer ${TEST_OTLP_KEY}`);
+      const listed = await harness(request(app.getHttpServer()).get('/typesafe/v1/models'));
+      const names = listed.body.models.map((m: { name: string }) => m.name);
+      const internalId = `custom:${saved.body.id}/cloudflare/clef`;
+      expect(names).toContain(internalId);
+      expect(names).not.toContain(`custom:${saved.body.id}/gemma`);
+
+      const all = await harness(request(app.getHttpServer()).get('/v1/models'));
+      expect(all.body.data.map((m: { id: string }) => m.id)).toContain('lmbox/cloudflare/clef');
+      // Claude Code picks chat models from this shape.
+      const anthropic = await harness(request(app.getHttpServer()).get('/v1/models')).set(
+        'anthropic-version',
+        '2023-06-01',
+      );
+      const anthropicIds = anthropic.body.data.map((m: { id: string }) => m.id);
+      expect(anthropicIds).toContain('lmbox/gemma');
+      expect(anthropicIds).not.toContain('lmbox/cloudflare/clef');
+
+      const ask = (model: string) =>
+        harness(request(app.getHttpServer()).post('/v1/systemone')).send({
+          model,
+          state: 'I was charged twice.',
+          questions: { billing: { type: 'noul', instructions: 'Is this about billing?' } },
+        });
+      for (const model of [internalId, 'lmbox/cloudflare/clef']) {
+        const res = await ask(model).expect(200);
+        expect(res.body.answers.billing).toEqual({ type: 'noul', noul: 0.7 });
+        expect(calls.at(-1)).toEqual({
+          path: '/v1/systemone',
+          auth: 'Bearer lm-secret',
+          model: 'cloudflare/clef',
+        });
+      }
+
+      // A chat model of the same server is not asked natively.
+      const before = calls.length;
+      await ask('lmbox/gemma').expect(400);
+      expect(calls).toHaveLength(before);
+    } finally {
+      await closeServer(lmStudio);
+    }
+  });
 });

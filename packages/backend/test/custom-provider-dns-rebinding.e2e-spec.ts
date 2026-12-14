@@ -199,7 +199,7 @@ describe('Custom provider DNS rebinding to cloud metadata (e2e)', () => {
       })
       .expect(201);
     const model = `custom:${created.body.id as string}/rebind-model`;
-    for (const tier of ['simple', 'standard', 'complex', 'reasoning', 'default']) {
+    for (const tier of ['default']) {
       await dashboard(api().put(`/api/v1/routing/test-agent/tiers/${tier}`))
         .send({ model })
         .expect(200);
@@ -219,7 +219,7 @@ describe('Custom provider DNS rebinding to cloud metadata (e2e)', () => {
 
   // #74 / #158: what the client sees when the SSRF policy blocks the provider.
   describe('a blocked provider URL through the proxy', () => {
-    const TIERS = ['simple', 'standard', 'complex', 'reasoning', 'default'];
+    const TIERS = ['default'];
     let blockedModel: string;
     let fallbackModel: string;
     let fallbackBox: import('http').Server;

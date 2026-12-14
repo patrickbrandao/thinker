@@ -1,6 +1,6 @@
 import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, Repository } from 'typeorm';
+import { FindOptionsWhere, In, Raw, Repository } from 'typeorm';
 import { randomUUID } from 'node:crypto';
 import { NotificationRule } from '../../entities/notification-rule.entity';
 import { NotificationLog } from '../../entities/notification-log.entity';
@@ -12,13 +12,26 @@ import {
   thresholdError,
 } from '../dto/notification-rule.dto';
 import { toSqlTimestamp } from '../../common/utils/postgres-sql';
+import { computePeriodBoundaries } from '../../common/utils/period.util';
+import { limitPercent, normalizeWarningThresholds } from '../limit-warnings';
 
 export interface NotificationRuleWithTriggerCount extends NotificationRule {
   trigger_count: number;
+  /** Tokens or USD used in the rule's current period. */
+  current_value: number;
+  /** `current_value` as a whole percentage of the threshold. */
+  percent_used: number;
 }
 
 const NOTIFY_ACTIONS = ['notify', 'both'] as const;
 const BLOCK_ACTIONS = ['block', 'both'] as const;
+
+function alertRuleFilters(scope: { tenant_id?: string }): FindOptionsWhere<NotificationRule>[] {
+  return [
+    { ...scope, is_active: true, action: In([...NOTIFY_ACTIONS]) },
+    { ...scope, is_active: true, warning_thresholds: Raw((col) => `${col} <> '[]'::jsonb`) },
+  ];
+}
 
 @Injectable()
 export class NotificationRulesService {
@@ -50,13 +63,37 @@ export class NotificationRulesService {
       .select('nl.rule_id', 'rule_id')
       .addSelect('COUNT(*)', 'trigger_count')
       .where('nl.rule_id IN (:...ids)', { ids: ruleIds })
+      // Percent warnings (`warn<n>`) are not the rule triggering.
+      .andWhere(`nl.alert_type IN ('soft', 'hard')`)
       .groupBy('nl.rule_id')
       .getRawMany<{ rule_id: string; trigger_count: string | number }>();
 
     const countMap = new Map<string, number>();
     for (const row of counts) countMap.set(row.rule_id, Number(row.trigger_count));
 
-    return rules.map((rule) => ({ ...rule, trigger_count: countMap.get(rule.id) ?? 0 }));
+    // Budget summary (#765): what the harness used in each rule's current
+    // period, once per metric and period.
+    const usage = new Map<string, number>();
+    for (const rule of rules) {
+      const key = `${rule.metric_type}:${rule.period}`;
+      if (usage.has(key)) continue;
+      const { periodStart, periodEnd } = computePeriodBoundaries(rule.period);
+      usage.set(
+        key,
+        await this.getConsumption(tenantId, agentName, rule.metric_type, periodStart, periodEnd),
+      );
+    }
+
+    return rules.map((rule) => {
+      const current = usage.get(`${rule.metric_type}:${rule.period}`) ?? 0;
+      return {
+        ...rule,
+        warning_thresholds: normalizeWarningThresholds(rule.warning_thresholds),
+        trigger_count: countMap.get(rule.id) ?? 0,
+        current_value: current,
+        percent_used: limitPercent(current, rule.threshold),
+      };
+    });
   }
 
   async createRule(
@@ -76,6 +113,7 @@ export class NotificationRulesService {
       threshold: dto.threshold,
       period: dto.period,
       action: dto.action ?? 'notify',
+      warning_thresholds: normalizeWarningThresholds(dto.warning_thresholds),
       is_active: true,
       created_at: now,
       updated_at: now,
@@ -106,6 +144,9 @@ export class NotificationRulesService {
     if (dto.period !== undefined) patch.period = dto.period;
     if (dto.action !== undefined) patch.action = dto.action;
     if (dto.is_active !== undefined) patch.is_active = dto.is_active;
+    if (dto.warning_thresholds !== undefined) {
+      patch.warning_thresholds = normalizeWarningThresholds(dto.warning_thresholds);
+    }
 
     if (Object.keys(patch).length === 0) {
       return this.getRule(ruleId);
@@ -163,16 +204,16 @@ export class NotificationRulesService {
     return Number(row?.total ?? 0);
   }
 
+  /**
+   * Rules the alert cron checks: `notify`/`both` rules (overflow alert) and
+   * any rule with percent warnings (#765), block-only ones included.
+   */
   getAllActiveRules(): Promise<NotificationRule[]> {
-    return this.ruleRepo.find({
-      where: { is_active: true, action: In([...NOTIFY_ACTIONS]) },
-    });
+    return this.ruleRepo.find({ where: alertRuleFilters({}) });
   }
 
   getActiveRulesForTenant(tenantId: string): Promise<NotificationRule[]> {
-    return this.ruleRepo.find({
-      where: { tenant_id: tenantId, is_active: true, action: In([...NOTIFY_ACTIONS]) },
-    });
+    return this.ruleRepo.find({ where: alertRuleFilters({ tenant_id: tenantId }) });
   }
 
   getActiveBlockRules(tenantId: string, agentName: string): Promise<NotificationRule[]> {

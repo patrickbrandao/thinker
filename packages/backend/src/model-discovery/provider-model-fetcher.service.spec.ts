@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { ProviderModelFetcherService, PROVIDER_CONFIGS } from './provider-model-fetcher.service';
 import { CODEX_CLI_VERSION } from '../common/constants/subscription-clients';
 
@@ -11,7 +12,7 @@ describe('ProviderModelFetcherService', () => {
   });
 
   afterEach(() => {
-    fetchSpy.mockRestore();
+    jest.restoreAllMocks();
   });
 
   /* ── PROVIDER_CONFIGS sanity ── */
@@ -783,6 +784,28 @@ describe('ProviderModelFetcherService', () => {
       expect(result).toEqual([]);
     });
 
+    it('names the connection and the reason when the listing is refused, never the key', async () => {
+      const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+      fetchSpy.mockResolvedValue(
+        new Response(
+          JSON.stringify({
+            type: 'error',
+            error: { type: 'invalid_request_error', message: 'Key test-key-1 has no\nworkspace' },
+          }),
+          { status: 400 },
+        ),
+      );
+
+      const models = await service.fetch('anthropic', 'test-key-1', 'api_key', undefined, {
+        connectionLabel: 'work',
+      });
+
+      expect(models).toEqual([]);
+      expect(warn).toHaveBeenCalledWith(
+        'Provider anthropic (connection "work") returned 400 from https://api.anthropic.com/v1/models?limit=100: Key *** has no workspace',
+      );
+    });
+
     it('should filter out non-chat OpenAI models', async () => {
       fetchSpy.mockResolvedValue({
         ok: true,
@@ -806,7 +829,15 @@ describe('ProviderModelFetcherService', () => {
       });
 
       const result = await service.fetch('openai', 'sk-test');
-      expect(result.map((m) => m.id)).toEqual(['gpt-4o', 'gpt-4.1']);
+      expect(result.map((m) => [m.id, m.outputModalities])).toEqual([
+        ['gpt-4o', undefined],
+        ['gpt-4.1', undefined],
+        ['text-embedding-3-small', ['embeddings']],
+        ['tts-1', ['speech']],
+        ['tts-1-hd', ['speech']],
+        ['whisper-1', ['transcription']],
+        ['dall-e-3', ['images']],
+      ]);
     });
 
     it('should keep GPT-5.6 models returned by OpenAI', async () => {
@@ -831,6 +862,8 @@ describe('ProviderModelFetcherService', () => {
     });
 
     it('should keep Responses-only chat models (Codex/-pro/o1-pro/deep-research) so the proxy can route them to /v1/responses', async () => {
+      // Before gpt-5, gpt-5-pro and o3 were retired (2026-12-11).
+      jest.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-12-01T00:00:00Z'));
       fetchSpy.mockResolvedValue({
         ok: true,
         json: async () => ({
@@ -856,7 +889,7 @@ describe('ProviderModelFetcherService', () => {
       });
 
       const result = await service.fetch('openai', 'sk-test');
-      // Image-gen is not chat and stays filtered; everything else passes through
+      // Image models stay for /v1/images; everything else passes through
       // so the proxy can swap to openai-responses at forward time.
       expect(result.map((m) => m.id)).toEqual([
         'gpt-5-chat-latest',
@@ -869,13 +902,16 @@ describe('ProviderModelFetcherService', () => {
         'gpt-5.4-pro',
         'gpt-5.3-codex',
         'codex-mini-latest',
+        'gpt-image-1',
+        'gpt-image-1-mini',
+        'gpt-image-1.5',
         'o1-pro',
         'o4-mini-deep-research',
         'o3',
       ]);
     });
 
-    it('should drop image-generation models from discovery (not chat-compatible)', async () => {
+    it('should keep image-generation models, typed as images', async () => {
       fetchSpy.mockResolvedValue({
         ok: true,
         json: async () => ({
@@ -890,7 +926,8 @@ describe('ProviderModelFetcherService', () => {
       });
 
       const result = await service.fetch('openai', 'sk-test');
-      expect(result.map((m) => m.id)).toEqual(['gpt-4o']);
+      expect(result.filter((m) => !m.outputModalities).map((m) => m.id)).toEqual(['gpt-4o']);
+      expect(result.filter((m) => m.outputModalities?.includes('images'))).toHaveLength(4);
     });
 
     it('should not filter non-OpenAI providers with similar model names', async () => {
@@ -1152,7 +1189,7 @@ describe('ProviderModelFetcherService', () => {
   /* ── Mistral-specific filter ── */
 
   describe('parseMistralChatOnly (via mistral provider)', () => {
-    it('should filter out OCR models', async () => {
+    it('should type OCR models for /v1/ocr instead of chat', async () => {
       fetchSpy.mockResolvedValue({
         ok: true,
         json: async () => ({
@@ -1167,7 +1204,9 @@ describe('ProviderModelFetcherService', () => {
       });
 
       const result = await service.fetch('mistral', 'key');
-      expect(result.map((m) => m.id)).toEqual(['mistral-large-latest', 'codestral-latest']);
+      const chat = result.filter((m) => !m.outputModalities?.includes('ocr'));
+      expect(chat.map((m) => m.id)).toEqual(['mistral-large-latest', 'codestral-latest']);
+      expect(result.filter((m) => m.outputModalities?.includes('ocr'))).toHaveLength(3);
     });
 
     it('should keep all regular Mistral chat models', async () => {
@@ -1219,7 +1258,10 @@ describe('ProviderModelFetcherService', () => {
       });
 
       const result = await service.fetch('mistral', 'key');
-      expect(result.map((m) => m.id)).toEqual(['mistral-large-latest']);
+      expect(result.map((m) => [m.id, m.outputModalities])).toEqual([
+        ['mistral-large-latest', undefined],
+        ['mistral-ocr-2503', ['ocr']],
+      ]);
     });
 
     it('should keep models when capabilities field is absent', async () => {
@@ -1661,15 +1703,18 @@ describe('ProviderModelFetcherService', () => {
       });
 
       const result = await service.fetch('groq', 'gsk_test');
-      // whisper filtered by universal filter; prompt-guard, orpheus and
+      // whisper and orpheus are kept for /v1/audio/*; prompt-guard and
       // every compound variant (start-of-string, slash-prefixed, hyphen-
       // prefixed) filtered by groq-specific filter. gpt-oss-safeguard-20b
       // is a real chat model and must NOT be filtered.
       expect(result.map((m) => m.id)).toEqual([
         'llama-3.3-70b-versatile',
         'llama-3.1-8b-instant',
+        'whisper-large-v3',
+        'whisper-large-v3-turbo',
         'openai/gpt-oss-20b',
         'openai/gpt-oss-safeguard-20b',
+        'canopylabs/orpheus-v1-english',
       ]);
     });
 
@@ -1834,6 +1879,7 @@ describe('ProviderModelFetcherService', () => {
         'deepseek-ai/deepseek-v4-pro',
         'nvidia/nemotron-3-super-120b-a12b',
         'openai/gpt-oss-20b',
+        'nvidia/embed-qa-4',
       ]);
       expect(result.every((m) => m.provider === 'nvidia')).toBe(true);
     });
@@ -3254,20 +3300,27 @@ describe('ProviderModelFetcherService', () => {
       expect(result[0].id).toBe('devstral-medium-2507');
     });
 
-    it('should filter out embed models', async () => {
+    it('should keep embed models, typed as embeddings', async () => {
       fetchSpy.mockResolvedValue({
         ok: true,
         json: async () => ({
-          data: [{ id: 'mistral-embed' }, { id: 'mistral-large-latest' }],
+          data: [
+            { id: 'mistral-embed', capabilities: { completion_chat: false } },
+            { id: 'mistral-tts', capabilities: { completion_chat: false } },
+            { id: 'mistral-large-latest' },
+          ],
         }),
       });
 
       const result = await service.fetch('mistral', 'key');
-      expect(result).toHaveLength(1);
-      expect(result[0].id).toBe('mistral-large-latest');
+      expect(result.map((m) => [m.id, m.outputModalities])).toEqual([
+        ['mistral-embed', ['embeddings']],
+        ['mistral-tts', ['speech']],
+        ['mistral-large-latest', undefined],
+      ]);
     });
 
-    it('should filter out all OCR variants', async () => {
+    it('should keep every OCR variant out of chat', async () => {
       fetchSpy.mockResolvedValue({
         ok: true,
         json: async () => ({
@@ -3281,8 +3334,9 @@ describe('ProviderModelFetcherService', () => {
       });
 
       const result = await service.fetch('mistral', 'key');
-      expect(result).toHaveLength(1);
-      expect(result[0].id).toBe('codestral-latest');
+      const chat = result.filter((m) => !m.outputModalities?.includes('ocr'));
+      expect(chat).toHaveLength(1);
+      expect(chat[0].id).toBe('codestral-latest');
     });
 
     it('should keep model with "ocr" in the middle of the name but not at start', async () => {
@@ -3341,24 +3395,28 @@ describe('ProviderModelFetcherService', () => {
       expect(result[0].id).toBe('gpt-4o');
     });
 
-    it('should filter out transcribe models', async () => {
+    it('should keep transcribe models, except the realtime ones', async () => {
       fetchSpy.mockResolvedValue({
         ok: true,
         json: async () => ({
           data: [
             { id: 'gpt-4o-audio-transcribe' },
-            { id: 'gpt-4o-mini-audio-transcribe' },
+            { id: 'gpt-live-transcribe' },
             { id: 'gpt-4o' },
           ],
         }),
       });
 
       const result = await service.fetch('openai', 'sk-test');
-      expect(result).toHaveLength(1);
-      expect(result[0].id).toBe('gpt-4o');
+      expect(result.map((m) => [m.id, m.outputModalities])).toEqual([
+        ['gpt-4o-audio-transcribe', ['transcription']],
+        ['gpt-4o', undefined],
+      ]);
     });
 
     it('should filter out sora models', async () => {
+      // Before gpt-5, gpt-5-pro and o3 were retired (2026-12-11).
+      jest.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-12-01T00:00:00Z'));
       fetchSpy.mockResolvedValue({
         ok: true,
         json: async () => ({
@@ -3394,6 +3452,8 @@ describe('ProviderModelFetcherService', () => {
     });
 
     it('should keep gpt-5 -pro variants alongside gpt-5-chat-latest (proxy routes -pro to /v1/responses)', async () => {
+      // Before gpt-5, gpt-5-pro and o3 were retired (2026-12-11).
+      jest.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-12-01T00:00:00Z'));
       fetchSpy.mockResolvedValue({
         ok: true,
         json: async () => ({

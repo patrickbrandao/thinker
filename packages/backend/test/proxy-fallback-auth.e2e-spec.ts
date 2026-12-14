@@ -128,12 +128,6 @@ beforeAll(async () => {
     ],
   );
 
-  // Disable complexity scoring so the resolver always lands on the default tier
-  // (otherwise the scorer might pick `simple`/`standard` and miss our setup).
-  await ds.query(`UPDATE agents SET complexity_routing_enabled = false WHERE id = $1`, [
-    TEST_AGENT_ID,
-  ]);
-
   // Stub fetch so the primary upstream returns 503 and the fallback upstream
   // returns 200 with deterministic token usage. Match by exact hostname (not
   // substring) so the rule keeps holding even if the proxy adds query strings

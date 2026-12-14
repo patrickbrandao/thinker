@@ -135,16 +135,61 @@ describe('buildTopologyGraph', () => {
     expect(x('client:10.0.0.5')).toBeLessThan(x('harness:a'));
     expect(x('harness:a')).toBeLessThan(x('connection:c1'));
     expect(x('connection:c1')).toBeLessThan(x('proxy:p1'));
-    expect(x('proxy:p1')).toBeLessThan(x('server:s1'));
-    expect(x('server:s1')).toBeLessThan(x('internet'));
+    expect(x('proxy:p1')).toBeLessThan(x('internet'));
   });
 
-  it('draws the end of the chain round and the proxy server with its address', () => {
+  it('draws the internet round, as the way out of the proxies', () => {
     const graph = buildTopologyGraph(data);
     const node = (id: string) => graph.nodes.find((n) => n.id === id)!.data;
     expect(node('internet').round).toBe(true);
-    expect(node('server:s1').round).toBeFalsy();
-    expect(node('server:s1').subtitle).toBe('10.0.0.1:3128');
+    expect(node('internet').subtitle).toBe('via Proxy');
+  });
+
+  it('lists the proxy servers inside the profile node, green when used', () => {
+    const extra = {
+      id: 'server:s2',
+      proxyId: 's2',
+      name: 'Backup',
+      host: '10.0.0.2',
+      port: 3128,
+      enabled: false,
+      ...usage(),
+    };
+    const idle = {
+      source: 'proxy:p1',
+      target: 'server:s2',
+      kind: 'egress' as const,
+      ...usage(),
+    };
+    const out = { ...idle, source: 'server:s2', target: 'internet' };
+    const graph = buildTopologyGraph({
+      ...data,
+      servers: [...data.servers, extra],
+      links: [...data.links, idle, out],
+    });
+    const proxy = graph.nodes.find((n) => n.id === 'proxy:p1')!;
+    expect(proxy.type).toBe('list');
+    expect(proxy.data.items?.map((i) => [i.label, i.state, !!i.disabled])).toEqual([
+      ['Squid', 'error', false],
+      ['Backup', 'idle', true],
+    ]);
+    expect(proxy.data.items?.[0]?.tooltip).toContain('10.0.0.1:3128');
+    expect(graph.nodes.some((n) => n.id.startsWith('server:'))).toBe(false);
+    // One line from the profile to the internet, carrying both servers.
+    const edges = graph.edges.filter((e) => e.source === 'proxy:p1');
+    expect(edges.map((e) => e.target)).toEqual(['internet']);
+    expect(edges[0]!.data!.label).toBe('3');
+  });
+
+  it('keeps a profile without servers as a plain node', () => {
+    const graph = buildTopologyGraph({
+      ...data,
+      servers: [],
+      links: data.links
+        .filter((l) => !l.source.startsWith('server:') && !l.target.startsWith('server:'))
+        .concat({ source: 'proxy:p1', target: 'internet', kind: 'egress', ...usage(3, 2) }),
+    });
+    expect(graph.nodes.find((n) => n.id === 'proxy:p1')!.type).toBe('node');
   });
 
   it('keeps saved positions', () => {
@@ -192,7 +237,7 @@ describe('buildTopologyGraph', () => {
     expect(edge('client:10.0.0.5>harness:a').arrow).toBe(true);
     expect(edge('harness:a>connection:c1').arrow).toBe(false);
     expect(edge('client:10.0.0.5>harness:a').width).toBeCloseTo(6.4);
-    expect(edge('proxy:p1>server:s1').width).toBeCloseTo(4);
+    expect(edge('proxy:p1>internet').width).toBeCloseTo(4);
     expect(edge('harness:a>connection:c1').width).toBeCloseTo(1.6);
   });
 

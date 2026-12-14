@@ -271,7 +271,7 @@ describe('api_kind validation', () => {
     const dto = toDto({
       name: 'Test',
       base_url: 'https://api.example.com/v1',
-      api_kind: 'google',
+      api_kind: 'cohere',
       models: [{ model_name: 'm' }],
     });
     const errors = await validate(dto);

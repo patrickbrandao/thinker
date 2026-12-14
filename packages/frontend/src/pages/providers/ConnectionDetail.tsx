@@ -5,6 +5,7 @@ import ConnectionUrlsTab, {
   urlOverrideChanges,
 } from '../../components/ConnectionUrlsTab.js';
 import { setConnectionUrls, type ConnectionUrl } from '../../services/api/provider-urls.js';
+import { getPlaygroundAgent } from '../../services/api/playground.js';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import {
@@ -39,15 +40,21 @@ import {
   disconnectConnection,
   setConnectionStreamWarmup,
   setConnectionStreamIdle,
+  setConnectionUpstreamRetry,
+  type UpstreamRetryMode,
+  setConnectionStreamLoopGuard,
   connectProvider,
   getProviders as getAgentProviders,
   startConnectionReauth,
   cancelConnectionReauth,
+  setConnectionAdminKey,
+  revealConnectionAdminKey,
 } from '../../services/api/routing.js';
 import { validateApiKey, validateSubscriptionKey } from '../../services/provider-utils.js';
 import ProviderSelectModal from '../../components/ProviderSelectModal.jsx';
 import UnifiedChartCard, { type ChartTab } from '../../components/UnifiedChartCard.jsx';
 import InfoTooltip from '../../components/InfoTooltip.jsx';
+import { upstreamRetryModeLabel } from '../../components/InstanceSettingsPanels.js';
 import { AGENT_COLORS } from '../../components/MultiAgentTokenChart.jsx';
 import Select from '../../components/Select.jsx';
 import { setConnectionBreadcrumb } from '../../services/connection-breadcrumb-store.js';
@@ -65,6 +72,7 @@ import {
   streamWarmupError,
   streamIdleError,
 } from '../../services/stream-warmup.js';
+import ConnectionQuotaPanel from '../../components/ConnectionQuotaPanel.js';
 import { roleCan } from '../../services/session-store.js';
 import { getModelDisplayName } from '../../services/model-display.js';
 import CustomProviderForm from '../../components/CustomProviderForm.jsx';
@@ -72,7 +80,7 @@ import LocalServerForm from '../../components/LocalServerForm.jsx';
 import ConnectionKeyField from '../../components/ConnectionKeyField.jsx';
 import { useResource } from '../../lib/use-resource.js';
 import { formatRate as formatPercent } from '../../services/overview-format.js';
-import { Button, ButtonLink, EmptyState, Panel, Skel, Tabs } from '../../components/ui.js';
+import { Button, ButtonLink, EmptyState, Panel, Skel, Switch, Tabs } from '../../components/ui.js';
 import { ThemedIcon } from '../../components/setup-ui.js';
 import OutboundProxyPanel from '../../components/proxy/OutboundProxyPanel.js';
 import ConnectionModels from './ConnectionModels.js';
@@ -121,10 +129,19 @@ interface ConnectionInfo {
   cached_model_count: number;
   key_prefix: string | null;
   key_masked?: string | null;
+  /** OpenAI API: an optional admin key reads the month's spend and limit. */
+  supports_admin_key?: boolean;
+  admin_key_masked?: string | null;
   connected_at: string;
+  /** Set when the provider signed this subscription out (#757). */
+  reconnect_required_at?: string | null;
+  reconnect_reason?: string | null;
   is_active: boolean;
   stream_warmup_ms?: number | null;
   stream_idle_timeout_ms?: number | null;
+  upstream_retry_mode?: UpstreamRetryMode | null;
+  /** Degenerate stream (loop) guard (#766). */
+  stream_loop_guard?: boolean;
   base_url?: string | null;
   default_base_url?: string | null;
   supports_base_url?: boolean;
@@ -234,7 +251,22 @@ const ConnectionDetail = () => {
       return [] as Array<{ agent_name: string }>;
     }
   }, []);
-  const firstAgentName = (agents.data ?? [])[0]?.agent_name ?? '';
+  // The agent name only addresses the routing endpoints. With no harness yet,
+  // the reserved Playground agent stands in (as on the connections page), so
+  // the Credential tab (key replacement, admin key) works before the first harness.
+  const noHarness = agents.data !== undefined && agents.data.length === 0;
+  const playgroundAgent = useResource(
+    async () => {
+      try {
+        return (await getPlaygroundAgent()).name;
+      } catch {
+        return '';
+      }
+    },
+    [],
+    { enabled: noHarness },
+  );
+  const firstAgentName = (agents.data ?? [])[0]?.agent_name ?? playgroundAgent.data ?? '';
 
   // Fetch custom provider name for custom: providers
   const customProvider = useResource(
@@ -253,7 +285,7 @@ const ConnectionDetail = () => {
   const customProviderData = isCustomProvider ? (customProvider.data ?? null) : null;
 
   const providerDisplayName = provDef
-    ? provDef.name
+    ? ((conn?.auth_type === 'subscription' ? provDef.subscriptionName : undefined) ?? provDef.name)
     : customProviderData
       ? (customProviderData.name as string)
       : (provider ?? '');
@@ -455,6 +487,9 @@ const ConnectionDetail = () => {
   const [warmupError, setWarmupError] = useState('');
   const [idleValue, setIdleValue] = useState('');
   const [idleError, setIdleError] = useState('');
+  const [retryMode, setRetryMode] = useState<UpstreamRetryMode | ''>('');
+  const [loopGuard, setLoopGuard] = useState(false);
+  const [loopGuardError, setLoopGuardError] = useState('');
   const [urlDraft, setUrlDraft] = useState<UrlDraft>({});
   const [urlsError, setUrlsError] = useState('');
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
@@ -470,6 +505,9 @@ const ConnectionDetail = () => {
     setWarmupError('');
     setIdleValue(idleMsToSecondsInput(conn?.stream_idle_timeout_ms));
     setIdleError('');
+    setRetryMode(conn?.upstream_retry_mode ?? '');
+    setLoopGuard(conn?.stream_loop_guard === true);
+    setLoopGuardError('');
     setShowDeleteConfirm(false);
     setDeleteConfirmName('');
     setManageTab('general');
@@ -490,7 +528,63 @@ const ConnectionDetail = () => {
   const urlsChanged = Object.keys(urlChanges).length > 0;
   const warmupUnchanged = parseWarmupSeconds(warmupValue) === (conn?.stream_warmup_ms ?? null);
   const idleUnchanged = parseIdleSeconds(idleValue) === (conn?.stream_idle_timeout_ms ?? null);
-  const manageDirty = labelChanged || urlsChanged || !warmupUnchanged || !idleUnchanged;
+  const retryUnchanged = (retryMode || null) === (conn?.upstream_retry_mode ?? null);
+  const loopGuardUnchanged = loopGuard === (conn?.stream_loop_guard === true);
+  const manageDirty =
+    labelChanged ||
+    urlsChanged ||
+    !warmupUnchanged ||
+    !idleUnchanged ||
+    !retryUnchanged ||
+    !loopGuardUnchanged;
+
+  /** Points the window at the tab holding the field a save failed on. */
+  const failOn = (tab: string, set: (m: string) => void, fallback: string) => (e: any) => {
+    set(e?.message ?? fallback);
+    setManageTab(tab);
+    throw e;
+  };
+
+  /** Saves the changed fields of the Streaming tab; throws with the error shown there. */
+  /** Shows the first invalid Streaming field; nothing is saved. */
+  const streamingValid = () => {
+    if (parseWarmupSeconds(warmupValue) === undefined) {
+      setWarmupError(streamWarmupError());
+    } else if (parseIdleSeconds(idleValue) === undefined) {
+      setIdleError(streamIdleError());
+    } else return true;
+    setManageTab('streaming');
+    return false;
+  };
+  const saveStreaming = async (id: string) => {
+    const warmupMs = parseWarmupSeconds(warmupValue);
+    if (warmupMs === undefined) {
+      return failOn('streaming', setWarmupError, '')(new Error(streamWarmupError()));
+    }
+    const idleMs = parseIdleSeconds(idleValue);
+    if (idleMs === undefined) {
+      return failOn('streaming', setIdleError, '')(new Error(streamIdleError()));
+    }
+    const failed = t('providers.detail.saveFailed');
+    if (!warmupUnchanged) {
+      await setConnectionStreamWarmup(id, warmupMs).catch(
+        failOn('streaming', setWarmupError, failed),
+      );
+    }
+    if (!idleUnchanged) {
+      await setConnectionStreamIdle(id, idleMs).catch(failOn('streaming', setIdleError, failed));
+    }
+    if (!retryUnchanged) {
+      await setConnectionUpstreamRetry(id, retryMode || null).catch(
+        failOn('streaming', setIdleError, failed),
+      );
+    }
+    if (!loopGuardUnchanged) {
+      await setConnectionStreamLoopGuard(id, loopGuard).catch(
+        failOn('streaming', setLoopGuardError, failed),
+      );
+    }
+  };
 
   /**
    * Applies every changed setting of the window. Settings keyed by the
@@ -505,14 +599,12 @@ const ConnectionDetail = () => {
       setManageTab('general');
       return;
     }
-    const warmupMs = parseWarmupSeconds(warmupValue);
-    if (warmupMs === undefined) {
+    if (parseWarmupSeconds(warmupValue) === undefined) {
       setWarmupError(streamWarmupError());
       setManageTab('streaming');
       return;
     }
-    const idleMs = parseIdleSeconds(idleValue);
-    if (idleMs === undefined) {
+    if (parseIdleSeconds(idleValue) === undefined) {
       setIdleError(streamIdleError());
       setManageTab('streaming');
       return;
@@ -521,31 +613,17 @@ const ConnectionDetail = () => {
       setManageTab('urls');
       return;
     }
-    const fail = (tab: string, set: (m: string) => void, fallback: string) => (e: any) => {
-      set(e?.message ?? fallback);
-      setManageTab(tab);
-      throw e;
-    };
     setSavingAll(true);
     try {
       if (urlsChanged) {
         await setConnectionUrls(conn.id, urlChanges).catch(
-          fail('urls', setUrlsError, t('providerSetup.urls.saveFailed')),
+          failOn('urls', setUrlsError, t('providerSetup.urls.saveFailed')),
         );
       }
-      if (!warmupUnchanged) {
-        await setConnectionStreamWarmup(conn.id, warmupMs).catch(
-          fail('streaming', setWarmupError, t('providers.detail.saveFailed')),
-        );
-      }
-      if (!idleUnchanged) {
-        await setConnectionStreamIdle(conn.id, idleMs).catch(
-          fail('streaming', setIdleError, t('providers.detail.saveFailed')),
-        );
-      }
+      await saveStreaming(conn.id);
       if (labelChanged) {
         await renameConnection(conn.provider, conn.label, label, conn.auth_type as any).catch(
-          fail('general', setRenameError, t('providers.renameFailed')),
+          failOn('general', setRenameError, t('providers.renameFailed')),
         );
       }
       toast.success(t('providers.detail.changesSaved'));
@@ -615,6 +693,32 @@ const ConnectionDetail = () => {
       setNewKeyError(e?.message ?? t('providers.detail.saveFailed'));
     } finally {
       setReplacingKey(false);
+    }
+  };
+
+  const [newAdminKey, setNewAdminKey] = useState('');
+  const [savingAdminKey, setSavingAdminKey] = useState(false);
+  const [adminKeyError, setAdminKeyError] = useState('');
+  const handleAdminKey = async (value: string | null) => {
+    if (!conn) return;
+    const key = value === null ? null : value.replace(/\s/g, '');
+    if (key !== null && !key.startsWith('sk-admin-')) {
+      setAdminKeyError(t('providers.detail.adminKeyInvalid'));
+      return;
+    }
+    setSavingAdminKey(true);
+    setAdminKeyError('');
+    try {
+      await setConnectionAdminKey(conn.id, key);
+      toast.success(
+        key === null ? t('providers.detail.adminKeyRemoved') : t('providers.detail.adminKeySaved'),
+      );
+      setNewAdminKey('');
+      void detail.reload();
+    } catch (e: any) {
+      setAdminKeyError(e?.message ?? t('providers.detail.saveFailed'));
+    } finally {
+      setSavingAdminKey(false);
     }
   };
 
@@ -731,6 +835,97 @@ const ConnectionDetail = () => {
       }
     : null;
 
+  const streamingSection: WindowSection = {
+    key: 'streaming',
+    label: t('providers.detail.manageTab.streaming'),
+    content: (
+      <div className="flex flex-col gap-4">
+        {/* Stream warm-up override (#244) */}
+        <div>
+          <label className="label" htmlFor="connection-stream-warmup">
+            {t('providers.detail.streamWarmup')}
+          </label>
+          <input
+            id="connection-stream-warmup"
+            type="number"
+            min={MIN_STREAM_WARMUP_SECONDS}
+            max={MAX_STREAM_WARMUP_SECONDS}
+            step="1"
+            placeholder={t('providers.detail.inherit')}
+            className="field"
+            aria-invalid={warmupError ? true : undefined}
+            value={warmupValue}
+            onChange={(e) => {
+              setWarmupValue(e.currentTarget.value);
+              setWarmupError('');
+            }}
+          />
+          <p className="hint">{t('providers.detail.warmupHint')}</p>
+          {warmupError ? <p className="form-error mt-1">{warmupError}</p> : null}
+        </div>
+        <div>
+          <label className="label" htmlFor="connection-stream-idle">
+            {t('providers.detail.streamIdle')}
+          </label>
+          <input
+            id="connection-stream-idle"
+            type="number"
+            min={MIN_STREAM_IDLE_SECONDS}
+            max={MAX_STREAM_IDLE_SECONDS}
+            step="1"
+            placeholder={t('providers.detail.inherit')}
+            className="field"
+            aria-invalid={idleError ? true : undefined}
+            value={idleValue}
+            onChange={(e) => {
+              setIdleValue(e.currentTarget.value);
+              setIdleError('');
+            }}
+          />
+          <p className="hint">{t('providers.detail.idleHint')}</p>
+          {idleError ? <p className="form-error mt-1">{idleError}</p> : null}
+        </div>
+        {/* Same-route retry mode override (#764) */}
+        <div>
+          <label className="label" htmlFor="connection-upstream-retry">
+            {t('providers.detail.upstreamRetry')}
+          </label>
+          <select
+            id="connection-upstream-retry"
+            className="field"
+            value={retryMode}
+            onChange={(e) => setRetryMode(e.currentTarget.value as UpstreamRetryMode | '')}
+          >
+            <option value="">{t('providers.detail.inherit')}</option>
+            {(['off', 'last-route', 'always'] as const).map((m) => (
+              <option key={m} value={m}>
+                {upstreamRetryModeLabel(m)}
+              </option>
+            ))}
+          </select>
+          <p className="hint">{t('providers.detail.upstreamRetryHint')}</p>
+        </div>
+        {/* Degenerate stream (loop) guard (#766) */}
+        <div>
+          <div className="flex items-center justify-between gap-3">
+            <span className="label mb-0">{t('providers.detail.loopGuard')}</span>
+            <Switch
+              checked={loopGuard}
+              onChange={(next) => {
+                setLoopGuard(next);
+                setLoopGuardError('');
+              }}
+              label={t('providers.detail.loopGuard')}
+              disabled={savingAll}
+            />
+          </div>
+          <p className="hint">{t('providers.detail.loopGuardHint')}</p>
+          {loopGuardError ? <p className="form-error mt-1">{loopGuardError}</p> : null}
+        </div>
+      </div>
+    ),
+  };
+
   /** Custom provider or local server: its form's tabs, plus credential and proxy. */
   const manageWindow = (parts: FormLayoutParts) => (
     <>
@@ -756,8 +951,12 @@ const ConnectionDetail = () => {
                 },
               ]
             : []),
+          // A custom provider's form has its own streaming fields.
+          ...(customProviderData?.local_type ? [streamingSection] : []),
           ...(proxySection ? [proxySection] : []),
         ]}
+        tab={manageTab}
+        onTabChange={setManageTab}
         notice={parts.notice}
         footer={parts.actions}
       />
@@ -821,59 +1020,7 @@ const ConnectionDetail = () => {
         />
       ),
     },
-    {
-      key: 'streaming',
-      label: t('providers.detail.manageTab.streaming'),
-      content: (
-        <div className="flex flex-col gap-4">
-          {/* Stream warm-up override (#244) */}
-          <div>
-            <label className="label" htmlFor="connection-stream-warmup">
-              {t('providers.detail.streamWarmup')}
-            </label>
-            <input
-              id="connection-stream-warmup"
-              type="number"
-              min={MIN_STREAM_WARMUP_SECONDS}
-              max={MAX_STREAM_WARMUP_SECONDS}
-              step="1"
-              placeholder={t('providers.detail.inherit')}
-              className="field"
-              aria-invalid={warmupError ? true : undefined}
-              value={warmupValue}
-              onChange={(e) => {
-                setWarmupValue(e.currentTarget.value);
-                setWarmupError('');
-              }}
-            />
-            <p className="hint">{t('providers.detail.warmupHint')}</p>
-            {warmupError ? <p className="form-error mt-1">{warmupError}</p> : null}
-          </div>
-          <div>
-            <label className="label" htmlFor="connection-stream-idle">
-              {t('providers.detail.streamIdle')}
-            </label>
-            <input
-              id="connection-stream-idle"
-              type="number"
-              min={MIN_STREAM_IDLE_SECONDS}
-              max={MAX_STREAM_IDLE_SECONDS}
-              step="1"
-              placeholder={t('providers.detail.inherit')}
-              className="field"
-              aria-invalid={idleError ? true : undefined}
-              value={idleValue}
-              onChange={(e) => {
-                setIdleValue(e.currentTarget.value);
-                setIdleError('');
-              }}
-            />
-            <p className="hint">{t('providers.detail.idleHint')}</p>
-            {idleError ? <p className="form-error mt-1">{idleError}</p> : null}
-          </div>
-        </div>
-      ),
-    },
+    streamingSection,
   ];
   if (c.is_active && credentialMode && firstAgentName) {
     builtInSections.push({
@@ -928,6 +1075,59 @@ const ConnectionDetail = () => {
               : t('providers.detail.credentialReauthHint')}
           </p>
           {newKeyError ? <p className="form-error mt-1">{newKeyError}</p> : null}
+          {credentialMode === 'key' && c.supports_admin_key ? (
+            <div className="mt-4 flex flex-col gap-2">
+              <label className="label m-0" htmlFor="connection-admin-key">
+                {t('providers.detail.adminKey')}
+              </label>
+              <ConnectionKeyField
+                connectionId={c.id}
+                authType={c.auth_type}
+                keyMasked={c.admin_key_masked}
+                label={t('providers.detail.currentAdminKey')}
+                reveal={async (id) => (await revealConnectionAdminKey(id)).admin_key}
+              />
+              <div className="flex items-center gap-2">
+                <input
+                  id="connection-admin-key"
+                  type="password"
+                  autoComplete="off"
+                  className="field flex-1 font-mono"
+                  placeholder={t('providers.detail.newAdminKeyPlaceholder')}
+                  aria-invalid={adminKeyError ? true : undefined}
+                  value={newAdminKey}
+                  onChange={(e) => {
+                    setNewAdminKey(e.currentTarget.value);
+                    setAdminKeyError('');
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && newAdminKey.trim()) void handleAdminKey(newAdminKey);
+                  }}
+                />
+                <Button
+                  size="sm"
+                  disabled={savingAdminKey || !newAdminKey.trim()}
+                  onClick={() => void handleAdminKey(newAdminKey)}
+                >
+                  {c.admin_key_masked
+                    ? t('providers.detail.replaceKey')
+                    : t('providers.detail.saveAdminKey')}
+                </Button>
+                {c.admin_key_masked ? (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    disabled={savingAdminKey}
+                    onClick={() => void handleAdminKey(null)}
+                  >
+                    {t('providers.detail.removeAdminKey')}
+                  </Button>
+                ) : null}
+              </div>
+              <p className="hint">{t('providers.detail.adminKeyHint')}</p>
+              {adminKeyError ? <p className="form-error mt-1">{adminKeyError}</p> : null}
+            </div>
+          ) : null}
         </div>
       ),
     });
@@ -1066,15 +1266,45 @@ const ConnectionDetail = () => {
         ]}
       />
 
+      {c.is_active && c.reconnect_required_at ? (
+        <div
+          role="alert"
+          className="mb-4 flex flex-wrap items-center gap-3 rounded-control bg-danger-tint p-3"
+        >
+          <div className="min-w-0 flex-1">
+            <h3 className="text-sm text-danger">{t('providers.reconnectRequired')}</h3>
+            <p className="mt-1 text-sm text-dim">
+              {t('providers.detail.reconnectRequiredBody', {
+                reason: c.reconnect_reason ?? 'signed out',
+              })}
+            </p>
+          </div>
+          {credentialMode === 'reauth' && firstAgentName && roleCan.manageProviders() ? (
+            <Button size="sm" onClick={() => void handleReauth()}>
+              {t('providers.detail.reconnect')}
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
+
       {tab === 'models' ? (
         <ConnectionModels
           connectionId={c.id}
           reloadKey={modelsVersion}
-          canRefresh={c.is_active && !isCustomProvider}
-          onRefreshed={() => void detail.reload()}
+          canRefresh={c.is_active && (!isCustomProvider || c.auth_type === 'local')}
+          localServer={
+            isCustomProvider && c.auth_type === 'local' && firstAgentName
+              ? { agentName: firstAgentName, provider: c.provider }
+              : undefined
+          }
+          onRefreshed={() => {
+            void detail.reload();
+            if (isCustomProvider) void customProvider.reload();
+          }}
         />
       ) : (
         <>
+          <ConnectionQuotaPanel connectionId={c.id} />
           <div className="overview-filter-bar mb-4 flex min-h-9 flex-wrap items-center justify-start gap-2 rounded-control border border-line bg-elev px-3 py-1.5">
             <span className="text-xs text-muted">{t('overview.periodFilter')}</span>
             <div className="w-44">
@@ -1297,9 +1527,12 @@ const ConnectionDetail = () => {
             editData={customProviderData}
             embedded
             layout={(parts) => manageWindow(parts)}
+            canSave={streamingValid}
             onSaved={() => {
-              closeManageModal();
-              reloadAfterSave();
+              // The form saved the server; the Streaming tab belongs to the connection.
+              void saveStreaming(c.id)
+                .then(closeManageModal, () => undefined)
+                .finally(reloadAfterSave);
             }}
             onCancel={closeManageModal}
             onDeleted={() => {

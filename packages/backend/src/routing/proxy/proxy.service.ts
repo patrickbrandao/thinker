@@ -1,4 +1,5 @@
 import type { OutboundScope } from '../../common/outbound/outbound-proxy';
+import { serviceOutputOf, type ServiceOutput } from '../../model-discovery/service-models';
 import { Injectable, Logger, HttpStatus, Optional, BadRequestException } from '@nestjs/common';
 import { ProxyEgressService } from '../../proxy-servers/proxy-egress.service';
 import { ConfigService } from '@nestjs/config';
@@ -13,23 +14,23 @@ import { KiroOauthService } from '../oauth/kiro/kiro-oauth.service';
 import { XaiOauthService } from '../oauth/xai/xai-oauth.service';
 import { OpencodeOauthService } from '../oauth/opencode/opencode-oauth.service';
 import { ForwardResult } from './provider-client';
-import { SessionMomentumService } from './session-momentum.service';
-import { LimitCheckService } from '../../notifications/services/limit-check.service';
+import {
+  LimitCheckService,
+  type LimitExceeded,
+} from '../../notifications/services/limit-check.service';
+import { planZeroCostChain } from './zero-cost-routes';
 import { shouldTriggerFallback } from './fallback-status-codes';
-import { Tier, TIERS, ScorerMessage } from '../../scoring/types';
 import type {
   AuthType,
   ModelRoute,
   RequestParamDefaults,
   ResponseMode,
   OutputModality,
-  SpecificityCategory,
   TierSlot,
 } from 'thinker-shared';
 import {
   DEFAULT_RESPONSE_MODE,
   DEFAULT_TIER_SLOT,
-  SPECIFICITY_CATEGORIES,
   modelParamsScopeForRouting,
   routeEquals,
   snapshotRequestParams,
@@ -65,6 +66,8 @@ import {
 } from './route-credentials';
 import { streamWarmupMsFor } from './stream-warmup';
 import { toChatCompletionsRequest } from './responses-adapter';
+import { GatewayFilesStore, referencedFileIds } from '../responses-state/gateway-files.store';
+import { asSummaryRequest } from '../responses-state/responses-items';
 import { messagesToChatCompletionsRequest } from './anthropic-messages-adapter';
 import { effectiveRoutesForResponseMode } from '../routing-core/response-mode-guard';
 import { subscriptionPreferredRoute } from '../routing-core/route-helpers';
@@ -84,15 +87,18 @@ import { snapshotRouteState, type RouteSnapshot } from '../virtual-models/virtua
 import type { DiscoveredModel } from '../../model-discovery/model-fetcher';
 import { isDecisionOnlyModel } from '../../model-discovery/model-capabilities';
 import { ModelFactsService } from './model-facts.service';
+import { RouteWireFitService } from './route-wire-fit.service';
 import { planCapabilityFit } from './route-capability-fit';
 import { opencodeCallerHeaders } from './opencode-free-caller';
 import { catalogModelMatchesRoute } from '../virtual-models/model-list-scope';
 
-type ResolvedRouting = Awaited<ReturnType<ResolveService['resolve']>> & {
+type ResolvedRouting = Awaited<ReturnType<ResolveService['resolveAuto']>> & {
   explicit_model_override?: boolean;
   explicit_model_unavailable?: string;
   /** Models dropped from the chain because the request overflows their context window. */
   context_skipped_models?: string[];
+  /** Models dropped from the chain because a cost limit leaves only zero-cost routes. */
+  limit_skipped_models?: string[];
 };
 
 /**
@@ -109,8 +115,6 @@ const contextSnapshots = new WeakMap<readonly DiscoveredModel[], RouteSnapshot>(
  * We strip these before the scorer sees them, but forward the full
  * unmodified body to the real provider.
  */
-const SCORING_EXCLUDED_ROLES = new Set(['system', 'developer']);
-const SCORING_RECENT_MESSAGES = 10;
 const LEGACY_OPENCODE_PREFIX = 'opencode-zen/';
 
 export interface RoutingMeta {
@@ -126,7 +130,6 @@ export interface RoutingMeta {
   thinker_error_code?: ThinkerErrorCode;
   thinker_error_message?: string;
   auth_type?: AuthType;
-  specificity_category?: string;
   /** Virtual model the request named (ADR 0004); stamped on every recorded row. */
   virtual_model_id?: string;
   virtual_model_name?: string;
@@ -186,6 +189,8 @@ export interface RoutingMeta {
   context_skipped_models?: string[];
   /** Models skipped before any attempt because they lack a capability the request uses. */
   capability_skipped_models?: string[];
+  /** Models skipped before any attempt because a cost limit leaves only zero-cost routes (#761). */
+  limit_skipped_models?: string[];
   /** Internal persisted identity of the response-producing Attempt. */
   attempt?: ProviderAttemptRef;
   /** False when the response was produced without invoking provider transport. */
@@ -212,19 +217,15 @@ export interface ProxyResult {
  * The `agent_model_params` scope of each route of a resolved chain (ADR 0004,
  * section 9). A virtual model carries one scope per route: `virtual:<id>` for
  * its own routes and `tier:default` for the ones appended from the Default
- * tier. Every other origin (tier, specificity) has one scope for
- * all of its routes. A route outside the resolved chain (the legacy
+ * tier. The Default tier has one scope for all of its routes. A route outside the resolved chain (the legacy
  * fallback-inference path) takes the scope of the chain's primary.
  */
 export function paramsScopeLookup(
-  resolved: Pick<ResolvedRouting, 'tier' | 'specificity_category' | 'route_params_scopes'>,
+  resolved: Pick<ResolvedRouting, 'tier' | 'route_params_scopes'>,
 ): (route: ModelRoute | null | undefined) => string {
   const scopes = resolved.route_params_scopes;
   if (!scopes || scopes.length === 0) {
-    const scopeKey = modelParamsScopeForRouting({
-      tier: resolved.tier,
-      specificityCategory: resolved.specificity_category,
-    });
+    const scopeKey = modelParamsScopeForRouting({ tier: resolved.tier });
     return () => scopeKey;
   }
   return (route) => {
@@ -267,7 +268,6 @@ export class ProxyService {
     private readonly geminiOauth: GeminiOauthService,
     private readonly kiroOauth: KiroOauthService,
     private readonly xaiOauth: XaiOauthService,
-    private readonly momentum: SessionMomentumService,
     private readonly limitCheck: LimitCheckService,
     private readonly fallbackService: ProxyFallbackService,
     private readonly config: ConfigService,
@@ -278,6 +278,8 @@ export class ProxyService {
     @Optional() private readonly egress?: ProxyEgressService,
     @Optional() private readonly opencodeOauth?: OpencodeOauthService,
     @Optional() private readonly modelFacts?: ModelFactsService,
+    @Optional() private readonly gatewayFiles?: GatewayFilesStore,
+    @Optional() private readonly wireFit?: RouteWireFitService,
   ) {}
 
   async proxyRequest(opts: ProxyRequestOptions): Promise<ProxyResult> {
@@ -288,28 +290,29 @@ export class ProxyService {
       sessionKey,
       sessionCacheKey,
       providerCacheKey,
-      sessionMomentumKey,
       agentName,
       signal,
-      specificityOverride,
       headers,
     } = opts;
     const apiMode = opts.apiMode ?? 'chat_completions';
     const routingSource = opts.routingBody ?? body;
     const resolveChatBody = this.createChatBodyResolver(apiMode, body);
-    const resolveRoutingChatBody =
-      routingSource === body
-        ? resolveChatBody
-        : this.createChatBodyResolver(apiMode, routingSource);
     this.validatePayload(body, apiMode);
     if (routingSource !== body) this.validatePayload(routingSource, apiMode);
 
-    const limitMessage = await this.enforceLimits(tenantId, agentName);
-    if (limitMessage) {
-      return buildFriendlyResponse(limitMessage, body.stream === true, 'limit_exceeded', 'M200');
-    }
+    const exceeded = agentName ? await this.limitCheck.checkLimits(tenantId, agentName) : null;
+    const limitBlocked = (): ProxyResult =>
+      buildFriendlyResponse(
+        this.limitMessage(exceeded!, agentName!),
+        body.stream === true,
+        'limit_exceeded',
+        'M200',
+      );
+    // A token limit blocks everything; a cost limit still lets zero-cost
+    // routes through (#761), decided once the chain is known.
+    if (exceeded && exceeded.metricType !== 'cost') return limitBlocked();
 
-    const resolved = await this.fitChainToCapabilities(
+    const fitted = await this.fitChainToCapabilities(
       agentId,
       tenantId,
       body,
@@ -317,27 +320,26 @@ export class ProxyService {
         agentId,
         tenantId,
         body,
-        await this.resolveRouting(
+        await this.pinChainToFiles(
           agentId,
           tenantId,
-          routingSource,
-          resolveRoutingChatBody,
-          sessionMomentumKey,
-          specificityOverride,
-          apiMode,
+          body,
+          await this.resolveRouting(agentId, tenantId, routingSource),
         ),
       ),
     );
+    let resolved = fitted;
+    if (exceeded) {
+      const restricted = await this.restrictChainToZeroCost(agentId, tenantId, fitted);
+      if (!restricted) return limitBlocked();
+      resolved = restricted;
+    }
+    resolved = await this.fitChainToWire(agentId, tenantId, apiMode, body, resolved);
     const responseMode = resolved.response_mode ?? DEFAULT_RESPONSE_MODE;
     const stream = body.stream === true || responseMode === 'stream';
     // Pending and cancelled attempt rows are written before any terminal
     // writer sees the meta, so the virtual model rides on each attempt start.
-    const routeLabel = [
-      `tier: ${resolved.tier}`,
-      resolved.specificity_category ? `specificity: ${resolved.specificity_category}` : null,
-    ]
-      .filter(Boolean)
-      .join(' · ');
+    const routeLabel = `tier: ${resolved.tier}`;
     const startProviderAttempt: StartProviderAttempt | undefined =
       opts.startProviderAttempt && resolved.virtual_model_id
         ? (start) =>
@@ -479,7 +481,6 @@ export class ProxyService {
           sessionKey,
           sessionCacheKey,
           providerCacheKey,
-          sessionMomentumKey,
           signal,
           signatureLookup,
           thinkingLookup,
@@ -551,6 +552,8 @@ export class ProxyService {
         !!paramMergeContext &&
         this.effectiveFallbackRoutes(resolved).length > 0,
       streamIdleTimeoutMs: credentials.streamIdleTimeoutMs,
+      upstreamRetryMode: credentials.upstreamRetryMode,
+      streamLoopGuard: credentials.streamLoopGuard,
     });
     // A custom provider's key pool may have rotated to another key; stamp the
     // connection that actually served the call.
@@ -575,7 +578,6 @@ export class ProxyService {
         sessionKey,
         sessionCacheKey,
         providerCacheKey,
-        sessionMomentumKey,
         signal,
         signatureLookup,
         thinkingLookup,
@@ -591,8 +593,6 @@ export class ProxyService {
       if (fallbackResult) return fallbackResult;
     }
 
-    this.recordTierIfScoring(sessionMomentumKey, resolved.tier);
-    this.recordCategoryIfValid(sessionMomentumKey, resolved.specificity_category);
     return {
       forward,
       meta: this.buildBaseMeta(resolved, primaryModel, {
@@ -605,13 +605,6 @@ export class ProxyService {
     };
   }
 
-  private recordTierIfScoring(sessionKey: string | undefined, tier: TierSlot): void {
-    if (!sessionKey) return;
-    if ((TIERS as readonly string[]).includes(tier)) {
-      this.momentum.recordTier(sessionKey, tier as Tier);
-    }
-  }
-
   /**
    * Convert a native Responses / Anthropic-Messages body into the internal
    * chat-completions shape used for routing and forwarding. Returns undefined
@@ -621,7 +614,9 @@ export class ProxyService {
     apiMode: ProxyApiMode,
     body: Record<string, unknown>,
   ): Record<string, unknown> | undefined {
-    if (apiMode === 'responses') return toChatCompletionsRequest(body);
+    // `compaction_trigger` only exists in native Responses upstreams; anywhere
+    // else the model is asked for the summary in words.
+    if (apiMode === 'responses') return toChatCompletionsRequest(asSummaryRequest(body));
     if (apiMode === 'messages') return messagesToChatCompletionsRequest(body);
     return undefined;
   }
@@ -638,23 +633,25 @@ export class ProxyService {
               typeof item === 'string' ||
               (!!item && typeof item === 'object' && !Array.isArray(item)),
           ));
-      // Stateless gateway: Responses state kept upstream cannot be resolved
-      // (harness-openai-sdk G3, harness-vercel-ai-sdk G2).
+      // State the gateway holds was resolved before this point (ADR 0021), so
+      // a reference still here names something it does not have.
       for (const field of ['previous_response_id', 'conversation'] as const) {
-        if (body[field] !== undefined && body[field] !== null) {
-          throw new ThinkerError('M303', HttpStatus.BAD_REQUEST, { field });
+        const value = body[field];
+        if (value !== undefined && value !== null && value !== '') {
+          const id = typeof value === 'string' ? value : (value as { id?: unknown }).id;
+          throw new ThinkerError('M303', HttpStatus.BAD_REQUEST, { field, id: String(id) });
         }
       }
-      if (
-        Array.isArray(body.input) &&
-        body.input.some(
-          (item) =>
-            !!item &&
-            typeof item === 'object' &&
-            (item as { type?: unknown }).type === 'item_reference',
-        )
-      ) {
-        throw new ThinkerError('M303', HttpStatus.BAD_REQUEST, { field: 'item_reference' });
+      const dangling = Array.isArray(body.input)
+        ? (body.input as unknown[]).find(
+            (item) => (item as { type?: unknown } | null)?.type === 'item_reference',
+          )
+        : undefined;
+      if (dangling) {
+        throw new ThinkerError('M303', HttpStatus.BAD_REQUEST, {
+          field: 'item_reference',
+          id: String((dangling as { id?: unknown }).id),
+        });
       }
       if (hasInstructions || hasInput) return;
       throw new ThinkerError('M300', HttpStatus.BAD_REQUEST);
@@ -690,10 +687,40 @@ export class ProxyService {
    * 1. an enabled virtual model whose name equals `model`, ignoring case;
    * 2. `auto` → automatic routing; a real ID → explicit route; an unknown
    *    name → M302.
-   *
-   * A heartbeat (`auto` only) goes straight to the simple tier, as it always
-   * has.
    */
+  /**
+   * A file uploaded through `/v1/files` exists only at the provider that holds
+   * it, so a request naming one keeps just the routes of that connection.
+   */
+  private async pinChainToFiles(
+    agentId: string,
+    tenantId: string,
+    body: ProxyRequestOptions['body'],
+    resolved: ResolvedRouting,
+  ): Promise<ResolvedRouting> {
+    const ids = referencedFileIds(body as Record<string, unknown>);
+    if (!resolved.route || ids.length === 0 || !this.gatewayFiles) return resolved;
+    const files = await this.gatewayFiles.find({ agentId, tenantId }, ids);
+    const owner = files[0];
+    if (!owner) return resolved;
+    const chain = [resolved.route, ...(resolved.fallback_routes ?? [])]
+      .filter(
+        (route) =>
+          route.provider.toLowerCase() === owner.provider &&
+          route.authType === 'api_key' &&
+          files.every((file) => file.provider === owner.provider),
+      )
+      .map((route) => (owner.key_label ? { ...route, keyLabel: owner.key_label } : route));
+    const [route, ...fallbacks] = chain;
+    if (!route) {
+      throw new ThinkerError('M307', HttpStatus.BAD_REQUEST, {
+        file: owner.id,
+        provider: owner.provider,
+      });
+    }
+    return { ...resolved, route, fallback_routes: fallbacks };
+  }
+
   /**
    * Context-window aware routing (#134): drops the routes of the resolved
    * chain (primary and fallbacks) whose known context window the request
@@ -777,14 +804,48 @@ export class ProxyService {
     };
   }
 
+  /**
+   * Hosted tools go first to a route that gets them untranslated, and audio
+   * skips the formats that cannot carry it (route-wire-fit.service.ts).
+   */
+  private async fitChainToWire(
+    agentId: string,
+    tenantId: string,
+    apiMode: ProxyApiMode,
+    body: ProxyRequestOptions['body'],
+    resolved: ResolvedRouting,
+  ): Promise<ResolvedRouting> {
+    if (!this.wireFit || !resolved.route) return resolved;
+    const chain = [resolved.route, ...(resolved.fallback_routes ?? [])];
+    const plan = await this.wireFit.plan({ agentId, tenantId, apiMode, body, chain });
+    if (plan.skipped.length === 0 && plan.routes.every((route, i) => route === chain[i])) {
+      return resolved;
+    }
+    const skippedModels = plan.skipped.map((route) => route.model);
+    this.logger.log(
+      `Wire fit: agent=${agentId} primary=${plan.routes[0].model}` +
+        (skippedModels.length > 0 ? ` skipped=${skippedModels.join(',')}` : ''),
+    );
+    const [primary, ...fallbacks] = plan.routes;
+    return {
+      ...resolved,
+      route: primary,
+      fallback_routes: fallbacks.length > 0 ? fallbacks : null,
+      ...(skippedModels.length > 0
+        ? {
+            capability_skipped_models: [
+              ...(resolved.capability_skipped_models ?? []),
+              ...skippedModels,
+            ],
+          }
+        : {}),
+    };
+  }
+
   private async resolveRouting(
     agentId: string,
     tenantId: string,
     body: ProxyRequestOptions['body'],
-    resolveChatBody: ResolveChatBody | undefined,
-    sessionMomentumKey: string | undefined,
-    specificityOverride: ProxyRequestOptions['specificityOverride'],
-    apiMode: ProxyApiMode,
   ): Promise<ResolvedRouting> {
     const requestedModel = typeof body.model === 'string' ? body.model : undefined;
     const isAuto = !requestedModel || requestedModel === OPENAI_MODEL_ID_AUTO;
@@ -817,38 +878,7 @@ export class ProxyService {
       };
     }
 
-    if (isAuto && this.detectHeartbeatBody(body, apiMode)) {
-      return this.resolveService.resolveForTier(agentId, tenantId, 'simple');
-    }
-
-    const recentTiers = sessionMomentumKey
-      ? this.momentum.getRecentTiers(sessionMomentumKey)
-      : undefined;
-    const recentCategories = sessionMomentumKey
-      ? this.momentum.getRecentCategories(sessionMomentumKey)
-      : undefined;
-
-    return this.resolveService.resolveLazy(
-      agentId,
-      tenantId,
-      async () => {
-        const scoringBody = resolveChatBody ? await resolveChatBody() : body;
-        // Not guaranteed to be an array: the scorer must tolerate a body
-        // whose `messages` field is missing or malformed.
-        const messages = (
-          Array.isArray(scoringBody.messages) ? scoringBody.messages : []
-        ) as ScorerMessage[];
-        return {
-          messages: this.filterScoringMessages(messages),
-          tools: Array.isArray(scoringBody.tools) ? scoringBody.tools : undefined,
-          tool_choice: scoringBody.tool_choice,
-          max_tokens: scoringBody.max_tokens as number | undefined,
-        };
-      },
-      recentTiers,
-      specificityOverride,
-      recentCategories,
-    );
+    return this.resolveService.resolveAuto(agentId, tenantId);
   }
 
   /**
@@ -1036,7 +1066,12 @@ export class ProxyService {
     agentId: string,
     tenantId: string,
     provider: string,
-  ): Promise<{ apiKey: string; authType: AuthType; egressScope?: OutboundScope } | null> {
+  ): Promise<{
+    apiKey: string;
+    authType: AuthType;
+    providerRegion?: string | null;
+    egressScope?: OutboundScope;
+  } | null> {
     for (const authType of ['api_key', 'subscription'] as AuthType[]) {
       const credentials = await this.resolveCredentials(agentId, tenantId, {
         provider,
@@ -1048,11 +1083,72 @@ export class ProxyService {
         return {
           apiKey: credentials.apiKey,
           authType,
+          providerRegion: credentials.providerRegion ?? null,
           ...(credentials.egressScope ? { egressScope: credentials.egressScope } : {}),
         };
       }
     }
     return null;
+  }
+
+  /**
+   * The route an explicit `model` names, resolved exactly like the chat
+   * routes (catalog id, unique bare name, or an uncatalogued id on a
+   * connected provider), for non-chat surfaces such as `/v1/rerank`. Null for
+   * `auto` and for names no connection serves.
+   */
+  async resolveExplicitModelRoute(
+    agentId: string,
+    tenantId: string,
+    requestedModel: string,
+  ): Promise<ModelRoute | null> {
+    if (requestedModel.toLowerCase() === OPENAI_MODEL_ID_AUTO) return null;
+    const explicit = await this.resolveExplicitModel(agentId, tenantId, requestedModel);
+    return explicit?.route ?? null;
+  }
+
+  /**
+   * One route per connected provider that serves `output` (web search, page
+   * extraction), for requests that name no model: local servers first, then
+   * the catalog's order.
+   */
+  async serviceRoutes(
+    agentId: string,
+    tenantId: string,
+    output: ServiceOutput,
+  ): Promise<ModelRoute[]> {
+    const models = await this.modelDiscovery.getModelsForAgent(tenantId, agentId);
+    const byProvider = new Map<string, ModelRoute>();
+    for (const m of models) {
+      if (serviceOutputOf(m) !== output || byProvider.has(m.provider)) continue;
+      byProvider.set(m.provider, {
+        provider: m.provider,
+        authType: m.authType ?? 'api_key',
+        model: m.id,
+      });
+    }
+    const routes = [...byProvider.values()].sort(
+      (a, b) => Number(b.authType === 'local') - Number(a.authType === 'local'),
+    );
+    return Promise.all(
+      routes.map(
+        async (route) =>
+          (await this.resolveService.pinRouteKeyLabel(agentId, tenantId, route)) ?? route,
+      ),
+    );
+  }
+
+  /** The credential of one route hop (key pin honoured), for non-chat surfaces. */
+  resolveRouteCredentialsFor(
+    agentId: string,
+    tenantId: string,
+    route: ModelRoute,
+  ): Promise<ResolvedRouteCredentials> {
+    return this.resolveCredentials(agentId, tenantId, {
+      provider: route.provider,
+      auth_type: route.authType,
+      provider_key_label: route.keyLabel ?? undefined,
+    });
   }
 
   private resolveCredentials(
@@ -1104,7 +1200,6 @@ export class ProxyService {
     sessionKey: string;
     sessionCacheKey?: string;
     providerCacheKey?: string;
-    sessionMomentumKey?: string;
     signal?: AbortSignal;
     signatureLookup: SignatureLookup;
     thinkingLookup: ThinkingBlockLookup;
@@ -1135,7 +1230,6 @@ export class ProxyService {
       sessionKey,
       sessionCacheKey,
       providerCacheKey,
-      sessionMomentumKey,
       signal,
       apiMode,
     } = args;
@@ -1177,9 +1271,6 @@ export class ProxyService {
       args.clientAnthropicBeta,
       args.opencodeCaller,
     );
-
-    this.recordTierIfScoring(sessionMomentumKey, resolved.tier);
-    this.recordCategoryIfValid(sessionMomentumKey, resolved.specificity_category);
 
     // Every row records the params of its own attempt (ADR 0004, section 9):
     // the primary under its scope, each hop under the scope of its route. A
@@ -1333,7 +1424,6 @@ export class ProxyService {
       confidence: resolved.confidence,
       reason: directOverride ? 'direct' : resolved.reason,
       auth_type: resolved.route?.authType,
-      specificity_category: resolved.specificity_category,
       provider_key_label: resolved.route?.keyLabel ?? undefined,
       ...virtualModelFields(resolved),
       output_modality: resolved.output_modality,
@@ -1344,25 +1434,14 @@ export class ProxyService {
       ...(resolved.capability_skipped_models
         ? { capability_skipped_models: resolved.capability_skipped_models }
         : {}),
+      ...(resolved.limit_skipped_models
+        ? { limit_skipped_models: resolved.limit_skipped_models }
+        : {}),
       ...overrides,
     };
   }
 
-  private recordCategoryIfValid(
-    sessionKey: string | undefined,
-    category: string | undefined,
-  ): void {
-    if (!sessionKey) return;
-    if (!category) return;
-    if (!(SPECIFICITY_CATEGORIES as readonly string[]).includes(category)) return;
-    this.momentum.recordCategory(sessionKey, category as SpecificityCategory);
-  }
-
-  private async enforceLimits(tenantId: string, agentName?: string): Promise<string | null> {
-    if (!agentName) return null;
-    const exceeded = await this.limitCheck.checkLimits(tenantId, agentName);
-    if (!exceeded) return null;
-
+  private limitMessage(exceeded: LimitExceeded, agentName: string): string {
     const fmt =
       exceeded.metricType === 'cost'
         ? `$${Number(exceeded.actual).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
@@ -1381,54 +1460,34 @@ export class ProxyService {
     });
   }
 
-  private filterScoringMessages(messages: ScorerMessage[]): ScorerMessage[] {
-    return messages
-      .filter((m) => !SCORING_EXCLUDED_ROLES.has(m.role))
-      .slice(-SCORING_RECENT_MESSAGES);
-  }
-
-  private detectHeartbeatBody(body: ProxyRequestOptions['body'], apiMode: ProxyApiMode): boolean {
-    if (apiMode !== 'responses') {
-      const messages = (Array.isArray(body.messages) ? body.messages : []) as ScorerMessage[];
-      return this.detectHeartbeat(this.filterScoringMessages(messages));
-    }
-
-    if (typeof body.input === 'string') return body.input.includes('HEARTBEAT_OK');
-    if (!Array.isArray(body.input)) return false;
-    for (let i = body.input.length - 1; i >= 0; i--) {
-      const item = body.input[i];
-      if (typeof item === 'string') return item.includes('HEARTBEAT_OK');
-      if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
-      const record = item as Record<string, unknown>;
-      if (record.type === 'function_call' || record.type === 'function_call_output') continue;
-      const role = typeof record.role === 'string' ? record.role : 'user';
-      if (role !== 'user') continue;
-      if (typeof record.content === 'string') {
-        return record.content.includes('HEARTBEAT_OK');
-      }
-      if (!Array.isArray(record.content)) return false;
-      return record.content.some(
-        (part) =>
-          !!part &&
-          typeof part === 'object' &&
-          !Array.isArray(part) &&
-          typeof (part as Record<string, unknown>).text === 'string' &&
-          ((part as Record<string, unknown>).text as string).includes('HEARTBEAT_OK'),
-      );
-    }
-    return false;
-  }
-
-  private detectHeartbeat(scoringMessages: ScorerMessage[]): boolean {
-    const lastUser = [...scoringMessages].reverse().find((m) => m.role === 'user');
-    if (!lastUser) return false;
-    if (typeof lastUser.content === 'string') return lastUser.content.includes('HEARTBEAT_OK');
-    if (Array.isArray(lastUser.content)) {
-      return (lastUser.content as { type?: string; text?: string }[]).some(
-        (p) => p.type === 'text' && typeof p.text === 'string' && p.text.includes('HEARTBEAT_OK'),
-      );
-    }
-    return false;
+  /**
+   * Cost limit reached (#761): keeps only the zero-cost routes of the chain
+   * (local, or priced at 0 in the catalog), in order. Null when none is left,
+   * so the request is blocked as before.
+   */
+  private async restrictChainToZeroCost(
+    agentId: string,
+    tenantId: string,
+    resolved: ResolvedRouting,
+  ): Promise<ResolvedRouting | null> {
+    if (!resolved.route) return null;
+    const chain = [resolved.route, ...(resolved.fallback_routes ?? [])];
+    const catalog = await this.modelDiscovery.getModelsForAgent(tenantId, agentId);
+    const plan = planZeroCostChain(chain, Array.isArray(catalog) ? catalog : []);
+    if (plan.routes.length === 0) return null;
+    if (plan.skipped.length === 0) return resolved;
+    const skippedModels = plan.skipped.map((route) => route.model);
+    this.logger.log(
+      `Cost limit: agent=${agentId} kept zero-cost routes only, skipped=${skippedModels.join(',')} ` +
+        `primary=${plan.routes[0].model}`,
+    );
+    const [primary, ...fallbacks] = plan.routes;
+    return {
+      ...resolved,
+      route: primary,
+      fallback_routes: fallbacks.length > 0 ? fallbacks : null,
+      limit_skipped_models: skippedModels,
+    };
   }
 
   private buildNoProviderResult(

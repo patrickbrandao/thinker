@@ -36,6 +36,11 @@ const CONTEXT_ERROR_PATTERNS: readonly RegExp[] = [
   /\b(?:exceed|exceeds|exceeded|exceeding)\b[^.\n]{0,120}\bcontext (?:length|window|size|limit)\b/i,
   /\binput length\b[^.\n]{0,80}\bexceed/i,
   /\bmaximum input length\b/i,
+  // SGLang (local-sglang G2) and vLLM (local-vllm G3).
+  /\blonger than the (?:model's context length|maximum model length)\b/i,
+  // LM Studio (local-lmstudio G10).
+  /\bdoes not fit in (?:the )?context (?:length|window|size)\b/i,
+  /\bgreater than the context (?:length|window|size)\b/i,
   /\b(?:prompt|input|request) is too (?:long|large)\b/i,
   /\binput too long\b/i,
   /\binput token count\b[^.\n]{0,80}\bexceed/i,
@@ -122,6 +127,37 @@ export interface EmbeddedUpstreamError {
   contextLength: boolean;
 }
 
+/** MiniMax `base_resp.status_code` values and the HTTP status each stands for. */
+const MINIMAX_BASE_RESP_STATUS: Record<number, number> = {
+  1002: 429,
+  1004: 401,
+  1008: 402,
+  2049: 401,
+  2053: 402,
+  2056: 429,
+  2062: 429,
+  2067: 402,
+};
+
+/**
+ * MiniMax reports some failures (empty balance, plan window used up) as an
+ * HTTP 200 whose body is only `base_resp` with a non-zero `status_code`.
+ */
+function minimaxBaseRespError(
+  obj: Record<string, unknown>,
+  text: string,
+): EmbeddedUpstreamError | null {
+  const baseResp = record(obj.base_resp);
+  const code = Number(baseResp?.status_code);
+  if (!baseResp || !Number.isInteger(code) || code === 0) return null;
+  const hasOutput = SUCCESS_BODY_MARKERS.some((key) => {
+    const value = obj[key];
+    return Array.isArray(value) ? value.length > 0 : value != null && value !== '';
+  });
+  if (hasOutput) return null;
+  return { status: MINIMAX_BASE_RESP_STATUS[code] ?? 502, body: text, contextLength: false };
+}
+
 /**
  * A buffered 200 JSON body that only carries `error`: none of the success
  * markers. Null for anything else (a real success, a mixed body, non-JSON,
@@ -138,7 +174,10 @@ export function embeddedUpstreamError(payload: ArrayBuffer): EmbeddedUpstreamErr
   } catch {
     return null;
   }
-  if (!obj || obj.error == null) return null;
+  if (!obj) return null;
+  const minimax = minimaxBaseRespError(obj, text);
+  if (minimax) return minimax;
+  if (obj.error == null) return null;
   if (typeof obj.error !== 'object' && typeof obj.error !== 'string') return null;
   if (SUCCESS_BODY_MARKERS.some((key) => key in obj!)) return null;
   return {
@@ -182,6 +221,7 @@ function choicesHaveContent(obj: Record<string, unknown>): boolean {
     if (
       (Array.isArray(d.reasoning_details) && d.reasoning_details.length > 0) ||
       (Array.isArray(d.tool_calls) && d.tool_calls.length > 0) ||
+      (Array.isArray(d.images) && d.images.length > 0) ||
       d.function_call != null ||
       d.audio != null
     )

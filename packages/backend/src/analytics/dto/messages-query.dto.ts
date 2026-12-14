@@ -14,10 +14,8 @@ import {
   ALL_TIERS,
   ERROR_CLASSES,
   ERROR_ORIGINS,
-  SPECIFICITY_CATEGORIES,
   type ErrorClass,
   type MessageTier,
-  type SpecificityCategory,
 } from 'thinker-shared';
 
 // `success` / `failed` are the canonical filter values; `ok` and the specific
@@ -166,12 +164,6 @@ export class MessagesQueryDto {
   served_provider?: string;
 
   @IsOptional()
-  @IsIn(SPECIFICITY_CATEGORIES, {
-    message: `specificity_category must be one of: ${SPECIFICITY_CATEGORIES.join(', ')}`,
-  })
-  specificity_category?: SpecificityCategory;
-
-  @IsOptional()
   @IsBoolean()
   @Transform(({ value }) => value === true || value === 'true' || value === '1')
   include_total?: boolean;
@@ -194,4 +186,24 @@ export class MessagesQueryDto {
   @IsBoolean()
   @Transform(({ value }) => value === true || value === 'true' || value === '1')
   exclude_playground?: boolean;
+}
+
+/** `GET /api/v1/messages/export`: the log's filters plus the export's own knobs. */
+export class MessagesExportQueryDto extends MessagesQueryDto {
+  /** Row ceiling for this export; never above the hard maximum (1,000,000). */
+  @IsOptional()
+  @IsNumber()
+  @Min(1)
+  @Max(1_000_000)
+  @Type(() => Number)
+  max_rows?: number;
+
+  /**
+   * Active organization for a plain download link (it cannot send the
+   * `X-Thinker-Organization` header); SessionGuard reads and checks it.
+   */
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  organization?: string;
 }

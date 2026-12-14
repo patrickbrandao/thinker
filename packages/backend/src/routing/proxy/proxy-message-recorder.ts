@@ -14,7 +14,7 @@ import {
 import { AgentMessage } from '../../entities/agent-message.entity';
 import { ThinkerRequest } from '../../entities/request.entity';
 import { detectHarnessSession } from './harness-session';
-import type { RequestTimeline } from './request-timeline';
+import { attemptDurationMs, attemptTtftMs, type RequestTimeline } from './request-timeline';
 import {
   ModelPricingCacheService,
   type PricingEntry,
@@ -24,7 +24,7 @@ import { TriggerSignalService } from '../../common/services/trigger-signal.servi
 import { IngestionContext } from '../../otlp/interfaces/ingestion-context.interface';
 import { FailedFallback } from './proxy-fallback.service';
 import { StreamUsage } from './stream-writer';
-import { computeTokenCost } from '../../common/utils/cost-calculator';
+import { computeTokenCost, isEstimatedTokenCost } from '../../common/utils/cost-calculator';
 import { scrubSecrets } from '../../common/utils/secret-scrub';
 import { CallerAttribution } from './caller-classifier';
 import type { ProviderAttemptRef, ProviderAttemptStart, ProxyApiMode } from './proxy-types';
@@ -40,6 +40,11 @@ import {
   type ThinkerBlockedRequestReason,
 } from '../../common/errors/thinker-error';
 import { normalizeProviderErrorForStorage } from './proxy-error-sanitizer';
+
+/** One Copilot AI credit (1e9 nano-AIU) is billed at US$ 0.01 (sub-copilot). */
+const COPILOT_CREDIT_USD = 0.01;
+/** Cost lookups may borrow the base model's price when the host has none (#763). */
+const COST_LOOKUP = { estimateFromBaseModel: true } as const;
 
 export const FAILED_WITHOUT_MESSAGE = 'Request failed without an error message.';
 
@@ -68,12 +73,11 @@ export interface ProviderErrorOpts extends VirtualModelRef {
   fallbackIndex?: number;
   authType?: string;
   /**
-   * Why the tier was selected (e.g. 'specificity', 'scored').
+   * Why the tier was selected (e.g. 'default', 'virtual-model').
    * Persisted to agent_messages.routing_reason so single-shot upstream errors
    * keep the same audit context as their successful siblings.
    */
   reason?: string;
-  specificityCategory?: string;
   providerKeyLabel?: string;
   /**
    * The tenant_providers row (connection/key) that served this message.
@@ -136,7 +140,6 @@ export interface ThinkerBlockedRequestOpts {
 
 export interface ThinkerBlockedRouting {
   tier?: string;
-  specificityCategory?: string;
   virtualModelId?: string;
   virtualModelName?: string;
 }
@@ -177,7 +180,7 @@ export interface FallbackSuccessOpts extends VirtualModelRef {
   timestamp?: string;
   authType?: string;
   /**
-   * Why the primary tier was selected (e.g. 'specificity', 'scored'). Persisted to agent_messages.routing_reason so fallback rows
+   * Why the primary tier was selected (e.g. 'default', 'virtual-model'). Persisted to agent_messages.routing_reason so fallback rows
    * keep the same audit context as their non-fallback siblings.
    */
   reason?: string;
@@ -210,7 +213,6 @@ export interface SuccessMessageOpts extends VirtualModelRef {
   authType?: string;
   sessionKey?: string;
   durationMs?: number;
-  specificityCategory?: string;
   providerKeyLabel?: string;
   /**
    * The tenant_providers row (connection/key) that served this message.
@@ -490,7 +492,7 @@ export class ProxyMessageRecorder implements OnModuleDestroy {
       start.provider,
       start.model,
     );
-    return this.computeCost(
+    const { costUsd } = await this.computeCost(
       ctx,
       start.model,
       start.provider,
@@ -500,6 +502,7 @@ export class ProxyMessageRecorder implements OnModuleDestroy {
       canonical.provider,
       new Date(startedAt),
     );
+    return costUsd;
   }
 
   private async computeCost(
@@ -511,7 +514,7 @@ export class ProxyMessageRecorder implements OnModuleDestroy {
     tenantProviderId?: string | null,
     canonicalProvider?: string | null,
     at?: Date,
-  ): Promise<number | null> {
+  ): Promise<{ costUsd: number | null; costEstimated: boolean }> {
     const isCopilot = this.isCopilotSubscription(provider, authType);
     const copilotPricing =
       isCopilot && usage
@@ -521,7 +524,7 @@ export class ProxyMessageRecorder implements OnModuleDestroy {
     const opencode = isCopilot ? null : await this.opencodeCatalog.costInputs(provider, model);
     const catalogPricing = copilotPricing ?? opencode?.pricing;
 
-    return computeTokenCost({
+    const costInput: Parameters<typeof computeTokenCost>[0] = {
       inputTokens: usage?.prompt_tokens ?? 0,
       outputTokens: usage?.completion_tokens ?? 0,
       cacheReadTokens: usage?.cache_read_tokens ?? 0,
@@ -539,13 +542,21 @@ export class ProxyMessageRecorder implements OnModuleDestroy {
       // Copilot's usage.cost is a premium-request multiplier, not USD, and
       // ClinePass reports the upstream market price on a flat-fee plan
       // (sub-cline-pass G2).
-      reportedCostUsd:
-        isCopilot || opencode?.ignoreReportedCost || isFlatFeeReportedCost(provider)
+      // Copilot's exact charge comes apart, as `copilot_usage.total_nano_aiu`
+      // (1e9 nano-AIU = one credit = US$ 0.01); when present it beats the
+      // token estimate.
+      reportedCostUsd: isCopilot
+        ? usage?.copilot_nano_aiu !== undefined
+          ? (usage.copilot_nano_aiu / 1e9) * COPILOT_CREDIT_USD
+          : undefined
+        : opencode?.ignoreReportedCost || isFlatFeeReportedCost(provider)
           ? undefined
           : usage?.reported_cost_usd,
       at,
       provider: canonicalProvider ?? provider,
-    });
+    };
+    const costUsd = computeTokenCost(costInput);
+    return { costUsd, costEstimated: isEstimatedTokenCost(costInput, costUsd) };
   }
 
   /**
@@ -554,10 +565,21 @@ export class ProxyMessageRecorder implements OnModuleDestroy {
    * response says served it (api-kilo G2).
    */
   private listPricing(model: string, provider: string | undefined, usage: StreamUsage) {
-    const own = this.pricingCache.getByModel(model, provider);
+    const own = this.pricingCache.getByModel(model, provider, 'chat', COST_LOOKUP);
     const priced = own && (own.input_price_per_token != null || own.output_price_per_token != null);
-    if (priced || !usage.response_model || usage.response_model === model) return own;
-    return this.pricingCache.getByModel(usage.response_model, provider) ?? own;
+    if ((priced && !own.estimated) || !usage.response_model || usage.response_model === model) {
+      return own;
+    }
+    const served = this.pricingCache.getByModel(
+      usage.response_model,
+      provider,
+      'chat',
+      COST_LOOKUP,
+    );
+    // A base-model estimate for the requested name loses to the served
+    // model's real price, and only to that.
+    if (priced && (!served || served.estimated)) return own;
+    return served ?? own;
   }
 
   /**
@@ -660,7 +682,8 @@ export class ProxyMessageRecorder implements OnModuleDestroy {
           ...egressColumns(attempt),
           ...servedColumns(attempt),
           ...paramFitColumns(attempt),
-          duration_ms: Math.max(0, (attempt.completedAtMs ?? Date.now()) - attempt.startedAtMs),
+          duration_ms: attemptDurationMs(attempt),
+          ttft_ms: attemptTtftMs(attempt),
         }
       : row;
     if (!attempt || !(await attempt.pendingWrite.catch(() => false))) {
@@ -770,7 +793,7 @@ export class ProxyMessageRecorder implements OnModuleDestroy {
     // (and its cost) instead of recording a cancelled request as free.
     const usage = opts.usage;
     const model = opts.attemptStart?.model;
-    const costUsd =
+    const { costUsd, costEstimated } =
       usage && model
         ? await this.computeCost(
             ctx,
@@ -781,8 +804,8 @@ export class ProxyMessageRecorder implements OnModuleDestroy {
             opts.attemptStart?.tenantProviderId,
             undefined,
             opts.attempt ? new Date(opts.attempt.startedAt) : undefined,
-          ).catch(() => null)
-        : null;
+          ).catch(() => ({ costUsd: null, costEstimated: false }))
+        : { costUsd: null, costEstimated: false };
     const usageFields = usage
       ? {
           input_tokens: usage.prompt_tokens,
@@ -790,6 +813,7 @@ export class ProxyMessageRecorder implements OnModuleDestroy {
           cache_read_tokens: usage.cache_read_tokens ?? 0,
           cache_creation_tokens: usage.cache_creation_tokens ?? 0,
           cost_usd: costUsd,
+          cost_estimated: costEstimated,
         }
       : {};
     const row = buildMessageRow(ctx, {
@@ -835,7 +859,7 @@ export class ProxyMessageRecorder implements OnModuleDestroy {
               error_message: null,
               error_code: null,
               error_http_status: null,
-              duration_ms: Math.max(0, (attempt.completedAtMs ?? Date.now()) - attempt.startedAtMs),
+              duration_ms: attemptDurationMs(attempt),
             },
           )
           .catch((e) => this.logger.warn(`Failed to cancel Provider Attempt ${attempt.id}: ${e}`));
@@ -865,7 +889,7 @@ export class ProxyMessageRecorder implements OnModuleDestroy {
         error_message: errorMessage,
         error_code: extractThinkerErrorCode(errorMessage),
         error_http_status: status,
-        duration_ms: Math.max(0, (attempt.completedAtMs ?? Date.now()) - attempt.startedAtMs),
+        duration_ms: attemptDurationMs(attempt),
         ...classified,
         ...egressColumns(attempt),
         ...servedColumns(attempt),
@@ -894,7 +918,6 @@ export class ProxyMessageRecorder implements OnModuleDestroy {
       fallbackIndex,
       authType,
       reason,
-      specificityCategory,
       providerKeyLabel,
       tenantProviderId,
       callerAttribution,
@@ -908,7 +931,7 @@ export class ProxyMessageRecorder implements OnModuleDestroy {
     if (httpStatus === 429 && !attempt && !skipAttempt && this.shouldSkipRateLimitRecord(ctx)) {
       return;
     }
-    const costUsd =
+    const { costUsd, costEstimated } =
       usage && model
         ? await this.computeCost(
             ctx,
@@ -919,8 +942,8 @@ export class ProxyMessageRecorder implements OnModuleDestroy {
             tenantProviderId,
             undefined,
             attempt ? new Date(attempt.startedAt) : undefined,
-          ).catch(() => null)
-        : null;
+          ).catch(() => ({ costUsd: null, costEstimated: false }))
+        : { costUsd: null, costEstimated: false };
     const usageFields = usage
       ? {
           input_tokens: usage.prompt_tokens,
@@ -928,6 +951,7 @@ export class ProxyMessageRecorder implements OnModuleDestroy {
           cache_read_tokens: usage.cache_read_tokens ?? 0,
           cache_creation_tokens: usage.cache_creation_tokens ?? 0,
           cost_usd: costUsd,
+          cost_estimated: costEstimated,
         }
       : {};
 
@@ -959,7 +983,6 @@ export class ProxyMessageRecorder implements OnModuleDestroy {
       fallback_from_model: fallbackFromModel ?? null,
       fallback_index: fallbackIndex ?? null,
       auth_type: authType ?? null,
-      specificity_category: specificityCategory ?? null,
       provider_key_label: providerKeyLabel ?? null,
       tenant_provider_id: tenantProviderId ?? null,
       caller_attribution: callerAttribution ?? null,
@@ -1028,7 +1051,6 @@ export class ProxyMessageRecorder implements OnModuleDestroy {
       fallback_from_model: null,
       fallback_index: null,
       auth_type: null,
-      specificity_category: routing?.specificityCategory ?? null,
       provider_key_label: null,
       tenant_provider_id: null,
       caller_attribution: callerAttribution ?? null,
@@ -1289,7 +1311,7 @@ export class ProxyMessageRecorder implements OnModuleDestroy {
       model,
     );
 
-    const costUsd = await this.computeCost(
+    const { costUsd, costEstimated } = await this.computeCost(
       ctx,
       model,
       provider,
@@ -1325,6 +1347,7 @@ export class ProxyMessageRecorder implements OnModuleDestroy {
       cache_read_tokens: usage?.cache_read_tokens ?? 0,
       cache_creation_tokens: usage?.cache_creation_tokens ?? 0,
       cost_usd: costUsd,
+      cost_estimated: costEstimated,
       auth_type: authType ?? null,
       fallback_from_model: canonicalFallbackFrom.model,
       fallback_index: fallbackIndex ?? null,
@@ -1358,7 +1381,6 @@ export class ProxyMessageRecorder implements OnModuleDestroy {
       authType,
       sessionKey,
       durationMs,
-      specificityCategory,
       providerKeyLabel,
       tenantProviderId,
       callerAttribution,
@@ -1378,7 +1400,7 @@ export class ProxyMessageRecorder implements OnModuleDestroy {
       model,
     );
 
-    const costUsd = await this.computeCost(
+    const { costUsd, costEstimated } = await this.computeCost(
       ctx,
       model,
       provider,
@@ -1424,8 +1446,8 @@ export class ProxyMessageRecorder implements OnModuleDestroy {
       cache_read_tokens: usage.cache_read_tokens ?? 0,
       cache_creation_tokens: usage.cache_creation_tokens ?? 0,
       cost_usd: costUsd,
+      cost_estimated: costEstimated,
       auth_type: authType ?? null,
-      specificity_category: specificityCategory ?? null,
       provider_key_label: providerKeyLabel ?? null,
       tenant_provider_id: tenantProviderId ?? null,
       virtual_model_id: virtualModelId ?? null,

@@ -15,7 +15,6 @@ export default {
   addModel: '+ Add model',
   manageModel: 'Manage',
   cardPrice: '{{ input }} in, {{ output }} out',
-  cardSubscription: 'Subscription',
   manager: {
     title: 'Manage model: {{ name }}',
     flow: 'Route flow',
@@ -55,24 +54,21 @@ export default {
   notInCatalog: 'Not in catalog',
   notInCatalogTitle:
     'This model is no longer listed by the provider; requests skip to the next route.',
-  includedInSubscription: 'Subscribed',
+  retiring: 'Retires in {{ days }}d',
+  retiringTitle:
+    'The provider retires this model on {{ date }}. Move this route to another model before then.',
+  retired: 'Retired',
+  retiredTitle:
+    'The provider retired this model on {{ date }}; requests skip to the next route. Move this route to another model.',
   pricePerM: '{{ input }} in · {{ output }} out per 1M',
-  free: 'Free',
   warmupError: 'Enter a value between {{ min }} and {{ max }} seconds, or leave it empty.',
-  deprecation: {
-    title: "We're deprecating rule-based routing.",
-    body: 'You can still use it until September 1, 2026, but we recommend migrating to default or custom routing.',
-  },
   page: {
     title: '{{ name }} Routing',
     metaDescription: 'Configure model routing for {{ name }}.',
     readOnlyNotice: 'You have read-only access to routing. Only admins and owners can change it.',
-    toggleComplexityFailed: 'Failed to toggle complexity routing',
-    specificityResponseModeFailed: 'Failed to update task-specific response mode',
     pricingSyncOff:
       'Model pricing data is unavailable because catalog sync is turned off (THINKER_CATALOG_SYNC). Model cost details may be incomplete.',
     pricingUnavailable: 'Model pricing data is unavailable. Model cost details may be incomplete.',
-    specificityModelFailed: 'Failed to update specificity model',
     modelsRefreshed: 'Models refreshed',
     refreshModelsFailed: 'Failed to refresh models',
     refreshing: 'Refreshing...',
@@ -93,25 +89,6 @@ export default {
   },
   defaultTier: {
     title: 'Default routing',
-    routeByComplexity: 'Route by complexity',
-    complexitySubtitle:
-      'Analyzes the complexity of each request on the fly and routes it to the matching tier.',
-  },
-  specificity: {
-    title: 'Task-specific routing',
-    subtitle:
-      'Send specific tasks (coding, trading, image gen…) to dedicated models. Overrides default and complexity routing when a task matches.',
-    manage: 'Manage task-specific routing',
-    modalDesc:
-      'Route specialized tasks to dedicated models. Overrides complexity and default routing when a task matches.',
-    emptyTitle: 'No task-specific tiers yet',
-    emptyDesc: 'Route specialized tasks to dedicated models.',
-    addTier: 'Add a task-specific tier',
-    enabledToast: 'Enabled {{ label }} routing',
-    disabledToast: 'Disabled {{ label }} routing',
-    updateFailed: 'Failed to update task-specific routing',
-    enableStage: 'Enable {{ label }}',
-    disableStage: 'Disable {{ label }}',
   },
   stages: {
     default: { label: 'Default', desc: 'Handles every request.' },
@@ -131,21 +108,6 @@ export default {
       label: 'Reasoning',
       desc: 'Advanced reasoning, planning, and critical decision-making.',
     },
-    coding: { label: 'Coding', desc: 'Write, debug, and refactor code.' },
-    web_browsing: { label: 'Web Browsing', desc: 'Navigate pages, search, and extract content.' },
-    data_analysis: { label: 'Data Analysis', desc: 'Crunch numbers, run stats, build charts.' },
-    image_generation: {
-      label: 'Image Generation',
-      desc: 'Create and edit images, logos, visuals.',
-    },
-    video_generation: { label: 'Video Generation', desc: 'Produce clips, animations, and edits.' },
-    social_media: { label: 'Social Media', desc: 'Draft posts, plan content, track engagement.' },
-    email_management: { label: 'Email', desc: 'Compose, reply, and manage your inbox.' },
-    calendar_management: {
-      label: 'Calendar',
-      desc: 'Book meetings, check availability, reschedule.',
-    },
-    trading: { label: 'Trading', desc: 'Analyze markets, place trades, track positions.' },
   },
   tierCard: {
     virtualModelLabel: 'Virtual model:',
@@ -169,11 +131,6 @@ export default {
     emptyTitle: 'No fallbacks',
     emptyDesc: 'Add fallback models to guarantee a response if the provider fails.',
     add: 'Add fallback',
-  },
-  tabs: {
-    label: 'Routing layers',
-    default: 'Default',
-    specificity: 'Task-specific',
   },
   instructions: {
     deactivate: 'Deactivate routing',

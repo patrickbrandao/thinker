@@ -54,7 +54,7 @@ export function buildFriendlyResponse(
   stream: boolean,
   reason = 'thinker_internal_error',
   errorCode?: ThinkerErrorCode,
-  tier: TierSlot = 'simple',
+  tier: TierSlot = 'default',
 ): FriendlyResult {
   const id = `chatcmpl-thinker-${randomUUID()}`;
   const created = Math.floor(Date.now() / 1000);

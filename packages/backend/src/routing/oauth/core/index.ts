@@ -29,3 +29,11 @@ export {
   toAbsoluteExpiryTimestamp,
   toPollIntervalMs,
 } from './device-flow';
+export {
+  OAuthReconnectRequiredError,
+  classifyRefreshFailure,
+  isReconnectRequiredError,
+  refreshErrorCode,
+  throwIfReconnectRequired,
+  type RefreshFailureOptions,
+} from './oauth-reconnect';

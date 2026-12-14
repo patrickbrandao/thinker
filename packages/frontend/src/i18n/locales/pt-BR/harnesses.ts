@@ -115,6 +115,14 @@ const ptBR: Catalog<typeof en> = {
     enabledToast: 'Logs ativados',
     disabledToast: 'Logs desativados',
   },
+  compaction: {
+    title: 'Compactação de conversas',
+    label: 'Modelo do resumo',
+    desc: 'O modelo que escreve o resumo quando um cliente pede ao gateway para compactar uma conversa (compactação remota do Codex, /v1/responses/compact). Deixe vazio para usar o modelo da própria requisição.',
+    placeholder: 'O mesmo da requisição',
+    save: 'Salvar',
+    savedToast: 'Modelo do resumo salvo',
+  },
   modelsTab: {
     title: 'Modelos de {{ name }}',
     intro:
@@ -158,6 +166,23 @@ const ptBR: Catalog<typeof en> = {
       'Lista o auto, os modelos virtuais e os modelos ligados a eles por roteamento e fallback.',
     openDesc: 'Lista todos os modelos disponíveis (padrão).',
     savedToast: 'Listagem de modelos atualizada',
+  },
+  hostedTools: {
+    title: 'Ferramentas hospedadas',
+    label: 'Quando a rota não as executa',
+    drop: 'Remover e avisar',
+    strict: 'Recusar (400)',
+    dropDesc:
+      'Remove as ferramentas que só o provedor original executa, como busca na web e execução de código, e as lista no cabeçalho x-thinker-dropped-tools (padrão).',
+    strictDesc:
+      'Usa só rotas que executam as ferramentas da requisição e responde HTTP 400 quando não há nenhuma.',
+    savedToast: 'Política de ferramentas hospedadas atualizada',
+  },
+  claudeCode: {
+    title: 'Configurações do Claude Code',
+    desc: 'Um managed-settings.json entregue a toda sessão que entrou neste harness com /login. O Thinker já define o modelo como auto e a janela de contexto real; o que você escrever aqui prevalece, e null remove uma chave.',
+    invalid: 'Isto não é um objeto JSON.',
+    savedToast: 'Configurações do Claude Code atualizadas',
   },
   help: {
     title: 'Ajuda e suporte',
@@ -244,8 +269,6 @@ const ptBR: Catalog<typeof en> = {
     providers: (n: number) =>
       `${n === 1 ? 'credencial' : 'credenciais'} de provedor (chaves de API criptografadas e assinaturas)`,
     tiers: (n: number) => (n === 1 ? 'ajuste de nível' : 'ajustes de nível'),
-    specificity: (n: number) =>
-      n === 1 ? 'ajuste de especificidade' : 'ajustes de especificidade',
     notCopied: 'O que não é copiado',
     requests: 'Requisições',
     logs: 'Logs',
@@ -273,7 +296,16 @@ const ptBR: Catalog<typeof en> = {
     claudeSettings:
       'Adicione este bloco em {{ file }}. Toda execução do {{ cmd }} passará pelo Thinker com {{ auto }}.',
     claudeContext:
-      'Atrás de um gateway, o Claude Code assume uma janela de contexto de 200k e compacta sessões longas cedo. Para trabalhos com contexto longo, fixe um modelo de 1M em vez de {{ auto }}, por exemplo {{ example }}.',
+      'O Claude Code assume uma janela de contexto de 1M para {{ auto }}, então {{ field }} declara a menor janela entre as rotas dele. Copie de novo depois de mudar as rotas.',
+    access: 'Como ele entra',
+    accessKey: 'Chave de API',
+    accessLogin: 'Login no navegador',
+    claudeLogin:
+      'Adicione este bloco em {{ file }}, execute {{ cmd }} no Claude Code e aprove o login no navegador. Nenhuma chave é copiada, e as configurações deste harness chegam à sessão.',
+    claudeLoginNetwork:
+      'O Claude Code só aceita este login quando o gateway está nesta máquina ou em um endereço de rede privada. Para um gateway na internet pública, use a chave de API.',
+    codexLogin:
+      'Adicione este bloco ao seu {{ file }} global, abra o {{ cmd }}: na primeira mensagem ele pede a aprovação do login no navegador.',
     codexConfig:
       'Adicione este bloco ao seu {{ file }} global. O Codex CLI e o Desktop leem esse arquivo. Reinicie o Codex depois de salvar.',
     codexExport:
@@ -284,6 +316,15 @@ const ptBR: Catalog<typeof en> = {
       'Edite {{ file }} atualizando primeiro os valores existentes de {{ defaults }} e depois adicione o bloco de provedor {{ custom }} abaixo.',
     openCode: 'Adicione este bloco ao seu {{ file }} global.',
     configMethod: 'Método de configuração',
+    detailLevel: 'Nível de detalhe',
+    detailSimple: 'Simples',
+    detailDetailed: 'Detalhada',
+    detailedNote:
+      'Limites, entrada de imagem e níveis de esforço de raciocínio são os que o Thinker publica para cada modelo agora, a partir das rotas por trás dele. Copie de novo depois de mudar as rotas de um modelo virtual.',
+    openCodeDetailed:
+      'Cada nível de esforço vira uma variante do modelo: escolha com {{ variant }} e o OpenCode manda o nível em {{ effort }}. Sem essa lista o OpenCode oferece low, medium e high para todo modelo.',
+    deepSeekNativeEffort:
+      'A rota nativa tem um único ajuste de esforço para todos os modelos ({{ field }}), então nenhum nível é listado aqui. O Thinker ajusta o nível à rota que atende cada requisição.',
     configValues: 'Valores de configuração',
     hermesIntro:
       'Aponte o Hermes para o endpoint do Thinker para rotear requisições entre vários modelos.',
@@ -335,6 +376,12 @@ const ptBR: Catalog<typeof en> = {
       'O cabeçalho {{ header }} dá a cada chat uma sessão própria no Thinker (cache de prompt e momentum de roteamento). O Thinker também lê {{ chatId }} quando o Open WebUI roda com {{ env }}.',
     openWebUITask:
       'Dica: defina um {{ task }} mais barato para que títulos, tags e sugestões de continuação não usem o modelo do chat.',
+    nod: 'No Nod, abra Settings > Models > Add connection > OpenAI-compatible e preencha estes valores. O Nod lista {{ auto }} e os seus modelos virtuais a partir de {{ models }}; depois de mudar modelos no Thinker, adicione o mesmo endereço de novo para recarregar a lista.',
+    nodEnv: 'Numa instalação pelo fonte ou self-host, a mesma conexão vai no {{ file }} do Nod:',
+    nodDocker:
+      'Quando o Nod roda em Docker e o Thinker no host, troque {{ localhost }} por {{ docker }}. Use o endereço final: o Nod recusa redirecionamentos.',
+    nodLimits:
+      'O Nod não envia id de sessão, então todas as conversas dele ficam numa sessão só no Thinker. Ele também trata todo modelo desta conexão como só texto (capturas de tela e imagens não chegam ao modelo) e não mostra preço.',
     chatwoot:
       'No Chatwoot, abra Super Admin > Settings > Captain e preencha estes valores. O endpoint vai sem {{ v1 }}: o Chatwoot acrescenta esse sufixo, então um endpoint terminado em {{ v1 }} chama {{ double }} e falha.',
     chatwootExtras:

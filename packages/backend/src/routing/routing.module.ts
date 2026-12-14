@@ -5,6 +5,13 @@ import { ModelPricesModule } from '../model-prices/model-prices.module';
 import { ModelDiscoveryModule } from '../model-discovery/model-discovery.module';
 import { OtlpModule } from '../otlp/otlp.module';
 import { RoutingCoreModule } from './routing-core/routing-core.module';
+import { ClaudeCodeGatewayController } from './client-login/claude-code-gateway.controller';
+import {
+  ClientLoginController,
+  ClientOAuthController,
+} from './client-login/client-login.controller';
+import { ClientLoginService } from './client-login/client-login.service';
+import { HarnessLogin } from '../entities/harness-login.entity';
 import { ProxyModule } from './proxy/proxy.module';
 import { OAuthModule } from './oauth/oauth.module';
 import { CustomProviderModule } from './custom-provider/custom-provider.module';
@@ -14,7 +21,6 @@ import { ProviderController } from './provider.controller';
 import { TierController } from './tier.controller';
 import { ModelController } from './model.controller';
 import { CopilotController } from './oauth/copilot/copilot.controller';
-import { SpecificityController } from './specificity.controller';
 import { ModelParamsController } from './model-params.controller';
 import { TenantProvidersController } from './tenant-providers.controller';
 import { AgentEnabledProvidersController } from './agent-enabled-providers.controller';
@@ -27,7 +33,6 @@ import { Agent } from '../entities/agent.entity';
 import { AgentMessage } from '../entities/agent-message.entity';
 import { Tenant } from '../entities/tenant.entity';
 import { TierAssignment } from '../entities/tier-assignment.entity';
-import { SpecificityAssignment } from '../entities/specificity-assignment.entity';
 
 @Module({
   imports: [
@@ -35,10 +40,10 @@ import { SpecificityAssignment } from '../entities/specificity-assignment.entity
       TenantProvider,
       AgentEnabledProvider,
       Agent,
+      HarnessLogin,
       AgentMessage,
       Tenant,
       TierAssignment,
-      SpecificityAssignment,
     ]),
     RoutingCoreModule,
     ModelPricesModule,
@@ -58,12 +63,14 @@ import { SpecificityAssignment } from '../entities/specificity-assignment.entity
     TierController,
     ModelController,
     CopilotController,
-    SpecificityController,
     ModelParamsController,
     TenantProvidersController,
     AgentEnabledProvidersController,
+    ClientLoginController,
+    ClientOAuthController,
+    ClaudeCodeGatewayController,
   ],
-  providers: [OllamaSyncService],
+  providers: [OllamaSyncService, ClientLoginService],
   exports: [RoutingCoreModule, CustomProviderModule, OAuthModule],
 })
 export class RoutingModule {}

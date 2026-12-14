@@ -3,7 +3,27 @@ import { resolveUnderlyingModelIdentity, underlyingGatewayModel } from './provid
 import { normalizeProviderName, SHARED_PROVIDER_BY_ID_OR_ALIAS } from './providers';
 import type { JsonPrimitive, JsonValue } from './request-params';
 
-export const MODEL_MODALITIES = ['text', 'image', 'audio', 'video', 'decisions'] as const;
+/**
+ * `decisions`, `embeddings`, `rerank`, `transcription`, `moderation`, `ocr`,
+ * `speech`, `images`, `search` and `web_fetch` are outputs only: what a model answers on its own
+ * route instead of chat.
+ */
+export const MODEL_MODALITIES = [
+  'text',
+  'image',
+  'audio',
+  'video',
+  'decisions',
+  'embeddings',
+  'rerank',
+  'transcription',
+  'moderation',
+  'ocr',
+  'speech',
+  'images',
+  'search',
+  'web_fetch',
+] as const;
 
 export type ModelModality = (typeof MODEL_MODALITIES)[number];
 

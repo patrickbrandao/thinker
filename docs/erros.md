@@ -83,7 +83,7 @@ As duas correções ficam na tela Routing do harness. O cabeçalho `X-Thinker-Vi
 
 ## M303
 
-**Estado de resposta não suportado.** A requisição da Responses API trouxe `previous_response_id`, `conversation` ou um item `item_reference`. O Thinker não guarda respostas, então não consegue resolver essas referências. Reenvie a conversa inteira em `input` com `store: false` (no Vercel AI SDK, `providerOptions: { openai: { store: false } }`).
+**Resposta guardada não encontrada.** A requisição da Responses API cita um `previous_response_id`, uma `conversation` ou um item `item_reference` que o Thinker não tem. Ele guarda as respostas por harness, pelo prazo de retenção de logs, exceto as pedidas com `store: false` e, quando os logs do harness estão desligados, as que não pedem `store: true`. Envie a conversa inteira em `input`.
 
 ## M304
 
@@ -96,6 +96,18 @@ As duas correções ficam na tela Routing do harness. O cabeçalho `X-Thinker-Vi
 ## M306
 
 **Emulação por LLM exige habilitação explícita.** O modelo solicitado é um LLM generativo de chat e não pode responder em rotas de decisão sem opt-in explícito (`decision_emulation_enabled` no modelo virtual ou cabeçalho `x-thinker-decision-emulate: true`).
+
+## M307
+
+**Arquivo de outro provedor.** A requisição cita um arquivo enviado por `/v1/files`, que só existe no provedor que o recebeu, e nenhum modelo da rota usa uma chave de API desse provedor. Escolha um modelo dele ou envie o conteúdo do arquivo na própria mensagem.
+
+## M310
+
+**Ferramentas hospedadas indisponíveis nesta rota.** O harness está com **Ferramentas hospedadas** em **Recusar (400)** e nenhuma rota do modelo pedido executa as ferramentas da requisição (a mensagem diz quais). Remova as ferramentas, inclua na cadeia um provedor que fale a mesma API da requisição ou volte a opção para **Remover e avisar** nas configurações do harness.
+
+## M311
+
+**Nenhuma rota aceita áudio.** A requisição traz `input_audio` e todas as rotas do modelo pedido usam uma API sem entrada de áudio (Messages da Anthropic ou Kiro). Inclua um modelo que aceite áudio do Gemini, da OpenAI ou do OpenRouter.
 
 ## M500
 

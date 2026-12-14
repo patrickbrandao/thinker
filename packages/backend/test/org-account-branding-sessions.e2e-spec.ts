@@ -1009,8 +1009,8 @@ describe('sessions', () => {
 
     // Tenant B: a session with the SAME id as A's main one, plus its own agent and session.
     await ds.query(
-      `INSERT INTO agents (id, name, display_name, description, is_active, complexity_routing_enabled, tenant_id, created_at, updated_at)
-       VALUES ($1, 'b-agent', 'B Agent', 'b', true, true, $2, now(), now())`,
+      `INSERT INTO agents (id, name, display_name, description, is_active, tenant_id, created_at, updated_at)
+       VALUES ($1, 'b-agent', 'B Agent', 'b', true, $2, now(), now())`,
       [B_AGENT_ID, ORG_B],
     );
     const B = { tenant: ORG_B, agentId: B_AGENT_ID, agentName: 'b-agent' };

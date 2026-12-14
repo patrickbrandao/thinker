@@ -20,4 +20,10 @@ export interface SubscriptionProviderConfig {
    */
   knownModelsMatch?: 'prefix' | 'exact';
   subscriptionCapabilities?: Readonly<SubscriptionCapabilities>;
+  /**
+   * The sign-in is not a plan: every request is billed per token at list
+   * price from a prepaid balance, the way an API key is. Its models show a
+   * price (or Free), never "Subscription".
+   */
+  billedByUsage?: true;
 }

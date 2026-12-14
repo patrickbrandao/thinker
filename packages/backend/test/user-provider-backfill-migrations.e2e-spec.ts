@@ -11,6 +11,7 @@ import { DropHeaderTiers1804100000000 } from '../src/database/migrations/1804100
 import { runMessageProviderBackfill } from '../src/database/backfills/backfill-message-providers';
 import { TypeOrmBackfillGateway } from '../src/database/backfills/backfill-message-providers.gateway';
 import { resolveE2eDatabaseUrl } from './e2e-db-guard';
+import { restoreLegacyRoutingSchema } from './legacy-routing-schema';
 
 const DB_URL = resolveE2eDatabaseUrl();
 
@@ -47,6 +48,7 @@ describe('agent-message attribution backfill after provider lift (e2e)', () => {
     });
     await ds.initialize();
     await ds.runMigrations({ transaction: 'each' });
+    await restoreLegacyRoutingSchema(ds);
 
     const schemaQr = ds.createQueryRunner();
     // header_tiers is dropped by a later migration; restore it so the older

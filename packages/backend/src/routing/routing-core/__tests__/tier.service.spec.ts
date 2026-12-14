@@ -162,7 +162,7 @@ describe('TierService', () => {
       expect(routingCache.setTiers).toHaveBeenCalledWith('agent-1', existing);
     });
 
-    it('inserts the missing slots when some are absent', async () => {
+    it('inserts the missing Default slot next to a leftover legacy row', async () => {
       tierRepo.find.mockResolvedValueOnce([
         { tier: 'simple', override_route: null, auto_assigned_route: null } as TierAssignment,
       ]);
@@ -170,13 +170,13 @@ describe('TierService', () => {
       expect(tierRepo.insert).toHaveBeenCalledTimes(1);
       const inserted = tierRepo.insert.mock.calls[0][0] as TierAssignment[];
       const insertedSlots = inserted.map((r) => r.tier).sort();
-      expect(insertedSlots).toEqual(['complex', 'default', 'reasoning', 'standard']);
+      expect(insertedSlots).toEqual(['default']);
       // inserted rows are agent-scoped only
       expect(inserted.every((r) => r.agent_id === 'agent-1')).toBe(true);
       // passing a tenantId triggers the provider cleanup pass
       expect(providerService.getProviders).toHaveBeenCalledWith('tenant-1');
       // result merges existing + created
-      expect(result).toHaveLength(TIER_SLOTS.length);
+      expect(result.map((r) => r.tier)).toEqual(['simple', 'default']);
     });
 
     it('skips the provider cleanup pass when no tenantId is passed', async () => {

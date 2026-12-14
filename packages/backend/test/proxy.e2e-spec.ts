@@ -140,10 +140,10 @@ beforeAll(async () => {
 
   // Model routing is user-controlled now (auto-assign was removed). Drop the
   // discovery cache so the just-seeded cached_models is visible, then pin
-  // gpt-4o-mini on every scoring tier so the proxy always has a route, and
+  // gpt-4o-mini on the Default tier so the proxy always has a route, and
   // finally flush the routing caches.
   app.get(ModelDiscoveryService).invalidate(TEST_AGENT_ID);
-  for (const tier of ['simple', 'standard', 'complex', 'reasoning', 'default']) {
+  for (const tier of ['default']) {
     await ds.query(
       `INSERT INTO tier_assignments (id, agent_id, tier, override_route, updated_at)
        VALUES ($1,$2,$3,$4::jsonb, now())
@@ -275,9 +275,6 @@ describe('Proxy E2E — /v1/chat/completions', () => {
     });
     const routingCache = app.get(RoutingCacheService);
 
-    await ds.query(`UPDATE agents SET complexity_routing_enabled = false WHERE id = $1`, [
-      TEST_AGENT_ID,
-    ]);
     await ds.query(
       `UPDATE tier_assignments
        SET override_route = NULL, auto_assigned_route = $1::jsonb, fallback_routes = NULL
@@ -297,9 +294,6 @@ describe('Proxy E2E — /v1/chat/completions', () => {
       expect(body).not.toContain('M100');
       expect(body).not.toContain('opencode-go');
     } finally {
-      await ds.query(`UPDATE agents SET complexity_routing_enabled = true WHERE id = $1`, [
-        TEST_AGENT_ID,
-      ]);
       await ds.query(
         `UPDATE tier_assignments
          SET override_route = $1::jsonb, auto_assigned_route = NULL, fallback_routes = NULL

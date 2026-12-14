@@ -28,7 +28,7 @@ import {
   resolveFallbackRoutes,
   resolveModelRoute,
 } from './resolve-model-route';
-import { isDecisionOnlyModel } from '../../model-discovery/model-capabilities';
+import { servesChat } from '../../model-discovery/model-capabilities';
 import { assertStreamableResponseMode } from './response-mode-guard';
 
 @Injectable()
@@ -55,7 +55,7 @@ export class TierService {
     const rows = await this.tierRepo.find({ where: { agent_id: agentId } });
 
     // Figure out which slots are missing. Every agent should have a row for
-    // each slot in TIER_SLOTS (4 scoring tiers + 'default'). If a previous
+    // each slot in TIER_SLOTS (only 'default', ADR 0018). If a previous
     // boot or older migration created a subset, fill the gaps instead of
     // throwing on the unique index.
     const present = new Set(rows.map((r) => r.tier));
@@ -120,7 +120,7 @@ export class TierService {
       route = withDisabled(sent, isRouteDisabled(stored));
     } else {
       const available = (await this.discoveryService.getModelsForAgent(tenantId, agentId)).filter(
-        (m) => !isDecisionOnlyModel(m),
+        servesChat,
       );
       // Accept any name Thinker publishes for the model (the public
       // `/v1/models` id, a custom model's bare name, …) and store the canonical
@@ -342,7 +342,7 @@ export class TierService {
   ): Promise<ModelRoute[] | null> {
     if (models.length === 0) return null;
     const available = (await this.discoveryService.getModelsForAgent(tenantId, agentId)).filter(
-      (m) => !isDecisionOnlyModel(m),
+      servesChat,
     );
     const resolution = resolveFallbackRoutes(models, available, routes, storedRoutes);
     if (!resolution.ok) {

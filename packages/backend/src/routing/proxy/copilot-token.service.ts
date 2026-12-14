@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { scrubSecrets } from '../../common/utils/secret-scrub';
+import { OAuthReconnectRequiredError } from '../oauth/core/oauth-reconnect';
 import { COPILOT_URLS } from '../provider-urls/provider-url-constants';
 import {
   builtInProviderUrl,
@@ -74,6 +75,15 @@ export class CopilotTokenService {
     if (!res.ok) {
       const body = await res.text().catch(() => '');
       this.logger.warn(`Copilot token exchange failed: ${res.status} ${scrubSecrets(body)}`);
+      // A 401 on the exchange means the stored GitHub token was revoked or
+      // the app deauthorized (sub-copilot, "Erros"): only a new device login
+      // helps. 403 (no Copilot seat) and 5xx/429 are not a dead login.
+      if (res.status === 401) {
+        throw new OAuthReconnectRequiredError(
+          'unauthorized',
+          'GitHub refused the stored Copilot login (401); reconnect the subscription',
+        );
+      }
       throw new Error(`Copilot token exchange failed: ${res.status}`);
     }
 

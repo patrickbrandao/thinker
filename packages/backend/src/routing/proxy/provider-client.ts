@@ -1,3 +1,5 @@
+import { fetchOverSocket } from '../responses-state/upstream-socket';
+import { defaultAnthropicMaxTokens } from './anthropic-max-tokens';
 import { isSharedFreeKey } from '../../common/constants/subscription-clients';
 import { applyOpencodeCallerHeaders } from './opencode-free-caller';
 import { createHash } from 'crypto';
@@ -24,6 +26,8 @@ import {
   type ProviderUrlConnection,
 } from '../provider-urls/provider-urls';
 import { applyParamPolicy } from './param-policy';
+import type { ProviderParamSpec } from 'thinker-shared';
+import { applyLocalRuntimeWire, keepEchoedReasoning } from './local-runtime-wire';
 import { fitParamsToRoute } from './param-fit';
 import { validatePublicUrl } from '../../common/utils/url-validation';
 import { ssrfSafeFetch } from '../../common/utils/ssrf-safe-fetch';
@@ -57,6 +61,7 @@ import {
   toAnthropicRequest,
   toResponsesRequest,
   sanitizeOpenAiBody,
+  acceptsChatReasoningEffort,
   collectChatGptSseResponse as chatGptSseCollector,
   convertChatGptResponse as chatGptResponseConverter,
   createChatGptStreamTransformer as chatGptStreamTransformerFactory,
@@ -78,6 +83,8 @@ import { ModelsDevReasoningCatalog } from './reasoning-model-catalog';
 import { toNativeResponsesRequest } from './responses-adapter';
 import { dropUnsupportedAnthropicTools } from './anthropic-messages-adapter';
 import { responsesToolNames, ResponsesToolNames } from './responses-tools';
+import type { AnthropicToolsetNames } from './client-tools';
+import { prepareTranslatedRequest, type EndpointFormat } from './translated-request';
 import { forwardKiroChat } from './kiro-adapter';
 import { repairHintsFromChatBody, type RepairHints } from './completion-repair';
 import { markProviderSent, timeProviderResponse } from './request-timeline';
@@ -89,6 +96,9 @@ import {
 import { ProviderModelRegistryService } from '../../model-discovery/provider-model-registry.service';
 import { qualifyChatGptResponse } from './chatgpt-response-qualifier';
 import { isBedrockProvider } from '../bedrock-region';
+import { vertexEndpointKey } from '../vertex-deployment';
+import { CloudCredentialError, isCloudCredential } from '../cloud-credentials/cloud-credentials';
+import { authorizeCloudRequest } from '../cloud-credentials/authorize-request';
 import {
   bedrockRuntimeChatNeedsResponses,
   getBedrockRuntimeCapabilities,
@@ -119,6 +129,14 @@ export interface ForwardResult {
   /** Internal: original Responses text.format metadata for synthesized Responses bodies. */
   responsesTextFormat?: Record<string, unknown>;
   responsesToolNames?: ResponsesToolNames;
+  /** Chat `custom` tools sent as functions: their calls go back as `custom`. */
+  chatCustomTools?: ReadonlySet<string>;
+  /** Freeform tools whose calls go back as functions with the bare input (Cursor). */
+  rawCustomTools?: ReadonlySet<string>;
+  /** Anthropic toolset members sent as functions, by function name. */
+  anthropicToolsetNames?: AnthropicToolsetNames;
+  /** A single SSE event may hold a whole generated image. */
+  largeEvents?: boolean;
   /**
    * Set when a custom provider's key pool rotated: the `tenant_providers` row
    * that actually served this call, which callers stamp instead of the key
@@ -131,8 +149,15 @@ export interface ForwardResult {
    * STREAM_IDLE_TIMEOUT_MS.
    */
   streamIdleTimeoutMs?: number;
+  /** End the stream cleanly once its text loops (#766, per connection). */
+  streamLoopGuard?: boolean;
   /** Tools and JSON mode of the Chat Completions body sent upstream (completion-repair.ts). */
   repairHints?: RepairHints;
+  /**
+   * Called when the stream behind this 200 fails before completing: drops
+   * per-session pinning set from it (the Codex turn-state token).
+   */
+  onStreamFailure?: () => void;
 }
 
 function wireFormat(endpoint: ProviderEndpoint): ProviderWireFormat | undefined {
@@ -152,6 +177,8 @@ const INPUT_WIRE_FORMATS: Record<ProxyApiMode, ProviderWireFormat> = {
   systemone: 'typesafe_systemone',
   decisions: 'openai_decisions',
   evaluate: 'typesafe_systemone',
+  // Never forwarded through ProviderClient: RerankProxyService owns the call.
+  rerank: 'openai_chat_completions',
 };
 
 interface BuiltProviderRequest {
@@ -433,17 +460,8 @@ export class ProviderClient {
   }
 
   private async forwardInScope(opts: ForwardOptions): Promise<ForwardResult> {
-    const {
-      provider,
-      apiKey,
-      model,
-      body,
-      stream,
-      signal,
-      extraHeaders,
-      customEndpoint,
-      authType,
-    } = opts;
+    const { provider, apiKey, model, stream, signal, extraHeaders, customEndpoint, authType } =
+      opts;
 
     const { endpoint, endpointKey } = await this.resolveEndpoint(
       customEndpoint,
@@ -451,7 +469,7 @@ export class ProviderClient {
       authType,
       model,
       opts.apiMode,
-      body,
+      opts.body,
       opts.urls,
     );
     const isGoogle = endpoint.format === 'google';
@@ -459,20 +477,42 @@ export class ProviderClient {
     const isResponses = opts.apiMode === 'responses' && endpoint.format === 'chatgpt';
     const isChatGpt = endpoint.format === 'chatgpt' && !isResponses;
     const isCodeAssist = !!endpoint.codeAssistEnvelope;
-    const textFormat = responsesTextFormat(body, opts.apiMode);
+    const textFormat = responsesTextFormat(opts.body, opts.apiMode);
     const resolvedWireFormat = wireFormat(endpoint);
     const needsChatBody =
       opts.apiMode !== undefined &&
       opts.apiMode !== 'chat_completions' &&
       INPUT_WIRE_FORMATS[opts.apiMode] !== resolvedWireFormat;
     const resolvedChatBody = needsChatBody ? await opts.resolveChatBody?.() : undefined;
-    // Anthropic Messages forwarded to a protocol that cannot execute Anthropic
-    // provider-defined tools: strip them from the translated wire body. Native
-    // Anthropic routes leave the chat body undefined and keep the server tools.
-    const chatBody =
-      opts.apiMode === 'messages' && resolvedChatBody
-        ? dropUnsupportedAnthropicTools(resolvedChatBody, body)
-        : resolvedChatBody;
+    const translated = prepareTranslatedRequest({
+      apiMode: opts.apiMode ?? 'chat_completions',
+      body: opts.body,
+      // Anthropic Messages forwarded to a protocol that cannot execute Anthropic
+      // provider-defined tools: strip them from the translated wire body. Native
+      // Anthropic routes leave the chat body undefined and keep the server tools.
+      chatBody:
+        opts.apiMode === 'messages' && resolvedChatBody
+          ? dropUnsupportedAnthropicTools(resolvedChatBody, opts.body)
+          : resolvedChatBody,
+      format: endpoint.format,
+      endpointKey,
+    });
+    const { body, chatBody, droppedTools } = translated;
+    const toolDrops = droppedTools.map((type) => `tool ${type} removed`);
+    if (droppedTools.length > 0) {
+      if (opts.attempt) {
+        opts.attempt.droppedTools = droppedTools;
+        opts.attempt.paramAdjustments = toolDrops;
+      }
+      this.logger.log(
+        `Translated route ${endpointKey}/${model} cannot run hosted tools, dropped: ` +
+          droppedTools.join(', '),
+      );
+    }
+    const restore = {
+      ...translated.restore,
+      ...(translated.largeEvents ? { largeEvents: true } : {}),
+    };
 
     const bareModel = stripModelPrefix(model, endpointKey);
     if (endpoint.format === 'kiro') {
@@ -510,14 +550,23 @@ export class ProviderClient {
         responsesTextFormat: textFormat,
         responsesToolNames:
           opts.apiMode === 'responses' ? responsesToolNames(body.tools) : undefined,
+        ...restore,
       };
     }
+    const wireChanges: string[] = [];
+    // A host that serves OpenAI's own models takes OpenAI's body rules.
+    const rulesKey =
+      endpoint.openAiModel === undefined
+        ? endpointKey
+        : endpoint.format === 'chatgpt'
+          ? 'openai-responses'
+          : 'openai';
     const { url, headers, requestBody } = this.buildRequest({
       endpoint,
-      endpointKey,
+      endpointKey: rulesKey,
       provider,
       bareModel,
-      model,
+      model: endpoint.openAiModel ?? model,
       apiKey,
       authType,
       body,
@@ -532,11 +581,14 @@ export class ProviderClient {
       oauthToken: opts.oauthToken,
       sessionKey: opts.sessionKey,
       providerCacheKey: opts.providerCacheKey,
+      modelMaxOutputTokens: opts.modelMaxOutputTokens,
+      paramSpecs: opts.paramFit?.specs,
+      wireChanges,
     });
     const policyApplied = applyParamPolicy(requestBody, {
-      endpointKey,
+      endpointKey: rulesKey,
       format: endpoint.format,
-      model: bareModel,
+      model: endpoint.openAiModel ?? bareModel,
       source: chatBody ?? body,
     });
     if (policyApplied.length > 0) {
@@ -545,9 +597,12 @@ export class ProviderClient {
       );
     }
     if (opts.paramFit) {
-      const adjusted = fitParamsToRoute(requestBody, opts.paramFit.specs, opts.paramFit.effortFit);
+      const adjusted = [
+        ...wireChanges,
+        ...fitParamsToRoute(requestBody, opts.paramFit.specs, opts.paramFit.effortFit),
+      ];
       if (adjusted.length > 0) {
-        if (opts.attempt) opts.attempt.paramAdjustments = adjusted;
+        if (opts.attempt) opts.attempt.paramAdjustments = [...toolDrops, ...adjusted];
         this.logger.debug(`Param fit for ${endpointKey}/${bareModel}: ${adjusted.join('; ')}`);
       }
     }
@@ -622,9 +677,20 @@ export class ProviderClient {
       endpoint.requiresSsrfRevalidation === true,
       endpoint.timeoutMs,
       endpoint.allowPrivateDestination !== false,
+      isCloudCredential(apiKey)
+        ? (body) =>
+            authorizeCloudRequest(apiKey, {
+              method: 'POST',
+              url,
+              headers: finalHeaders,
+              body,
+              region: opts.urls?.region,
+            })
+        : undefined,
     );
     const result = {
       ...fetched,
+      ...restore,
       response: timeProviderResponse(fetched.response, attempt),
       // A local server may legitimately pause as long as its request runs.
       ...(endpoint.timeoutMs ? { streamIdleTimeoutMs: endpoint.timeoutMs } : {}),
@@ -646,16 +712,44 @@ export class ProviderClient {
             }),
           }
         : { ...result, response };
-    if (affinity) {
-      this.codexAffinity.capture(affinity.storeKey, qualifiedResult.response, affinity.incarnation);
-    }
+    const turnState = affinity
+      ? this.codexAffinity.capture(
+          affinity.storeKey,
+          qualifiedResult.response,
+          affinity.incarnation,
+        )
+      : undefined;
     return {
       ...qualifiedResult,
+      ...(affinity && turnState
+        ? {
+            onStreamFailure: () =>
+              this.codexAffinity.release(affinity.storeKey, affinity.incarnation, turnState),
+          }
+        : {}),
       wireFormat: resolvedWireFormat,
       ...(endpoint.format === 'openai'
         ? { repairHints: repairHintsFromChatBody(requestBody) }
         : {}),
     };
+  }
+
+  /** The wire format a route would be called with, decided as `forward` does. */
+  async resolveWireFormat(
+    route: Pick<ForwardOptions, 'customEndpoint' | 'provider' | 'authType' | 'model'>,
+    apiMode: ForwardOptions['apiMode'],
+    body: Record<string, unknown>,
+  ): Promise<EndpointFormat> {
+    const { customEndpoint, provider, authType, model } = route;
+    const resolved = await this.resolveEndpoint(
+      customEndpoint,
+      provider,
+      authType,
+      model,
+      apiMode,
+      body,
+    );
+    return resolved.endpoint.format;
   }
 
   private async resolveEndpoint(
@@ -684,7 +778,14 @@ export class ProviderClient {
       urls !== undefined &&
       !CustomProviderService.isCustom(provider) &&
       Object.keys(effectiveUrlOverrides(urls)).some((slot) => slot.startsWith('inference'));
-    if (customEndpoint && !ownInference) return this.regionEndpoint(customEndpoint, viaResponses);
+    if (customEndpoint && !ownInference) {
+      const variant = customEndpoint.variantFor?.(body);
+      if (variant) {
+        variant.allowPrivateDestination = customEndpoint.allowPrivateDestination;
+        return { endpoint: variant, endpointKey: 'custom' };
+      }
+      return this.regionEndpoint(customEndpoint, viaResponses);
+    }
     const native = await this.resolveNativeEndpointKey(
       provider,
       authType,
@@ -744,6 +845,7 @@ export class ProviderClient {
     if (resolved === 'bedrock') {
       resolved = resolveBedrockEndpointKey(model, viaResponses ? 'responses' : apiMode);
     }
+    if (resolved === 'vertex') resolved = vertexEndpointKey(model);
     if (resolved === 'qwen-subscription') {
       const bareQwenModel = stripVendorPrefix(model);
       if (apiMode === 'responses' || QWEN_TOKEN_PLAN_RESPONSES_RE.test(bareQwenModel)) {
@@ -875,6 +977,10 @@ export class ProviderClient {
     oauthToken?: boolean;
     sessionKey?: string;
     providerCacheKey?: string;
+    modelMaxOutputTokens?: number;
+    paramSpecs?: readonly ProviderParamSpec[];
+    /** Filled with what the endpoint's dialect dropped or changed. */
+    wireChanges: string[];
   }): BuiltProviderRequest {
     const { endpoint, endpointKey, bareModel, apiKey, authType, body, chatBody, stream } = ctx;
     // Native matching targets read `body` directly. Cross-protocol targets
@@ -915,6 +1021,7 @@ export class ProviderClient {
     if (endpoint.format === 'anthropic') {
       const injectSubscriptionIdentity =
         authType === 'subscription' && !endpoint.skipSubscriptionIdentity;
+      const defaultMaxTokens = defaultAnthropicMaxTokens(ctx.modelMaxOutputTokens, stream);
       const thinkingRouteContext = ctx.thinkingRouteContext ?? {
         provider: ctx.provider,
         authType,
@@ -934,11 +1041,13 @@ export class ProviderClient {
               injectSubscriptionIdentity,
               thinkingLookup: ctx.thinkingLookup,
               thinkingRouteContext,
+              defaultMaxTokens,
             })
           : toAnthropicRequest(requestSource, bareModel, {
               injectSubscriptionIdentity,
               thinkingLookup: ctx.thinkingLookup,
               thinkingRouteContext,
+              defaultMaxTokens,
             });
       // The MiniMax subscription speaks Messages; its effort knob is
       // `output_config.effort` (#195). An explicit output_config wins.
@@ -946,15 +1055,24 @@ export class ProviderClient {
         const outputConfig = (requestBody.output_config ?? {}) as Record<string, unknown>;
         requestBody.output_config = { effort: requestSource.reasoning_effort, ...outputConfig };
       }
-      requestBody.model = bareModel;
+      if (endpoint.anthropicBodyVersion) {
+        delete requestBody.model;
+        requestBody.anthropic_version = endpoint.anthropicBodyVersion;
+      } else {
+        requestBody.model = bareModel;
+      }
       if (stream) requestBody.stream = true;
       if (shouldApplyAnthropicAutomaticCacheControl(endpointKey)) {
         applyAnthropicAutomaticCacheControl(requestBody);
       } else if (shouldAddConversationCacheBreakpoint(bareModel, ctx.apiMode, body, requestBody)) {
         applyAnthropicLastMessageCacheControl(requestBody);
       }
+      const path =
+        stream && endpoint.buildStreamPath
+          ? endpoint.buildStreamPath(bareModel)
+          : endpoint.buildPath(bareModel);
       return {
-        url: `${endpoint.baseUrl}${endpoint.buildPath(bareModel)}`,
+        url: `${endpoint.baseUrl}${path}`,
         headers: withClientAnthropicBeta(
           endpoint.buildHeaders(apiKey, authType, ctx.oauthToken),
           // Native Messages traffic to Anthropic itself, and nothing else.
@@ -973,7 +1091,9 @@ export class ProviderClient {
           // pointed the Anthropic provider there (a proxy, a simulator), and
           // without the flags Claude Code's beta-only fields are refused.
           ctx.apiMode === 'messages' &&
-            (isAnthropicHost(endpoint.baseUrl) || endpoint.anthropicAccountOverride === true)
+            (isAnthropicHost(endpoint.baseUrl) ||
+              endpoint.anthropicAccountOverride === true ||
+              endpoint.forwardsAnthropicBeta === true)
             ? ctx.clientAnthropicBeta
             : undefined,
         ),
@@ -982,6 +1102,27 @@ export class ProviderClient {
     }
 
     if (endpoint.format === 'chatgpt') {
+      // Only OpenAI infrastructure and Bedrock Runtime are known to accept
+      // reasoning.summary; other Responses backends may 400 on it. xAI takes
+      // `reasoning.effort` and reads the summary for compatibility (api-xai G2).
+      const mapReasoningEffort =
+        endpointKey === 'openai-subscription' ||
+        endpointKey === 'openai-responses' ||
+        endpointKey === 'xai-responses' ||
+        endpoint.acceptsReasoningSummary === true;
+      // The ChatGPT subscription backend rejects max_output_tokens with
+      // unsupported_parameter; only opt in for the API-key paths.
+      const mapMaxOutputTokens =
+        endpointKey === 'openai-responses' ||
+        endpointKey === 'copilot-responses' ||
+        endpointKey === 'xai-responses' ||
+        endpoint.acceptsMaxOutputTokens;
+      const thinkingLookup = ctx.thinkingLookup;
+      const reasoningRouteContext = ctx.thinkingRouteContext ?? {
+        provider: ctx.provider,
+        authType,
+        model: ctx.model,
+      };
       const requestBody =
         ctx.apiMode === 'responses'
           ? // ChatGPT subscription tokens hit the Codex Responses backend, which
@@ -994,6 +1135,8 @@ export class ProviderClient {
               inputList: endpointKey === 'openai-subscription',
               forceStream: endpointKey === 'openai-subscription',
               stripCodexUnsupported: endpointKey === 'openai-subscription',
+              mapReasoningSummary: mapReasoningEffort,
+              mapMaxOutputTokens,
             })
           : toResponsesRequest(requestSource, bareModel, {
               // The subscription backend only serves SSE. Thinker buffers it
@@ -1006,25 +1149,20 @@ export class ProviderClient {
                       endpoint.forwardResponsesStream
                     ? ctx.stream
                     : undefined,
-              // The ChatGPT subscription backend rejects max_output_tokens with
-              // unsupported_parameter; only opt in for the API-key paths.
-              mapMaxOutputTokens:
-                endpointKey === 'openai-responses' ||
-                endpointKey === 'copilot-responses' ||
-                endpointKey === 'xai-responses' ||
-                endpoint.acceptsMaxOutputTokens,
+              mapMaxOutputTokens,
               // OpenAI and xAI /responses endpoints accept prompt_cache_key.
               // Other Responses-shaped backends may 400 on unknown params.
               forwardPromptCacheKey:
                 endpointKey === 'openai-subscription' ||
                 endpointKey === 'openai-responses' ||
                 endpointKey === 'xai-responses',
-              // Only OpenAI infrastructure and Bedrock Runtime are known to
-              // accept reasoning.summary; other Responses backends may 400 on it.
-              mapReasoningEffort:
-                endpointKey === 'openai-subscription' ||
-                endpointKey === 'openai-responses' ||
-                endpoint.acceptsReasoningSummary === true,
+              mapReasoningEffort,
+              mapVerbosity: mapReasoningEffort && endpointKey !== 'xai-responses',
+              // The reasoning items this same route returned with its tool
+              // calls, kept by the response handler under the call id (#516).
+              reasoningLookup: thinkingLookup
+                ? (callId) => thinkingLookup(callId, reasoningRouteContext)
+                : undefined,
             });
       if (endpointKey === 'xai-responses' || endpoint.acceptsPromptCacheKey) {
         applyHashedPromptCacheKey(requestBody, ctx.providerCacheKey);
@@ -1071,13 +1209,30 @@ export class ProviderClient {
     const isBedrockRuntimeGpt =
       isBedrockProvider(ctx.provider) &&
       getBedrockRuntimeCapabilities(ctx.model)?.chatTokenParameter === 'max_completion_tokens';
-    const sanitized = sanitizeOpenAiBody(requestSource, endpointKey, ctx.model, {
-      // GPT models on Bedrock Runtime reject `max_tokens`, and reject function
-      // tools next to their default reasoning effort (mnfst/llm-gateway#3065).
-      requireMaxCompletionTokens: isBedrockRuntimeGpt,
-      forwardReasoningEffort: isBedrockRuntimeGpt,
-      nativeReasoningEffort: endpoint.nativeReasoningEffort === true,
-    });
+    const chatSource = endpoint.localType ? keepEchoedReasoning(requestSource) : requestSource;
+    const sanitized = sanitizeOpenAiBody(
+      chatSource,
+      endpoint.chatDialect ?? endpointKey,
+      ctx.model,
+      {
+        // GPT models on Bedrock Runtime reject `max_tokens`, and reject function
+        // tools next to their default reasoning effort (mnfst/llm-gateway#3065).
+        requireMaxCompletionTokens: isBedrockRuntimeGpt,
+        forwardReasoningEffort: isBedrockRuntimeGpt,
+        nativeReasoningEffort: endpoint.nativeReasoningEffort === true,
+      },
+    );
+    // The translated Chat body no longer carries the Messages `output_config`.
+    // Its effort comes back as `reasoning_effort` where the Chat API implements
+    // it, unless the resolved request already has one (#592).
+    if (
+      ctx.apiMode === 'messages' &&
+      acceptsChatReasoningEffort(endpointKey) &&
+      isRecord(body.output_config) &&
+      typeof body.output_config.effort === 'string'
+    ) {
+      sanitized.reasoning_effort ??= body.output_config.effort;
+    }
     if (stream && endpoint.streamUsageReporting === 'openai_stream_options') {
       const existing =
         typeof sanitized.stream_options === 'object' && sanitized.stream_options !== null
@@ -1085,7 +1240,16 @@ export class ProviderClient {
           : {};
       sanitized.stream_options = { ...existing, include_usage: true };
     }
-    const requestBody = { ...sanitized, model: bareModel, stream };
+    const requestBody: Record<string, unknown> = { ...sanitized, model: bareModel, stream };
+    if (endpoint.localType) {
+      ctx.wireChanges.push(
+        ...applyLocalRuntimeWire(requestBody, {
+          type: endpoint.localType,
+          specs: ctx.paramSpecs ?? [],
+          ...(ctx.apiMode === 'messages' ? { messagesBody: body } : {}),
+        }),
+      );
+    }
     if (endpointKey === 'openai') {
       if (ctx.apiMode === 'messages') {
         applyAnthropicUserIdForOpenAi(requestBody);
@@ -1120,8 +1284,12 @@ export class ProviderClient {
         }
       }
     }
+    const chatPath =
+      stream && endpoint.buildStreamPath
+        ? endpoint.buildStreamPath(bareModel)
+        : endpoint.buildPath(bareModel);
     return {
-      url: `${endpoint.baseUrl}${endpoint.buildPath(bareModel)}`,
+      url: `${endpoint.baseUrl}${chatPath}`,
       headers: endpoint.buildHeaders(apiKey, authType, ctx.oauthToken),
       requestBody,
     };
@@ -1148,6 +1316,8 @@ export class ProviderClient {
     timeoutMs = PROVIDER_TIMEOUT_MS,
     // False: the pinned connection also refuses private/LAN addresses.
     allowPrivateDestination = true,
+    // Signs the exact body sent (AWS SigV4, Google service account).
+    authorize?: (body: string) => Promise<Record<string, string>>,
   ): Promise<ForwardResult> {
     let fetchSignal: AbortSignal;
     let timeout: ReturnType<typeof setTimeout> | undefined;
@@ -1169,10 +1339,11 @@ export class ProviderClient {
 
     let response: Response;
     try {
+      const body = JSON.stringify(requestBody);
       const init: RequestInit = {
         method: 'POST',
-        headers,
-        body: JSON.stringify(requestBody),
+        headers: authorize ? await authorize(body) : headers,
+        body,
         signal: fetchSignal,
         // Block redirect-based SSRF escalation: a hostile upstream could 302
         // to a private/metadata endpoint after our pre-fetch validation.
@@ -1181,8 +1352,20 @@ export class ProviderClient {
       // Both honor the outbound proxy chain of the active scope.
       response = pinDestination
         ? await ssrfSafeFetch(url, init, { allowPrivate: allowPrivateDestination })
-        : await outboundFetch(url, init);
+        : ((await fetchOverSocket(url, init, requestBody as Record<string, unknown>)) ??
+          (await outboundFetch(url, init)));
     } catch (err) {
+      // Refused before the provider was called: answered like its own 401, so
+      // the key pool and the fallback chain react the same way.
+      if (err instanceof CloudCredentialError) {
+        return {
+          response: new Response(
+            JSON.stringify({ error: { message: err.message, type: 'authentication_error' } }),
+            { status: err.status, headers: { 'content-type': 'application/json' } },
+          ),
+          ...formatFlags,
+        };
+      }
       // Every proxy of the chain failed: its own transport error (502).
       if (isProviderProxyFailedError(err)) throw err;
       const errorLike =

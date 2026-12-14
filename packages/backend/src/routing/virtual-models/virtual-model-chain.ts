@@ -312,9 +312,8 @@ export type ChainContextWindow =
 
 /**
  * chainContextLength with "no route left" and "window unknown" kept apart,
- * for callers that combine several chains: the `auto` entry of `/v1/models`
- * with complexity routing on skips a destination that cannot serve a request,
- * but must not skip one whose window it cannot judge.
+ * for callers that tell an empty chain apart from one whose window is
+ * unknown (the `auto` entry of `/v1/models`).
  */
 export function chainContextWindow(
   chain: readonly ModelRoute[],

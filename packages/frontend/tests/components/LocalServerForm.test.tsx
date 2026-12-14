@@ -6,6 +6,8 @@ const mockProbe = vi.fn();
 const mockCreate = vi.fn();
 const mockUpdate = vi.fn();
 const mockDelete = vi.fn();
+const mockList = vi.fn();
+const mockRefresh = vi.fn();
 
 vi.mock('../../src/services/api.js', () => ({
   getLocalServerDefaults: (...a: unknown[]) => mockDefaults(...a),
@@ -13,6 +15,9 @@ vi.mock('../../src/services/api.js', () => ({
   createCustomProvider: (...a: unknown[]) => mockCreate(...a),
   updateCustomProvider: (...a: unknown[]) => mockUpdate(...a),
   deleteCustomProvider: (...a: unknown[]) => mockDelete(...a),
+  getCustomProviders: (...a: unknown[]) => mockList(...a),
+  invalidateCustomProvidersCache: vi.fn(),
+  refreshProviderModels: (...a: unknown[]) => mockRefresh(...a),
 }));
 
 const mockToast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), warning: vi.fn() }));
@@ -87,6 +92,8 @@ const clickConnect = () =>
 beforeEach(() => {
   vi.clearAllMocks();
   mockDefaults.mockResolvedValue(ALL_DEFAULTS);
+  mockList.mockResolvedValue([]);
+  mockRefresh.mockResolvedValue({ ok: true });
   mockProbe.mockResolvedValue({
     version: '0.6.1',
     base_url: 'http://host.docker.internal:11434',
@@ -111,6 +118,10 @@ describe('LOCAL_SERVER_TYPE_NAMES', () => {
       ollama: 'Ollama',
       lmstudio: 'LM Studio',
       llamacpp: 'llama.cpp',
+      vllm: 'vLLM',
+      sglang: 'SGLang',
+      generic: 'OpenAI-compatible',
+      searxng: 'SearXNG',
     });
   });
 });
@@ -383,9 +394,11 @@ describe('LocalServerForm creating', () => {
           output_price_per_million_tokens: 0,
           context_window: 8192,
           capabilities: ['tools', 'vision'],
+          manual: [],
         },
         {
           model_name: 'qwen',
+          manual: [],
           input_price_per_million_tokens: 0,
           output_price_per_million_tokens: 0,
         },
@@ -494,10 +507,97 @@ describe('LocalServerForm editing', () => {
         model_name: 'qwen3:8b',
         context_window: 32768,
         capabilities: ['vision'],
+        unsupported: [],
+        manual: ['context_window', 'capabilities'],
         input_price_per_million_tokens: 0,
         output_price_per_million_tokens: 0,
       },
     ]);
+  });
+
+  it('starts from the stored models when a refresh changed them after the page loaded', async () => {
+    mockList.mockResolvedValue([
+      { ...edit, models: [{ model_name: 'llama3', context_window: 4096, manual: [] }] },
+    ]);
+    const { onSaved } = await renderNew({ editData: edit });
+    await screen.findByText('4,096 ctx');
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(mockUpdate.mock.calls[0][2].models[0].context_window).toBe(4096);
+  });
+
+  it('treats a renamed model as a new one and asks the server for its window', async () => {
+    const { onSaved } = await renderNew({ editData: edit });
+    fireEvent.click(screen.getByRole('button', { name: 'Edit model llama3' }));
+    fireEvent.change(field('Model name'), { target: { value: 'llama4' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(mockUpdate.mock.calls[0][2].models).toEqual([
+      {
+        model_name: 'llama4',
+        manual: [],
+        input_price_per_million_tokens: 0,
+        output_price_per_million_tokens: 0,
+      },
+    ]);
+    expect(mockRefresh).toHaveBeenCalledWith('demo', 'custom:cp-9', 'local');
+  });
+
+  it('leaves an older model as it was when its editor is saved unchanged', async () => {
+    const { onSaved } = await renderNew({ editData: edit });
+    fireEvent.click(screen.getByRole('button', { name: 'Edit model llama3' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(mockUpdate.mock.calls[0][2].models[0]).not.toHaveProperty('manual');
+    expect(mockRefresh).not.toHaveBeenCalled();
+  });
+
+  it('saves nothing while another tab of the window is invalid', async () => {
+    const canSave = vi.fn(() => false);
+    await renderNew({ editData: edit, canSave });
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    expect(canSave).toHaveBeenCalled();
+    expect(mockUpdate).not.toHaveBeenCalled();
+  });
+
+  it('updates its models from the server but keeps what was typed', async () => {
+    mockProbe.mockResolvedValue({
+      base_url: 'http://h:1',
+      models: [
+        {
+          model_name: 'llama3',
+          loaded: true,
+          context_window: 4096,
+          context_source: 'loaded',
+          capabilities: ['reasoning'],
+          unsupported: ['tools'],
+          reasoning: { efforts: ['none', 'medium'], default: 'medium' },
+        },
+      ],
+    });
+    const { onSaved } = await renderNew({ editData: edit });
+    fireEvent.click(screen.getByRole('button', { name: 'Edit model llama3' }));
+    fireEvent.change(field('Context window (tokens)'), { target: { value: '2048' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(screen.getByText('Edited by hand')).toBeTruthy();
+    clickTest();
+    await screen.findByText('Effort: none, medium');
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(mockUpdate.mock.calls[0][2].models[0]).toMatchObject({
+      context_window: 2048,
+      capabilities: ['reasoning'],
+      unsupported: ['tools'],
+      reasoning: { efforts: ['none', 'medium'], default: 'medium' },
+      manual: ['context_window'],
+    });
+    // Back to the server's own values.
+    fireEvent.click(screen.getByRole('button', { name: 'Edit model llama3' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Use the server values' }));
+    expect(screen.queryByText('Edited by hand')).toBeNull();
+    expect(screen.getByText('4,096 ctx')).toBeTruthy();
   });
 
   it('cannot save once every model is removed', async () => {

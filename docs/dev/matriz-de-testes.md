@@ -36,8 +36,7 @@ Legenda: **U** = unitário (Jest ou Vitest, ao lado do código ou em `packages/f
 | Modelos de decisão (System One, OpenAI Decisions, Gemini Decisions, `/v1/evaluate`) | U `routing/decisions/*.spec.ts`, `systemone-body.middleware.spec.ts`, `decision-catalog-bugs.spec.ts`, `shared/__tests__/decision-capabilities.spec.ts`; E `decisions.e2e-spec.ts`; C `decisions.test.mjs` |
 | Fallback, cooldown e reset de cota | U `proxy-fallback*.spec.ts`, `quota-reset.spec.ts`, `credential-rejection-cooldown.spec.ts`; E `proxy-fallback-auth` |
 | Política de parâmetros e reasoning | U `param-policy.spec.ts`, `reasoning-*.spec.ts`, `sanitize-model-params.spec.ts`; E `tier-model-params` |
-| Roteamento por nível, especificidade e modelos virtuais | U `tier.controller`, `specificity.controller`, `virtual-models/*.spec.ts`; E `routing-flow`, `virtual-models*.e2e-spec.ts`, `auto-routing-custom-provider` |
-| Classificação de complexidade (scoring) | U `scoring/**` (palavras-chave, overrides, categorias) |
+| Roteamento (tier Default) e modelos virtuais | U `tier.controller`, `virtual-models/*.spec.ts`; E `routing-flow`, `virtual-models*.e2e-spec.ts`, `auto-routing-custom-provider` |
 | Provedores: chaves, assinaturas OAuth, servidores locais, provedores custom | U `provider.controller`, `custom-provider*`, `oauth/**`, `local-servers`; E `custom-providers*`, `local-providers`, `multi-key-providers`, `oauth-subscription-lock`, `custom-provider-dns-rebinding` |
 | Descoberta de modelos e catálogos | U `model-discovery/*.spec.ts`; E `model-prices` |
 | Preços e custo | U `model-prices/*.spec.ts`, `cost-calculator` (faixas de contexto longo, datas, cache 1h); E `costs` |

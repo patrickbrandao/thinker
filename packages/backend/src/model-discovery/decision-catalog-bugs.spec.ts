@@ -108,6 +108,32 @@ describe('Decision catalog bug regressions (Section 2.1) & per-endpoint pricing'
     expect(tsModels.every((m) => isDecisionOnlyModel(m))).toBe(true);
   });
 
+  it('Gemini & OpenAI: marks the models their listings do not say serve decisions', () => {
+    const gemini = PROVIDER_CONFIGS.gemini.parse(
+      {
+        models: [
+          { name: 'models/gemini-decision-1', supportedGenerationMethods: [] },
+          { name: 'models/gemini-4-argon', supportedGenerationMethods: ['generateContent'] },
+          { name: 'models/gemini-embedding-2', supportedGenerationMethods: ['embedContent'] },
+        ],
+      },
+      'gemini',
+    );
+    expect(gemini.map((m) => [m.id, isDecisionOnlyModel(m)])).toEqual([
+      ['gemini-decision-1', true],
+      ['gemini-4-argon', false],
+    ]);
+
+    const openai = PROVIDER_CONFIGS.openai.parse(
+      { data: [{ id: 'gpt-6-luna' }, { id: 'gpt-6-sol' }] },
+      'openai',
+    );
+    expect(openai.map((m) => [m.id, m.outputModalities])).toEqual([
+      ['gpt-6-luna', ['text', 'decisions']],
+      ['gpt-6-sol', undefined],
+    ]);
+  });
+
   it('ModelPricingCacheService returns distinct rates for gpt-6-luna in chat vs Decisions and exact 10-decimal precision', async () => {
     const fakeSync = { getAll: () => new Map() };
     const cache = new ModelPricingCacheService(fakeSync as never, null, null, null);

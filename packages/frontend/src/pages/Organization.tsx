@@ -5,6 +5,7 @@ import ApiKeysPanel from '../components/ApiKeysPanel.js';
 import { ApiError } from '../services/api/core.js';
 import { Badge, Button, Field, Modal, Panel, Tabs, type TabItem } from '../components/ui.js';
 import { retentionOptions } from '../components/LogRetentionSelect.js';
+import { InvalidKeyPanel, UpstreamRetryPanel } from '../components/InstanceSettingsPanels.js';
 import {
   addMember,
   deleteOrganization,
@@ -24,7 +25,7 @@ import { useSignal } from '../lib/signal.js';
 import { useResource } from '../lib/use-resource.js';
 import { t } from '../i18n/index.js';
 
-type OrgTab = 'general' | 'retention' | 'apiKeys' | 'members' | 'danger';
+type OrgTab = 'general' | 'retention' | 'gateway' | 'apiKeys' | 'members' | 'danger';
 
 /**
  * Settings of the active organization, one tab per section: name, log
@@ -52,6 +53,7 @@ export default function Organization() {
   const tabs: TabItem<OrgTab>[] = [
     { key: 'general', label: t('org.page.general') },
     { key: 'retention', label: t('org.page.logRetention') },
+    { key: 'gateway', label: t('org.instance.gatewayTab') },
     ...(canManageMembers && orgId
       ? [{ key: 'apiKeys' as const, label: t('org.apiKeys.title') }]
       : []),
@@ -253,6 +255,10 @@ export default function Organization() {
             </Field>
           </Panel>
         ) : null}
+
+        {tab === 'retention' ? <InvalidKeyPanel /> : null}
+
+        {tab === 'gateway' ? <UpstreamRetryPanel /> : null}
 
         {tab === 'apiKeys' && canManageMembers && orgId ? <ApiKeysPanel orgId={orgId} /> : null}
 

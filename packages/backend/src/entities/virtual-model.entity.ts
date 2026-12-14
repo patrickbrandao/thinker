@@ -31,6 +31,14 @@ export class VirtualModel {
   @Column('varchar', { length: 64 })
   name!: string;
 
+  /**
+   * Set on a link to a global virtual model (ADR 0019). The row then keeps
+   * only its name, order and enabled flag; the chain and options are read
+   * from the global one (`VirtualModelService.list` overlays them).
+   */
+  @Column('varchar', { nullable: true, default: null })
+  global_id!: string | null;
+
   @Column('integer', { default: 0 })
   sort_order!: number;
 

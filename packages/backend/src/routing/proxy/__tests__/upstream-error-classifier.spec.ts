@@ -48,6 +48,8 @@ describe('embeddedUpstreamError', () => {
 describe('isContextLengthBody', () => {
   it.each([
     '{"error":{"code":"context_length_exceeded","message":"too long"}}',
+    '{"object":"error","message":"The input (9000 tokens) is longer than the model\'s context length (8192 tokens).","code":400}',
+    '{"error":{"message":"The decoder prompt (length 9000) is longer than the maximum model length of 8192.","code":400}}',
     '{"error":{"message":"the request exceeds the available context size, try increasing it","type":"exceed_context_size_error"}}',
     '{"error":{"message":"Input is too long for requested model."}}',
     '{"error":{"message":"prompt is too long: 210000 tokens > 200000 maximum"}}',

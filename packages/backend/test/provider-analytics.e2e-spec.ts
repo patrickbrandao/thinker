@@ -59,8 +59,8 @@ beforeAll(async () => {
   // join (a.id = at.agent_id) matches only the live agent, so totals stay exact.
   const ghostAgentId = randomUUID();
   await ds.query(
-    `INSERT INTO agents (id, name, display_name, description, is_active, complexity_routing_enabled, tenant_id, created_at, updated_at, deleted_at)
-     VALUES ($1,'test-agent','Old Test Agent','recreated slug',false,true,$2,$3,$3,$3)`,
+    `INSERT INTO agents (id, name, display_name, description, is_active, tenant_id, created_at, updated_at, deleted_at)
+     VALUES ($1,'test-agent','Old Test Agent','recreated slug',false,$2,$3,$3,$3)`,
     [ghostAgentId, TEST_TENANT_ID, now],
   );
 
@@ -78,8 +78,8 @@ beforeAll(async () => {
   // pollute provider analytics aggregates or the connection breakdown.
   const playgroundAgentId = randomUUID();
   await ds.query(
-    `INSERT INTO agents (id, name, display_name, description, is_active, is_playground, complexity_routing_enabled, tenant_id, created_at, updated_at)
-     VALUES ($1,'Playground','Playground','reserved',true,true,true,$2,$3,$3)`,
+    `INSERT INTO agents (id, name, display_name, description, is_active, is_playground, tenant_id, created_at, updated_at)
+     VALUES ($1,'Playground','Playground','reserved',true,true,$2,$3,$3)`,
     [playgroundAgentId, TEST_TENANT_ID, now],
   );
   await ds.query(

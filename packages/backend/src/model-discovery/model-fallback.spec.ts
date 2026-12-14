@@ -316,14 +316,17 @@ describe('buildSubscriptionFallbackModels', () => {
     expect(result.map((model) => model.id)).toEqual([
       'claude-fable-5',
       'claude-fable-5-1',
-      'claude-opus-4',
-      'claude-sonnet-4',
-      'claude-haiku-4',
+      'claude-fable-5-2',
       'claude-opus-5',
       'claude-opus-5-5',
+      'claude-opus-4-8',
+      'claude-opus-4-7',
+      'claude-opus-4-6',
       'claude-sonnet-5',
       'claude-sonnet-5-5',
+      'claude-sonnet-4-6',
       'claude-haiku-5-5',
+      'claude-haiku-4-5',
     ]);
     expect(result.every((model) => model.provider === 'anthropic')).toBe(true);
     expect(result.every((model) => model.displayName === model.id)).toBe(true);
@@ -334,7 +337,8 @@ describe('buildSubscriptionFallbackModels', () => {
   it('applies subscription context windows to curated models', () => {
     const result = buildSubscriptionFallbackModels('anthropic');
 
-    expect(result.find((model) => model.id === 'claude-opus-4')?.contextWindow).toBe(200000);
+    expect(result.find((model) => model.id === 'claude-haiku-4-5')?.contextWindow).toBe(200000);
+    expect(result.find((model) => model.id === 'claude-fable-5-2')?.contextWindow).toBe(1000000);
     expect(result.find((model) => model.id === 'claude-opus-5')?.contextWindow).toBe(1000000);
     expect(result.find((model) => model.id === 'claude-opus-5-5')?.contextWindow).toBe(1000000);
     expect(result.find((model) => model.id === 'claude-sonnet-5')?.contextWindow).toBe(1000000);
@@ -416,7 +420,7 @@ describe('supplementWithKnownModels', () => {
 
     const result = supplementWithKnownModels(raw, 'anthropic');
 
-    const opusEntries = result.filter((m) => m.id.startsWith('claude-opus-4'));
+    const opusEntries = result.filter((m) => m.id.startsWith('claude-opus-4-6'));
     expect(opusEntries).toHaveLength(1);
   });
 

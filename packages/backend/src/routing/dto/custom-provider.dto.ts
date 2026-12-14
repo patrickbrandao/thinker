@@ -17,6 +17,7 @@ import {
   IsInt,
   Max,
   ValidateIf,
+  IsObject,
 } from 'class-validator';
 import { Transform, Type } from 'class-transformer';
 import {
@@ -24,6 +25,11 @@ import {
   CUSTOM_PROVIDER_ALIAS_MESSAGE,
   CUSTOM_PROVIDER_ALIAS_PATTERN,
   normalizeCustomProviderAlias,
+  EFFORT_SCALE,
+  CUSTOM_PROVIDER_DECISION_FORMATS,
+  type CustomProviderDecisionFormat,
+  LOCAL_MODEL_OUTPUTS,
+  type LocalModelOutput,
 } from 'thinker-shared';
 import {
   MAX_STREAM_WARMUP_OVERRIDE_MS,
@@ -73,7 +79,7 @@ export class LocalServerConfigDto {
   probe_timeout_ms?: number;
 }
 
-const LOCAL_TYPE_MESSAGE = 'local_type must be "ollama", "lmstudio" or "llamacpp"';
+const LOCAL_TYPE_MESSAGE = `local_type must be one of: ${LOCAL_SERVER_TYPES.join(', ')}`;
 
 /**
  * Public prefix of the provider's model ids (`<alias>/<model_name>`).
@@ -95,15 +101,96 @@ function AliasField(): PropertyDecorator {
   };
 }
 
-export const CUSTOM_PROVIDER_API_KINDS = ['openai', 'anthropic'] as const;
+export const CUSTOM_PROVIDER_API_KINDS = [
+  'openai',
+  'anthropic',
+  'responses',
+  'google',
+  'azure',
+] as const;
+const API_KIND_MESSAGE = `api_kind must be one of: ${CUSTOM_PROVIDER_API_KINDS.join(', ')}`;
+
+/**
+ * How the key is sent: `bearer`, `authorization-key`, or the name of the
+ * header that carries the raw key. Empty or null restores the default of the
+ * provider's `api_kind`.
+ */
+function AuthHeaderField(): PropertyDecorator {
+  const decorators = [
+    IsOptional(),
+    Transform(({ value }) => (typeof value === 'string' && !value.trim() ? null : value)),
+    IsString(),
+    MaxLength(64),
+    Matches(/^[A-Za-z][A-Za-z0-9_-]*$/, {
+      message: 'auth_header must be "bearer", "authorization-key" or a header name',
+    }),
+  ];
+  return (target, propertyKey) => {
+    for (const decorator of decorators) decorator(target, propertyKey);
+  };
+}
 export type CustomProviderApiKindDto = (typeof CUSTOM_PROVIDER_API_KINDS)[number];
 export const CUSTOM_PROVIDER_MODEL_LIMIT = 500;
+
+const blankToNull = ({ value }: { value: unknown }) =>
+  typeof value === 'string' && !value.trim() ? null : value;
+
+/** Decision API the endpoint serves natively; empty or null means none. */
+function DecisionFormatField(): PropertyDecorator {
+  const decorators = [
+    IsOptional(),
+    Transform(blankToNull),
+    IsIn(CUSTOM_PROVIDER_DECISION_FORMATS, {
+      message: `decision_api_format must be one of: ${CUSTOM_PROVIDER_DECISION_FORMATS.join(', ')}`,
+    }),
+  ];
+  return (target, propertyKey) => {
+    for (const decorator of decorators) decorator(target, propertyKey);
+  };
+}
+
+/** Path of the decision route when it is not the format's default. */
+function DecisionPathField(): PropertyDecorator {
+  const decorators = [
+    IsOptional(),
+    Transform(blankToNull),
+    IsString(),
+    MaxLength(200),
+    Matches(/^\/[A-Za-z0-9._~\/:-]*$/, { message: 'decision_path must be a URL path' }),
+  ];
+  return (target, propertyKey) => {
+    for (const decorator of decorators) decorator(target, propertyKey);
+  };
+}
+
+const LOCAL_CAPABILITIES = ['tools', 'vision', 'reasoning'] as const;
+type LocalCapabilityDto = (typeof LOCAL_CAPABILITIES)[number];
+
+export class LocalModelReasoningDto {
+  @IsArray()
+  @ArrayMaxSize(EFFORT_SCALE.length)
+  @IsIn(EFFORT_SCALE, { each: true })
+  efforts!: string[];
+
+  @IsOptional()
+  @IsIn(EFFORT_SCALE)
+  default?: string;
+}
 
 export class CustomProviderModelDto {
   @IsString()
   @IsNotEmpty()
   @MaxLength(100)
   model_name!: string;
+
+  /** Azure: the model the deployment named by `model_name` serves. */
+  @IsOptional()
+  @Transform(({ value }) =>
+    typeof value === 'string' ? value.trim() || undefined : (value ?? undefined),
+  )
+  @IsString()
+  @MaxLength(100)
+  base_model?: string;
 
   @IsOptional()
   @IsNumber()
@@ -129,8 +216,42 @@ export class CustomProviderModelDto {
 
   @IsOptional()
   @IsArray()
-  @IsIn(['tools', 'vision', 'reasoning'], { each: true })
-  capabilities?: ('tools' | 'vision' | 'reasoning')[];
+  @IsIn(LOCAL_CAPABILITIES, { each: true })
+  capabilities?: LocalCapabilityDto[];
+
+  /** Local servers: capabilities the server says the model lacks. */
+  @IsOptional()
+  @IsArray()
+  @IsIn(LOCAL_CAPABILITIES, { each: true })
+  unsupported?: LocalCapabilityDto[];
+
+  /** Local servers: the reasoning levels reported by the probe. */
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => LocalModelReasoningDto)
+  reasoning?: LocalModelReasoningDto;
+
+  /** Local servers: the server's own sampling values; unknown names are dropped. */
+  @IsOptional()
+  @IsObject()
+  params?: Record<string, number>;
+
+  /** Local servers: set by the probe for models that serve decisions. */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(2)
+  @IsIn(LOCAL_MODEL_OUTPUTS, { each: true })
+  output_modalities?: LocalModelOutput[];
+
+  @IsOptional()
+  @IsIn(['loaded', 'max'])
+  context_source?: 'loaded' | 'max';
+
+  /** Local servers: fields the user typed, which a refresh never overwrites. */
+  @IsOptional()
+  @IsArray()
+  @IsIn(['context_window', 'capabilities'], { each: true })
+  manual?: ('context_window' | 'capabilities')[];
 }
 
 export class CreateCustomProviderDto {
@@ -164,8 +285,17 @@ export class CreateCustomProviderDto {
   local_config?: LocalServerConfigDto;
 
   @IsOptional()
-  @IsIn(CUSTOM_PROVIDER_API_KINDS, { message: 'api_kind must be "openai" or "anthropic"' })
+  @IsIn(CUSTOM_PROVIDER_API_KINDS, { message: API_KIND_MESSAGE })
   api_kind?: CustomProviderApiKindDto;
+
+  @AuthHeaderField()
+  auth_header?: string | null;
+
+  @DecisionFormatField()
+  decision_api_format?: CustomProviderDecisionFormat | null;
+
+  @DecisionPathField()
+  decision_path?: string | null;
 
   @IsOptional()
   @IsString()
@@ -203,8 +333,11 @@ export class ProbeCustomProviderDto {
   provider_name?: string;
 
   @IsOptional()
-  @IsIn(CUSTOM_PROVIDER_API_KINDS, { message: 'api_kind must be "openai" or "anthropic"' })
+  @IsIn(CUSTOM_PROVIDER_API_KINDS, { message: API_KIND_MESSAGE })
   api_kind?: CustomProviderApiKindDto;
+
+  @AuthHeaderField()
+  auth_header?: string | null;
 
   @IsOptional()
   @IsString()
@@ -243,8 +376,17 @@ export class UpdateCustomProviderDto {
   base_url?: string;
 
   @IsOptional()
-  @IsIn(CUSTOM_PROVIDER_API_KINDS, { message: 'api_kind must be "openai" or "anthropic"' })
+  @IsIn(CUSTOM_PROVIDER_API_KINDS, { message: API_KIND_MESSAGE })
   api_kind?: CustomProviderApiKindDto;
+
+  @AuthHeaderField()
+  auth_header?: string | null;
+
+  @DecisionFormatField()
+  decision_api_format?: CustomProviderDecisionFormat | null;
+
+  @DecisionPathField()
+  decision_path?: string | null;
 
   /** Local servers only: new connection settings (the type never changes). */
   @IsOptional()

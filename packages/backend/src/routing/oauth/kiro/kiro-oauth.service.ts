@@ -4,7 +4,12 @@ import { randomBytes } from 'node:crypto';
 import { ProviderService } from '../../routing-core/provider.service';
 import { ModelDiscoveryService } from '../../../model-discovery/model-discovery.service';
 import { scrubSecrets } from '../../../common/utils/secret-scrub';
-import { coordinateOAuthRefresh, oauthRefreshKey, subscriptionCredentialLock } from '../core';
+import {
+  coordinateOAuthRefresh,
+  oauthRefreshKey,
+  subscriptionCredentialLock,
+  throwIfReconnectRequired,
+} from '../core';
 import {
   KIRO_CLIENT_NAME,
   KIRO_CLIENT_TYPE,
@@ -380,6 +385,11 @@ export class KiroOauthService {
     if (!response.ok) {
       const text = await response.text();
       this.logger.error(`Kiro token refresh failed: ${scrubSecrets(text)}`);
+      // The blob carries its own OIDC client registration: when that expired
+      // (`invalid_client`), only a new device login issues another.
+      throwIfReconnectRequired('kiro', response.status, text, {
+        extraCodes: ['invalid_client', 'unauthorized_client'],
+      });
       throw new Error('Token refresh failed');
     }
     const payload = (await response.json()) as KiroTokenResponse;

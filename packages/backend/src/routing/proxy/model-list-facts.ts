@@ -1,6 +1,10 @@
 import { EFFORT_SCALE, type ModelRoute, type ProviderParamSpec } from 'thinker-shared';
 import type { DiscoveredModel } from '../../model-discovery/model-fetcher';
-import type { ResolvedCapabilityMetadata } from '../../model-discovery/model-capabilities';
+import {
+  resolveModelCapabilityMetadata,
+  type ResolvedCapabilityMetadata,
+} from '../../model-discovery/model-capabilities';
+import { serviceOutputOf } from '../../model-discovery/service-models';
 import { catalogModelMatchesRoute } from '../virtual-models/model-list-scope';
 
 /**
@@ -21,6 +25,7 @@ export interface ModelFacts {
   thinkingTypes: readonly string[] | null;
   reasoning: boolean | null;
   imageInput: boolean | null;
+  audioInput: boolean | null;
   structuredOutputs: boolean | null;
   tools: boolean | null;
 }
@@ -33,6 +38,7 @@ export const UNKNOWN_FACTS: ModelFacts = {
   thinkingTypes: null,
   reasoning: null,
   imageInput: null,
+  audioInput: null,
   structuredOutputs: null,
   tools: null,
 };
@@ -59,7 +65,11 @@ const PASSTHROUGH_PARAMS = new Set([
   'web_search_options',
 ]);
 
-const RENAMED_PARAMS: Record<string, string> = { stop_sequences: 'stop' };
+const RENAMED_PARAMS: Record<string, string> = {
+  stop_sequences: 'stop',
+  // Local runtimes; the proxy translates the OpenRouter name back (local-runtime-wire.ts).
+  repeat_penalty: 'repetition_penalty',
+};
 
 /** A spec path without the `extra_body.` wrapper some providers use. */
 function bareRoot(path: string): string {
@@ -90,13 +100,21 @@ export function modelFacts(
   const entry = resolved.modelsDevEntry;
   const hasSpecs = specs.length > 0;
   const maxTokensSpec = specs.find((s) => MAX_TOKEN_PATHS.has(s.path));
-  const effortSpec = specs.find(isEffortSpec);
   const thinkingSpec = specs.find((s) => s.path === 'thinking.type');
-  const reasoning = hasSpecs
-    ? specs.some((s) => s.group === 'reasoning')
-    : (entry?.reasoning ?? null);
-  const tools = entry?.toolCall ?? (resolved.capabilities?.includes('tools') ? true : null);
-  const structuredOutputs = entry?.structuredOutput ?? null;
+  // A local server knows its own build and model file; the catalogs describe
+  // the original model (a text-only GGUF of a multimodal one, for instance).
+  const runtime = model.runtimeFacts;
+  // A level offered while the server has not said the model reasons is a guess.
+  const unknownReasoning = runtime !== undefined && runtime.reasoning === undefined;
+  const effortSpec = unknownReasoning ? undefined : specs.find(isEffortSpec);
+  const reasoning =
+    runtime?.reasoning ??
+    (hasSpecs && !unknownReasoning
+      ? specs.some((s) => s.group === 'reasoning')
+      : (entry?.reasoning ?? null));
+  const tools =
+    runtime?.tools ?? entry?.toolCall ?? (resolved.capabilities?.includes('tools') ? true : null);
+  const structuredOutputs = runtime?.structuredOutputs ?? entry?.structuredOutput ?? null;
   const inputModalities = resolved.inputModalities ?? model.inputModalities;
 
   let supportedParameters: string[] | null = null;
@@ -125,14 +143,53 @@ export function modelFacts(
   return {
     maxOutputTokens: positive(entry?.maxOutputTokens) ?? positive(maxTokensSpec?.range?.max),
     supportedParameters,
-    efforts: hasSpecs ? (stringValues(effortSpec) ?? []) : null,
+    efforts: hasSpecs && !unknownReasoning ? (stringValues(effortSpec) ?? []) : null,
     defaultEffort: typeof effortDefault === 'string' ? effortDefault : null,
     thinkingTypes: hasSpecs ? (stringValues(thinkingSpec) ?? []) : null,
     reasoning,
-    imageInput: inputModalities ? inputModalities.includes('image') : null,
+    imageInput: runtime?.imageInput ?? (inputModalities ? inputModalities.includes('image') : null),
+    audioInput: inputModalities ? inputModalities.includes('audio') : null,
     structuredOutputs,
     tools,
   };
+}
+
+/** What `resolveCatalogFacts` reads the param catalog from. */
+type ParamSpecSource = Parameters<typeof resolveModelCapabilityMetadata>[1] & {
+  getSpecs(
+    provider: string,
+    authType: NonNullable<DiscoveredModel['authType']>,
+    model: string,
+  ): Promise<readonly ProviderParamSpec[]>;
+};
+
+/**
+ * The facts and the resolved capability metadata of every model of a catalog
+ * snapshot. `/v1/models` and the dashboard's harness model list both read
+ * from it, so they report the same limits and effort levels.
+ */
+export async function resolveCatalogFacts(
+  models: readonly DiscoveredModel[],
+  paramSpecs: ParamSpecSource,
+  modelsDevSync: Parameters<typeof resolveModelCapabilityMetadata>[2],
+): Promise<{
+  resolved: Map<DiscoveredModel, ResolvedCapabilityMetadata>;
+  factsOf: (model: DiscoveredModel) => ModelFacts;
+}> {
+  const resolved = new Map<DiscoveredModel, ResolvedCapabilityMetadata>();
+  const facts = new Map<DiscoveredModel, ModelFacts>();
+  await Promise.all(
+    models.map(async (model) => {
+      const [meta, specs] = await Promise.all([
+        resolveModelCapabilityMetadata(model, paramSpecs, modelsDevSync),
+        paramSpecs.getSpecs(model.provider, model.authType ?? 'api_key', model.id),
+      ]);
+      resolved.set(model, meta);
+      // The param catalog and models.dev limits are about chat.
+      facts.set(model, serviceOutputOf(model) ? UNKNOWN_FACTS : modelFacts(model, specs, meta));
+    }),
+  );
+  return { resolved, factsOf: (model) => facts.get(model) ?? UNKNOWN_FACTS };
 }
 
 const rank = (level: string) => (EFFORT_SCALE as readonly string[]).indexOf(level);
@@ -172,6 +229,7 @@ export function commonFacts(list: readonly ModelFacts[]): ModelFacts {
     thinkingTypes: union(list.map((f) => f.thinkingTypes)),
     reasoning: anyTrue(list.map((f) => f.reasoning)),
     imageInput: anyTrue(list.map((f) => f.imageInput)),
+    audioInput: anyTrue(list.map((f) => f.audioInput)),
     structuredOutputs: anyTrue(list.map((f) => f.structuredOutputs)),
     tools: anyTrue(list.map((f) => f.tools)),
   };

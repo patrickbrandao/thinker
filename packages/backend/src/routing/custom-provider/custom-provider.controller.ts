@@ -1,5 +1,15 @@
 import { Audit } from '../../alerts/audit.decorator';
-import { Body, Controller, Delete, Get, Param, Post, Put, Optional } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  NotFoundException,
+  Param,
+  Post,
+  Put,
+  Optional,
+} from '@nestjs/common';
 import { ProxyEgressService } from '../../proxy-servers/proxy-egress.service';
 import { TenantCtx, TenantContext } from '../../common/decorators/tenant-context.decorator';
 import {
@@ -51,6 +61,9 @@ function toResponse(cp: CustomProvider, tenantProviders: readonly TenantProvider
     alias: cp.alias,
     base_url: cp.base_url,
     api_kind: cp.api_kind,
+    auth_header: cp.auth_header ?? null,
+    decision_api_format: cp.decision_api_format ?? null,
+    decision_path: cp.decision_path ?? null,
     local_type: cp.local_type ?? null,
     local_config: cp.local_config ?? null,
     has_api_key: !!up?.api_key_encrypted,
@@ -71,6 +84,17 @@ export class CustomProviderController {
     private readonly resolveAgentService: ResolveAgentService,
     @Optional() private readonly egress?: ProxyEgressService,
   ) {}
+
+  /** The organization's custom providers, for pages outside a harness (ADR 0019). */
+  @Get('custom-providers')
+  async listForTenant(@TenantCtx() ctx: TenantContext) {
+    if (!ctx.tenantId) throw new NotFoundException('Tenant not found');
+    const [providers, tenantProviders] = await Promise.all([
+      this.customProviderService.list(ctx.tenantId),
+      this.providerService.getProviders(ctx.tenantId),
+    ]);
+    return providers.map((cp) => toResponse(cp, tenantProviders));
+  }
 
   @Get(':agentName/custom-providers')
   async list(@TenantCtx() ctx: TenantContext, @Param() params: AgentNameParamDto) {
@@ -107,6 +131,27 @@ export class CustomProviderController {
     }));
   }
 
+  /** Catalog providers (models.dev, ADR 0003) to start a custom provider from. */
+  @Get(':agentName/custom-providers/templates')
+  async templates(@TenantCtx() ctx: TenantContext, @Param() params: AgentNameParamDto) {
+    await this.resolveAgentService.resolve(
+      ctx.tenantId,
+      params.agentName,
+      PROVIDER_CONNECTION_SCOPE,
+    );
+    return { templates: this.customProviderService.listTemplates() };
+  }
+
+  @Get(':agentName/custom-providers/templates/:id')
+  async template(
+    @TenantCtx() ctx: TenantContext,
+    @Param('agentName') agentName: string,
+    @Param('id') id: string,
+  ) {
+    await this.resolveAgentService.resolve(ctx.tenantId, agentName, PROVIDER_CONNECTION_SCOPE);
+    return this.customProviderService.getTemplate(id);
+  }
+
   @Post(':agentName/custom-providers/probe')
   async probe(
     @TenantCtx() ctx: TenantContext,
@@ -139,33 +184,30 @@ export class CustomProviderController {
             localConfig ? 'openai' : body.api_kind,
           )
         : undefined);
+    // An existing provider is probed through its outbound proxy chain.
+    const throughProxy = <T>(run: () => Promise<T>): Promise<T> =>
+      body.provider_id && this.egress
+        ? this.egress.runForConnection(agent.tenant_id, `custom:${body.provider_id}`, null, run)
+        : run();
     if (body.local_type && localConfig) {
-      const result = await this.customProviderService.probeLocal(
-        body.local_type,
-        localConfig,
-        apiKey,
-        { allowPrivate: canUsePrivateDestinations(ctx) },
+      const type = body.local_type;
+      const result = await throughProxy(() =>
+        this.customProviderService.probeLocal(type, localConfig, apiKey, {
+          allowPrivate: canUsePrivateDestinations(ctx),
+        }),
       );
       return { ...result, base_url: baseUrl };
     }
-    const probe = () =>
+    const models = await throughProxy(() =>
       this.customProviderService.probeModels(
         body.base_url,
         apiKey,
         body.api_kind,
         body.provider_name,
         { allowPrivate: canUsePrivateDestinations(ctx) },
-      );
-    // An existing provider is probed through its outbound proxy chain.
-    const models =
-      body.provider_id && this.egress
-        ? await this.egress.runForConnection(
-            agent.tenant_id,
-            `custom:${body.provider_id}`,
-            null,
-            probe,
-          )
-        : await probe();
+        ...(body.auth_header ? [body.auth_header] : []),
+      ),
+    );
     return { models };
   }
 

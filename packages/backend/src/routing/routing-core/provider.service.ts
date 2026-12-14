@@ -8,6 +8,7 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, In, FindOptionsWhere, EntityManager } from 'typeorm';
 import { supportsAccountBaseUrl } from '../account-base-url';
+import { adminKeyProblem, supportsAdminKey } from '../admin-key';
 import {
   connectionUrls,
   effectiveUrlOverrides,
@@ -17,13 +18,13 @@ import {
 import { TenantProvider } from '../../entities/tenant-provider.entity';
 import { AgentEnabledProvider } from '../../entities/agent-enabled-provider.entity';
 import { TierAssignment } from '../../entities/tier-assignment.entity';
-import { SpecificityAssignment } from '../../entities/specificity-assignment.entity';
 import { Agent } from '../../entities/agent.entity';
 import { VirtualModel } from '../../entities/virtual-model.entity';
 import { AgentMessage } from '../../entities/agent-message.entity';
 import { ModelPricingCacheService } from '../../model-prices/model-pricing-cache.service';
 import { RoutingCacheService } from './routing-cache.service';
 import { randomUUID } from 'crypto';
+import { PROVIDER_BY_ID_OR_ALIAS } from '../../common/constants/providers';
 import { isSharedFreeKey } from '../../common/constants/subscription-clients';
 import {
   encrypt,
@@ -45,6 +46,11 @@ import {
   normalizeQwenCompatibleBaseUrl,
 } from '../qwen-region';
 import {
+  ANTHROPIC_NO_WORKSPACE,
+  ANTHROPIC_WORKSPACE_VALIDATION_MESSAGE,
+  isAnthropicWorkspaceId,
+} from '../anthropic-workspace';
+import {
   DEFAULT_BEDROCK_REGION,
   detectBedrockRegionFromApiKey,
   isBedrockProvider,
@@ -58,6 +64,14 @@ import {
   MINIMAX_API_KEY_REGION_VALIDATION_MESSAGE,
   isMinimaxRegion,
 } from '../oauth/minimax/minimax-oauth-helpers';
+import {
+  normalizeSubmittedKey,
+  parseCloudCredential,
+  storedKeyPrefix,
+} from '../cloud-credentials/cloud-credentials';
+import { parseVertexDeployment } from '../vertex-deployment';
+import { isReconnectRequiredError } from '../oauth/core/oauth-reconnect';
+import { emitAlert } from '../../common/services/alert-sink';
 
 const MAX_LABEL_LENGTH = 50;
 const DEFAULT_LABEL = 'Default';
@@ -71,7 +85,7 @@ const SUBSCRIPTION_REFRESH_IDLE_TIMEOUT = '20s';
 interface ProviderRouteReference {
   agentId: string;
   agentName: string;
-  surface: 'tier' | 'specificity' | 'virtual model';
+  surface: 'tier' | 'virtual model';
   name: string;
   model: string;
   position: string;
@@ -108,8 +122,6 @@ export class ProviderService {
     private readonly providerRepo: Repository<TenantProvider>,
     @InjectRepository(TierAssignment)
     private readonly tierRepo: Repository<TierAssignment>,
-    @InjectRepository(SpecificityAssignment)
-    private readonly specificityRepo: Repository<SpecificityAssignment>,
     @InjectRepository(Agent)
     private readonly agentRepo: Repository<Agent>,
     private readonly pricingCache: ModelPricingCacheService,
@@ -306,6 +318,7 @@ export class ProviderService {
     fn: (ops: {
       readFreshRaw: () => Promise<string | null>;
       writeRaw: (raw: string) => Promise<void>;
+      reconnectRequired: () => boolean;
     }) => Promise<T>,
   ): Promise<T> {
     // Trim before lowercasing to match normalizeLabel (which trims at store
@@ -314,7 +327,8 @@ export class ProviderService {
     // discarded (bricking it).
     const wantedLabel = (label ?? DEFAULT_LABEL).trim().toLowerCase();
     let didWrite = false;
-    const result = await this.providerRepo.manager.transaction(async (manager) => {
+    let lockedRowId = null as string | null;
+    const run = this.providerRepo.manager.transaction(async (manager) => {
       const repo = manager.getRepository(TenantProvider);
       await manager.query(`SET LOCAL lock_timeout = '${SUBSCRIPTION_LOCK_TIMEOUT}'`);
       await manager.query(
@@ -331,8 +345,10 @@ export class ProviderService {
           .andWhere(`tp.auth_type = 'subscription'`)
           .andWhere('LOWER(tp.label) = :label', { label: wantedLabel })
           .getOne()) ?? null;
+      lockedRowId = row?.id ?? null;
 
       return fn({
+        reconnectRequired: () => !!row?.reconnect_required_at,
         readFreshRaw: async () => {
           if (!row?.api_key_encrypted) return null;
           try {
@@ -376,11 +392,73 @@ export class ProviderService {
         },
       });
     });
+    let result: T;
+    try {
+      result = await run;
+    } catch (err) {
+      // The provider refused the refresh token for good (#757): the locked
+      // transaction rolled back, so the mark is its own write.
+      if (isReconnectRequiredError(err) && lockedRowId) {
+        await this.markReconnectRequired(tenantId, lockedRowId, err.reason).catch((markErr) =>
+          this.logger.warn(
+            `Could not mark ${provider}/${wantedLabel} reconnect required: ${markErr}`,
+          ),
+        );
+      }
+      throw err;
+    }
     // Post-commit: the rotated blob is durable, so busting the cache now
     // guarantees the next hop reads the new value and no reader can re-cache the
     // old one.
     if (didWrite) this.routingCache.invalidateTenant(tenantId);
     return result;
+  }
+
+  /**
+   * Mark a subscription "reconnect required" (#757): its refresh token was
+   * refused for good, so routing skips it until a new login replaces the
+   * credential. Only the first mark (across replicas) logs and emits
+   * `oauth.reconnect_required`; returns whether this call made it.
+   */
+  async markReconnectRequired(tenantId: string, rowId: string, reason: string): Promise<boolean> {
+    const rows = (await this.providerRepo.query(
+      `UPDATE "tenant_providers"
+          SET "reconnect_required_at" = NOW(), "reconnect_reason" = $3
+        WHERE "id" = $1 AND "tenant_id" = $2 AND "reconnect_required_at" IS NULL
+        RETURNING "provider", "label"`,
+      [rowId, tenantId, reason.slice(0, 64)],
+    )) as unknown;
+    // node-postgres answers an UPDATE … RETURNING as [rows, count].
+    const list = (Array.isArray(rows) && Array.isArray(rows[0]) ? rows[0] : rows) as Array<{
+      provider: string;
+      label: string;
+    }>;
+    const marked = Array.isArray(list) ? list[0] : undefined;
+    if (!marked) return false;
+    this.routingCache.invalidateTenant(tenantId);
+    this.logger.warn(
+      `Subscription ${marked.provider} "${marked.label}" needs reconnecting (${reason}); ` +
+        `it leaves rotation until a new login (tenant=${tenantId})`,
+    );
+    emitAlert({
+      tenantId,
+      level: 'error',
+      type: 'oauth.reconnect_required',
+      title: `Reconnect required: ${marked.provider} "${marked.label}"`,
+      message: `The ${marked.provider} subscription "${marked.label}" was signed out by the provider (${reason}). It is skipped by routing until you sign in again from its connection page.`,
+      entityType: 'connection',
+      entityId: rowId,
+      entityName: `${marked.provider} "${marked.label}"`,
+      metadata: { provider: marked.provider, label: marked.label, reason },
+      dedupeKey: `oauth.reconnect_required:${rowId}`,
+      dedupeWindowMs: 60_000,
+      vars: {
+        'connection.provider': marked.provider,
+        'connection.label': marked.label,
+        'connection.error': reason,
+      },
+    });
+    return true;
   }
 
   async upsertProvider(
@@ -395,6 +473,7 @@ export class ProviderService {
     manager?: EntityManager,
   ): Promise<{ provider: TenantProvider; isNew: boolean }> {
     const effectiveAuthType = authType ?? 'api_key';
+    if (apiKey) apiKey = normalizeSubmittedKey(provider, effectiveAuthType, apiKey);
     const trimmedLabel = this.normalizeLabel(label, effectiveAuthType);
     const repo = this.tenantProviderRepo(manager);
 
@@ -443,7 +522,7 @@ export class ProviderService {
       existing,
     );
     const apiKeyEncrypted = apiKey ? encrypt(apiKey, getEncryptionSecret()) : null;
-    const keyPrefix = apiKey ? apiKey.substring(0, 8) : null;
+    const keyPrefix = apiKey ? storedKeyPrefix(apiKey) : null;
 
     if (existing) {
       // Captured BEFORE mutation: a disconnected row being reconnected must
@@ -453,6 +532,9 @@ export class ProviderService {
       if (apiKeyEncrypted !== null) {
         existing.api_key_encrypted = apiKeyEncrypted;
         existing.key_prefix = keyPrefix;
+        // A new login (or key) ends a "reconnect required" state (#757).
+        existing.reconnect_required_at = null;
+        existing.reconnect_reason = null;
       }
       existing.region = resolvedRegion;
       existing.is_active = true;
@@ -515,7 +597,7 @@ export class ProviderService {
       existing,
     );
     const apiKeyEncrypted = apiKey ? encrypt(apiKey, getEncryptionSecret()) : null;
-    const keyPrefix = apiKey ? apiKey.substring(0, 8) : null;
+    const keyPrefix = apiKey ? storedKeyPrefix(apiKey) : null;
 
     if (existing) {
       // Captured BEFORE mutation — see the same dance in upsertProvider.
@@ -523,6 +605,9 @@ export class ProviderService {
       if (apiKeyEncrypted !== null) {
         existing.api_key_encrypted = apiKeyEncrypted;
         existing.key_prefix = keyPrefix;
+        // A new login (or key) ends a "reconnect required" state (#757).
+        existing.reconnect_required_at = null;
+        existing.reconnect_reason = null;
       }
       existing.region = resolvedRegion;
       existing.is_active = true;
@@ -692,11 +777,65 @@ export class ProviderService {
     }
     if (looksLikeTokenBlob(apiKey)) {
       throw new BadRequestException({
-        message: 'Subscription credentials cannot be revealed.',
+        message: 'Login tokens and cloud credentials cannot be revealed.',
         code: 'credential_not_revealable',
       });
     }
     return { row, apiKey };
+  }
+
+  /**
+   * Set, replace or clear (null) the optional admin key of a connection. Only
+   * connections that support one (OpenAI by API key) accept it; the key is
+   * stored encrypted and never sent on inference.
+   */
+  async setAdminKey(
+    tenantId: string,
+    connectionId: string,
+    adminKey: string | null,
+  ): Promise<TenantProvider> {
+    const row = await this.providerRepo.findOne({
+      where: { id: connectionId, tenant_id: tenantId },
+    });
+    if (!row) throw new NotFoundException('Provider connection not found');
+    if (!supportsAdminKey(row.provider, row.auth_type)) {
+      throw new BadRequestException({
+        message: 'This connection does not take an admin key.',
+        code: 'admin_key_not_supported',
+      });
+    }
+    if (adminKey !== null) {
+      const problem = adminKeyProblem(row.provider, adminKey);
+      if (problem) throw new BadRequestException({ message: problem, code: 'invalid_admin_key' });
+    }
+    row.admin_key_encrypted = adminKey ? encrypt(adminKey, getEncryptionSecret()) : null;
+    row.updated_at = new Date().toISOString();
+    await this.providerRepo.save(row);
+    return row;
+  }
+
+  async revealAdminKey(
+    tenantId: string,
+    connectionId: string,
+  ): Promise<{ row: TenantProvider; adminKey: string }> {
+    const row = await this.providerRepo.findOne({
+      where: { id: connectionId, tenant_id: tenantId },
+    });
+    if (!row) throw new NotFoundException('Provider connection not found');
+    if (!row.admin_key_encrypted || !supportsAdminKey(row.provider, row.auth_type)) {
+      throw new NotFoundException({
+        message: 'This connection has no stored admin key.',
+        code: 'no_stored_key',
+      });
+    }
+    const adminKey = this.decryptOrNull(row.admin_key_encrypted);
+    if (adminKey === null) {
+      throw new ConflictException({
+        message: 'The stored key could not be decrypted with the current encryption key.',
+        code: 'key_not_decryptable',
+      });
+    }
+    return { row, adminKey };
   }
 
   async setStreamIdleTimeout(
@@ -709,6 +848,36 @@ export class ProviderService {
     });
     if (!row) throw new NotFoundException('Provider connection not found');
     row.stream_idle_timeout_ms = streamIdleTimeoutMs;
+    row.updated_at = new Date().toISOString();
+    await this.providerRepo.save(row);
+    return row;
+  }
+
+  async setStreamLoopGuard(
+    tenantId: string,
+    connectionId: string,
+    enabled: boolean,
+  ): Promise<TenantProvider> {
+    const row = await this.providerRepo.findOne({
+      where: { id: connectionId, tenant_id: tenantId },
+    });
+    if (!row) throw new NotFoundException('Provider connection not found');
+    row.stream_loop_guard = enabled;
+    row.updated_at = new Date().toISOString();
+    await this.providerRepo.save(row);
+    return row;
+  }
+
+  async setUpstreamRetryMode(
+    tenantId: string,
+    connectionId: string,
+    mode: string | null,
+  ): Promise<TenantProvider> {
+    const row = await this.providerRepo.findOne({
+      where: { id: connectionId, tenant_id: tenantId },
+    });
+    if (!row) throw new NotFoundException('Provider connection not found');
+    row.upstream_retry_mode = mode;
     row.updated_at = new Date().toISOString();
     await this.providerRepo.save(row);
     return row;
@@ -888,6 +1057,34 @@ export class ProviderService {
       const detectedRegion = detectBedrockRegionFromApiKey(apiKey);
       if (detectedRegion) return detectedRegion;
       return isBedrockRegion(existing?.region) ? existing.region : DEFAULT_BEDROCK_REGION;
+    }
+
+    if (PROVIDER_BY_ID_OR_ALIAS.get(lower)?.id === 'vertex' && authType === 'api_key') {
+      if (requestedRegion && requestedRegion !== 'express') {
+        if (!parseVertexDeployment(requestedRegion)) {
+          throw new BadRequestException(
+            'Vertex AI needs project/location (for example my-project/us-central1) or express',
+          );
+        }
+        return requestedRegion;
+      }
+      if (requestedRegion === undefined && parseVertexDeployment(existing?.region)) {
+        return existing!.region;
+      }
+      // A service account has no express mode: it names its own project.
+      const credential = parseCloudCredential(apiKey);
+      return credential?.type === 'service_account' ? `${credential.project_id}/global` : null;
+    }
+
+    if (lower === 'anthropic' && authType === 'api_key') {
+      if (requestedRegion === undefined) {
+        return isAnthropicWorkspaceId(existing?.region) ? existing.region : null;
+      }
+      if (requestedRegion === ANTHROPIC_NO_WORKSPACE) return null;
+      if (!isAnthropicWorkspaceId(requestedRegion)) {
+        throw new BadRequestException(ANTHROPIC_WORKSPACE_VALIDATION_MESSAGE);
+      }
+      return requestedRegion;
     }
 
     const isQwenProvider = lower === 'qwen' || lower === 'alibaba';
@@ -1200,23 +1397,6 @@ export class ProviderService {
       if (match) return match;
     }
 
-    const specificityRows = await this.specificityRepo.find({
-      where: { agent_id: In(agentIds), is_active: true },
-    });
-    for (const row of specificityRows) {
-      if (row.is_active === false) continue;
-      const match = this.findProviderRouteReferenceInRoutes(
-        row.agent_id,
-        agentName(row.agent_id),
-        'specificity',
-        row.category,
-        row.override_route,
-        row.fallback_routes,
-        providerRowsForAgent(row.agent_id),
-      );
-      if (match) return match;
-    }
-
     // Virtual models (ADR 0004): enabled and disabled rows both count, since a
     // disabled row keeps its chain and would come back with a dangling route.
     // Routes a virtual inherits from Default are not stored on the row and are
@@ -1454,7 +1634,7 @@ export class ProviderService {
   }
 
   /**
-   * Update tier_assignments and specificity_assignments rows that reference a
+   * Update tier_assignments and virtual_models rows that reference a
    * specific provider key by label. Pass `nextLabel = null` to clear the
    * binding (used when the key is deleted — the assignment then resolves to
    * the new primary key).
@@ -1513,32 +1693,6 @@ export class ProviderService {
       }
     }
     if (tiersToSave.length > 0) await this.tierRepo.save(tiersToSave);
-
-    // Specificity rows carry the same shape — relabel both override_route and
-    // fallback_routes. Cubic flagged P2: skipping specificity fallbacks left
-    // stale key-label pins behind, which then misrouted next time the
-    // specificity rule fired.
-    const specs = await this.specificityRepo.find({ where: { agent_id: In(ownedAgentIds) } });
-    const specsToSave: SpecificityAssignment[] = [];
-    for (const s of specs) {
-      let mutated = false;
-      if (routeMatchesKey(s.override_route)) {
-        s.override_route = replaceKeyLabel(s.override_route!);
-        mutated = true;
-      }
-      if (s.fallback_routes && s.fallback_routes.some(routeMatchesKey)) {
-        s.fallback_routes = s.fallback_routes.map((r) =>
-          routeMatchesKey(r) ? replaceKeyLabel(r) : r,
-        );
-        mutated = true;
-      }
-      if (mutated) {
-        s.updated_at = now;
-        specsToSave.push(s);
-        mutatedAgentIds.add(s.agent_id);
-      }
-    }
-    if (specsToSave.length > 0) await this.specificityRepo.save(specsToSave);
 
     // Virtual models (ADR 0004) pin keys the same way. Without this a virtual
     // pinned to a renamed key would fall back to the provider's first key and

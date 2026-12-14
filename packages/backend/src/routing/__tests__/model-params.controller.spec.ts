@@ -86,6 +86,7 @@ describe('ModelParamsController', () => {
         'deepseek',
         'api_key',
         'deepseek-v4',
+        'tenant-1',
       );
       expect(result).toBe(specs);
     });
@@ -152,6 +153,7 @@ describe('ModelParamsController', () => {
         'deepseek',
         'api_key',
         'deepseek-v4',
+        'tenant-1',
       );
       expect(service.set).toHaveBeenCalledWith(
         'agent-1',

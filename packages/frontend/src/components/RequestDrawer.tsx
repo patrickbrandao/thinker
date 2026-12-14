@@ -18,6 +18,7 @@ import {
   PinOff,
   X,
 } from 'lucide-react';
+import { Link } from 'react-router';
 import { getMessageDetails, type AttemptRecording } from '../services/api/messages.js';
 import { isFailedStatus, isSuccessStatus } from 'thinker-shared';
 import { formatParamValue } from './MessageDetailsSections.js';
@@ -28,11 +29,12 @@ import { RawView, RequestView, ResponseView, ToolsView } from './RequestAttemptV
 import { OpenSessionButton } from './live-session/WatchLiveButton.js';
 import { isActive } from '../pages/sessions/session-format.js';
 import { RequestTimelineChart } from './RequestTimelineChart.js';
+import { ZeroCost, requestZeroCost } from './ZeroCost.js';
 import { EgressHops, EgressName } from './proxy/ProxyParts.js';
 import type { Egress, EgressHop } from '../services/api/proxies.js';
 import { useResource } from '../lib/use-resource.js';
 import { intlLocale, t } from '../i18n/index.js';
-import { usd } from '../services/formatters.js';
+import { formatDuration, formatTokensPerSecond, usd } from '../services/formatters.js';
 import { IconButton, Tabs, cx } from './ui.js';
 import { splitRequestLine } from '../services/request-line.js';
 
@@ -91,6 +93,9 @@ interface Attempt {
   provider: string;
   model: string;
   auth_type: string;
+  /** The Connection used: recorded label and id (null on old or local rows). */
+  connection_label?: string;
+  connection_id?: string;
   error_message?: string;
   error_origin?: string;
   error_class?: string;
@@ -101,11 +106,18 @@ interface Attempt {
   routing_reason?: string;
   /** Virtual model (ADR 0004) the request named; shared by every attempt. */
   virtual_model_name?: string;
+  /** Harness that owns the virtual model (the request's own harness). */
+  agent_name?: string;
   service_type?: string;
   session_key?: string;
   description?: string;
   duration_ms?: number;
+  /** Time to first token (#756); absent for a non-streamed answer. */
+  ttft_ms?: number;
+  tokens_per_second?: number;
   cost?: number;
+  /** Priced from the base model's rate (#763). */
+  cost_estimated?: boolean;
   input_tokens?: number;
   output_tokens?: number;
   fallback_from_model?: string;
@@ -189,6 +201,8 @@ function buildAttempts(msg: any): Attempt[] {
       provider: att.provider ?? msg.provider,
       model: att.model ?? msg.model ?? msg.model_id,
       auth_type: att.auth_type ?? msg.auth_type,
+      connection_label: att.provider_key_label ?? undefined,
+      connection_id: att.tenant_provider_id ?? undefined,
       error_message: attemptErrorMessage(att, msg.error_message),
       error_origin: att.error_origin ?? undefined,
       error_class: att.error_class ?? undefined,
@@ -197,12 +211,16 @@ function buildAttempts(msg: any): Attempt[] {
       trace_id: att.trace_id ?? msg.trace_id,
       routing_tier: att.routing_tier ?? undefined,
       virtual_model_name: msg.virtual_model_name ?? undefined,
+      agent_name: msg.agent_name ?? undefined,
       routing_reason: att.routing_reason ?? undefined,
       service_type: att.service_type ?? msg.service_type,
       session_key: att.session_key ?? msg.session_key,
       description: att.description ?? msg.description,
       duration_ms: att.duration_ms ?? undefined,
+      ttft_ms: att.ttft_ms ?? undefined,
+      tokens_per_second: att.tokens_per_second ?? undefined,
       cost: att.cost_usd != null ? Number(att.cost_usd) : undefined,
+      cost_estimated: att.cost_estimated === true,
       input_tokens: att.input_tokens ?? undefined,
       fallback_from_model: att.fallback_from_model ?? undefined,
       fallback_index: att.fallback_index ?? undefined,
@@ -228,6 +246,8 @@ function buildAttempts(msg: any): Attempt[] {
       provider: msg.provider,
       model: msg.model || msg.model_id,
       auth_type: msg.auth_type,
+      connection_label: msg.provider_key_label ?? undefined,
+      connection_id: msg.tenant_provider_id ?? undefined,
       error_message: attemptErrorMessage(msg, msg.error_message),
       error_origin: msg.error_origin,
       error_class: msg.error_class,
@@ -236,12 +256,16 @@ function buildAttempts(msg: any): Attempt[] {
       trace_id: msg.trace_id,
       routing_tier: msg.routing_tier,
       virtual_model_name: msg.virtual_model_name ?? undefined,
+      agent_name: msg.agent_name ?? undefined,
       routing_reason: msg.routing_reason,
       service_type: msg.service_type,
       session_key: msg.session_key,
       description: msg.description,
       duration_ms: msg.duration_ms,
+      ttft_ms: msg.ttft_ms ?? undefined,
+      tokens_per_second: msg.tokens_per_second ?? undefined,
       cost: msg.cost,
+      cost_estimated: msg.cost_estimated === true,
       input_tokens: msg.input_tokens,
       fallback_from_model: msg.fallback_from_model ?? undefined,
       fallback_index: msg.fallback_index ?? undefined,
@@ -332,6 +356,21 @@ function AttemptDetails({ att, attempts }: { att: Attempt; attempts: Attempt[] }
         <span className="inline-flex items-center gap-1.5">
           {providerIcon(att.provider, 14)}
           {att.provider ?? '-'}
+          {att.connection_label || att.connection_id ? (
+            <>
+              <span className="text-muted">{t('messages.drawer.viaConnection')}</span>
+              {att.connection_id ? (
+                <Link
+                  to={`/providers/connections/${encodeURIComponent(att.connection_id)}`}
+                  className="text-accent hover:underline"
+                >
+                  {att.connection_label ?? att.connection_id}
+                </Link>
+              ) : (
+                att.connection_label
+              )}
+            </>
+          ) : null}
         </span>
       </Kv>
       {att.auth_type ? <Kv label={t('messages.drawer.kv.auth')}>{att.auth_type}</Kv> : null}
@@ -342,8 +381,20 @@ function AttemptDetails({ att, attempts }: { att: Attempt; attempts: Attempt[] }
       {att.trace_id ? <Kv label={t('messages.drawer.kv.traceId')}>{att.trace_id}</Kv> : null}
       {att.virtual_model_name ? (
         <Kv label={t('messages.drawer.kv.virtualModel')}>
-          <span className="tier-badge tier-badge--virtual badge is-accent">
-            {att.virtual_model_name}
+          <span className="inline-flex items-center gap-1.5">
+            <span className="tier-badge tier-badge--virtual badge is-accent">
+              {att.virtual_model_name}
+            </span>
+            {att.agent_name ? (
+              <Link
+                to={`/harnesses/${encodeURIComponent(att.agent_name)}/routing`}
+                className="inline-flex text-muted hover:text-accent"
+                title={t('messages.drawer.openHarness', { name: att.agent_name })}
+                aria-label={t('messages.drawer.openHarness', { name: att.agent_name })}
+              >
+                <ExternalLink size={13} aria-hidden="true" />
+              </Link>
+            ) : null}
           </span>
         </Kv>
       ) : null}
@@ -382,7 +433,25 @@ function AttemptDetails({ att, attempts }: { att: Attempt; attempts: Attempt[] }
         // i18n-ignore
         <Kv label={t('messages.drawer.kv.duration')}>{att.duration_ms}ms</Kv>
       ) : null}
-      {att.cost != null ? <Kv label={t('messages.drawer.kv.cost')}>{usd(att.cost, 4)}</Kv> : null}
+      {att.ttft_ms != null ? (
+        <Kv label={t('messages.drawer.kv.ttft')}>{formatDuration(att.ttft_ms)}</Kv>
+      ) : null}
+      {att.tokens_per_second != null ? (
+        <Kv label={t('messages.drawer.kv.tokensPerSecond')}>
+          {formatTokensPerSecond(att.tokens_per_second)}
+        </Kv>
+      ) : null}
+      {requestZeroCost(att) || att.cost != null ? (
+        <Kv label={t('messages.drawer.kv.cost')}>
+          {requestZeroCost(att) ? (
+            <ZeroCost kind={requestZeroCost(att)!} />
+          ) : att.cost_estimated ? (
+            <span title={t('messages.table.estimatedCost')}>~{usd(att.cost!, 4)}</span>
+          ) : (
+            usd(att.cost!, 4)
+          )}
+        </Kv>
+      ) : null}
       <Kv label={t('messages.drawer.kv.inputTokens')}>
         {att.input_tokens?.toLocaleString(intlLocale())}
       </Kv>

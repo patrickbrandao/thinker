@@ -1,7 +1,12 @@
-import { IsArray, IsIn, IsNotEmpty, IsNumber, IsOptional, ValidateNested } from 'class-validator';
+import {
+  IsArray,
+  IsNotEmpty,
+  IsNumber,
+  IsOptional,
+  IsString,
+  ValidateNested,
+} from 'class-validator';
 import { Type } from 'class-transformer';
-
-import { TIERS, SPECIFICITY_CATEGORIES } from 'thinker-shared';
 
 class MessageDto {
   @IsNotEmpty()
@@ -29,12 +34,14 @@ export class ResolveRequestDto {
   @Type(() => Number)
   max_tokens?: number;
 
+  /** Accepted and ignored since ADR 0018 (complexity routing was removed). */
   @IsOptional()
   @IsArray()
-  @IsIn(TIERS, { each: true })
-  recentTiers?: Array<(typeof TIERS)[number]>;
+  @IsString({ each: true })
+  recentTiers?: string[];
 
+  /** Accepted and ignored since ADR 0018 (task routing was removed). */
   @IsOptional()
-  @IsIn(SPECIFICITY_CATEGORIES as readonly string[])
+  @IsString()
   specificity?: string;
 }

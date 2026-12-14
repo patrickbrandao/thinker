@@ -1,6 +1,9 @@
+import { isRequestRefusal } from './request-refusal';
+import { ModelsDevSyncService } from '../../database/models-dev-sync.service';
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import { runWithOutboundScope } from '../../common/outbound/outbound-proxy';
 import { ProxyEgressService } from '../../proxy-servers/proxy-egress.service';
+import { QuotaSnapshotService } from '../../quota/quota-snapshot.service';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import type { AuthType, ModelRoute, RequestParamDefaults } from 'thinker-shared';
@@ -88,11 +91,20 @@ interface ForwardProviderOptions {
   hasNextRoute?: boolean;
   /** The connection's stream idle timeout override (tenant_providers). */
   streamIdleTimeoutMs?: number | null;
+  /** The connection's same-route retry mode override (tenant_providers). */
+  upstreamRetryMode?: string | null;
+  /** The connection's degenerate stream guard (#766). */
+  streamLoopGuard?: boolean;
   tenantProviderId?: string | null;
   startProviderAttempt?: StartProviderAttempt;
 }
 
 import { ProviderKeyService } from '../routing-core/provider-key.service';
+import { ProviderService } from '../routing-core/provider.service';
+import {
+  OAuthReconnectRequiredError,
+  isReconnectRequiredError,
+} from '../oauth/core/oauth-reconnect';
 import { CustomProvider } from '../../entities/custom-provider.entity';
 import { CustomProviderService } from '../custom-provider/custom-provider.service';
 import { resolveForwardEndpoint } from './forward-endpoint-resolver';
@@ -133,6 +145,7 @@ import { resolveEndpointKey } from './provider-endpoints';
 import { CopilotTokenService } from './copilot-token.service';
 import { ReasoningContentCache } from './reasoning-content-cache';
 import { buildProviderExtraHeaders } from './provider-hooks';
+import { anthropicWorkspaceHeaders } from '../anthropic-workspace';
 import { shouldTriggerFallback } from './fallback-status-codes';
 import { peekStreamStart, streamWarmupMsFor } from './stream-warmup';
 import { noteServedFromBody, servedSniffer } from './served-provider';
@@ -146,9 +159,12 @@ import {
 } from './upstream-error-classifier';
 import {
   parseUpstreamRetryPolicy,
+  planRetryWait,
+  resolveUpstreamRetryPolicy,
   waitUnlessAborted,
   type UpstreamRetryPolicy,
 } from './upstream-retry';
+import { InstanceSettingsService } from '../../instance-settings/instance-settings.service';
 import {
   buildEmptyResponseError,
   isEmptyResponseFallbackEnabled,
@@ -162,6 +178,7 @@ import {
   servedModelMismatch,
 } from './completion-repair';
 import { createCompletionRepairStream, peekFirstSseJson } from './completion-repair-stream';
+import { LARGE_SSE_EVENT_SIZE } from './sse-parser';
 
 /** Largest non-streaming body the completion repair parses. */
 const COMPLETION_REPAIR_MAX_BYTES = 8 * 1024 * 1024;
@@ -185,12 +202,13 @@ import type { ProxyApiMode } from './proxy-types';
 import { isRefreshableOAuthCredential, refreshRejectedOAuthCredential } from './oauth-credentials';
 import {
   buildCredentialFailureFallback,
+  buildCredentialFailureForward,
   presentCredentialFailure,
   resolveRouteCredentials,
   type RouteCredentialDeps,
 } from './route-credentials';
 import { recordingResponseFromText } from './attempt-recording-capture';
-import { parseQuotaSignal, type QuotaSignal } from './quota-reset';
+import { parseQuotaSignal, quotaFamilyOf, type QuotaSignal } from './quota-reset';
 import { isSharedFreeKey } from '../../common/constants/subscription-clients';
 import {
   CredentialRejectionCooldown,
@@ -204,13 +222,18 @@ import {
 // honored (capped at MAX) regardless of this default.
 const RATE_LIMIT_COOLDOWN_DEFAULT_MS = 15_000;
 const RATE_LIMIT_COOLDOWN_MAX_MS = 5 * 60_000;
-// A 429 that reports an exhausted quota (OpenCode's free daily limit, Go
-// allowance or budget, a subscription window) stays exhausted until the stated
-// reset, often hours away, so its reset (from Retry-After or the error body,
-// see quota-reset.ts) is honored up to a day instead of five minutes. Without
-// any reset the route rests for an hour rather than the short default.
-const QUOTA_COOLDOWN_MAX_MS = 24 * 60 * 60_000;
+// An error that reports an exhausted quota (a subscription window, a spend
+// cap, an empty balance; see quota-reset.ts) stays exhausted until the stated
+// reset, often hours or days away. Without any reset the route rests for an
+// hour rather than the short default.
 const QUOTA_COOLDOWN_DEFAULT_MS = 60 * 60_000;
+// A reset the provider itself stated (a header, the error body) is honored as
+// is: weekly and monthly windows last far longer than a day. The cap only
+// guards against a nonsensical value.
+const PROVIDER_RESET_MAX_MS = 35 * 24 * 60 * 60_000;
+// Cooldown-key suffixes for limits wider than one model (never a model id).
+const CONNECTION_SCOPE_KEY = '\u0001connection';
+const FAMILY_SCOPE_PREFIX = '\u0001family:';
 const MAX_RATE_LIMIT_COOLDOWNS = 2_000;
 // Statuses that move a custom provider's request on to the next key of its pool.
 const KEY_POOL_ROTATE_STATUSES = new Set([401, 403, 429]);
@@ -273,7 +296,23 @@ export class ProxyFallbackService {
     private readonly reasoningCache: ReasoningContentCache,
     @Optional() private readonly egress?: ProxyEgressService,
     @Optional() private readonly opencodeOauth?: OpencodeOauthService,
+    @Optional() private readonly quotaSnapshots?: QuotaSnapshotService,
+    @Optional() private readonly modelsDev?: ModelsDevSyncService,
+    @Optional() private readonly providerService?: ProviderService,
+    @Optional() private readonly instanceSettings?: InstanceSettingsService,
   ) {}
+
+  /** The model's max output from the models.dev catalog, when known (#753). */
+  private modelMaxOutputTokens(provider: string, model: string): number | undefined {
+    if (!this.modelsDev) return undefined;
+    const bare = model.includes('/') ? model.slice(model.indexOf('/') + 1) : model;
+    const entry =
+      this.modelsDev.lookupModel(provider, model) ??
+      this.modelsDev.lookupModel(provider, bare) ??
+      this.modelsDev.lookupModelAcrossProviders(bare);
+    const max = entry?.maxOutputTokens;
+    return typeof max === 'number' && max > 0 ? max : undefined;
+  }
 
   /**
    * Per-attempt merge: look up the user's saved params for this
@@ -477,6 +516,8 @@ export class ProxyFallbackService {
         }),
         hasNextRoute: i < fallbackModels.length - 1,
         streamIdleTimeoutMs: credentials.streamIdleTimeoutMs,
+        upstreamRetryMode: credentials.upstreamRetryMode,
+        streamLoopGuard: credentials.streamLoopGuard,
       });
       // A custom provider's key pool may have rotated to another key.
       if (forward.servedByKey) {
@@ -553,14 +594,28 @@ export class ProxyFallbackService {
    */
   async tryForwardToProvider(opts: ForwardProviderOptions): Promise<ForwardResult> {
     let result = await this.tryKeyPool(opts);
-    // Read per request: cheap, and tests can vary the environment.
-    const policy = parseUpstreamRetryPolicy();
+    // Read per request: cheap (env + an in-memory setting), and tests can
+    // vary the environment.
+    const policy = resolveUpstreamRetryPolicy(
+      parseUpstreamRetryPolicy(),
+      this.instanceSettings?.upstreamRetry() ?? null,
+      opts.upstreamRetryMode,
+    );
+    // Nothing reaches the client before this returns: the hop is committed
+    // (and its first byte relayed) by the caller, so a repeat here never
+    // follows bytes already sent.
     for (let retry = 1; retry <= policy.retries; retry++) {
-      if (!(await this.shouldRetrySameRoute(result, opts, policy))) break;
+      const wait = await this.sameRouteRetryWait(result, opts, policy, retry);
+      if (!wait) break;
       this.logger.warn(
-        `Upstream retry ${retry}/${policy.retries}: provider=${opts.provider} model=${opts.model} status=${result.response.status}; same route in ${policy.delayMs}ms`,
+        `Upstream retry ${retry}/${policy.retries}: provider=${opts.provider} model=${opts.model} status=${result.response.status}; same route in ${wait.waitMs}ms (${wait.source})`,
       );
-      if (!(await waitUnlessAborted(policy.delayMs, opts.signal))) break;
+      if (!(await waitUnlessAborted(wait.waitMs, opts.signal))) break;
+      // The failed answer may have started a 429 cooldown for this route;
+      // the wait it asked for is over, so the repeat must reach the provider
+      // and, when it succeeds, leave the route usable. A repeat that fails
+      // again records its own cooldown.
+      this.clearRetriedRouteCooldowns(opts, result);
       await this.supersedeFailedAttempt(result);
       result = await this.tryKeyPool(opts);
     }
@@ -569,24 +624,69 @@ export class ProxyFallbackService {
 
   /**
    * Same-route retry of a transient upstream failure (report from NOC
-   * Norte, P4): only the configured statuses, never a context-window
-   * overflow (the same route refuses again), and in `last-route` mode only
-   * when no other route is left.
+   * Norte, P4; #764): only the configured statuses, never a context-window
+   * overflow (the same route refuses again) nor a route skipped locally, and
+   * in `last-route` mode only when no other route is left. Returns the wait
+   * before the repeat (the provider's Retry-After or reset within the cap,
+   * else backoff with jitter), or null to go on to the fallback.
    */
-  private async shouldRetrySameRoute(
+  private async sameRouteRetryWait(
     result: ForwardResult,
     opts: ForwardProviderOptions,
     policy: UpstreamRetryPolicy,
-  ): Promise<boolean> {
-    if (policy.mode === 'off' || result.response.ok) return false;
-    if (!policy.statuses.has(result.response.status)) return false;
-    if (policy.mode === 'last-route' && opts.hasNextRoute) return false;
-    if (opts.signal?.aborted) return false;
+    retry: number,
+  ): Promise<{ waitMs: number; source: string } | null> {
+    if (policy.mode === 'off' || result.response.ok) return null;
+    const status = result.response.status;
+    if (!policy.statuses.has(status)) return null;
+    if (policy.mode === 'last-route' && opts.hasNextRoute) return null;
+    if (opts.signal?.aborted) return null;
+    if (result.providerCallStarted === false) return null;
     const text = await result.response
       .clone()
       .text()
       .catch(() => '');
-    return !isContextLengthBody(text);
+    if (isContextLengthBody(text)) return null;
+    const quota =
+      status >= 400 && status < 500
+        ? parseQuotaSignal(
+            { provider: opts.provider, authType: opts.authType },
+            status,
+            result.response.headers,
+            text,
+          )
+        : null;
+    const plan = planRetryWait(
+      {
+        status,
+        headers: result.response.headers,
+        quotaExhausted: quota?.exhausted === true,
+        quotaResetMs: quota?.resetInMs,
+      },
+      retry,
+      policy,
+    );
+    if (!plan.retry) {
+      this.logger.debug(
+        `Upstream retry skipped: provider=${opts.provider} model=${opts.model} status=${status} (${plan.reason})`,
+      );
+      return null;
+    }
+    return plan;
+  }
+
+  /** Drop the cooldowns covering the route a same-route retry repeats. */
+  private clearRetriedRouteCooldowns(opts: ForwardProviderOptions, result: ForwardResult): void {
+    const keys = new Set(this.rateLimitCooldownKeys(opts));
+    if (result.servedByKey) {
+      for (const key of this.rateLimitCooldownKeys({
+        ...opts,
+        providerKeyLabel: result.servedByKey.keyLabel,
+      })) {
+        keys.add(key);
+      }
+    }
+    for (const key of keys) this.rateLimitCooldowns.delete(key);
   }
 
   /** One hop over the connection's key pool (see tryForwardToProvider). */
@@ -609,6 +709,13 @@ export class ProxyFallbackService {
         : forward;
       if (isLast || forward.response.ok || !KEY_POOL_ROTATE_STATUSES.has(forward.response.status)) {
         return result;
+      }
+      if (forward.response.status === 403) {
+        const body = await forward.response
+          .clone()
+          .text()
+          .catch(() => '');
+        if (isRequestRefusal(403, body)) return result;
       }
       await this.supersedeFailedAttempt(forward);
       this.logger.warn(
@@ -667,6 +774,37 @@ export class ProxyFallbackService {
     );
   }
 
+  /**
+   * The provider signed this subscription out outside the refresh lock (the
+   * Copilot token exchange): mark the connection (#757) and fail the hop as
+   * M102 so the chain moves on, without a provider call.
+   */
+  private async buildReconnectRequiredForward(
+    opts: ForwardProviderOptions,
+    err: OAuthReconnectRequiredError,
+  ): Promise<ForwardResult> {
+    if (opts.tenantId && opts.tenantProviderId && this.providerService) {
+      await this.providerService
+        .markReconnectRequired(opts.tenantId, opts.tenantProviderId, err.reason)
+        .catch((markErr) =>
+          this.logger.warn(`Could not mark ${opts.provider} reconnect required: ${markErr}`),
+        );
+    }
+    return buildCredentialFailureForward({
+      provider: opts.provider,
+      model: opts.model,
+      authType: opts.authType as AuthType | undefined,
+      tenantProviderId: opts.tenantProviderId ?? null,
+      keyLabel: opts.providerKeyLabel,
+      presentation: presentCredentialFailure(
+        'subscription_credentials_unusable',
+        opts.provider,
+        'the dashboard',
+      ),
+      startProviderAttempt: opts.startProviderAttempt,
+    });
+  }
+
   /** Close a provider attempt that a later key of the pool replaces. */
   private async supersedeFailedAttempt(forward: ForwardResult): Promise<void> {
     const errorBody = await forward.response.text().catch(() => '');
@@ -711,6 +849,18 @@ export class ProxyFallbackService {
         forward,
       );
       await this.recordRateLimitCooldown(opts, result.response);
+      // Quota headers (windows, credits, balance) ride on every response;
+      // reading them is synchronous and does no I/O.
+      this.quotaSnapshots?.observeHeaders(
+        {
+          connectionId: opts.tenantProviderId ?? undefined,
+          tenantId: opts.tenantId,
+          provider: opts.provider,
+          authType: opts.authType,
+          model: opts.model,
+        },
+        result.response.headers,
+      );
       // Still 401 after any OAuth refresh: the credential is stale (refresh
       // rejected, or the account itself is refused). Skip it until it changes.
       if (result.response.status === 401) {
@@ -718,8 +868,11 @@ export class ProxyFallbackService {
       }
       const idle = validStreamIdleOverride(opts.streamIdleTimeoutMs);
       if (idle !== undefined) result.streamIdleTimeoutMs = idle;
+      if (opts.streamLoopGuard) result.streamLoopGuard = true;
       const buffered = await this.bufferNonStreamBody(result, opts);
       const peeked = await this.repairStream(await this.peekStreamBody(buffered, opts), opts);
+      // A 200 turned into a failed hop must not keep its session pinned.
+      if (result.response.ok && !peeked.response.ok) peeked.onStreamFailure?.();
       // An error rebuilt from a 200 body or stream start counts like a real
       // one: a 429 starts the same cooldown.
       if (peeked.response.headers.get(EMBEDDED_UPSTREAM_ERROR_HEADER)) {
@@ -955,7 +1108,12 @@ export class ProxyFallbackService {
     return {
       ...forward,
       response: new Response(
-        source.pipeThrough(createCompletionRepairStream(forward.repairHints)),
+        source.pipeThrough(
+          createCompletionRepairStream(
+            forward.repairHints,
+            forward.largeEvents ? LARGE_SSE_EVENT_SIZE : undefined,
+          ),
+        ),
         {
           status: response.status,
           statusText: response.statusText,
@@ -965,16 +1123,50 @@ export class ProxyFallbackService {
     };
   }
 
+  /**
+   * The latest expiry among the cooldowns that cover this route: its own
+   * model, the model's family, or the whole connection.
+   */
   private getActiveRateLimitCooldown(opts: ForwardProviderOptions): number | null {
-    const key = this.rateLimitCooldownKey(opts);
-    if (!key) return null;
-    const expiresAt = this.rateLimitCooldowns.get(key);
-    if (!expiresAt) return null;
-    if (expiresAt <= Date.now()) {
-      this.rateLimitCooldowns.delete(key);
-      return null;
+    const now = Date.now();
+    let latest: number | null = null;
+    for (const key of this.rateLimitCooldownKeys(opts)) {
+      const expiresAt = this.rateLimitCooldowns.get(key);
+      if (!expiresAt) continue;
+      if (expiresAt <= now) {
+        this.rateLimitCooldowns.delete(key);
+        continue;
+      }
+      if (latest === null || expiresAt > latest) latest = expiresAt;
     }
-    return expiresAt;
+    return latest;
+  }
+
+  /**
+   * Drop every cooldown of a connection (model, family and connection
+   * scopes), for example after a quota poll shows it is usable again.
+   */
+  clearConnectionCooldowns(ref: {
+    agentId?: string;
+    provider: string;
+    authType?: string;
+    providerKeyLabel?: string;
+    /** Keep per-model cooldowns: drop only the family and connection ones. */
+    quotaScopesOnly?: boolean;
+  }): number {
+    let cleared = 0;
+    const provider = ref.provider.toLowerCase();
+    for (const key of [...this.rateLimitCooldowns.keys()]) {
+      const [agentId, keyProvider, authType, label] = key.split('\u0000');
+      if (keyProvider !== provider) continue;
+      if (ref.agentId && agentId !== ref.agentId) continue;
+      if (ref.authType && authType !== ref.authType) continue;
+      if (ref.providerKeyLabel !== undefined && label !== ref.providerKeyLabel) continue;
+      if (ref.quotaScopesOnly && !key.includes('\u0001')) continue;
+      this.rateLimitCooldowns.delete(key);
+      cleared++;
+    }
+    return cleared;
   }
 
   private buildRateLimitCooldownForward(
@@ -1063,17 +1255,35 @@ export class ProxyFallbackService {
     opts: ForwardProviderOptions,
     response: Response,
   ): Promise<void> {
-    // Quota errors arrive as 429, but some plans (MiniMax M Plan) do not
-    // document the status, so any client error body is checked.
+    // Quota errors arrive as 429, but several providers use other client
+    // statuses (400, 402, 403, 404, 412), so any client error is classified.
+    // 402 Payment Required is a billing stop (empty balance, no credits): it
+    // will not clear in seconds, so it cools down like an exhausted quota.
     if (response.status < 400 || response.status >= 500) return;
     const quota = parseQuotaSignal(
+      { provider: opts.provider, authType: opts.authType },
+      response.status,
+      response.headers,
       await response
         .clone()
         .text()
         .catch(() => ''),
     );
     if (response.status !== 429 && !quota?.exhausted) return;
-    this.recordRateLimitCooldownForKey(this.rateLimitCooldownKey(opts), response, quota);
+    this.recordRateLimitCooldownForKey(this.rateLimitCooldownKey(opts, quota), response, quota);
+    if (quota?.exhausted) {
+      this.logger.warn(
+        `Quota exhausted: provider=${opts.provider} model=${opts.model} scope=${quota.scope ?? 'model'} reason=${quota.reason ?? 'unknown'} resetInMs=${quota.resetInMs ?? 'unknown'}`,
+      );
+      // The poller asks the provider when the account is usable again.
+      this.quotaSnapshots?.noteQuotaError({
+        connectionId: opts.tenantProviderId ?? undefined,
+        tenantId: opts.tenantId,
+        provider: opts.provider,
+        authType: opts.authType,
+        model: opts.model,
+      });
+    }
   }
 
   private recordRateLimitCooldownForKey(
@@ -1089,13 +1299,25 @@ export class ProxyFallbackService {
         this.evictOldestRateLimitCooldown();
       }
     }
+    this.rateLimitCooldowns.set(key, Date.now() + this.cooldownTtlMs(response, quota));
+  }
+
+  /**
+   * How long a failed route rests. A reset the provider stated (body or
+   * headers, then Retry-After) is honored in full; an exhausted quota with
+   * no reset rests an hour; a plain 429 keeps the short rate-limit rules.
+   */
+  private cooldownTtlMs(response: Response, quota: QuotaSignal | null): number {
     const retryAfter = response.headers.get('retry-after');
-    const ttlMs = quota?.exhausted
-      ? retryAfter
-        ? this.parseRetryAfterMs(retryAfter, QUOTA_COOLDOWN_MAX_MS)
-        : Math.min(quota.resetInMs ?? QUOTA_COOLDOWN_DEFAULT_MS, QUOTA_COOLDOWN_MAX_MS)
-      : this.parseRetryAfterMs(retryAfter, RATE_LIMIT_COOLDOWN_MAX_MS);
-    this.rateLimitCooldowns.set(key, Date.now() + ttlMs);
+    if (quota?.resetInMs !== undefined) {
+      return Math.min(quota.resetInMs, PROVIDER_RESET_MAX_MS);
+    }
+    if (quota?.exhausted) {
+      return retryAfter
+        ? this.parseRetryAfterMs(retryAfter, PROVIDER_RESET_MAX_MS)
+        : QUOTA_COOLDOWN_DEFAULT_MS;
+    }
+    return this.parseRetryAfterMs(retryAfter, RATE_LIMIT_COOLDOWN_MAX_MS);
   }
 
   private evictExpiredRateLimitCooldowns(now = Date.now()): void {
@@ -1132,12 +1354,11 @@ export class ProxyFallbackService {
     return Math.min(deltaMs, maxMs);
   }
 
-  private rateLimitCooldownKey(opts: {
+  private rateLimitCooldownPrefix(opts: {
     agentId?: string;
     authType?: string;
     provider: string;
     providerKeyLabel?: string;
-    model: string;
   }): string | null {
     if (!opts.agentId || !opts.authType) return null;
     return [
@@ -1145,8 +1366,44 @@ export class ProxyFallbackService {
       opts.provider.toLowerCase(),
       opts.authType,
       opts.providerKeyLabel ?? '',
-      opts.model.toLowerCase(),
     ].join('\u0000');
+  }
+
+  /**
+   * The key a cooldown is stored under. A limit of one model keys on the
+   * model; a balance or plan window keys on the connection (or on the family
+   * of models it covers), so its other models skip without their own 429.
+   */
+  private rateLimitCooldownKey(
+    opts: {
+      agentId?: string;
+      authType?: string;
+      provider: string;
+      providerKeyLabel?: string;
+      model: string;
+    },
+    quota: QuotaSignal | null = null,
+  ): string | null {
+    const prefix = this.rateLimitCooldownPrefix(opts);
+    if (!prefix) return null;
+    const suffix =
+      quota?.scope === 'connection'
+        ? CONNECTION_SCOPE_KEY
+        : quota?.scope === 'family'
+          ? `${FAMILY_SCOPE_PREFIX}${quota.family ?? quotaFamilyOf(opts.model)}`
+          : opts.model.toLowerCase();
+    return `${prefix}\u0000${suffix}`;
+  }
+
+  /** Every key whose cooldown would stop this route. */
+  private rateLimitCooldownKeys(opts: ForwardProviderOptions): string[] {
+    const prefix = this.rateLimitCooldownPrefix(opts);
+    if (!prefix) return [];
+    return [
+      `${prefix}\u0000${opts.model.toLowerCase()}`,
+      `${prefix}\u0000${FAMILY_SCOPE_PREFIX}${quotaFamilyOf(opts.model)}`,
+      `${prefix}\u0000${CONNECTION_SCOPE_KEY}`,
+    ];
   }
 
   /**
@@ -1260,16 +1517,30 @@ export class ProxyFallbackService {
     // distinct (tenant, agent) pairs can never collide before hashing.
     const agentScopeKey =
       opts.tenantId && opts.agentId ? `${opts.tenantId}\u0000${opts.agentId}` : undefined;
-    const extraHeaders = buildProviderExtraHeaders(provider, opts.providerCacheKey, agentScopeKey);
+    // An organization-scoped Anthropic key names its workspace on every call.
+    const workspaceHeaders = anthropicWorkspaceHeaders(provider, authType, providerRegion);
+    const sessionHeaders = buildProviderExtraHeaders(
+      provider,
+      opts.providerCacheKey,
+      agentScopeKey,
+    );
+    const extraHeaders = workspaceHeaders
+      ? { ...sessionHeaders, ...workspaceHeaders }
+      : sessionHeaders;
 
     // Copilot: exchange the stored GitHub OAuth token for a short-lived API token
     let effectiveKey = opts.apiKey;
     const urls = forwardUrlConnection(opts);
     if (provider.toLowerCase() === 'copilot') {
-      effectiveKey = await this.copilotToken.getCopilotToken(
-        opts.apiKey,
-        resolveProviderUrl(urls, 'token_exchange') ?? undefined,
-      );
+      try {
+        effectiveKey = await this.copilotToken.getCopilotToken(
+          opts.apiKey,
+          resolveProviderUrl(urls, 'token_exchange') ?? undefined,
+        );
+      } catch (err) {
+        if (!isReconnectRequiredError(err)) throw err;
+        return this.buildReconnectRequiredForward(opts, err);
+      }
     }
 
     // Custom providers store their endpoint on a DB row; fetch it so the shared
@@ -1303,6 +1574,14 @@ export class ProxyFallbackService {
         : customEndpoint
           ? 'custom'
           : resolveEndpointKey(provider);
+    // Per-route param fit (param-fit.ts): the provider client fits the final
+    // wire body to this route's param catalog.
+    const fitSpecs = authType
+      ? await this.providerParamSpecs.getSpecs(provider, authType as AuthType, opts.model)
+      : [];
+    // A local server tells whether the model reasons, so its name is not asked.
+    const localReasons =
+      !!customProvider?.local_type && fitSpecs.some((s) => s.path === 'reasoning_effort');
     let resolvedChatBody: Promise<Record<string, unknown>> | undefined;
     const resolveChatBody = opts.resolveChatBody
       ? () => {
@@ -1321,6 +1600,7 @@ export class ProxyFallbackService {
               opts.reasoningCacheKey ?? opts.sessionKey,
               reasoningEndpointKey,
               forwardModel,
+              localReasons,
             );
             return resolved;
           })();
@@ -1332,6 +1612,7 @@ export class ProxyFallbackService {
       opts.reasoningCacheKey ?? opts.sessionKey,
       reasoningEndpointKey,
       forwardModel,
+      localReasons,
     );
 
     // For Gemini OAuth, the OAuth blob's `u` field is the
@@ -1339,12 +1620,6 @@ export class ProxyFallbackService {
     // CodeAssist envelope wrap can include it.
     const providerResource =
       authType === 'subscription' && provider.toLowerCase() === 'gemini' ? resourceUrl : undefined;
-
-    // Per-route param fit (param-fit.ts): the provider client fits the final
-    // wire body to this route's param catalog.
-    const fitSpecs = authType
-      ? await this.providerParamSpecs.getSpecs(provider, authType as AuthType, opts.model)
-      : [];
 
     const attempt = opts.startProviderAttempt?.({
       provider,
@@ -1384,6 +1659,7 @@ export class ProxyFallbackService {
         opencodeCaller: opts.opencodeCaller,
         providerResource,
         paramFit: { specs: fitSpecs, effortFit: opts.paramMergeContext?.effortFit },
+        modelMaxOutputTokens: this.modelMaxOutputTokens(provider, opts.model),
         oauthToken:
           authType === 'subscription' &&
           !!opts.rawApiKey &&

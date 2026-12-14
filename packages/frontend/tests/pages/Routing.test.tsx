@@ -1,7 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, fireEvent, waitFor, screen, act } from '@testing-library/react';
 import { MemoryRouter, useLocation as useRouterLocation } from 'react-router';
-import type { ReactNode } from 'react';
 
 // ── API mocks ───────────────────────────────────────────────────────────────
 const mockGetTierAssignments = vi.fn();
@@ -9,17 +8,9 @@ const mockGetAvailableModels = vi.fn();
 const mockGetProviders = vi.fn();
 const mockGetCustomProviders = vi.fn();
 const mockGetEnabledProviders = vi.fn();
-const mockGetSpecificityAssignments = vi.fn();
-const mockOverrideSpecificity = vi.fn();
-const mockResetSpecificity = vi.fn();
-const mockSetSpecificityFallbacks = vi.fn();
-const mockClearSpecificityFallbacks = vi.fn();
 const mockRefreshModels = vi.fn();
 const mockGetPricingHealth = vi.fn();
-const mockGetComplexityStatus = vi.fn();
-const mockToggleComplexity = vi.fn();
 const mockSetTierResponseMode = vi.fn();
-const mockSetSpecificityResponseMode = vi.fn();
 const mockListModelParams = vi.fn();
 const mockSetModelParams = vi.fn();
 const mockDeleteModelParams = vi.fn();
@@ -30,17 +21,9 @@ vi.mock('../../src/services/api.js', () => ({
   getProviders: (...args: unknown[]) => mockGetProviders(...args),
   getCustomProviders: (...args: unknown[]) => mockGetCustomProviders(...args),
   getEnabledProviders: (...args: unknown[]) => mockGetEnabledProviders(...args),
-  getSpecificityAssignments: (...args: unknown[]) => mockGetSpecificityAssignments(...args),
-  overrideSpecificity: (...args: unknown[]) => mockOverrideSpecificity(...args),
-  resetSpecificity: (...args: unknown[]) => mockResetSpecificity(...args),
   refreshModels: (...args: unknown[]) => mockRefreshModels(...args),
   getPricingHealth: (...args: unknown[]) => mockGetPricingHealth(...args),
-  getComplexityStatus: (...args: unknown[]) => mockGetComplexityStatus(...args),
-  toggleComplexity: (...args: unknown[]) => mockToggleComplexity(...args),
   setTierResponseMode: (...args: unknown[]) => mockSetTierResponseMode(...args),
-  setSpecificityResponseMode: (...args: unknown[]) => mockSetSpecificityResponseMode(...args),
-  setSpecificityFallbacks: (...args: unknown[]) => mockSetSpecificityFallbacks(...args),
-  clearSpecificityFallbacks: (...args: unknown[]) => mockClearSpecificityFallbacks(...args),
   listModelParamSpecIndex: () =>
     Promise.resolve([{ provider: 'openai', authType: 'api_key', model: 'gpt-4o' }]),
   listModelParams: (...args: unknown[]) => mockListModelParams(...args),
@@ -116,22 +99,6 @@ vi.mock('../../src/components/NoConnectionsPrompt.jsx', () => ({
 }));
 
 // Component / section mocks — keep them minimal so we exercise Routing.tsx logic.
-vi.mock('../../src/components/RoutingTabs.js', () => ({
-  default: (props: Record<string, unknown>) => {
-    const children = props.children as {
-      default: ReactNode;
-      specificity: ReactNode;
-    };
-    return (
-      <div data-testid="routing-tabs">
-        <div data-testid="tab-header-right">{props.headerRight as ReactNode}</div>
-        <div data-testid="tab-default">{children.default}</div>
-        <div data-testid="tab-specificity">{children.specificity}</div>
-      </div>
-    );
-  },
-}));
-
 let lastModalsProps: Record<string, unknown> | null = null;
 vi.mock('../../src/components/RoutingModals.js', () => ({
   default: (props: Record<string, unknown>) => {
@@ -142,7 +109,7 @@ vi.mock('../../src/components/RoutingModals.js', () => ({
           data-testid="modal-trigger-override"
           onClick={() =>
             (props.onOverride as (id: string, m: string, p: string, a?: string) => void)(
-              'simple',
+              'default',
               'gpt-4o',
               'openai',
               'api_key',
@@ -153,21 +120,15 @@ vi.mock('../../src/components/RoutingModals.js', () => ({
         </button>
         <button
           data-testid="modal-trigger-get-tier"
-          onClick={() => (props.getTier as (id: string) => unknown)('simple')}
+          onClick={() => (props.getTier as (id: string) => unknown)('default')}
         >
           get-tier
-        </button>
-        <button
-          data-testid="modal-trigger-get-tier-spec"
-          onClick={() => (props.getTier as (id: string) => unknown)('coding')}
-        >
-          get-tier-spec
         </button>
         <button
           data-testid="modal-trigger-add-fallback"
           onClick={() =>
             (props.onAddFallback as (id: string, m: string, p: string, a?: string) => void)(
-              'simple',
+              'default',
               'fb-new',
               'openai',
               'api_key',
@@ -175,46 +136,6 @@ vi.mock('../../src/components/RoutingModals.js', () => ({
           }
         >
           add-fallback
-        </button>
-        <button
-          data-testid="modal-trigger-add-spec-fallback"
-          onClick={() =>
-            (props.onAddFallback as (id: string, m: string, p: string, a?: string) => void)(
-              'coding',
-              'spec-fb',
-              'openai',
-              'api_key',
-            )
-          }
-        >
-          add-spec-fallback
-        </button>
-        <button
-          data-testid="modal-trigger-add-spec-fallback-no-auth"
-          onClick={() =>
-            (props.onAddFallback as (id: string, m: string, p: string, a?: string) => void)(
-              'coding',
-              'spec-fb',
-              'openai',
-            )
-          }
-        >
-          add-spec-fallback-no-auth
-        </button>
-        <button
-          data-testid="modal-trigger-spec-override"
-          onClick={() =>
-            (
-              props.onSpecificityOverride as (
-                cat: string,
-                model: string,
-                provider: string,
-                authType: string,
-              ) => void
-            )('coding', 'claude', 'anthropic', 'api_key')
-          }
-        >
-          spec-override
         </button>
         <button
           data-testid="modal-trigger-provider-update"
@@ -251,197 +172,7 @@ vi.mock('../../src/components/RoutingModals.js', () => ({
   },
 }));
 
-vi.mock('../../src/pages/RoutingDefaultTierSection.js', () => ({
-  default: (props: Record<string, unknown>) => {
-    return (
-      <div data-testid="default-section">
-        <button
-          data-testid="toggle-complexity"
-          onClick={() => (props.onToggleComplexity as () => void)()}
-        >
-          toggle
-        </button>
-        <button
-          data-testid="open-dropdown"
-          onClick={() => (props.onDropdownOpen as (id: string) => void)('simple')}
-        >
-          open
-        </button>
-        <button
-          data-testid="default-response-stream"
-          onClick={() =>
-            (props.onResponseModeChange as (mode: 'stream' | 'buffered') => void)('stream')
-          }
-        >
-          default-stream
-        </button>
-        <button
-          data-testid="default-response-buffered"
-          onClick={() =>
-            (props.onResponseModeChange as (mode: 'stream' | 'buffered') => void)('buffered')
-          }
-        >
-          default-buffered
-        </button>
-        <button
-          data-testid="default-persist-params"
-          onClick={() =>
-            (
-              props.setModelParams as (
-                scope: string,
-                provider: string,
-                authType: string,
-                model: string,
-                p: { thinking: { type: 'enabled' | 'disabled' } } | null,
-              ) => Promise<unknown>
-            )('tier:default', 'deepseek', 'api_key', 'deepseek-v4', {
-              thinking: { type: 'disabled' },
-            })
-          }
-        >
-          default-persist-params
-        </button>
-        <button
-          data-testid="default-saved-params"
-          onClick={() =>
-            (
-              props.setModelParams as (
-                scope: string,
-                provider: string,
-                authType: string,
-                model: string,
-                p: { thinking: { type: 'enabled' | 'disabled' } } | null,
-              ) => Promise<unknown>
-            )('tier:default', 'deepseek', 'api_key', 'deepseek-v4', null)
-          }
-        >
-          default-saved-params
-        </button>
-      </div>
-    );
-  },
-}));
-
-vi.mock('../../src/pages/RoutingSpecificitySection.js', () => ({
-  default: (props: {
-    onDropdownOpen: (cat: string) => void;
-    onReset: (cat: string) => void;
-    onFallbackUpdate: (
-      cat: string,
-      fbs: string[],
-      routes?: { provider: string; authType: string; model: string }[] | null,
-    ) => void;
-    onAddFallback: (cat: string) => void;
-    onResponseModeChange?: (mode: 'stream' | 'buffered') => void;
-    onPinKey?: (cat: string, provider: string, label: string | null, authType?: string) => void;
-    setModelParams?: (
-      scope: string,
-      provider: string,
-      authType: string,
-      model: string,
-      paramDefaults: { thinking: { type: 'enabled' | 'disabled' } } | null,
-    ) => Promise<unknown>;
-    getModelParams?: (
-      scope: string,
-      provider: string,
-      authType: string,
-      model: string,
-    ) => { thinking?: { type: 'enabled' | 'disabled' } } | null;
-  }) => (
-    <div data-testid="spec-section">
-      <button data-testid="spec-open" onClick={() => props.onDropdownOpen('coding')}>
-        spec-open
-      </button>
-      <button data-testid="spec-reset" onClick={() => props.onReset('coding')}>
-        spec-reset
-      </button>
-      <button
-        data-testid="spec-fb-update-add"
-        onClick={() =>
-          props.onFallbackUpdate(
-            'coding',
-            ['fb1'],
-            [{ provider: 'openai', authType: 'api_key', model: 'fb1' }],
-          )
-        }
-      >
-        spec-fb-add
-      </button>
-      <button
-        data-testid="spec-fb-update-add-no-routes"
-        onClick={() => props.onFallbackUpdate('coding', ['fb1'])}
-      >
-        spec-fb-add-no-routes
-      </button>
-      <button
-        data-testid="spec-fb-update-clear"
-        onClick={() => props.onFallbackUpdate('coding', [], null)}
-      >
-        spec-fb-clear
-      </button>
-      <button data-testid="spec-add-fallback" onClick={() => props.onAddFallback('coding')}>
-        spec-add-fallback
-      </button>
-      <button
-        data-testid="spec-response-stream"
-        onClick={() => props.onResponseModeChange?.('stream')}
-      >
-        spec-stream
-      </button>
-      <button
-        data-testid="spec-response-buffered"
-        onClick={() => props.onResponseModeChange?.('buffered')}
-      >
-        spec-buffered
-      </button>
-      <button
-        data-testid="spec-pin-key"
-        onClick={() => props.onPinKey?.('coding', 'anthropic', 'Work', 'api_key')}
-      >
-        spec-pin-key
-      </button>
-      <button
-        data-testid="spec-pin-key-clear"
-        onClick={() => props.onPinKey?.('coding', 'anthropic', null)}
-      >
-        spec-pin-key-clear
-      </button>
-      <button
-        data-testid="spec-pin-key-missing-cat"
-        onClick={() => props.onPinKey?.('unknown-category', 'anthropic', 'Work')}
-      >
-        spec-pin-key-missing-cat
-      </button>
-      <button
-        data-testid="spec-pin-key-missing-provider"
-        onClick={() => props.onPinKey?.('coding', '', 'Work')}
-      >
-        spec-pin-key-missing-provider
-      </button>
-      <button
-        data-testid="spec-persist-params"
-        onClick={() =>
-          props.setModelParams?.('specificity:coding', 'deepseek', 'api_key', 'deepseek-v4', {
-            thinking: { type: 'disabled' },
-          })
-        }
-      >
-        spec-persist-params
-      </button>
-      <button
-        data-testid="spec-saved-params"
-        onClick={() =>
-          props.getModelParams?.('specificity:coding', 'deepseek', 'api_key', 'deepseek-v4')
-        }
-      >
-        spec-saved-params
-      </button>
-    </div>
-  ),
-}));
-
-// The unified clean-agent view renders the `auto` chain card directly (the
-// legacy tabbed path delegates to the section components instead).
+// The routing page renders the `auto` chain card leading the virtual models grid.
 let autoCardProps: Record<string, any> | null = null;
 vi.mock('../../src/pages/AutoChainCard.js', () => ({
   default: (props: Record<string, unknown>) => {
@@ -461,6 +192,12 @@ vi.mock('../../src/components/ResponseModeModal.js', () => ({
           change
         </button>
         <button
+          data-testid="response-mode-modal-buffered"
+          onClick={() => (props.onResponseModeChange as (m: string) => void)('buffered')}
+        >
+          buffered
+        </button>
+        <button
           data-testid="response-mode-modal-close"
           onClick={() => (props.onClose as () => void)()}
         >
@@ -468,7 +205,7 @@ vi.mock('../../src/components/ResponseModeModal.js', () => ({
         </button>
         <button
           data-testid="response-mode-modal-replace"
-          onClick={() => (props.onReplace as (tierId: string) => void)('simple')}
+          onClick={() => (props.onReplace as (tierId: string) => void)('default')}
         >
           replace
         </button>
@@ -543,17 +280,10 @@ beforeEach(() => {
   mockGetProviders.mockResolvedValue([baseProvider]);
   mockGetCustomProviders.mockResolvedValue([]);
   mockGetEnabledProviders.mockResolvedValue({ enabled: ['p1'] });
-  mockGetSpecificityAssignments.mockResolvedValue([]);
-  mockGetComplexityStatus.mockResolvedValue({ enabled: true });
   mockGetPricingHealth.mockResolvedValue({ model_count: 100, last_fetched_at: '2025-01-01' });
-  mockToggleComplexity.mockResolvedValue({ enabled: false });
   mockSetTierResponseMode.mockImplementation(
     (_agent: string, tier: string, response_mode: 'stream' | 'buffered') =>
       Promise.resolve({ tier, response_mode }),
-  );
-  mockSetSpecificityResponseMode.mockImplementation(
-    (_agent: string, category: string, response_mode: 'stream' | 'buffered') =>
-      Promise.resolve({ category, response_mode }),
   );
   mockListModelParams.mockResolvedValue([]);
 });
@@ -565,7 +295,7 @@ describe('Routing page', () => {
     // renders, and (as before) must not introduce its own <h1> page heading.
     const { container } = renderRouting();
     await waitFor(() => {
-      expect(screen.getByTestId('default-section')).toBeDefined();
+      expect(screen.getByTestId('auto-card')).toBeDefined();
     });
     expect(container.querySelector('h1')).toBeNull();
   });
@@ -588,14 +318,6 @@ describe('Routing page', () => {
     });
   });
 
-  it('renders the section tabs when providers are connected', async () => {
-    renderRouting();
-    await waitFor(() => {
-      expect(screen.getByTestId('default-section')).toBeDefined();
-      expect(screen.getByTestId('spec-section')).toBeDefined();
-    });
-  });
-
   it('passes only enabled providers into the model picker path', async () => {
     mockGetProviders.mockResolvedValue([
       baseProvider,
@@ -612,7 +334,7 @@ describe('Routing page', () => {
     renderRouting();
 
     await waitFor(() => {
-      expect(screen.getByTestId('default-section')).toBeDefined();
+      expect(screen.getByTestId('auto-card')).toBeDefined();
     });
 
     const pickerProviders = lastModalsProps!.connectedProviders as (typeof baseProvider)[];
@@ -699,87 +421,20 @@ describe('Routing page', () => {
     expect(mockToastWarning).not.toHaveBeenCalled();
   });
 
-  it('toggles complexity and updates the resource on success', async () => {
-    renderRouting();
+  async function openResponseModeModal(container: HTMLElement) {
     await waitFor(() => {
-      expect(screen.getByTestId('toggle-complexity')).toBeDefined();
+      expect(container.querySelector('.response-mode-btn')).not.toBeNull();
     });
-    fireEvent.click(screen.getByTestId('toggle-complexity'));
+    fireEvent.click(container.querySelector('.response-mode-btn') as HTMLButtonElement);
     await waitFor(() => {
-      expect(mockToggleComplexity).toHaveBeenCalledWith('demo');
+      expect(screen.getByTestId('response-mode-modal')).toBeDefined();
     });
-  });
-
-  it('toasts an error when complexity toggle fails', async () => {
-    mockToggleComplexity.mockRejectedValue(new Error('boom'));
-    renderRouting();
-    await waitFor(() => {
-      expect(screen.getByTestId('toggle-complexity')).toBeDefined();
-    });
-    fireEvent.click(screen.getByTestId('toggle-complexity'));
-    await waitFor(() => {
-      expect(mockToastError).toHaveBeenCalledWith('Failed to toggle complexity routing');
-    });
-  });
-
-  it('reveals complexity controls when a non-default tier has an override even with complexity disabled', async () => {
-    // Exercises the deprecation gate: complexity is OFF, but a configured
-    // (non-default) tier override marks the agent as "legacy", so the complexity
-    // surface stays visible.
-    mockGetComplexityStatus.mockResolvedValue({ enabled: false });
-    mockGetTierAssignments.mockResolvedValue([
-      {
-        id: 't0',
-        agent_id: 'a',
-        tier: 'default',
-        override_route: null,
-        auto_assigned_route: null,
-        fallback_routes: null,
-        updated_at: '2025-01-01',
-      },
-      {
-        id: 't1',
-        agent_id: 'a',
-        tier: 'simple',
-        override_route: { provider: 'openai', authType: 'api_key', model: 'gpt-4o' },
-        auto_assigned_route: null,
-        fallback_routes: null,
-        updated_at: '2025-01-01',
-      },
-    ]);
-    renderRouting();
-    await waitFor(() => {
-      expect(screen.getByTestId('default-section')).toBeDefined();
-    });
-  });
-
-  it('updates the default response mode for the default tier', async () => {
-    // Ensure legacy path (tabbed view) by providing a non-default tier override
-    mockGetComplexityStatus.mockResolvedValue({ enabled: false });
-    mockGetTierAssignments.mockResolvedValue([
-      { tier: 'simple', override_route: { model: 'm', provider: 'p' } },
-    ]);
-    renderRouting();
-    await waitFor(() => {
-      expect(screen.getByTestId('default-response-stream')).toBeDefined();
-    });
-    fireEvent.click(screen.getByTestId('default-response-stream'));
-    await waitFor(() => {
-      expect(mockSetTierResponseMode).toHaveBeenCalledWith('demo', 'default', 'stream');
-      expect(mockToastSuccess).toHaveBeenCalledWith('Streaming response mode enabled');
-    });
-  });
+  }
 
   it('shows buffered copy when default response mode is set back to buffered', async () => {
-    mockGetComplexityStatus.mockResolvedValue({ enabled: false });
-    mockGetTierAssignments.mockResolvedValue([
-      { tier: 'simple', override_route: { model: 'm', provider: 'p' } },
-    ]);
-    renderRouting();
-    await waitFor(() => {
-      expect(screen.getByTestId('default-response-buffered')).toBeDefined();
-    });
-    fireEvent.click(screen.getByTestId('default-response-buffered'));
+    const { container } = renderRouting();
+    await openResponseModeModal(container);
+    fireEvent.click(screen.getByTestId('response-mode-modal-buffered'));
     await waitFor(() => {
       expect(mockSetTierResponseMode).toHaveBeenCalledWith('demo', 'default', 'buffered');
       expect(mockToastSuccess).toHaveBeenCalledWith('Buffered response mode enabled');
@@ -787,123 +442,12 @@ describe('Routing page', () => {
   });
 
   it('toasts the API error when default response mode update fails', async () => {
-    mockGetComplexityStatus.mockResolvedValue({ enabled: false });
-    mockGetTierAssignments.mockResolvedValue([
-      { tier: 'simple', override_route: { model: 'm', provider: 'p' } },
-    ]);
     mockSetTierResponseMode.mockRejectedValue(new Error('response boom'));
-    renderRouting();
-    await waitFor(() => {
-      expect(screen.getByTestId('default-response-stream')).toBeDefined();
-    });
-    fireEvent.click(screen.getByTestId('default-response-stream'));
+    const { container } = renderRouting();
+    await openResponseModeModal(container);
+    fireEvent.click(screen.getByTestId('response-mode-modal-change'));
     await waitFor(() => {
       expect(mockToastError).toHaveBeenCalledWith('response boom');
-    });
-  });
-
-  it('inherits streaming mode when complexity routing is enabled from a streamed default tier', async () => {
-    mockGetComplexityStatus.mockResolvedValue({ enabled: false });
-    mockGetTierAssignments.mockResolvedValue([
-      { tier: 'simple', override_route: { model: 'm', provider: 'p' } },
-    ]);
-    mockToggleComplexity.mockResolvedValue({ enabled: true });
-    mockActionGetTier.mockImplementation((tier: string) =>
-      tier === 'default' ? { tier: 'default', response_mode: 'stream' } : undefined,
-    );
-    renderRouting();
-    await waitFor(() => {
-      expect(screen.getByTestId('toggle-complexity')).toBeDefined();
-    });
-    fireEvent.click(screen.getByTestId('toggle-complexity'));
-    await waitFor(() => {
-      expect(mockSetTierResponseMode).toHaveBeenCalledWith('demo', 'simple', 'stream');
-      expect(mockSetTierResponseMode).toHaveBeenCalledWith('demo', 'standard', 'stream');
-      expect(mockSetTierResponseMode).toHaveBeenCalledWith('demo', 'complex', 'stream');
-      expect(mockSetTierResponseMode).toHaveBeenCalledWith('demo', 'reasoning', 'stream');
-    });
-  });
-
-  it('updates response mode for active specificity assignments', async () => {
-    mockGetSpecificityAssignments.mockResolvedValue([
-      {
-        id: 's1',
-        agent_id: 'a',
-        category: 'coding',
-        is_active: true,
-        override_route: null,
-        auto_assigned_route: null,
-        fallback_routes: null,
-        updated_at: '2025-01-01',
-      },
-    ]);
-    renderRouting();
-    await waitFor(() => {
-      expect(screen.getByTestId('spec-response-stream')).toBeDefined();
-    });
-    fireEvent.click(screen.getByTestId('spec-response-stream'));
-    await waitFor(() => {
-      expect(mockSetSpecificityResponseMode).toHaveBeenCalledWith('demo', 'coding', 'stream');
-      expect(mockToastSuccess).toHaveBeenCalledWith('Streaming response mode enabled');
-    });
-  });
-
-  it('shows buffered copy when specificity response mode is set back to buffered', async () => {
-    mockGetSpecificityAssignments.mockResolvedValue([
-      {
-        id: 's1',
-        agent_id: 'a',
-        category: 'coding',
-        is_active: true,
-        response_mode: 'stream',
-        override_route: null,
-        auto_assigned_route: null,
-        fallback_routes: null,
-        updated_at: '2025-01-01',
-      },
-    ]);
-    renderRouting();
-    await waitFor(() => {
-      expect(screen.getByTestId('spec-response-buffered')).toBeDefined();
-    });
-    fireEvent.click(screen.getByTestId('spec-response-buffered'));
-    await waitFor(() => {
-      expect(mockSetSpecificityResponseMode).toHaveBeenCalledWith('demo', 'coding', 'buffered');
-      expect(mockToastSuccess).toHaveBeenCalledWith('Buffered response mode enabled');
-    });
-  });
-
-  it('returns early when specificity response mode changes with no active assignments', async () => {
-    renderRouting();
-    await waitFor(() => {
-      expect(screen.getByTestId('spec-response-stream')).toBeDefined();
-    });
-    fireEvent.click(screen.getByTestId('spec-response-stream'));
-    await new Promise((resolve) => setTimeout(resolve, 5));
-    expect(mockSetSpecificityResponseMode).not.toHaveBeenCalled();
-  });
-
-  it('toasts the API error when specificity response mode update fails', async () => {
-    mockGetSpecificityAssignments.mockResolvedValue([
-      {
-        id: 's1',
-        agent_id: 'a',
-        category: 'coding',
-        is_active: true,
-        override_route: null,
-        auto_assigned_route: null,
-        fallback_routes: null,
-        updated_at: '2025-01-01',
-      },
-    ]);
-    mockSetSpecificityResponseMode.mockRejectedValue(new Error('specificity boom'));
-    renderRouting();
-    await waitFor(() => {
-      expect(screen.getByTestId('spec-response-stream')).toBeDefined();
-    });
-    fireEvent.click(screen.getByTestId('spec-response-stream'));
-    await waitFor(() => {
-      expect(mockToastError).toHaveBeenCalledWith('specificity boom');
     });
   });
 
@@ -915,284 +459,6 @@ describe('Routing page', () => {
     fireEvent.click(screen.getByTestId('modal-trigger-provider-poll'));
     await waitFor(() => {
       expect(mockGetProviders).toHaveBeenCalled();
-    });
-  });
-
-  it('calls overrideSpecificity when modals signal a specificity override', async () => {
-    mockOverrideSpecificity.mockResolvedValue(undefined);
-    renderRouting();
-    await waitFor(() => {
-      expect(screen.getByTestId('modal-trigger-spec-override')).toBeDefined();
-    });
-    fireEvent.click(screen.getByTestId('modal-trigger-spec-override'));
-    await waitFor(() => {
-      expect(mockOverrideSpecificity).toHaveBeenCalledWith(
-        'demo',
-        'coding',
-        'claude',
-        'anthropic',
-        'api_key',
-        undefined,
-      );
-    });
-  });
-
-  it('toasts when specificity override fails', async () => {
-    mockOverrideSpecificity.mockRejectedValue(new Error('boom'));
-    renderRouting();
-    await waitFor(() => {
-      expect(screen.getByTestId('modal-trigger-spec-override')).toBeDefined();
-    });
-    fireEvent.click(screen.getByTestId('modal-trigger-spec-override'));
-    await waitFor(() => {
-      expect(mockToastError).toHaveBeenCalledWith('Failed to update specificity model');
-    });
-  });
-
-  it('forwards specificity reset to resetSpecificity and refetches', async () => {
-    mockResetSpecificity.mockResolvedValue(undefined);
-    renderRouting();
-    await waitFor(() => {
-      expect(screen.getByTestId('spec-reset')).toBeDefined();
-    });
-    fireEvent.click(screen.getByTestId('spec-reset'));
-    await waitFor(() => {
-      expect(mockResetSpecificity).toHaveBeenCalledWith('demo', 'coding');
-    });
-  });
-
-  it('toasts when specificity reset fails', async () => {
-    mockResetSpecificity.mockRejectedValue(new Error('boom'));
-    renderRouting();
-    await waitFor(() => {
-      expect(screen.getByTestId('spec-reset')).toBeDefined();
-    });
-    fireEvent.click(screen.getByTestId('spec-reset'));
-    await waitFor(() => {
-      expect(mockToastError).toHaveBeenCalledWith('Failed to reset');
-    });
-  });
-
-  it('does not fire a parallel persist call from spec onFallbackUpdate when routes are provided', async () => {
-    // The optimistic state mutation only updates local resource state.
-    // Persistence is handled by persistFallbacks; a second call here would
-    // race the first and could drop route metadata.
-    // Seed an assignment so mutateSpecificity actually maps over a non-empty array
-    // (covers the `a.category === category ? ... : a` ternary branches).
-    mockGetSpecificityAssignments.mockResolvedValue([
-      {
-        id: 's1',
-        agent_id: 'a',
-        category: 'coding',
-        is_active: true,
-        override_route: null,
-        auto_assigned_route: null,
-        fallback_routes: null,
-        updated_at: '2025-01-01',
-      },
-      {
-        id: 's2',
-        agent_id: 'a',
-        category: 'trading',
-        is_active: true,
-        override_route: null,
-        auto_assigned_route: null,
-        fallback_routes: null,
-        updated_at: '2025-01-01',
-      },
-    ]);
-    renderRouting();
-    await waitFor(() => {
-      expect(screen.getByTestId('spec-fb-update-add')).toBeDefined();
-    });
-    fireEvent.click(screen.getByTestId('spec-fb-update-add'));
-    fireEvent.click(screen.getByTestId('spec-fb-update-clear'));
-    // Give the async handler a chance to fire if it were going to.
-    await new Promise((r) => setTimeout(r, 10));
-    expect(mockSetSpecificityFallbacks).not.toHaveBeenCalled();
-    expect(mockClearSpecificityFallbacks).not.toHaveBeenCalled();
-  });
-
-  it('returns early when spec onFallbackUpdate is called without routes', async () => {
-    renderRouting();
-    await waitFor(() => {
-      expect(screen.getByTestId('spec-fb-update-add-no-routes')).toBeDefined();
-    });
-    fireEvent.click(screen.getByTestId('spec-fb-update-add-no-routes'));
-    await new Promise((r) => setTimeout(r, 10));
-    expect(mockSetSpecificityFallbacks).not.toHaveBeenCalled();
-    expect(mockToastError).not.toHaveBeenCalled();
-  });
-
-  describe('handleSpecificityPinKey', () => {
-    const codingAssignment = {
-      id: 's1',
-      agent_id: 'a',
-      category: 'coding',
-      is_active: true,
-      override_route: { provider: 'anthropic', authType: 'api_key' as const, model: 'claude-opus' },
-      auto_assigned_route: null,
-      fallback_routes: [],
-      updated_at: '2025-01-01',
-    };
-
-    it('calls overrideSpecificity with the new keyLabel and re-uses the existing model', async () => {
-      mockGetSpecificityAssignments.mockResolvedValue([codingAssignment]);
-      mockOverrideSpecificity.mockResolvedValue(undefined);
-      renderRouting();
-      await waitFor(() => {
-        expect(screen.getByTestId('spec-pin-key')).toBeDefined();
-      });
-      fireEvent.click(screen.getByTestId('spec-pin-key'));
-      await waitFor(() => {
-        expect(mockOverrideSpecificity).toHaveBeenCalledWith(
-          'demo',
-          'coding',
-          'claude-opus',
-          'anthropic',
-          'api_key',
-          'Work',
-        );
-        expect(mockToastSuccess).toHaveBeenCalledWith('Pinned to "Work" key');
-      });
-    });
-
-    it("emits 'Key pin cleared' when the label is null", async () => {
-      mockGetSpecificityAssignments.mockResolvedValue([codingAssignment]);
-      mockOverrideSpecificity.mockResolvedValue(undefined);
-      renderRouting();
-      await waitFor(() => {
-        expect(screen.getByTestId('spec-pin-key-clear')).toBeDefined();
-      });
-      fireEvent.click(screen.getByTestId('spec-pin-key-clear'));
-      await waitFor(() => {
-        expect(mockOverrideSpecificity).toHaveBeenCalledWith(
-          'demo',
-          'coding',
-          'claude-opus',
-          'anthropic',
-          'api_key',
-          undefined,
-        );
-        expect(mockToastSuccess).toHaveBeenCalledWith('Key pin cleared');
-      });
-    });
-
-    it('does nothing when pinning a key with only a legacy auto_assigned_route', async () => {
-      const autoAssignment = {
-        ...codingAssignment,
-        override_route: null,
-        auto_assigned_route: {
-          provider: 'anthropic',
-          authType: 'api_key' as const,
-          model: 'claude-haiku',
-        },
-      };
-      mockGetSpecificityAssignments.mockResolvedValue([autoAssignment]);
-      mockOverrideSpecificity.mockResolvedValue(undefined);
-      renderRouting();
-      await waitFor(() => {
-        expect(screen.getByTestId('spec-pin-key')).toBeDefined();
-      });
-      fireEvent.click(screen.getByTestId('spec-pin-key'));
-      await new Promise((r) => setTimeout(r, 5));
-      expect(mockOverrideSpecificity).not.toHaveBeenCalled();
-    });
-
-    it('does nothing when the category does not match an existing assignment', async () => {
-      mockGetSpecificityAssignments.mockResolvedValue([codingAssignment]);
-      renderRouting();
-      await waitFor(() => {
-        expect(screen.getByTestId('spec-pin-key-missing-cat')).toBeDefined();
-      });
-      fireEvent.click(screen.getByTestId('spec-pin-key-missing-cat'));
-      // Wait one tick to make sure no async overrideSpecificity call slips through
-      await new Promise((r) => setTimeout(r, 5));
-      expect(mockOverrideSpecificity).not.toHaveBeenCalled();
-    });
-
-    it('does nothing when the provider id is empty', async () => {
-      mockGetSpecificityAssignments.mockResolvedValue([codingAssignment]);
-      renderRouting();
-      await waitFor(() => {
-        expect(screen.getByTestId('spec-pin-key-missing-provider')).toBeDefined();
-      });
-      fireEvent.click(screen.getByTestId('spec-pin-key-missing-provider'));
-      await new Promise((r) => setTimeout(r, 5));
-      expect(mockOverrideSpecificity).not.toHaveBeenCalled();
-    });
-
-    it('swallows errors silently (toast handled upstream by fetchMutate)', async () => {
-      mockGetSpecificityAssignments.mockResolvedValue([codingAssignment]);
-      mockOverrideSpecificity.mockRejectedValue(new Error('boom'));
-      renderRouting();
-      await waitFor(() => {
-        expect(screen.getByTestId('spec-pin-key')).toBeDefined();
-      });
-      fireEvent.click(screen.getByTestId('spec-pin-key'));
-      await waitFor(() => {
-        expect(mockOverrideSpecificity).toHaveBeenCalled();
-      });
-      // No success toast on rejection
-      expect(mockToastSuccess).not.toHaveBeenCalledWith('Pinned to "Work" key');
-    });
-  });
-
-  it('omits the routes payload when the spec fallback caller has no authType', async () => {
-    mockGetSpecificityAssignments.mockResolvedValue([
-      {
-        id: 's1',
-        agent_id: 'a',
-        category: 'coding',
-        is_active: true,
-        override_route: null,
-        auto_assigned_route: null,
-        fallback_routes: [],
-        updated_at: '2025-01-01',
-      },
-    ]);
-    mockSetSpecificityFallbacks.mockResolvedValue(undefined);
-    renderRouting();
-    await waitFor(() => {
-      expect(screen.getByTestId('modal-trigger-add-spec-fallback-no-auth')).toBeDefined();
-    });
-    fireEvent.click(screen.getByTestId('modal-trigger-add-spec-fallback-no-auth'));
-    await waitFor(() => {
-      expect(mockSetSpecificityFallbacks).toHaveBeenCalledWith(
-        'demo',
-        'coding',
-        ['spec-fb'],
-        undefined,
-      );
-    });
-  });
-
-  it('calls setSpecificityFallbacks with explicit routes when modals add a fallback for a specificity tier', async () => {
-    mockGetSpecificityAssignments.mockResolvedValue([
-      {
-        id: 's1',
-        agent_id: 'a',
-        category: 'coding',
-        is_active: true,
-        override_route: null,
-        auto_assigned_route: null,
-        fallback_routes: [],
-        updated_at: '2025-01-01',
-      },
-    ]);
-    mockSetSpecificityFallbacks.mockResolvedValue(undefined);
-    renderRouting();
-    await waitFor(() => {
-      expect(screen.getByTestId('modal-trigger-add-spec-fallback')).toBeDefined();
-    });
-    fireEvent.click(screen.getByTestId('modal-trigger-add-spec-fallback'));
-    await waitFor(() => {
-      expect(mockSetSpecificityFallbacks).toHaveBeenCalledWith(
-        'demo',
-        'coding',
-        ['spec-fb'],
-        [{ provider: 'openai', authType: 'api_key', model: 'spec-fb' }],
-      );
     });
   });
 
@@ -1223,14 +489,11 @@ describe('Routing page', () => {
         }),
     );
 
-    renderRouting();
+    const { container } = renderRouting();
+    await openResponseModeModal(container);
+    fireEvent.click(screen.getByTestId('response-mode-modal-replace'));
     await waitFor(() => {
-      expect(screen.getByTestId('default-section')).toBeDefined();
-    });
-
-    fireEvent.click(screen.getByTestId('open-dropdown'));
-    await waitFor(() => {
-      expect(lastModalsProps?.dropdownTier).toBe('simple');
+      expect(lastModalsProps?.dropdownTier).toBe('default');
     });
     fireEvent.click(screen.getByTestId('modal-trigger-override'));
     await waitFor(() => {
@@ -1243,61 +506,17 @@ describe('Routing page', () => {
     });
 
     expect(screen.queryByTestId('loading-skeleton')).toBeNull();
-    expect(screen.getByTestId('default-section')).toBeDefined();
+    expect(screen.getByTestId('auto-card')).toBeDefined();
 
     resolveProviderRefresh([baseProvider]);
   });
 
-  it('closes the fallback picker via onFallbackPickerClose', async () => {
-    renderRouting();
+  it('opens the dropdown picker for the tier the response mode modal asks to replace', async () => {
+    const { container } = renderRouting();
+    await openResponseModeModal(container);
+    fireEvent.click(screen.getByTestId('response-mode-modal-replace'));
     await waitFor(() => {
-      expect(screen.getByTestId('spec-add-fallback')).toBeDefined();
-    });
-    // Open the fallback picker first by clicking the spec section button.
-    fireEvent.click(screen.getByTestId('spec-add-fallback'));
-    await waitFor(() => {
-      expect(lastModalsProps?.fallbackPickerTier).toBe('coding');
-    });
-    // Close it — fallbackPickerTier resets to null.
-    fireEvent.click(screen.getByTestId('modal-trigger-fallback-close'));
-    await waitFor(() => {
-      expect(lastModalsProps?.fallbackPickerTier).toBeNull();
-    });
-  });
-
-  it('opens the dropdown picker from the default tier section', async () => {
-    renderRouting();
-    await waitFor(() => {
-      expect(screen.getByTestId('open-dropdown')).toBeDefined();
-    });
-    fireEvent.click(screen.getByTestId('open-dropdown'));
-    // The default-section's onDropdownOpen('simple') flows through to setDropdownTier.
-    await waitFor(() => {
-      expect(lastModalsProps?.dropdownTier).toBe('simple');
-    });
-  });
-
-  it('opens the specificity dropdown picker from the spec section', async () => {
-    renderRouting();
-    await waitFor(() => {
-      expect(screen.getByTestId('spec-open')).toBeDefined();
-    });
-    fireEvent.click(screen.getByTestId('spec-open'));
-    // spec-open triggers onDropdownOpen('coding') which sets specificityDropdown.
-    await waitFor(() => {
-      expect(lastModalsProps?.specificityDropdown).toBe('coding');
-    });
-  });
-
-  it('opens the spec fallback picker from the spec section', async () => {
-    renderRouting();
-    await waitFor(() => {
-      expect(screen.getByTestId('spec-add-fallback')).toBeDefined();
-    });
-    fireEvent.click(screen.getByTestId('spec-add-fallback'));
-    // spec-add-fallback triggers onAddFallback('coding') → setFallbackPickerTier.
-    await waitFor(() => {
-      expect(lastModalsProps?.fallbackPickerTier).toBe('coding');
+      expect(lastModalsProps?.dropdownTier).toBe('default');
     });
   });
 
@@ -1310,14 +529,12 @@ describe('Routing page', () => {
   });
 
   it('clears the dropdown tier when the modals trigger an override', async () => {
-    renderRouting();
+    const { container } = renderRouting();
+    await openResponseModeModal(container);
+    // Open the dropdown first via the response mode modal's replace action.
+    fireEvent.click(screen.getByTestId('response-mode-modal-replace'));
     await waitFor(() => {
-      expect(screen.getByTestId('open-dropdown')).toBeDefined();
-    });
-    // Open dropdown first via the default-section open button.
-    fireEvent.click(screen.getByTestId('open-dropdown'));
-    await waitFor(() => {
-      expect(lastModalsProps?.dropdownTier).toBe('simple');
+      expect(lastModalsProps?.dropdownTier).toBe('default');
     });
     // Then trigger an override — Routing.tsx wraps actions.handleOverride and
     // resets the dropdown tier in the same call.
@@ -1327,7 +544,7 @@ describe('Routing page', () => {
       expect(lastModalsProps?.dropdownTier).toBeNull();
       // actions.handleOverride was invoked with the args from the modal trigger.
       expect(mockActionHandleOverride).toHaveBeenCalledWith(
-        'simple',
+        'default',
         'gpt-4o',
         'openai',
         'api_key',
@@ -1335,7 +552,7 @@ describe('Routing page', () => {
     });
   });
 
-  it('calls actions.handleAddFallback for non-specificity tiers when modals add a fallback', async () => {
+  it('calls actions.handleAddFallback when modals add a fallback', async () => {
     renderRouting();
     await waitFor(() => {
       expect(screen.getByTestId('modal-trigger-add-fallback')).toBeDefined();
@@ -1344,62 +561,11 @@ describe('Routing page', () => {
     // The default-tier path delegates to actions.handleAddFallback.
     await waitFor(() => {
       expect(mockActionHandleAddFallback).toHaveBeenCalledWith(
-        'simple',
+        'default',
         'fb-new',
         'openai',
         'api_key',
-        undefined,
       );
-    });
-    // No specificity persist should occur for a non-spec tier.
-    expect(mockSetSpecificityFallbacks).not.toHaveBeenCalled();
-  });
-
-  it('ignores duplicate fallback adds for an already-listed model on a specificity tier', async () => {
-    mockGetSpecificityAssignments.mockResolvedValue([
-      {
-        id: 's1',
-        agent_id: 'a',
-        category: 'coding',
-        is_active: true,
-        override_route: null,
-        auto_assigned_route: null,
-        // The mock-trigger adds "spec-fb" — pre-populate it so the includes
-        // short-circuits before any persist call.
-        fallback_routes: [{ provider: 'openai', authType: 'api_key', model: 'spec-fb' }],
-        updated_at: '2025-01-01',
-      },
-    ]);
-    renderRouting();
-    await waitFor(() => {
-      expect(screen.getByTestId('modal-trigger-add-spec-fallback')).toBeDefined();
-    });
-    fireEvent.click(screen.getByTestId('modal-trigger-add-spec-fallback'));
-    // No persist call when the model is already in fallbacks.
-    expect(mockSetSpecificityFallbacks).not.toHaveBeenCalled();
-  });
-
-  it('toasts when adding a specificity fallback fails', async () => {
-    mockGetSpecificityAssignments.mockResolvedValue([
-      {
-        id: 's1',
-        agent_id: 'a',
-        category: 'coding',
-        is_active: true,
-        override_route: null,
-        auto_assigned_route: null,
-        fallback_routes: [],
-        updated_at: '2025-01-01',
-      },
-    ]);
-    mockSetSpecificityFallbacks.mockRejectedValue(new Error('boom'));
-    renderRouting();
-    await waitFor(() => {
-      expect(screen.getByTestId('modal-trigger-add-spec-fallback')).toBeDefined();
-    });
-    fireEvent.click(screen.getByTestId('modal-trigger-add-spec-fallback'));
-    await waitFor(() => {
-      expect(mockToastError).toHaveBeenCalledWith('Failed to add fallback');
     });
   });
 
@@ -1422,9 +588,7 @@ describe('Routing page', () => {
   });
 
   it('getTier returns the generalist assignment when one exists', async () => {
-    // Make actions.getTier resolve to a real generalist row so the outer
-    // getTier short-circuits before falling back to specificity.
-    const generalist = { tier: 'simple', response_mode: 'buffered' as const };
+    const generalist = { tier: 'default', response_mode: 'buffered' as const };
     mockActionGetTier.mockReturnValue(generalist);
     renderRouting();
     await waitFor(() => {
@@ -1432,55 +596,31 @@ describe('Routing page', () => {
     });
     mockActionGetTier.mockClear();
     fireEvent.click(screen.getByTestId('modal-trigger-get-tier'));
-    // The modal-side getTier delegates to actions.getTier('simple').
-    expect(mockActionGetTier).toHaveBeenCalledWith('simple');
-    // Outer getTier returns the generalist value verbatim.
-    expect((lastModalsProps?.getTier as (id: string) => unknown)('simple')).toBe(generalist);
+    // The modal-side getTier delegates to actions.getTier('default').
+    expect(mockActionGetTier).toHaveBeenCalledWith('default');
+    // Outer getTier returns the assignment verbatim.
+    expect((lastModalsProps?.getTier as (id: string) => unknown)('default')).toBe(generalist);
   });
 
-  it('getTier falls back to the specificity assignment when no generalist tier matches', async () => {
-    mockGetSpecificityAssignments.mockResolvedValue([
-      {
-        id: 's1',
-        agent_id: 'a',
-        category: 'coding',
-        is_active: true,
-        override_route: null,
-        auto_assigned_route: null,
-        fallback_routes: null,
-        updated_at: '2025-01-01',
-      },
-    ]);
-    // No generalist tier matches 'coding'.
-    mockActionGetTier.mockReturnValue(undefined);
-    renderRouting();
-    await waitFor(() => {
-      expect(screen.getByTestId('modal-trigger-get-tier-spec')).toBeDefined();
-    });
-    // Wait until the specificity resource resolves so the outer getTier can
-    // find the 'coding' assignment in the array.
-    await waitFor(() => {
-      expect(mockGetSpecificityAssignments).toHaveBeenCalled();
-      const specs = lastModalsProps?.specificityAssignments;
-      expect(specs?.length).toBeGreaterThan(0);
-    });
-    fireEvent.click(screen.getByTestId('modal-trigger-get-tier-spec'));
-    // actions.getTier was consulted first with the category id.
-    expect(mockActionGetTier).toHaveBeenCalledWith('coding');
-    // Outer getTier maps the specificity row's category to tier and returns it.
-    const result = (
-      lastModalsProps?.getTier as (id: string) => Record<string, unknown> | undefined
-    )('coding');
-    expect(result).toBeDefined();
-    expect(result?.tier).toBe('coding');
-    expect(result?.category).toBe('coding');
-  });
+  // Verify the per-model params wiring. The auto card mock exposes the
+  // setModelParams / getModelParams handlers handed down by Routing.tsx; the
+  // assertions confirm those calls reach the /model-params endpoint and that
+  // the local cache updates without a refetch.
+  type ParamsSetter = (
+    scope: string,
+    provider: string,
+    authType: string,
+    model: string,
+    p: { thinking: { type: 'enabled' | 'disabled' } } | null,
+  ) => Promise<unknown>;
+  type ParamsGetter = (
+    scope: string,
+    provider: string,
+    authType: string,
+    model: string,
+  ) => { thinking?: { type: 'enabled' | 'disabled' } } | null;
 
-  // Verify the per-model params wiring. Each Section's mock invokes the
-  // setModelParams handler handed down by Routing.tsx; the assertions confirm
-  // those calls reach the new /model-params endpoint and that the local cache
-  // updates without a refetch.
-  it('setModelParams on the Default Tier Section calls the new endpoint and updates the cache', async () => {
+  it('setModelParams on the auto card calls the new endpoint and updates the cache', async () => {
     // Seed the cache with a stale row for the same route + a sibling row for
     // a different route so the de-dupe filter both removes the match (lines
     // covering provider/authType/model comparison) and keeps the non-match.
@@ -1509,16 +649,40 @@ describe('Routing page', () => {
     });
     renderRouting();
     await waitFor(() => {
-      expect(screen.getByTestId('default-persist-params')).toBeDefined();
+      expect(
+        (autoCardProps?.getModelParams as ParamsGetter | undefined)?.(
+          'tier:default',
+          'openai',
+          'api_key',
+          'gpt-4o',
+        ),
+      ).toEqual({ thinking: { type: 'enabled' } });
     });
-    fireEvent.click(screen.getByTestId('default-persist-params'));
+    await act(async () => {
+      await (autoCardProps!.setModelParams as ParamsSetter)(
+        'tier:default',
+        'deepseek',
+        'api_key',
+        'deepseek-v4',
+        { thinking: { type: 'disabled' } },
+      );
+    });
+    expect(mockSetModelParams).toHaveBeenCalledWith('demo', {
+      scope: 'tier:default',
+      provider: 'deepseek',
+      authType: 'api_key',
+      model: 'deepseek-v4',
+      params: { thinking: { type: 'disabled' } },
+    });
     await waitFor(() => {
-      expect(mockSetModelParams).toHaveBeenCalledWith('demo', {
-        scope: 'tier:default',
-        provider: 'deepseek',
-        authType: 'api_key',
-        model: 'deepseek-v4',
-        params: { thinking: { type: 'disabled' } },
+      const get = autoCardProps!.getModelParams as ParamsGetter;
+      // The stale row for the same route is replaced by the saved one...
+      expect(get('tier:default', 'deepseek', 'api_key', 'deepseek-v4')).toEqual({
+        thinking: { type: 'disabled' },
+      });
+      // ...and the sibling row is kept.
+      expect(get('tier:default', 'openai', 'api_key', 'gpt-4o')).toEqual({
+        thinking: { type: 'enabled' },
       });
     });
   });
@@ -1545,44 +709,44 @@ describe('Routing page', () => {
     mockDeleteModelParams.mockResolvedValue({ ok: true });
     renderRouting();
     await waitFor(() => {
-      expect(screen.getByTestId('default-saved-params')).toBeDefined();
+      expect(
+        (autoCardProps?.getModelParams as ParamsGetter | undefined)?.(
+          'tier:default',
+          'anthropic',
+          'api_key',
+          'claude-3-5-sonnet',
+        ),
+      ).toEqual({ thinking: { type: 'disabled' } });
     });
-    fireEvent.click(screen.getByTestId('default-saved-params'));
+    await act(async () => {
+      await (autoCardProps!.setModelParams as ParamsSetter)(
+        'tier:default',
+        'deepseek',
+        'api_key',
+        'deepseek-v4',
+        null,
+      );
+    });
+    expect(mockDeleteModelParams).toHaveBeenCalledWith('demo', {
+      scope: 'tier:default',
+      provider: 'deepseek',
+      authType: 'api_key',
+      model: 'deepseek-v4',
+    });
     await waitFor(() => {
-      expect(mockDeleteModelParams).toHaveBeenCalledWith('demo', {
-        scope: 'tier:default',
-        provider: 'deepseek',
-        authType: 'api_key',
-        model: 'deepseek-v4',
+      const get = autoCardProps!.getModelParams as ParamsGetter;
+      expect(get('tier:default', 'deepseek', 'api_key', 'deepseek-v4')).toBeNull();
+      expect(get('tier:default', 'anthropic', 'api_key', 'claude-3-5-sonnet')).toEqual({
+        thinking: { type: 'disabled' },
       });
     });
   });
 
-  it('setModelParams on the Specificity Section calls the new endpoint', async () => {
-    mockSetModelParams.mockResolvedValue({
-      scope: 'specificity:coding',
-      provider: 'deepseek',
-      authType: 'api_key',
-      model: 'deepseek-v4',
-      params: { thinking: { type: 'disabled' } },
-    });
-    renderRouting();
-    await waitFor(() => {
-      expect(screen.getByTestId('spec-persist-params')).toBeDefined();
-    });
-    fireEvent.click(screen.getByTestId('spec-persist-params'));
-    await waitFor(() => {
-      expect(mockSetModelParams).toHaveBeenCalled();
-    });
-  });
-
-  it('getModelParams threads through to the Specificity Section without a fetch per surface', async () => {
-    // Seed the in-memory model-params cache so getModelParamsFor has a row to
-    // surface for the (scope, provider, authType, model) key used by spec-saved-params.
+  it('getModelParams reads the shared cache without a fetch per surface', async () => {
     const saved = { thinking: { type: 'disabled' as const } };
     mockListModelParams.mockResolvedValue([
       {
-        scope: 'specificity:coding',
+        scope: 'tier:default',
         provider: 'deepseek',
         authType: 'api_key' as const,
         model: 'deepseek-v4',
@@ -1591,25 +755,33 @@ describe('Routing page', () => {
     ]);
     renderRouting();
     await waitFor(() => {
-      expect(screen.getByTestId('spec-saved-params')).toBeDefined();
+      expect(
+        (autoCardProps?.getModelParams as ParamsGetter | undefined)?.(
+          'tier:default',
+          'deepseek',
+          'api_key',
+          'deepseek-v4',
+        ),
+      ).toEqual(saved);
     });
-    // listModelParams should be called exactly once on mount — not per surface —
-    // since the cache is shared across the default tier, specificity, and custom sections.
+    // listModelParams is called exactly once on mount, not per surface.
     expect(mockListModelParams).toHaveBeenCalledTimes(1);
     expect(mockListModelParams).toHaveBeenCalledWith('demo');
-    // The spec section's getModelParams accessor reads from that same cache.
-    fireEvent.click(screen.getByTestId('spec-saved-params'));
-    // No extra network calls for a UI lookup — listModelParams stays at one call.
-    await new Promise((r) => setTimeout(r, 5));
-    expect(mockListModelParams).toHaveBeenCalledTimes(1);
-    // setModelParams was NOT triggered by a read-only lookup.
+    // A different scope misses the cache.
+    expect(
+      (autoCardProps!.getModelParams as ParamsGetter)(
+        'virtual:x',
+        'deepseek',
+        'api_key',
+        'deepseek-v4',
+      ),
+    ).toBeNull();
     expect(mockSetModelParams).not.toHaveBeenCalled();
     expect(mockDeleteModelParams).not.toHaveBeenCalled();
   });
 
   it('renders the response mode button in the routing toolbar', async () => {
-    // The response-mode button moved out of the RoutingTabs header slot and now
-    // sits in the toolbar row above the tabs (rendered once providers exist).
+    // The response-mode button sits in the toolbar row (rendered once providers exist).
     const { container } = renderRouting();
     await waitFor(() => {
       expect(container.querySelector('.response-mode-btn')).not.toBeNull();
@@ -1654,9 +826,10 @@ describe('Routing page', () => {
       expect(screen.getByTestId('response-mode-modal')).toBeDefined();
     });
     fireEvent.click(screen.getByTestId('response-mode-modal-replace'));
-    // Modal closes, dropdown tier is set to 'simple'
+    // Modal closes, dropdown tier is set to 'default'
     await waitFor(() => {
       expect(screen.queryByTestId('response-mode-modal')).toBeNull();
+      expect(lastModalsProps?.dropdownTier).toBe('default');
     });
   });
 
@@ -1671,12 +844,9 @@ describe('Routing page', () => {
     });
     fireEvent.click(screen.getByTestId('response-mode-modal-change'));
     await waitFor(() => {
-      // Complexity is enabled, so it calls setTierResponseMode for each stage
-      expect(mockSetTierResponseMode).toHaveBeenCalled();
-      const calls = mockSetTierResponseMode.mock.calls;
-      expect(calls.length).toBeGreaterThan(0);
-      expect(calls[0][0]).toBe('demo');
-      expect(calls[0][2]).toBe('stream');
+      expect(mockSetTierResponseMode).toHaveBeenCalledTimes(1);
+      expect(mockSetTierResponseMode).toHaveBeenCalledWith('demo', 'default', 'stream');
+      expect(mockToastSuccess).toHaveBeenCalledWith('Streaming response mode enabled');
     });
   });
 
@@ -1759,21 +929,13 @@ describe('Routing page', () => {
     });
   });
 
-  describe('clean agent unified view', () => {
-    // A "clean" agent has never configured complexity or task-specific routing,
-    // so the gate renders the unified (no-tabs) view instead of RoutingTabs.
-    beforeEach(() => {
-      mockGetComplexityStatus.mockResolvedValue({ enabled: false });
-      mockGetTierAssignments.mockResolvedValue([]);
-      mockGetSpecificityAssignments.mockResolvedValue([]);
-    });
-
+  describe('unified view', () => {
     it('renders the auto card in the virtual models grid, without tabs or footer', async () => {
       const { container } = renderRouting();
       await waitFor(() => {
         expect(screen.getByTestId('auto-card')).toBeDefined();
       });
-      expect(screen.queryByTestId('routing-tabs')).toBeNull();
+      expect(screen.queryByRole('tablist')).toBeNull();
       expect(
         container.querySelector('.virtual-model-list [data-testid="auto-card"]'),
       ).not.toBeNull();

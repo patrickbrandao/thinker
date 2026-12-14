@@ -67,6 +67,15 @@ describe('harness setup guides', () => {
     expect(c.textContent).toContain('host.docker.internal');
   });
 
+  it('Nod: server address with /v1 and the .env of the compatible connection', () => {
+    const c = guide('nod');
+    expect(c.textContent).toContain('Connect Nod to Thinker');
+    expect(c.textContent).toContain('Server address');
+    expect(c.textContent).toContain('OPENAI_COMPATIBLE_BASE_URL=http://localhost:2099/v1');
+    expect(c.textContent).toContain('LLM_PROVIDER=compatible');
+    expect(c.textContent).not.toContain('thk_full_secret_value');
+  });
+
   it('Chatwoot: endpoint without /v1', () => {
     const c = guide('chatwoot');
     const endpoint = Array.from(c.querySelectorAll('.setup-onboard-fields__row')).find((row) =>

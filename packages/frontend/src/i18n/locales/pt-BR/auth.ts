@@ -136,6 +136,21 @@ const ptBR: Catalog<typeof en> = {
     connected: 'Conectado',
     closePage: 'Você já pode fechar esta página e voltar ao terminal.',
   },
+  connect: {
+    pageTitle: 'Conectar um harness',
+    title: 'Conectar o {{ client }}?',
+    grant:
+      'Ele recebe uma chave do harness que você escolher, válida por 90 dias. Revogue quando quiser nas chaves do harness.',
+    invalid: 'Este link está incompleto ou malformado. Comece o login de novo no terminal.',
+    codeTitle: 'Digite o código',
+    codeHint: 'Digite o código que aparece no seu terminal.',
+    code: 'Código',
+    checkCode: 'Confira se o seu terminal mostra este código:',
+    harness: 'Harness',
+    continue: 'Continuar',
+    deny: 'Negar',
+    denied: 'Negado',
+  },
   oauthError: {
     pageTitle: 'Erro de autorização MCP',
     title: 'Não é possível autorizar este cliente MCP',

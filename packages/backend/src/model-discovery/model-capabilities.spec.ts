@@ -42,7 +42,8 @@ describe('parseModalities', () => {
   it('returns undefined when nothing is recognised', () => {
     expect(parseModalities(undefined)).toBeUndefined();
     expect(parseModalities('text')).toBeUndefined();
-    expect(parseModalities(['embedding'])).toBeUndefined();
+    expect(parseModalities(['smell'])).toBeUndefined();
+    expect(parseModalities(['embedding'])).toEqual(['embeddings']);
   });
 });
 

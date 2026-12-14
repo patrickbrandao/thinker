@@ -54,6 +54,7 @@ const Playground = lazyReload(() => import('./pages/Playground.jsx'));
 const Limits = lazyReload(() => import('./pages/Limits.jsx'));
 const Account = lazyReload(() => import('./pages/Account.jsx'));
 const CliAuth = lazyReload(() => import('./pages/CliAuth.jsx'));
+const ConnectHarness = lazyReload(() => import('./pages/ConnectHarness.jsx'));
 const Consent = lazyReload(() => import('./pages/Consent.jsx'));
 const OauthError = lazyReload(() => import('./pages/OauthError.jsx'));
 const Login = lazyReload(() => import('./pages/Login.jsx'));
@@ -68,6 +69,7 @@ const Subscriptions = lazyReload(() => import('./pages/providers/Subscriptions.j
 const Byok = lazyReload(() => import('./pages/providers/Byok.jsx'));
 const ByokAdd = lazyReload(() => import('./pages/providers/ByokAdd.jsx'));
 const ProviderModels = lazyReload(() => import('./pages/providers/ProviderModels.jsx'));
+const GlobalVirtualModels = lazyReload(() => import('./pages/providers/VirtualModels.jsx'));
 const SubscriptionsAdd = lazyReload(() => import('./pages/providers/SubscriptionsAdd.jsx'));
 const LocalAdd = lazyReload(() => import('./pages/providers/LocalAdd.jsx'));
 const LocalProviders = lazyReload(() => import('./pages/providers/Local.jsx'));
@@ -233,6 +235,8 @@ function AppRoutes() {
             </Lazy>
           }
         />
+        {/* Where the gateway's error messages send people. */}
+        <Route path="providers" element={<Navigate to="/providers/usage-based" replace />} />
         <Route
           path="providers/subscriptions"
           element={
@@ -286,6 +290,14 @@ function AppRoutes() {
           element={
             <Lazy>
               <ProviderModels />
+            </Lazy>
+          }
+        />
+        <Route
+          path="providers/virtual-models"
+          element={
+            <Lazy>
+              <GlobalVirtualModels />
             </Lazy>
           }
         />
@@ -513,6 +525,9 @@ function AppRoutes() {
             </Lazy>
           }
         />
+      </Route>
+      <Route path="connect" element={<GuardedOutlet />}>
+        <Route index element={<ConnectHarness />} />
       </Route>
       <Route path="cli/auth" element={<GuardedOutlet />}>
         <Route index element={<CliAuth />} />

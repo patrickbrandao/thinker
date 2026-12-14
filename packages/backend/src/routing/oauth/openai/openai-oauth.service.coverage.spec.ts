@@ -1,5 +1,6 @@
 import { ConfigService } from '@nestjs/config';
 import { OpenaiOauthService } from './openai-oauth.service';
+import { OAuthReconnectRequiredError } from '../core/oauth-reconnect';
 import { ProviderService } from '../../routing-core/provider.service';
 import { mockSubscriptionCredentialLock } from '../__tests__/mock-subscription-lock';
 import { ModelDiscoveryService } from '../../../model-discovery/model-discovery.service';
@@ -264,6 +265,23 @@ describe('OpenaiOauthService', () => {
     it('throws when the refresh endpoint returns a non-2xx status', async () => {
       fetchMock.mockResolvedValue(mockResponse(400, {}));
       await expect(svc.refreshAccessToken('r')).rejects.toThrow('Token refresh failed');
+    });
+
+    // #757 (sub-openai: 401 or 400 invalid_grant are permanent).
+    it.each([
+      [400, { error: 'invalid_grant' }],
+      [401, { error: { code: 'refresh_token_expired' } }],
+      [400, { error: { code: 'refresh_token_reused' } }],
+    ])('a %i %j refusal needs a reconnect', async (status, body) => {
+      fetchMock.mockResolvedValue(mockResponse(status, body));
+      await expect(svc.refreshAccessToken('r')).rejects.toBeInstanceOf(OAuthReconnectRequiredError);
+    });
+
+    it.each([[500], [502], [429]])('a %i is transient', async (status) => {
+      fetchMock.mockResolvedValue(mockResponse(status, { error: 'invalid_grant' }));
+      const err = await svc.refreshAccessToken('r').catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(Error);
+      expect(err).not.toBeInstanceOf(OAuthReconnectRequiredError);
     });
   });
 

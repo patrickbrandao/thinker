@@ -61,7 +61,7 @@ describe('ProxyService — Claude Code Messages request vs a cooling-down primar
   };
 
   let resolveService: {
-    resolveLazy: jest.Mock;
+    resolveAuto: jest.Mock;
     resolveForTier: jest.Mock;
     resolveVirtualModel: jest.Mock;
     pinRouteKeyLabel: jest.Mock;
@@ -72,7 +72,7 @@ describe('ProxyService — Claude Code Messages request vs a cooling-down primar
 
   beforeEach(() => {
     resolveService = {
-      resolveLazy: jest.fn().mockResolvedValue(chain('scored')),
+      resolveAuto: jest.fn().mockResolvedValue(chain('default')),
       resolveForTier: jest.fn(),
       resolveVirtualModel: jest.fn().mockResolvedValue(null),
       // The tier's connection pin survives an explicit model (see explicitRouting).
@@ -137,12 +137,6 @@ describe('ProxyService — Claude Code Messages request vs a cooling-down primar
       oauth as never,
       oauth as never,
       oauth as never,
-      {
-        recordTier: jest.fn(),
-        recordCategory: jest.fn(),
-        getRecentTiers: jest.fn().mockReturnValue([]),
-        getRecentCategories: jest.fn().mockReturnValue([]),
-      } as never,
       { checkLimits: jest.fn().mockResolvedValue(null) } as never,
       fallbackService as unknown as ProxyFallbackService,
       { get: jest.fn().mockReturnValue(undefined) } as unknown as ConfigService,
@@ -209,7 +203,7 @@ describe('ProxyService — Claude Code Messages request vs a cooling-down primar
   it('returns the cooldown 429 for a concrete ID: an explicit route has no fallbacks', async () => {
     const result = await claudeCodeRequest('claude-sonnet-5-5');
 
-    expect(resolveService.resolveLazy).not.toHaveBeenCalled();
+    expect(resolveService.resolveAuto).not.toHaveBeenCalled();
     expect(fallbackService.tryForwardToProvider).toHaveBeenCalledWith(
       expect.objectContaining({
         provider: 'anthropic',

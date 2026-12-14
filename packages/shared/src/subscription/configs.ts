@@ -10,28 +10,25 @@ export const SUBSCRIPTION_PROVIDER_CONFIGS: Readonly<
     subscriptionKeyPlaceholder: 'Paste your setup-token',
     subscriptionCommand: 'claude setup-token',
     subscriptionTokenPrefix: 'sk-ant-oat',
+    // Anthropic subscription membership comes exclusively from this curated
+    // list (no live discovery), so every model callers address needs its own
+    // entry: a prefix alone never emits a point release. Drop a model when
+    // Anthropic retires it (docs/externos/api/api-anthropic.md), or its routes
+    // answer 404.
     knownModels: Object.freeze([
       'claude-fable-5',
-      // Anthropic subscription membership comes exclusively from this curated
-      // list (no live discovery), so point releases callers address directly
-      // need their own entry — the claude-fable-5 prefix alone never emits it.
       'claude-fable-5-1',
-      'claude-opus-4',
-      'claude-sonnet-4',
-      'claude-haiku-4',
-      // claude-opus-4-6 / claude-haiku-4-5 are already matched by the
-      // claude-opus-4 / claude-haiku-4 prefixes above. claude-opus-5 is not —
-      // the 5 generation dropped the 4.x prefix, so it needs its own entry.
+      'claude-fable-5-2',
       'claude-opus-5',
-      // Opus 5.5 is a point release callers address directly, so it needs its
-      // own entry too: prefix matching lets it inherit claude-opus-5's context
-      // window, but the curated catalog never emits a name it does not list.
       'claude-opus-5-5',
+      'claude-opus-4-8',
+      'claude-opus-4-7',
+      'claude-opus-4-6',
       'claude-sonnet-5',
-      // Same as Opus 5.5: a point release the curated list must name itself.
       'claude-sonnet-5-5',
-      // Haiku 5.5 is not matched by the claude-haiku-4 prefix either.
+      'claude-sonnet-4-6',
       'claude-haiku-5-5',
+      'claude-haiku-4-5',
     ]),
     subscriptionCapabilities: Object.freeze({
       maxContextWindow: 200000,
@@ -300,6 +297,7 @@ export const SUBSCRIPTION_PROVIDER_CONFIGS: Readonly<
   opencode: Object.freeze({
     supportsSubscription: true as const,
     subscriptionLabel: 'OpenCode Console',
+    billedByUsage: true as const,
     subscriptionAuthMode: 'device_code' as const,
     subscriptionCapabilities: Object.freeze({
       maxContextWindow: 1000000,

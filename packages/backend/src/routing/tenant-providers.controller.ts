@@ -13,6 +13,7 @@ import {
   Param,
   Patch,
   Post,
+  Optional,
   Query,
 } from '@nestjs/common';
 import { CACHE_MANAGER } from '@nestjs/cache-manager';
@@ -33,9 +34,14 @@ import {
   RenameProviderKeyDto,
   SetStreamWarmupDto,
   SetStreamIdleDto,
+  SetUpstreamRetryDto,
+  SetStreamLoopGuardDto,
   SetBaseUrlDto,
   SetUrlOverridesDto,
+  SetAdminKeyDto,
 } from './dto/routing.dto';
+import { adminKeyDisplay } from './admin-key';
+import { QuotaPollerService } from '../quota/poll/quota-poller.service';
 import {
   checkUrlOverrides,
   connectionUrls,
@@ -85,6 +91,7 @@ export class TenantProvidersController {
     private readonly routingCache: RoutingCacheService,
     @Inject(CACHE_MANAGER) private readonly cacheManager: Cache,
     private readonly organizations: OrganizationsService,
+    @Optional() private readonly quotaPoller?: QuotaPollerService,
   ) {}
 
   private requireTenant(ctx: TenantContext): string {
@@ -301,6 +308,50 @@ export class TenantProvidersController {
     return { id: updated.id, stream_idle_timeout_ms: updated.stream_idle_timeout_ms };
   }
 
+  /** Turn a connection's degenerate stream guard on or off (#766). */
+  @Audit({
+    entity: 'connection',
+    action: 'updated',
+    lookup: { table: 'tenant_providers', nameColumn: 'label' },
+  })
+  @Patch('connections/:id/stream-loop-guard')
+  async setStreamLoopGuard(
+    @TenantCtx() ctx: TenantContext,
+    @Param('id') id: string,
+    @Body() body: SetStreamLoopGuardDto,
+  ) {
+    const tenantId = this.requireTenant(ctx);
+    const updated = await this.providerService.setStreamLoopGuard(
+      tenantId,
+      id,
+      body.stream_loop_guard,
+    );
+    await this.invalidateTenantRouting(tenantId);
+    return { id: updated.id, stream_loop_guard: updated.stream_loop_guard };
+  }
+
+  /** Set or clear a connection's same-route retry mode override (#764). */
+  @Audit({
+    entity: 'connection',
+    action: 'updated',
+    lookup: { table: 'tenant_providers', nameColumn: 'label' },
+  })
+  @Patch('connections/:id/upstream-retry')
+  async setUpstreamRetry(
+    @TenantCtx() ctx: TenantContext,
+    @Param('id') id: string,
+    @Body() body: SetUpstreamRetryDto,
+  ) {
+    const tenantId = this.requireTenant(ctx);
+    const updated = await this.providerService.setUpstreamRetryMode(
+      tenantId,
+      id,
+      body.upstream_retry_mode ?? null,
+    );
+    await this.invalidateTenantRouting(tenantId);
+    return { id: updated.id, upstream_retry_mode: updated.upstream_retry_mode };
+  }
+
   /** Set or clear a connection's stream warm-up override (#244). */
   @Audit({
     entity: 'connection',
@@ -342,6 +393,49 @@ export class TenantProvidersController {
       `Provider key revealed: user=${ctx.userId} tenant=${tenantId} connection=${row.id} provider=${row.provider}`,
     );
     return { id: row.id, api_key: apiKey };
+  }
+
+  /**
+   * Set, replace or remove (null) a connection's optional admin key (OpenAI
+   * API only). It is stored encrypted, read only by the quota poller to show
+   * the month's spend, tokens and spend limit, and never returned in clear.
+   */
+  @Audit({
+    entity: 'connection',
+    action: 'updated',
+    lookup: { table: 'tenant_providers', nameColumn: 'label' },
+  })
+  @Patch('connections/:id/admin-key')
+  async setAdminKey(
+    @TenantCtx() ctx: TenantContext,
+    @Param('id') id: string,
+    @Body() body: SetAdminKeyDto,
+  ) {
+    const tenantId = this.requireTenant(ctx);
+    const key = typeof body.admin_key === 'string' ? body.admin_key.trim() : null;
+    const updated = await this.providerService.setAdminKey(tenantId, id, key || null);
+    this.quotaPoller?.adminKeyChanged(tenantId, updated.id, !!updated.admin_key_encrypted);
+    return { id: updated.id, ...adminKeyDisplay(updated) };
+  }
+
+  /** Reveal a connection's admin key: same rules and log line as reveal-key. */
+  @MinRole('owner')
+  @Post('connections/:id/reveal-admin-key')
+  @Header('Cache-Control', 'no-store')
+  async revealAdminKey(@TenantCtx() ctx: TenantContext, @Param('id') id: string) {
+    const tenantId = this.requireTenant(ctx);
+    if (!ctx.userId) {
+      throw new ForbiddenException({
+        message: 'Only an organization owner can reveal a provider key.',
+        code: 'insufficient_role',
+      });
+    }
+    await this.organizations.require(ctx.userId, tenantId, 'owner');
+    const { row, adminKey } = await this.providerService.revealAdminKey(tenantId, id);
+    this.logger.log(
+      `Provider admin key revealed: user=${ctx.userId} tenant=${tenantId} connection=${row.id} provider=${row.provider}`,
+    );
+    return { id: row.id, admin_key: adminKey };
   }
 
   /**
@@ -407,11 +501,14 @@ export class TenantProvidersController {
           key_masked: string | null;
           priority: number;
           connected_at: string;
+          reconnect_required_at: string | null;
+          reconnect_reason: string | null;
           models_fetched_at: string | null;
           cached_model_count: number;
           is_active: boolean;
           stream_warmup_ms: number | null;
           stream_idle_timeout_ms: number | null;
+          stream_loop_guard: boolean;
           region: string | null;
           base_url: string | null;
           default_base_url: string | null;
@@ -446,11 +543,14 @@ export class TenantProvidersController {
           ...display,
           priority: p.priority,
           connected_at: p.connected_at,
+          reconnect_required_at: p.reconnect_required_at ?? null,
+          reconnect_reason: p.reconnect_reason ?? null,
           models_fetched_at: p.models_fetched_at,
           cached_model_count: modelCount,
           is_active: p.is_active,
           stream_warmup_ms: p.stream_warmup_ms ?? null,
           stream_idle_timeout_ms: p.stream_idle_timeout_ms ?? null,
+          stream_loop_guard: p.stream_loop_guard === true,
           ...baseUrlFields(p),
         });
         existing.total_models = Math.max(existing.total_models, modelCount);
@@ -465,11 +565,14 @@ export class TenantProvidersController {
               ...display,
               priority: p.priority,
               connected_at: p.connected_at,
+              reconnect_required_at: p.reconnect_required_at ?? null,
+              reconnect_reason: p.reconnect_reason ?? null,
               models_fetched_at: p.models_fetched_at,
               cached_model_count: modelCount,
               is_active: p.is_active,
               stream_warmup_ms: p.stream_warmup_ms ?? null,
               stream_idle_timeout_ms: p.stream_idle_timeout_ms ?? null,
+              stream_loop_guard: p.stream_loop_guard === true,
               ...baseUrlFields(p),
             },
           ],

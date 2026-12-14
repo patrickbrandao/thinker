@@ -1,4 +1,6 @@
+import { SERVICE_OUTPUTS } from '../model-discovery/service-models';
 import type { DiscoveredModel } from '../model-discovery/model-fetcher';
+import { modelRetiresAt } from '../model-discovery/model-retirement';
 import type { TenantProvider } from '../entities/tenant-provider.entity';
 import type { CustomProvider } from '../entities/custom-provider.entity';
 
@@ -38,6 +40,8 @@ export interface ProviderModelEntry {
   output_modalities: string[];
   supported_endpoints: string[];
   long_context_pricing: DiscoveredModel['longContextPricing'] | null;
+  /** When the provider retires the model (ISO instant), if announced. */
+  retires_at: string | null;
   accounts: ProviderModelAccount[];
 }
 
@@ -46,6 +50,21 @@ const PER_MILLION = 1_000_000;
 function kindOf(row: Pick<TenantProvider, 'auth_type'>, custom?: CustomProvider): ModelAccountKind {
   if (row.auth_type === 'local' || custom?.local_type) return 'local';
   return row.auth_type === 'subscription' ? 'subscription' : 'api_key';
+}
+
+/**
+ * Capabilities the catalog shows and filters by. Deciding, embedding, searching
+ * and the like are things a model does, stated only as an output modality.
+ */
+function catalogCapabilities(
+  capabilities: readonly string[] | undefined,
+  outputModalities: readonly string[] | undefined,
+): string[] {
+  const out = new Set((capabilities ?? []).map(String));
+  for (const output of ['decisions', ...SERVICE_OUTPUTS]) {
+    if (outputModalities?.includes(output)) out.add(output);
+  }
+  return [...out];
 }
 
 export function buildProviderModels(
@@ -100,13 +119,20 @@ export function buildProviderModels(
           provider: row.provider,
           provider_name: custom.name,
           context_window: m.context_window ?? null,
-          capability_reasoning: false,
+          capability_reasoning: m.capabilities?.includes('reasoning') === true,
           capability_code: false,
-          capabilities: [...(m.capabilities ?? [])].map(String),
-          input_modalities: [],
-          output_modalities: [],
+          // Local servers: `vision` is an input modality and `reasoning` has its own field.
+          capabilities: catalogCapabilities(
+            (m.capabilities ?? []).filter((c) => c !== 'vision' && c !== 'reasoning'),
+            m.output_modalities,
+          ),
+          input_modalities: custom.local_type
+            ? ['text', ...(m.capabilities?.includes('vision') ? ['image'] : [])]
+            : [],
+          output_modalities: custom.local_type ? [...(m.output_modalities ?? ['text'])] : [],
           supported_endpoints: [],
           long_context_pricing: null,
+          retires_at: null,
         }));
         entry.accounts.push(
           account({
@@ -134,12 +160,14 @@ export function buildProviderModels(
         context_window: m.contextWindow ?? null,
         capability_reasoning: !!m.capabilityReasoning,
         capability_code: !!m.capabilityCode,
-        capabilities: [...(m.capabilities ?? [])].map(String),
+        capabilities: catalogCapabilities(m.capabilities, m.outputModalities),
         input_modalities: [...(m.inputModalities ?? [])].map(String),
         output_modalities: [...(m.outputModalities ?? [])].map(String),
         supported_endpoints: [...(m.supportedEndpoints ?? [])],
         long_context_pricing: m.longContextPricing ?? null,
+        retires_at: null,
       }));
+      entry.retires_at ??= modelRetiresAt(m, row.provider, row.auth_type);
       // The widest context any account reports wins.
       if ((m.contextWindow ?? 0) > (entry.context_window ?? 0))
         entry.context_window = m.contextWindow;

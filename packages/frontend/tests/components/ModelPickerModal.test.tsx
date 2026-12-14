@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, fireEvent, screen, waitFor } from '@testing-library/react';
 import { Suspense } from 'react';
+import type { ModelModality } from 'thinker-shared';
 import { useResource } from '../../src/lib/use-resource';
 
 // ModelCapabilityBadges belongs to another area of the React port; this stand-in
@@ -72,15 +73,12 @@ vi.mock('../../src/services/providers.js', () => ({
       models: [],
     },
   ],
-  STAGES: [
-    { id: 'simple', label: 'Simple' },
-    { id: 'complex', label: 'Complex' },
-  ],
-  SPECIFICITY_STAGES: [{ id: 'coding', label: 'Coding' }],
   DEFAULT_STAGE: { id: 'default', label: 'Default' },
 }));
 
-vi.mock('../../src/services/routing-utils.js', () => ({
+vi.mock('../../src/services/routing-utils.js', async (importOriginal) => ({
+  // The real price label (modelPrice) with the lookups below stubbed.
+  ...(await importOriginal<typeof import('../../src/services/routing-utils.js')>()),
   formatPriceInOut: (i: number, o: number) =>
     Number(i) === 0 && Number(o) === 0
       ? 'Free'
@@ -209,6 +207,35 @@ const tiers: TierAssignment[] = [
 ];
 
 describe('ModelPickerModal', () => {
+  it('leaves out models that do not answer chat', () => {
+    const row = (model_name: string, output_modalities: ModelModality[]) => ({
+      ...baseModels.find((m) => m.provider.toLowerCase() === 'openai')!,
+      model_name,
+      display_name: model_name,
+      output_modalities,
+    });
+    render(
+      <ModelPickerModal
+        tierId="default"
+        agentName="demo-agent"
+        models={[
+          row('gpt-6-luna', ['text', 'decisions']),
+          row('jev-1.14', ['decisions']),
+          row('text-embedding-3-small', ['embeddings']),
+          row('whisper-1', ['transcription']),
+        ]}
+        tiers={[]}
+        connectedProviders={apiKeyOnly}
+        onSelect={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+    expect(screen.queryAllByText('gpt-6-luna').length).toBeGreaterThan(0);
+    for (const id of ['jev-1.14', 'text-embedding-3-small', 'whisper-1']) {
+      expect(screen.queryAllByText(id)).toHaveLength(0);
+    }
+  });
+
   beforeEach(() => {
     vi.clearAllMocks();
     sessionStorage.clear();
@@ -409,38 +436,6 @@ describe('ModelPickerModal', () => {
       await Promise.resolve();
       expect(mockRefreshModels).not.toHaveBeenCalled();
     });
-  });
-
-  it('renders the tier label as subtitle when the tier matches a STAGES entry', () => {
-    render(
-      <ModelPickerModal
-        tierId="simple"
-        models={baseModels}
-        tiers={tiers}
-        connectedProviders={apiKeyOnly}
-        onSelect={vi.fn()}
-        onClose={vi.fn()}
-      />,
-    );
-    expect(document.body.querySelector('.routing-modal__subtitle')?.textContent).toContain(
-      'Simple',
-    );
-  });
-
-  it('renders the SPECIFICITY_STAGES label when the tier matches a specificity stage', () => {
-    render(
-      <ModelPickerModal
-        tierId="coding"
-        models={baseModels}
-        tiers={[]}
-        connectedProviders={apiKeyOnly}
-        onSelect={vi.fn()}
-        onClose={vi.fn()}
-      />,
-    );
-    expect(document.body.querySelector('.routing-modal__subtitle')?.textContent).toContain(
-      'Coding',
-    );
   });
 
   it('renders the DEFAULT_STAGE label as subtitle for the default tier', () => {
@@ -969,7 +964,7 @@ describe('ModelPickerModal', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it('renders Subscribed / Runs on your machine in non-paid tabs', () => {
+  it('renders Local for a local model', () => {
     const localOnly: RoutingProvider[] = [
       {
         id: 'p3',
@@ -1000,7 +995,7 @@ describe('ModelPickerModal', () => {
         onClose={vi.fn()}
       />,
     );
-    expect(document.body.textContent).toContain('Runs on your machine');
+    expect(document.querySelector('.routing-modal__model-price')?.textContent).toBe('Local');
   });
 
   it('renders the included per-request quota burn rate when present', () => {
@@ -1035,7 +1030,7 @@ describe('ModelPickerModal', () => {
         onClose={vi.fn()}
       />,
     );
-    expect(document.body.textContent).toContain('Included ($0.0136 quota/req)');
+    expect(document.body.textContent).toContain('Subscription ($0.0136 quota/req)');
   });
 
   it('filters the list by group name when search matches the group label', () => {
@@ -1537,6 +1532,63 @@ describe('ModelPickerModal', () => {
     ) as HTMLButtonElement;
     fireEvent.click(localTab);
     expect(localTab.getAttribute('aria-selected')).toBe('true');
+  });
+
+  it('offers a keyless local server: Local tab, account filter and "local" search', () => {
+    // A local server is a custom provider: no API key, and its models are
+    // never in the connection's model cache (cached_model_count stays 0).
+    const cp = 'custom:71cbf328';
+    const keylessLocal: RoutingProvider[] = [
+      ...apiKeyOnly,
+      {
+        id: 'p17',
+        provider: cp,
+        auth_type: 'local',
+        is_active: true,
+        has_api_key: false,
+        cached_model_count: 0,
+        label: 'Default',
+        priority: 0,
+        connected_at: '2025-01-01',
+      },
+    ];
+    const withLocal: AvailableModel[] = [
+      ...baseModels,
+      {
+        ...baseModels[0]!,
+        model_name: `${cp}/google/gemma-4-12b`,
+        provider: cp,
+        auth_type: 'local',
+        input_price_per_token: 0,
+        output_price_per_token: 0,
+        display_name: 'google/gemma-4-12b',
+        provider_display_name: 'LM-Studio-Mini',
+      },
+    ];
+    render(
+      <ModelPickerModal
+        tierId="simple"
+        models={withLocal}
+        tiers={tiers}
+        connectedProviders={keylessLocal}
+        onSelect={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+    const tabs = Array.from(document.body.querySelectorAll('[role="tab"]')).map(
+      (t) => t.textContent,
+    );
+    expect(tabs).toContain('Local');
+    const accounts = Array.from(document.body.querySelectorAll('select option')).map(
+      (o) => o.textContent ?? '',
+    );
+    expect(accounts.some((a) => a.includes('Local') && a.includes('Default'))).toBe(true);
+
+    fireEvent.change(document.body.querySelector('.routing-modal__search') as HTMLInputElement, {
+      target: { value: 'local' },
+    });
+    expect(document.body.textContent).toContain('google/gemma-4-12b');
+    expect(document.body.textContent).not.toContain('GPT-4o');
   });
 
   describe('large catalogs', () => {

@@ -10,6 +10,9 @@ A terminologia do Thinker tem direção:
 - **Provider Attempt** (Tentativa): uma requisição do Thinker a um provedor de IA. Fica em `agent_messages`.
 - **Tenant**: a fronteira de dados de um usuário. É criado a partir de `user.id` na primeira criação de agente.
 - **Agent** (agente): um agente de IA pertencente a um tenant. O dashboard o chama de **Harness** (navegação em `/harnesses`; as URLs antigas `/agents/*` redirecionam). É só texto de interface: código, tabelas e rotas de API continuam dizendo *agent*.
+- **Global virtual model** (modelo virtual global): modelo virtual definido uma vez para o tenant, em `global_virtual_models` ([ADR 0019](../adr/0019-modelos-virtuais-globais.md)). O modelo virtual criado dentro de um harness é o **local** (ou "do harness").
+- **Link** (vínculo, modelo virtual **vinculado**): linha de `virtual_models` com `global_id`; publica um global num harness, com cadeia só leitura.
+- **Alias** (apelido): o nome do vínculo no harness, que pode ser diferente do nome do global. É o nome que o harness manda em `model` e o que os logs gravam.
 
 ## Os dois mundos
 

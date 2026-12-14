@@ -22,7 +22,7 @@ type AuthenticatedDecisionRequest = SystemOneRequestWithParts & {
 /**
  * First-class decision endpoints:
  * - `POST /v1/systemone` & `POST /typesafe/v1/systemone` (TypeSafe System One drop-in)
- * - `GET /typesafe/v1/models` (TypeSafe models catalog)
+ * - `GET /typesafe/v1/models` & `GET /v1/systemone/models` (decision models catalog)
  * - `POST /v1/decisions` (OpenAI Decisions)
  * - `POST /v1/evaluate` (Vercel AI Gateway Evaluate)
  */
@@ -45,6 +45,15 @@ export class DecisionsController {
     @Res() res: Response,
   ): Promise<void> {
     await this.handleDecision(req, res, 'systemone');
+  }
+
+  /** `GET /v1/systemone/models`: the decision models this key can call. */
+  @Get('v1/systemone/models')
+  async systemOneModels(
+    @Req() req: AuthenticatedDecisionRequest,
+    @Res() res: Response,
+  ): Promise<void> {
+    await this.typesafeModels(req, res);
   }
 
   @Get('typesafe/v1/models')

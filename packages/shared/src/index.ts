@@ -18,11 +18,14 @@ export type { AgentCategory, AgentPlatform, ApiSurface } from './agent-type';
 export {
   getOpenClawSnippet,
   getClaudeCodeSettingsSnippet,
+  getClaudeCodeLoginSnippet,
+  getCodexLoginConfigSnippet,
   getNanobotConfigSnippet,
   getCodexConfigSnippet,
   getCodexKeyExportSnippet,
   getCopilotCliProvidersSnippet,
   getPiModelsSnippet,
+  getNodEnvSnippet,
   getDeepSeekHarnessNativeSnippet,
   getDeepSeekHarnessPiAiSnippet,
   getClaudeAppConfigSnippet,
@@ -31,9 +34,10 @@ export {
   SNIPPET_CONTEXT_WINDOW,
   SNIPPET_MAX_TOKENS,
   PLATFORM_SETUP_SNIPPETS,
+  snippetModelDetails,
 } from './setup-snippets';
+export type { SnippetModelDetail } from './setup-snippets';
 export {
-  TIERS,
   TIER_SLOTS,
   DEFAULT_TIER_SLOT,
   TIER_LABELS,
@@ -41,13 +45,19 @@ export {
   ALL_TIERS,
   TIER_LABELS_ALL,
 } from './tiers';
-export type { Tier, TierSlot, DefaultTierSlot, MessageTier } from './tiers';
+export type { TierSlot, DefaultTierSlot, MessageTier } from './tiers';
 export { TIER_COLORS, DEFAULT_TIER_COLOR } from './tier-colors';
 export type { TierColor } from './tier-colors';
-export { SPECIFICITY_CATEGORIES } from './specificity';
-export type { SpecificityCategory } from './specificity';
 export { AUTH_TYPES } from './auth-types';
 export type { AuthType } from './auth-types';
+export {
+  KNOWN_MODEL_RETIREMENTS,
+  RETIREMENT_WARNING_DAYS,
+  knownModelRetirement,
+  normalizeRetiresAt,
+  retirementStatus,
+} from './model-retirements';
+export type { RetirementState, RetirementStatus } from './model-retirements';
 export {
   ERROR_ORIGINS,
   ERROR_CLASSES,
@@ -158,7 +168,6 @@ export type {
 } from './provider-params-spec';
 export {
   modelParamsScopeForRouting,
-  modelParamsScopeForSpecificity,
   modelParamsScopeForTier,
   modelParamsScopeForVirtualModel,
 } from './model-params-scope';
@@ -200,6 +209,7 @@ export {
   getSubscriptionKnownModels,
   getSubscriptionKnownModelsMatch,
   getSubscriptionCapabilities,
+  isUsageBilledSubscription,
 } from './subscription';
 export type { SubscriptionCapabilities, SubscriptionProviderConfig } from './subscription';
 export type {
@@ -247,6 +257,8 @@ export {
 } from './virtual-model';
 export type {
   CreateVirtualModelRequest,
+  GlobalVirtualModelLink,
+  GlobalVirtualModelView,
   ReorderVirtualModelsRequest,
   SetVirtualModelFallbacksRequest,
   SetVirtualModelOverrideRequest,
@@ -375,3 +387,12 @@ export type {
   DecisionProviderSupportStatus,
   DecisionProviderEligibility,
 } from './decision-capabilities';
+export { LOCAL_DEFAULT_CONTEXT_WINDOW, LOCAL_MODEL_OUTPUTS, mergeLocalModel } from './local-model';
+export type {
+  LocalContextSource,
+  LocalManualField,
+  LocalModelFacts,
+  LocalModelOutput,
+  LocalModelReasoning,
+  LocalModelReport,
+} from './local-model';

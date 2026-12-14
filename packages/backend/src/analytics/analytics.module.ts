@@ -8,7 +8,6 @@ import { CustomProvider } from '../entities/custom-provider.entity';
 import { TenantProvider } from '../entities/tenant-provider.entity';
 import { AgentEnabledProvider } from '../entities/agent-enabled-provider.entity';
 import { TierAssignment } from '../entities/tier-assignment.entity';
-import { SpecificityAssignment } from '../entities/specificity-assignment.entity';
 import { AgentModelParams } from '../entities/agent-model-params.entity';
 import { OtlpModule } from '../otlp/otlp.module';
 import { RoutingCoreModule } from '../routing/routing-core/routing-core.module';
@@ -18,10 +17,10 @@ import { AgentDuplicationService } from './services/agent-duplication.service';
 import { AgentLifecycleService } from './services/agent-lifecycle.service';
 import { TimeseriesQueriesService } from './services/timeseries-queries.service';
 import { MessagesQueryService } from './services/messages-query.service';
+import { RequestsCsvExportService } from './services/requests-csv-export.service';
 import { MessageDetailsService } from './services/message-details.service';
 import { ErrorBreakdownService } from './services/error-breakdown.service';
 import { MessageFeedbackService } from './services/message-feedback.service';
-import { SpecificityFeedbackService } from './services/specificity-feedback.service';
 import { AgentAnalyticsService } from './services/agent-analytics.service';
 import { ProviderUsageService } from './services/provider-usage.service';
 import { OverviewController } from './controllers/overview.controller';
@@ -53,7 +52,6 @@ import { AgentUsageDailyService } from './services/agent-usage-daily.service';
       TenantProvider,
       AgentEnabledProvider,
       TierAssignment,
-      SpecificityAssignment,
       AgentModelParams,
     ]),
     OtlpModule,
@@ -80,11 +78,11 @@ import { AgentUsageDailyService } from './services/agent-usage-daily.service';
     AgentLifecycleService,
     TimeseriesQueriesService,
     MessagesQueryService,
+    RequestsCsvExportService,
     SessionsService,
     MessageDetailsService,
     ErrorBreakdownService,
     MessageFeedbackService,
-    SpecificityFeedbackService,
     AgentAnalyticsService,
     ProviderUsageService,
     AttemptStatsService,
@@ -93,7 +91,6 @@ import { AgentUsageDailyService } from './services/agent-usage-daily.service';
     AgentUsageDailyService,
   ],
   exports: [
-    SpecificityFeedbackService,
     ProviderUsageService,
     AgentLifecycleService,
     TimeseriesQueriesService,

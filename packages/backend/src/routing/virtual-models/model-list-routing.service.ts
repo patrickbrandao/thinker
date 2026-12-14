@@ -5,7 +5,6 @@ import { DEFAULT_TIER_SLOT, type ModelRoute } from 'thinker-shared';
 import { Agent, type ModelListingMode } from '../../entities/agent.entity';
 import type { DiscoveredModel } from '../../model-discovery/model-fetcher';
 import { TierService } from '../routing-core/tier.service';
-import { SpecificityService } from '../routing-core/specificity.service';
 import { ProviderKeyService } from '../routing-core/provider-key.service';
 import { VirtualModelService } from './virtual-model.service';
 import {
@@ -49,7 +48,7 @@ export interface ModelListRouting {
  * credential rows, loaded once here, so a request never reloads discovery or
  * checks availability route by route. A route of a provider the agent no
  * longer has (disconnected or disabled) is unavailable, as in the proxy, so
- * it never counts toward a window. Tier, specificity and virtual-model rows
+ * it never counts toward a window. Tier and virtual-model rows
  * come from the routing cache.
  *
  * Scoped by the agent id the agent-key guard resolved; the agent row lookup
@@ -60,7 +59,6 @@ export class ModelListRoutingService {
   constructor(
     private readonly virtualModels: VirtualModelService,
     private readonly tierService: TierService,
-    private readonly specificityService: SpecificityService,
     private readonly providerKeyService: ProviderKeyService,
     @InjectRepository(Agent)
     private readonly agentRepo: Repository<Agent>,
@@ -76,17 +74,11 @@ export class ModelListRoutingService {
       this.tierService.getTiers(agentId),
       this.agentRepo.findOne({
         where: { id: agentId, tenant_id: tenantId },
-        select: { id: true, complexity_routing_enabled: true, model_listing: true },
+        select: { id: true, model_listing: true },
       }),
       this.providerKeyService.getRouteProviderRecords(tenantId, agentId),
     ]);
     const snapshot: RouteSnapshot = { catalog, providers };
-    // Same reading as ResolveService.resolveLazy: only an agent that has the
-    // flag off skips complexity routing.
-    const complexityRoutingEnabled = !agent || agent.complexity_routing_enabled;
-    const specificity = complexityRoutingEnabled
-      ? await this.specificityService.getActiveAssignments(agentId)
-      : [];
 
     const defaultTier = tiers.find((t) => t.tier === DEFAULT_TIER_SLOT) ?? null;
     // A virtual model whose own routes are all out of service or disabled is
@@ -110,9 +102,7 @@ export class ModelListRoutingService {
       routes.filter((route) => snapshotRouteState(route, snapshot).state !== 'unavailable');
     const autoRoutes = reachable(
       await collectLinkedRoutes({
-        complexityRoutingEnabled,
         tiers,
-        specificity,
         virtuals: [],
         snapshot,
       }),
@@ -133,9 +123,7 @@ export class ModelListRoutingService {
     const linkedRoutes =
       listing === 'restricted'
         ? await collectLinkedRoutes({
-            complexityRoutingEnabled,
             tiers,
-            specificity,
             virtuals: enabled,
             snapshot,
           })
@@ -145,9 +133,7 @@ export class ModelListRoutingService {
       listing,
       ...(linkedRoutes ? { linkedRoutes } : {}),
       autoContextLength: autoContextLength({
-        complexityRoutingEnabled,
         tiers,
-        specificity,
         snapshot,
       }),
       autoRoutes,

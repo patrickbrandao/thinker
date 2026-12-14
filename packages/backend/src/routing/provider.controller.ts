@@ -1,6 +1,11 @@
 import { Audit } from '../alerts/audit.decorator';
 import { parseVertexDeployment } from './vertex-deployment';
 import {
+  ANTHROPIC_NO_WORKSPACE,
+  ANTHROPIC_WORKSPACE_VALIDATION_MESSAGE,
+  isAnthropicWorkspaceId,
+} from './anthropic-workspace';
+import {
   BadRequestException,
   Body,
   Controller,
@@ -116,7 +121,18 @@ export class ProviderController {
     const agent = await this.resolveAgentService.resolve(ctx.tenantId, params.agentName, {
       allowPlayground: true,
     });
-    const providers = await this.providerService.getProviders(agent.tenant_id);
+    return this.providerRows(agent.tenant_id);
+  }
+
+  /** The organization's connections, for pages outside a harness (ADR 0019). */
+  @Get('providers')
+  async getTenantProviders(@TenantCtx() ctx: TenantContext) {
+    if (!ctx.tenantId) throw new NotFoundException('Tenant not found');
+    return this.providerRows(ctx.tenantId);
+  }
+
+  private async providerRows(tenantId: string) {
+    const providers = await this.providerService.getProviders(tenantId);
     return providers.map((p) => ({
       id: p.id,
       provider: p.provider,
@@ -128,6 +144,8 @@ export class ProviderController {
       priority: p.priority,
       region: p.region ?? null,
       connected_at: p.connected_at,
+      reconnect_required_at: p.reconnect_required_at ?? null,
+      reconnect_reason: p.reconnect_reason ?? null,
       models_fetched_at: p.models_fetched_at ?? null,
       cached_model_count: Array.isArray(p.cached_models) ? p.cached_models.length : 0,
     }));
@@ -190,13 +208,17 @@ export class ProviderController {
             'Vertex AI needs project/location (for example my-project/us-central1) or express',
           );
         }
+      } else if (lowerProvider === 'anthropic' && (body.authType ?? 'api_key') === 'api_key') {
+        if (body.region !== ANTHROPIC_NO_WORKSPACE && !isAnthropicWorkspaceId(body.region)) {
+          throw new BadRequestException(ANTHROPIC_WORKSPACE_VALIDATION_MESSAGE);
+        }
       } else if (isMinimaxApiKey) {
         if (!isMinimaxRegion(body.region)) {
           throw new BadRequestException(MINIMAX_API_KEY_REGION_VALIDATION_MESSAGE);
         }
       } else {
         throw new BadRequestException(
-          'region is only supported for Alibaba/Qwen providers, AWS Bedrock, MiniMax, Xiaomi MiMo Token Plan, and Z.ai subscriptions',
+          'region is only supported for Alibaba/Qwen providers, Anthropic API keys (workspace ID), AWS Bedrock, MiniMax, Xiaomi MiMo Token Plan, and Z.ai subscriptions',
         );
       }
     }

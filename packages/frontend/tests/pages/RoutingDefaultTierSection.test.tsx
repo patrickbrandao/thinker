@@ -3,12 +3,6 @@ import { render, fireEvent, screen } from '@testing-library/react';
 
 vi.mock('../../src/services/providers.js', () => ({
   DEFAULT_STAGE: { id: 'default', step: 1, label: 'Default', desc: '' },
-  STAGES: [
-    { id: 'simple', step: 1, label: 'Simple', desc: '' },
-    { id: 'standard', step: 2, label: 'Standard', desc: '' },
-    { id: 'complex', step: 3, label: 'Complex', desc: '' },
-    { id: 'reasoning', step: 4, label: 'Reasoning', desc: '' },
-  ],
 }));
 
 vi.mock('../../src/pages/RoutingTierCard.js', () => ({
@@ -79,9 +73,6 @@ function makeProps(
     onAddFallback: vi.fn(),
     getFallbacksFor: () => [],
     getTier: () => undefined,
-    complexityEnabled: false,
-    togglingComplexity: false,
-    onToggleComplexity: vi.fn(),
     responseMode: 'buffered',
     changingResponseMode: false,
     onResponseModeChange: vi.fn(),
@@ -96,30 +87,16 @@ describe('RoutingDefaultTierSection', () => {
     vi.clearAllMocks();
   });
 
-  it('renders the standalone section title and Default subtitle when complexity is off', () => {
+  it('renders the standalone section title and Default subtitle', () => {
     render(<RoutingDefaultTierSection {...makeProps()} />);
     expect(screen.getByText('Default routing')).toBeDefined();
     expect(screen.getByText(/Pick one model and up to 9 fallbacks/)).toBeDefined();
   });
 
-  it('renders only the Default tier card when complexity is off', () => {
+  it('renders only the Default tier card', () => {
     render(<RoutingDefaultTierSection {...makeProps()} />);
     expect(screen.getByTestId('tier-card-default')).toBeDefined();
-    expect(screen.queryByTestId('tier-card-simple')).toBeNull();
-  });
-
-  it('renders four complexity tier cards when complexity is on', () => {
-    render(<RoutingDefaultTierSection {...makeProps({ complexityEnabled: true })} />);
-    expect(screen.getByTestId('tier-card-simple')).toBeDefined();
-    expect(screen.getByTestId('tier-card-standard')).toBeDefined();
-    expect(screen.getByTestId('tier-card-complex')).toBeDefined();
-    expect(screen.getByTestId('tier-card-reasoning')).toBeDefined();
-    expect(screen.queryByTestId('tier-card-default')).toBeNull();
-  });
-
-  it('shows the complexity-enabled subtitle when complexity is on', () => {
-    render(<RoutingDefaultTierSection {...makeProps({ complexityEnabled: true })} />);
-    expect(screen.getByText(/Analyzes the complexity/)).toBeDefined();
+    expect(screen.getAllByTestId(/^tier-card-/)).toHaveLength(1);
   });
 
   it('does not render a Response mode control (moved to parent)', () => {
@@ -135,48 +112,9 @@ describe('RoutingDefaultTierSection', () => {
     expect(screen.queryByText('Stream')).toBeNull();
   });
 
-  it('invokes onToggleComplexity when the toggle is clicked', () => {
-    const onToggleComplexity = vi.fn();
-    render(<RoutingDefaultTierSection {...makeProps({ onToggleComplexity })} />);
-    fireEvent.click(screen.getByText('Route by complexity').closest('button') as HTMLButtonElement);
-    expect(onToggleComplexity).toHaveBeenCalled();
-  });
-
-  it('disables the toggle while togglingComplexity is true', () => {
-    render(<RoutingDefaultTierSection {...makeProps({ togglingComplexity: true })} />);
-    const btn = screen.getByText('Route by complexity').closest('button') as HTMLButtonElement;
-    expect(btn.disabled).toBe(true);
-  });
-
-  it('hides the Route by complexity toggle when showComplexityToggle is false', () => {
-    render(<RoutingDefaultTierSection {...makeProps({ showComplexityToggle: false })} />);
+  it('renders no complexity toggle or deprecation notice', () => {
+    render(<RoutingDefaultTierSection {...makeProps()} />);
     expect(screen.queryByText('Route by complexity')).toBeNull();
-    // The single default model card + its subtitle still render.
-    expect(screen.getByText(/Pick one model and up to 9 fallbacks/)).toBeDefined();
-    expect(screen.getByTestId('tier-card-default')).toBeDefined();
-  });
-
-  it('shows the Route by complexity toggle when showComplexityToggle is true', () => {
-    render(<RoutingDefaultTierSection {...makeProps({ showComplexityToggle: true })} />);
-    expect(screen.getByText('Route by complexity')).toBeDefined();
-  });
-
-  it('shows the complexity deprecation notice for a legacy agent with complexity enabled', () => {
-    render(<RoutingDefaultTierSection {...makeProps({ complexityEnabled: true })} />);
-    expect(screen.getByText("We're deprecating rule-based routing.")).toBeDefined();
-  });
-
-  it('hides the deprecation notice when complexity is disabled', () => {
-    render(<RoutingDefaultTierSection {...makeProps({ complexityEnabled: false })} />);
-    expect(screen.queryByText("We're deprecating rule-based routing.")).toBeNull();
-  });
-
-  it('hides the deprecation notice for a clean agent even if complexity would be on', () => {
-    render(
-      <RoutingDefaultTierSection
-        {...makeProps({ complexityEnabled: true, showComplexityToggle: false })}
-      />,
-    );
     expect(screen.queryByText("We're deprecating rule-based routing.")).toBeNull();
   });
 
@@ -186,46 +124,15 @@ describe('RoutingDefaultTierSection', () => {
     expect(screen.getByText(/Pick one model and up to 9 fallbacks/)).toBeDefined();
   });
 
-  it('forwards onDropdownOpen calls from a tier card up to the parent', () => {
+  it('forwards onDropdownOpen calls from the tier card up to the parent', () => {
     const onDropdownOpen = vi.fn();
-    render(
-      <RoutingDefaultTierSection {...makeProps({ complexityEnabled: true, onDropdownOpen })} />,
-    );
-    fireEvent.click(screen.getByTestId('tier-dropdown-simple'));
-    expect(onDropdownOpen).toHaveBeenCalledWith('simple');
+    render(<RoutingDefaultTierSection {...makeProps({ onDropdownOpen })} />);
+    fireEvent.click(screen.getByTestId('tier-dropdown-default'));
+    expect(onDropdownOpen).toHaveBeenCalledWith('default');
   });
 
-  it('renders the four complexity tier cards in embedded mode when complexity is on', () => {
-    render(
-      <RoutingDefaultTierSection {...makeProps({ embedded: true, complexityEnabled: true })} />,
-    );
-    expect(screen.getByTestId('tier-card-simple')).toBeDefined();
-    expect(screen.getByTestId('tier-card-standard')).toBeDefined();
-    expect(screen.getByTestId('tier-card-complex')).toBeDefined();
-    expect(screen.getByTestId('tier-card-reasoning')).toBeDefined();
-    expect(screen.queryByTestId('tier-card-default')).toBeNull();
-  });
-
-  it('renders the Default tier card in embedded mode when complexity is off', () => {
+  it('renders the Default tier card in embedded mode', () => {
     render(<RoutingDefaultTierSection {...makeProps({ embedded: true })} />);
     expect(screen.getByTestId('tier-card-default')).toBeDefined();
-  });
-
-  it('getTier on a complexity card returns the per-tier assignment (read via mock)', () => {
-    const tierMap: Record<string, { tier: string }> = {
-      simple: { tier: 'simple' },
-      standard: { tier: 'standard' },
-    };
-    render(
-      <RoutingDefaultTierSection
-        {...makeProps({
-          complexityEnabled: true,
-          getTier: (id: string) => tierMap[id] as never,
-        })}
-      />,
-    );
-    // No assertion needed beyond the render — the assignment getters are
-    // exercised when the mock reads `props.tier` for each card.
-    expect(screen.getByTestId('tier-card-simple')).toBeDefined();
   });
 });

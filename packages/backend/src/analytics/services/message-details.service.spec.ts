@@ -63,8 +63,6 @@ describe('MessageDetailsService', () => {
     request_headers: null,
     request_params: null,
     caller_attribution: null,
-    specificity_category: null,
-    specificity_miscategorized: false,
   };
 
   beforeEach(async () => {
@@ -129,14 +127,16 @@ describe('MessageDetailsService', () => {
       cache_read_tokens: 10,
       cache_creation_tokens: 5,
       cost_usd: 0.05,
+      cost_estimated: false,
       duration_ms: 1200,
+      ttft_ms: null,
+      tokens_per_second: null,
       trace_id: 'trace-abc',
       routing_tier: 'standard',
       routing_reason: null,
-      specificity_category: null,
-      specificity_miscategorized: false,
       auth_type: 'api_key',
       provider_key_label: null,
+      tenant_provider_id: null,
       served_provider: null,
       upstream_generation_id: null,
       served_model: null,

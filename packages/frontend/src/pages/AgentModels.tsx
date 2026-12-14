@@ -7,12 +7,19 @@ import {
 } from '../services/api/virtual-models.js';
 import { PROVIDERS } from '../services/providers.js';
 import { pricePerM } from '../services/routing-utils.js';
+import {
+  billingClass,
+  billingHint,
+  billingLabel,
+  modelBilling,
+} from '../services/model-billing.js';
 import { formatNumber } from '../services/formatters.js';
 import { agentPath } from '../services/routing.js';
 import { agentDisplayName, agentDisplayNameSignal } from '../services/agent-display-name.js';
 import { toast } from '../services/toast-store.js';
 import { useResource } from '../lib/use-resource.js';
 import { useSignal } from '../lib/signal.js';
+import { SortableTh, useTableSort } from '../lib/table-sort.js';
 import { t, tMaybe } from '../i18n/index.js';
 import { Badge, Skel } from '../components/ui.js';
 
@@ -27,6 +34,18 @@ function kindBadge(kind: HarnessModelEntry['kind']) {
   if (kind === 'virtual') return <Badge tone="info">{t('harnesses.modelsTab.kindVirtual')}</Badge>;
   return <Badge>{t('harnesses.modelsTab.kindModel')}</Badge>;
 }
+
+/** How a real model is billed on the account that serves it to the harness. */
+const billingOf = (m: HarnessModelEntry) =>
+  modelBilling({
+    authType: m.auth_type ?? 'api_key',
+    provider: m.provider ?? m.owned_by,
+    input: m.input_price_per_token,
+    output: m.output_price_per_token,
+  });
+
+/** Order of the type column: auto, virtual models, then real models. */
+const KIND_RANK: Record<HarnessModelEntry['kind'], number> = { auto: 0, virtual: 1, model: 2 };
 
 function details(m: HarnessModelEntry): string {
   if (m.kind === 'auto') return t('harnesses.modelsTab.autoDetails');
@@ -83,6 +102,20 @@ export default function AgentModels() {
       )
     : all;
   const mode = list.data?.listing ?? 'open';
+  const { sorted, sort, toggle } = useTableSort(
+    rows,
+    (m, key: 'model' | 'type' | 'provider' | 'context' | 'input' | 'output' | 'details') => {
+      const routed = m.kind !== 'model';
+      if (key === 'model') return m.id;
+      if (key === 'type') return KIND_RANK[m.kind];
+      if (key === 'provider') return routed ? 'Thinker' : providerName(m.owned_by);
+      if (key === 'context') return m.context_length || null;
+      const priced = !routed && billingOf(m) === 'priced';
+      if (key === 'input') return priced ? m.input_price_per_token : null;
+      if (key === 'output') return priced ? m.output_price_per_token : null;
+      return details(m);
+    },
+  );
 
   return (
     <div className="agent-models">
@@ -120,18 +153,33 @@ export default function AgentModels() {
           <table className="data min-w-[900px]">
             <thead>
               <tr>
-                <th>{t('harnesses.modelsTab.colModel')}</th>
-                <th>{t('harnesses.modelsTab.colType')}</th>
-                <th>{t('harnesses.modelsTab.colProvider')}</th>
-                <th className="num">{t('harnesses.modelsTab.colContext')}</th>
-                <th className="num">{t('harnesses.modelsTab.colInput')}</th>
-                <th className="num">{t('harnesses.modelsTab.colOutput')}</th>
-                <th>{t('harnesses.modelsTab.colDetails')}</th>
+                <SortableTh sortKey="model" sort={sort} onSort={toggle}>
+                  {t('harnesses.modelsTab.colModel')}
+                </SortableTh>
+                <SortableTh sortKey="type" sort={sort} onSort={toggle}>
+                  {t('harnesses.modelsTab.colType')}
+                </SortableTh>
+                <SortableTh sortKey="provider" sort={sort} onSort={toggle}>
+                  {t('harnesses.modelsTab.colProvider')}
+                </SortableTh>
+                <SortableTh sortKey="context" sort={sort} onSort={toggle} num>
+                  {t('harnesses.modelsTab.colContext')}
+                </SortableTh>
+                <SortableTh sortKey="input" sort={sort} onSort={toggle} num>
+                  {t('harnesses.modelsTab.colInput')}
+                </SortableTh>
+                <SortableTh sortKey="output" sort={sort} onSort={toggle} num>
+                  {t('harnesses.modelsTab.colOutput')}
+                </SortableTh>
+                <SortableTh sortKey="details" sort={sort} onSort={toggle}>
+                  {t('harnesses.modelsTab.colDetails')}
+                </SortableTh>
               </tr>
             </thead>
             <tbody>
-              {rows.map((m) => {
+              {sorted.map((m) => {
                 const routed = m.kind !== 'model';
+                const billing = billingOf(m);
                 return (
                   <tr key={m.id} className="agent-models__row" data-kind={m.kind}>
                     <td>
@@ -152,16 +200,32 @@ export default function AgentModels() {
                     <td className="num">
                       {m.context_length ? formatNumber(m.context_length) : '—'}
                     </td>
-                    <td className="num">
-                      {routed
-                        ? t('harnesses.modelsTab.varies')
-                        : pricePerM(m.input_price_per_token)}
-                    </td>
-                    <td className="num">
-                      {routed
-                        ? t('harnesses.modelsTab.varies')
-                        : pricePerM(m.output_price_per_token)}
-                    </td>
+                    {routed ? (
+                      <>
+                        <td className="num">{t('harnesses.modelsTab.varies')}</td>
+                        <td className="num">{t('harnesses.modelsTab.varies')}</td>
+                      </>
+                    ) : billing === 'subscription' || billing === 'free' || billing === 'local' ? (
+                      // One label across both columns: no zeros for a model that
+                      // is included in a plan, free, or local.
+                      <td className="num" colSpan={2}>
+                        <span
+                          className={billingClass(billing, 'text-muted')}
+                          title={billingHint(billing)}
+                        >
+                          {billingLabel(billing)}
+                        </span>
+                      </td>
+                    ) : (
+                      <>
+                        <td className="num" title={billingHint(billing)}>
+                          {pricePerM(m.input_price_per_token)}
+                        </td>
+                        <td className="num" title={billingHint(billing)}>
+                          {pricePerM(m.output_price_per_token)}
+                        </td>
+                      </>
+                    )}
                     <td className="text-xs text-muted">{details(m)}</td>
                   </tr>
                 );

@@ -3,12 +3,8 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { THINKER_ERRORS_DOCS_BASE } from 'thinker-shared';
 
 const mockGetMessageDetails = vi.fn();
-const mockFlagMiscategorized = vi.fn();
-const mockClearMiscategorized = vi.fn();
 vi.mock('../../src/services/api.js', () => ({
   getMessageDetails: (...args: unknown[]) => mockGetMessageDetails(...args),
-  flagMessageMiscategorized: (...args: unknown[]) => mockFlagMiscategorized(...args),
-  clearMessageMiscategorized: (...args: unknown[]) => mockClearMiscategorized(...args),
 }));
 
 vi.mock('../../src/services/routing-utils.js', () => ({
@@ -779,121 +775,6 @@ describe('MessageDetails', () => {
     });
   });
 
-  describe('miscategorization control', () => {
-    const specificityResponse = {
-      ...detailsResponse,
-      message: {
-        ...detailsResponse.message,
-        specificity_category: 'web_browsing',
-        specificity_miscategorized: false,
-      },
-    };
-
-    it('is hidden when the message was not routed by specificity', async () => {
-      mockGetMessageDetails.mockResolvedValue(detailsResponse);
-      const { container } = render(<MessageDetails messageId="msg-1" />);
-      await vi.waitFor(() => {
-        expect(container.textContent).toContain('Routing');
-      });
-      expect(container.querySelector('.msg-detail__miscat-btn')).toBeNull();
-    });
-
-    it('shows the button when specificity_category is set', async () => {
-      mockGetMessageDetails.mockResolvedValue(specificityResponse);
-      const { container } = render(<MessageDetails messageId="msg-1" />);
-      await vi.waitFor(() => {
-        const btn = container.querySelector('.msg-detail__miscat-btn') as HTMLButtonElement;
-        expect(btn).not.toBeNull();
-        expect(btn.textContent).toContain('Wrong category?');
-      });
-    });
-
-    it('reflects already-flagged state on initial render', async () => {
-      const flagged = {
-        ...specificityResponse,
-        message: { ...specificityResponse.message, specificity_miscategorized: true },
-      };
-      mockGetMessageDetails.mockResolvedValue(flagged);
-      const { container } = render(<MessageDetails messageId="msg-1" />);
-      await vi.waitFor(() => {
-        const btn = container.querySelector('.msg-detail__miscat-btn') as HTMLButtonElement;
-        expect(btn).not.toBeNull();
-        expect(btn.getAttribute('aria-pressed')).toBe('true');
-        expect(btn.textContent).toContain('undo');
-      });
-    });
-
-    it('calls flag API on first click and reveals undo state', async () => {
-      mockGetMessageDetails.mockResolvedValue(specificityResponse);
-      mockFlagMiscategorized.mockResolvedValue(undefined);
-      const { container } = render(<MessageDetails messageId="msg-1" />);
-      const btn = await vi.waitFor(() => {
-        const b = container.querySelector('.msg-detail__miscat-btn') as HTMLButtonElement;
-        expect(b).not.toBeNull();
-        return b;
-      });
-      fireEvent.click(btn);
-      await vi.waitFor(() => {
-        expect(mockFlagMiscategorized).toHaveBeenCalledWith('msg-1');
-        expect(btn.getAttribute('aria-pressed')).toBe('true');
-      });
-    });
-
-    it('calls clear API when undoing a flag', async () => {
-      const flagged = {
-        ...specificityResponse,
-        message: { ...specificityResponse.message, specificity_miscategorized: true },
-      };
-      mockGetMessageDetails.mockResolvedValue(flagged);
-      mockClearMiscategorized.mockResolvedValue(undefined);
-      const { container } = render(<MessageDetails messageId="msg-1" />);
-      const btn = await vi.waitFor(() => {
-        const b = container.querySelector('.msg-detail__miscat-btn') as HTMLButtonElement;
-        expect(b).not.toBeNull();
-        return b;
-      });
-      fireEvent.click(btn);
-      await vi.waitFor(() => {
-        expect(mockClearMiscategorized).toHaveBeenCalledWith('msg-1');
-        expect(btn.getAttribute('aria-pressed')).toBe('false');
-      });
-    });
-
-    it('ignores rapid clicks while a request is in flight', async () => {
-      mockGetMessageDetails.mockResolvedValue(specificityResponse);
-      let resolveFlag: (() => void) | null = null;
-      mockFlagMiscategorized.mockReturnValue(
-        new Promise<void>((resolve) => {
-          resolveFlag = resolve;
-        }),
-      );
-      const { container } = render(<MessageDetails messageId="msg-1" />);
-      const btn = await vi.waitFor(() => {
-        const b = container.querySelector('.msg-detail__miscat-btn') as HTMLButtonElement;
-        expect(b).not.toBeNull();
-        return b;
-      });
-      // The handler sets busy=true on the first click and early-returns on
-      // subsequent clicks while the flag request is pending. Yielding to the
-      // microtask queue between clicks lets the `setBusy(true)` write settle
-      // so the second click's `if (busy()) return` guard fires.
-      fireEvent.click(btn);
-      await Promise.resolve();
-      await Promise.resolve();
-      fireEvent.click(btn);
-      await Promise.resolve();
-      fireEvent.click(btn);
-      resolveFlag!();
-      await vi.waitFor(() => {
-        expect(mockFlagMiscategorized).toHaveBeenCalledTimes(1);
-      });
-    });
-  });
-
-  // The Model Parameters section is purely additive — every existing test
-  // above this block uses a `detailsResponse` fixture that never sets
-  // `request_params`, so they implicitly verify the back-compat property
-  // (rows created before this feature stay visually unchanged).
   describe('Model Parameters section', () => {
     it('stays hidden for messages without request_params (back-compat for pre-feature rows)', async () => {
       // No `request_params` on the base fixture → the dashboard renders

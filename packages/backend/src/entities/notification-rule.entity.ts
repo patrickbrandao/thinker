@@ -32,6 +32,13 @@ export class NotificationRule {
   @Column('boolean', { default: true })
   is_active!: boolean;
 
+  /**
+   * Percent warnings (#765): whole percentages of `threshold` (e.g. 50, 80,
+   * 100), each sent once per period through `limit.alert`. Empty = none.
+   */
+  @Column('jsonb', { default: () => `'[]'::jsonb` })
+  warning_thresholds!: number[];
+
   @Column(timestampType(), { default: timestampDefault() })
   created_at!: string;
 

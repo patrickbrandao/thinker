@@ -93,6 +93,30 @@ describe('ProviderModelFetcherService — LM Studio and llama.cpp', () => {
     },
   );
 
+  it('reads the models[] answer of LM Studio 0.4 (#748)', async () => {
+    fetchSpy.mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          models: [
+            {
+              type: 'llm',
+              key: 'google/gemma',
+              max_context_length: 262144,
+              loaded_instances: [{ config: { context_length: 8192 } }],
+              capabilities: { trained_for_tool_use: true },
+            },
+            { type: 'embedding', key: 'nomic' },
+          ],
+        }),
+        { status: 200 },
+      ),
+    );
+
+    const models = await service.fetch('lmstudio', '', 'local');
+    expect(models).toEqual([expect.objectContaining({ id: 'google/gemma', contextWindow: 8192 })]);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+  });
+
   it('does not fall back when /api/v0/models answers, even with no chat models', async () => {
     fetchSpy.mockResolvedValue(
       new Response(JSON.stringify({ data: [{ id: 'nomic-embed', type: 'embeddings' }] }), {

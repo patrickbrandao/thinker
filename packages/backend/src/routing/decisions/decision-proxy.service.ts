@@ -22,6 +22,7 @@ import { CustomProvider } from '../../entities/custom-provider.entity';
 import { ThinkerRequest } from '../../entities/request.entity';
 import { VirtualModel } from '../../entities/virtual-model.entity';
 import { toSqlTimestamp } from '../../common/utils/postgres-sql';
+import { validatePublicUrl } from '../../common/utils/url-validation';
 import { outboundFetch } from '../../common/outbound/outbound-proxy';
 import { ModelDiscoveryService } from '../../model-discovery/model-discovery.service';
 import {
@@ -32,10 +33,12 @@ import { ModelPricingCacheService } from '../../model-prices/model-pricing-cache
 import { LimitCheckService } from '../../notifications/services/limit-check.service';
 import { ProviderKeyService } from '../routing-core/provider-key.service';
 import {
+  customAuthHeaders,
   PROVIDER_ENDPOINTS,
   resolveDecisionEndpoint,
   type DecisionProviderEndpoint,
 } from '../proxy/provider-endpoints';
+import { openAiModelId } from '../routing-core/public-model-id';
 import { normalizeTypeSafeModelSlug, stripModelPrefix } from '../proxy/model-prefix';
 import type { CallerAttribution } from '../proxy/caller-classifier';
 import type { ProxyApiMode } from '../proxy/proxy-types';
@@ -104,6 +107,33 @@ interface CandidateRoute {
 
 const DEFAULT_HOSTED_DECISION_TIMEOUT_MS = 3_000;
 const MAX_INTERNAL_RETRIES = 1;
+
+/** The server's own name of a custom provider model (`custom:<uuid>/<name>` → `<name>`). */
+function rawCustomModel(provider: string, model: string): string {
+  return model.startsWith(`${provider}/`) ? model.slice(provider.length + 1) : model;
+}
+
+/** A registered local server serves decisions per model: the others need emulation. */
+function localEmulation(server: CustomProvider, model: string): { emulation?: boolean } {
+  if (!server.local_type || server.decision_api_format) return {};
+  const name = rawCustomModel(`custom:${server.id}`, model);
+  const entry = server.models?.find((m) => m.model_name === name);
+  return { emulation: !entry?.output_modalities?.includes('decisions') };
+}
+
+/** A custom provider's key travels in these calls: same checks as the chat proxy. */
+async function assertCustomUrlAllowed(url: string, allowPrivate: boolean): Promise<void> {
+  try {
+    await validatePublicUrl(url, { allowPrivate });
+  } catch (err) {
+    throw new DecisionHttpError({
+      status: 400,
+      detail: `Refusing to forward to disallowed URL: ${(err as Error).message}`,
+      code: 'invalid_request',
+      noCooldown: true,
+    });
+  }
+}
 
 function dialectToApiMode(dialect: DecisionIngressDialect): ProxyApiMode {
   if (dialect === 'openai_decisions') return 'decisions';
@@ -486,7 +516,7 @@ export class DecisionProxyService {
           authType: r.authType,
           model: r.model,
           keyLabel: r.keyLabel,
-          ...(customProvider ? { customProvider } : {}),
+          ...(customProvider ? { customProvider, ...localEmulation(customProvider, r.model) } : {}),
         });
       }
       return {
@@ -511,9 +541,10 @@ export class DecisionProxyService {
           candidates: [
             {
               provider: `custom:${cp.id}`,
-              authType: 'api_key',
+              authType: cp.local_type ? 'local' : 'api_key',
               model: cpModel,
               customProvider: cp,
+              ...localEmulation(cp, cpModel),
             },
           ],
           virtualModel: null,
@@ -529,6 +560,7 @@ export class DecisionProxyService {
       (m) =>
         m.id === requested ||
         `${m.provider}/${m.id}` === requested ||
+        openAiModelId(m) === requested ||
         (m.provider === 'typesafe' && normalizeTypeSafeModelSlug(requested) === m.id),
     );
     if (exactCatalogMatches.length > 0) {
@@ -544,13 +576,24 @@ export class DecisionProxyService {
           : 1;
         return aElig - bElig;
       });
-      return {
-        candidates: sorted.map((m) => ({
+      const candidates: CandidateRoute[] = [];
+      for (const m of sorted) {
+        const customProvider = m.provider.startsWith('custom:')
+          ? await this.customProviderRepo.findOne({
+              where: { id: m.provider.slice('custom:'.length), tenant_id: input.tenantId },
+            })
+          : null;
+        candidates.push({
           provider: m.provider,
           authType: m.authType ?? 'api_key',
           model: m.id,
-          emulation: !supportsDecisionModality(m),
-        })),
+          // A custom endpoint says it serves decisions in its settings, not per model.
+          emulation: !supportsDecisionModality(m) && !customProvider?.decision_api_format,
+          ...(customProvider ? { customProvider } : {}),
+        });
+      }
+      return {
+        candidates,
         virtualModel: null,
         emulationAllowed: emulationFromHeader,
         escalationPolicy: null,
@@ -655,7 +698,10 @@ export class DecisionProxyService {
           provider: candidate.provider,
           authType: candidate.authType,
           status: 'supported' as const,
-          nativeSupported: candidate.customProvider?.decision_api_format != null,
+          // Ollama, LM Studio and llama-server all serve /v1/systemone.
+          nativeSupported:
+            candidate.customProvider?.decision_api_format != null ||
+            candidate.customProvider?.local_type != null,
           wireFormat:
             candidate.customProvider?.decision_api_format === 'openai_decisions'
               ? ('openai_decisions' as DecisionWireFormat)
@@ -704,14 +750,12 @@ export class DecisionProxyService {
     }
 
     // Resolve credentials (keys for rotation on 401/429)
-    const keys = isCustom
-      ? []
-      : await this.providerKeyService.getProviderKeys(
-          input.tenantId,
-          candidate.provider,
-          candidate.authType,
-          input.agentId,
-        );
+    const keys = await this.providerKeyService.getProviderKeys(
+      input.tenantId,
+      candidate.provider,
+      candidate.authType,
+      input.agentId,
+    );
     const selectedKeys = candidate.keyLabel
       ? keys.filter((k) => k.label === candidate.keyLabel)
       : keys;
@@ -877,7 +921,7 @@ export class DecisionProxyService {
   ): Promise<DecisionIrResponse> {
     const isCustom = candidate.provider.startsWith('custom:');
     const caps: DecisionCapabilities = getProviderDecisionCapabilities(
-      isCustom ? 'custom' : candidate.provider,
+      isCustom ? (candidate.customProvider?.local_type ?? 'custom') : candidate.provider,
       candidate.model,
     );
 
@@ -894,18 +938,24 @@ export class DecisionProxyService {
       });
     }
 
+    const customPath =
+      candidate.customProvider?.decision_path ||
+      (defaultWireFormat === 'openai_decisions' ? '/v1/decisions' : '/v1/systemone');
     const endpoint: DecisionProviderEndpoint | null = isCustom
       ? {
-          baseUrl: (candidate.customProvider?.base_url ?? '').replace(/\/+$/, ''),
-          buildPath: () =>
-            candidate.customProvider?.decision_path ||
-            (defaultWireFormat === 'openai_decisions' ? '/v1/decisions' : '/v1/systemone'),
+          // The registered base usually ends in /v1, which the path repeats.
+          baseUrl: (candidate.customProvider?.base_url ?? '')
+            .replace(/\/+$/, '')
+            .replace(/\/v1$/, customPath.startsWith('/v1/') ? '' : '/v1'),
+          buildPath: () => customPath,
           buildHeaders: (key: string) => ({
-            ...(key ? { Authorization: `Bearer ${key}` } : {}),
+            ...(key
+              ? customAuthHeaders(candidate.customProvider?.auth_header || 'bearer', key)
+              : {}),
             'Content-Type': 'application/json',
           }),
           wireFormat: defaultWireFormat,
-          timeoutMs: 10_000,
+          timeoutMs: candidate.customProvider?.local_type ? 30_000 : 10_000,
           requiresSsrfRevalidation: true,
           allowPrivateDestination: candidate.customProvider?.allow_private_destination,
         }
@@ -941,7 +991,9 @@ export class DecisionProxyService {
       wireFormat = 'openai_decisions';
     }
 
-    const wireModel = stripModelPrefix(candidate.model, candidate.provider);
+    const wireModel = isCustom
+      ? rawCustomModel(candidate.provider, candidate.model)
+      : stripModelPrefix(candidate.model, candidate.provider);
     let bodyPayload: Record<string, unknown>;
     let extraHeaders: Record<string, string> = {};
 
@@ -957,6 +1009,8 @@ export class DecisionProxyService {
 
     const url = `${endpoint.baseUrl}${endpoint.buildPath(wireModel, wireFormat)}`;
     const timeoutMs = endpoint.timeoutMs ?? DEFAULT_HOSTED_DECISION_TIMEOUT_MS;
+    const allowPrivate = endpoint.allowPrivateDestination !== false;
+    if (isCustom) await assertCustomUrlAllowed(url, allowPrivate);
 
     let keyIndex = 0;
     let retriesLeft = MAX_INTERNAL_RETRIES;
@@ -979,12 +1033,17 @@ export class DecisionProxyService {
       let res: Response;
       let rawText: string;
       try {
-        res = await outboundFetch(url, {
-          method: 'POST',
-          headers,
-          body: JSON.stringify(bodyPayload),
-          signal: controller.signal,
-        });
+        res = await outboundFetch(
+          url,
+          {
+            method: 'POST',
+            headers,
+            body: JSON.stringify(bodyPayload),
+            signal: controller.signal,
+            ...(isCustom ? { redirect: 'error' as const } : {}),
+          },
+          isCustom ? { pinDestination: true, allowPrivateDestination: allowPrivate } : {},
+        );
         rawText = await res.text();
       } catch (err) {
         clearTimeout(timer);
@@ -1086,8 +1145,10 @@ export class DecisionProxyService {
     apiKey: string,
     baseUrlOverride: string | null,
   ): Promise<DecisionIrResponse> {
+    const isCustom = candidate.provider.startsWith('custom:');
     const template = PROVIDER_ENDPOINTS[candidate.provider.toLowerCase()];
-    const baseUrl = (baseUrlOverride ?? template?.baseUrl ?? '').replace(/\/+$/, '');
+    let baseUrl = (baseUrlOverride ?? template?.baseUrl ?? '').replace(/\/+$/, '');
+    if (isCustom) baseUrl = baseUrl.replace(/\/v1$/, '');
     if (!baseUrl) {
       throw new DecisionHttpError({
         status: 400,
@@ -1095,7 +1156,9 @@ export class DecisionProxyService {
         code: 'M305',
       });
     }
-    const wireModel = stripModelPrefix(candidate.model, candidate.provider);
+    const wireModel = isCustom
+      ? rawCustomModel(candidate.provider, candidate.model)
+      : stripModelPrefix(candidate.model, candidate.provider);
     const path = template ? template.buildPath(wireModel) : '/v1/chat/completions';
     const url = `${baseUrl}${path}`;
     const headers = template
@@ -1104,6 +1167,9 @@ export class DecisionProxyService {
           ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
           'Content-Type': 'application/json',
         };
+
+    const allowPrivate = candidate.customProvider?.allow_private_destination !== false;
+    if (isCustom) await assertCustomUrlAllowed(url, allowPrivate);
 
     const mode: 'json_schema' | 'tool_call' =
       candidate.provider.toLowerCase() === 'anthropic' ? 'tool_call' : 'json_schema';
@@ -1119,12 +1185,17 @@ export class DecisionProxyService {
         correctiveError,
         previousRawText,
       );
-      const res = await outboundFetch(url, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify(chatBody),
-        signal: input.signal,
-      });
+      const res = await outboundFetch(
+        url,
+        {
+          method: 'POST',
+          headers,
+          body: JSON.stringify(chatBody),
+          signal: input.signal,
+          ...(isCustom ? { redirect: 'error' as const } : {}),
+        },
+        isCustom ? { pinDestination: true, allowPrivateDestination: allowPrivate } : {},
+      );
       const rawText = await res.text();
       if (!res.ok) {
         const classified = classifyUpstreamDecisionError(

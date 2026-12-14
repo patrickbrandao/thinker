@@ -5,6 +5,8 @@ const mockCreateCustomProvider = vi.fn();
 const mockUpdateCustomProvider = vi.fn();
 const mockDeleteCustomProvider = vi.fn();
 const mockProbeCustomProvider = vi.fn();
+const mockGetProviderTemplates = vi.fn().mockResolvedValue([]);
+const mockGetProviderTemplate = vi.fn();
 const mockGetProviders = vi.fn().mockResolvedValue([]);
 const mockConnectProvider = vi.fn().mockResolvedValue({});
 const mockDisconnectProvider = vi.fn().mockResolvedValue({ ok: true, notifications: [] });
@@ -22,6 +24,8 @@ vi.mock('../../src/services/api.js', () => ({
   renameProviderKey: (...args: unknown[]) => mockRenameProviderKey(...args),
   reorderProviderKeys: (...args: unknown[]) => mockReorderProviderKeys(...args),
   revokeOpenaiOAuth: vi.fn(),
+  getProviderTemplates: (...args: unknown[]) => mockGetProviderTemplates(...args),
+  getProviderTemplate: (...args: unknown[]) => mockGetProviderTemplate(...args),
 }));
 
 vi.mock('../../src/services/toast-store.js', () => ({
@@ -64,6 +68,68 @@ describe('CustomProviderForm', () => {
     expect(screen.getByPlaceholderText('https://api.example.com/v1')).toBeDefined();
     expect(screen.getByPlaceholderText('sk-...')).toBeDefined();
     expect(screen.getByPlaceholderText('Model name')).toBeDefined();
+  });
+
+  it('fills the form from a provider template', async () => {
+    const template = {
+      id: 'acme',
+      name: 'Acme AI',
+      base_url: 'https://api.acme.test/v1',
+      api_kind: 'openai',
+      doc_url: 'https://acme.test/docs',
+      model_count: 1,
+    };
+    mockGetProviderTemplates.mockResolvedValueOnce([template]);
+    mockGetProviderTemplate.mockResolvedValueOnce({
+      ...template,
+      models: [{ model_name: 'acme-1', input_price_per_million_tokens: 1, context_window: 32000 }],
+    });
+    render(<CustomProviderForm agentName="test-agent" onCreated={onCreated} onBack={onBack} />);
+    fireEvent.change(await screen.findByLabelText('Start from a provider'), {
+      target: { value: 'acme' },
+    });
+    await waitFor(() => expect(screen.getByDisplayValue('acme-1')).toBeDefined());
+    fireEvent.click(screen.getByText('Connect'));
+    await waitFor(() => expect(mockCreateCustomProvider).toHaveBeenCalled());
+    expect(mockCreateCustomProvider.mock.calls[0]![1]).toMatchObject({
+      name: 'Acme AI',
+      alias: 'acme-ai',
+      base_url: 'https://api.acme.test/v1',
+      api_kind: 'openai',
+      models: [{ model_name: 'acme-1', input_price_per_million_tokens: 1, context_window: 32000 }],
+    });
+  });
+
+  it('offers no templates when the public catalog is off', async () => {
+    render(<CustomProviderForm agentName="test-agent" onCreated={onCreated} onBack={onBack} />);
+    await waitFor(() => expect(mockGetProviderTemplates).toHaveBeenCalled());
+    expect(screen.queryByLabelText('Start from a provider')).toBeNull();
+  });
+
+  it('keeps the model an Azure deployment serves when it is edited', async () => {
+    render(
+      <CustomProviderForm
+        agentName="test-agent"
+        onCreated={onCreated}
+        onBack={onBack}
+        initialData={{
+          id: 'cp-az',
+          name: 'Azure',
+          alias: 'azure',
+          base_url: 'https://r.openai.azure.com',
+          api_kind: 'azure',
+          has_api_key: true,
+          models: [{ model_name: 'fast', base_model: 'gpt-5-mini' }],
+          created_at: '',
+        }}
+      />,
+    );
+    expect(screen.getByDisplayValue('gpt-5-mini')).toBeDefined();
+    fireEvent.click(screen.getByText('Save changes'));
+    await waitFor(() => expect(mockUpdateCustomProvider).toHaveBeenCalled());
+    expect(mockUpdateCustomProvider.mock.calls[0]![2].models).toEqual([
+      { model_name: 'fast', base_model: 'gpt-5-mini' },
+    ]);
   });
 
   it('keeps the base URL on a URLs tab after General and points there when it is missing', async () => {
@@ -1356,7 +1422,9 @@ describe('CustomProviderForm — API format selector', () => {
   it('defaults to the OpenAI option and shows both paths', () => {
     render(<CustomProviderForm agentName="test-agent" onCreated={onCreated} onBack={onBack} />);
 
-    const openaiRadio = screen.getByRole('radio', { name: /OpenAI/ }) as HTMLInputElement;
+    const openaiRadio = screen.getByRole('radio', {
+      name: /^OpenAI\s*\/v1\/chat/,
+    }) as HTMLInputElement;
     const anthropicRadio = screen.getByRole('radio', { name: /Anthropic/ }) as HTMLInputElement;
     expect(openaiRadio.checked).toBe(true);
     expect(anthropicRadio.checked).toBe(false);
@@ -1464,7 +1532,9 @@ describe('CustomProviderForm — API format selector', () => {
     );
 
     const anthropicRadio = screen.getByRole('radio', { name: /Anthropic/ }) as HTMLInputElement;
-    const openaiRadio = screen.getByRole('radio', { name: /OpenAI/ }) as HTMLInputElement;
+    const openaiRadio = screen.getByRole('radio', {
+      name: /^OpenAI\s*\/v1\/chat/,
+    }) as HTMLInputElement;
     expect(anthropicRadio.checked).toBe(true);
     expect(anthropicRadio.disabled).toBe(true);
     expect(openaiRadio.disabled).toBe(true);

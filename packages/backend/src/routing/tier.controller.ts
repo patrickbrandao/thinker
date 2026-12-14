@@ -22,6 +22,9 @@ import {
   SetResponseModeDto,
   responseModeFromDto,
   UpdateRecordingDto,
+  UpdateHostedToolsPolicyDto,
+  UpdateClaudeCodeSettingsDto,
+  MAX_CLAUDE_CODE_SETTINGS,
   UpdateModelListingDto,
 } from './dto/routing.dto';
 import { Agent } from '../entities/agent.entity';
@@ -147,24 +150,6 @@ export class TierController {
     return { ok: true };
   }
 
-  @Get(':agentName/complexity/status')
-  async getComplexityStatus(
-    @TenantCtx() ctx: TenantContext,
-    @Param('agentName') agentName: string,
-  ) {
-    const agent = await this.resolveAgentService.resolve(ctx.tenantId, agentName);
-    return { enabled: agent.complexity_routing_enabled };
-  }
-
-  @Post(':agentName/complexity/toggle')
-  async toggleComplexity(@TenantCtx() ctx: TenantContext, @Param('agentName') agentName: string) {
-    const agent = await this.resolveAgentService.resolve(ctx.tenantId, agentName);
-    const newValue = !agent.complexity_routing_enabled;
-    await this.agentRepo.update(agent.id, { complexity_routing_enabled: newValue });
-    this.resolveAgentService.invalidate(agent.tenant_id, agentName);
-    return { enabled: newValue };
-  }
-
   @Get(':agentName/recording')
   async getRecording(@TenantCtx() ctx: TenantContext, @Param('agentName') agentName: string) {
     const agent = await this.resolveAgentService.resolve(ctx.tenantId, agentName);
@@ -181,6 +166,9 @@ export class TierController {
     const patch: Partial<Agent> = {};
     if (typeof body.enabled === 'boolean') patch.record_messages = body.enabled;
     if (body.retention_days !== undefined) patch.log_retention_days = body.retention_days;
+    if (body.compaction_model !== undefined) {
+      patch.compaction_model = body.compaction_model?.trim() || null;
+    }
     if (Object.keys(patch).length > 0) {
       await this.agentRepo.update(agent.id, patch);
       this.resolveAgentService.invalidate(agent.tenant_id, agentName);
@@ -207,6 +195,58 @@ export class TierController {
     const agent = await this.resolveAgentService.resolve(ctx.tenantId, agentName);
     await this.agentRepo.update(agent.id, { model_listing: body.mode });
     return { mode: body.mode };
+  }
+
+  @Get(':agentName/hosted-tools')
+  async getHostedToolsPolicy(
+    @TenantCtx() ctx: TenantContext,
+    @Param('agentName') agentName: string,
+  ) {
+    const agent = await this.resolveAgentService.resolve(ctx.tenantId, agentName);
+    const row = await this.agentRepo.findOne({
+      where: { id: agent.id },
+      select: { id: true, hosted_tools_policy: true },
+    });
+    return { policy: row?.hosted_tools_policy ?? 'drop' };
+  }
+
+  @Patch(':agentName/hosted-tools')
+  async updateHostedToolsPolicy(
+    @TenantCtx() ctx: TenantContext,
+    @Param('agentName') agentName: string,
+    @Body() body: UpdateHostedToolsPolicyDto,
+  ) {
+    const agent = await this.resolveAgentService.resolve(ctx.tenantId, agentName);
+    await this.agentRepo.update(agent.id, { hosted_tools_policy: body.policy });
+    return { policy: body.policy };
+  }
+
+  @Get(':agentName/claude-code-settings')
+  async getClaudeCodeSettings(
+    @TenantCtx() ctx: TenantContext,
+    @Param('agentName') agentName: string,
+  ) {
+    const agent = await this.resolveAgentService.resolve(ctx.tenantId, agentName);
+    const row = await this.agentRepo.findOne({
+      where: { id: agent.id },
+      select: { id: true, claude_code_settings: true },
+    });
+    return { settings: row?.claude_code_settings ?? null };
+  }
+
+  @Patch(':agentName/claude-code-settings')
+  async updateClaudeCodeSettings(
+    @TenantCtx() ctx: TenantContext,
+    @Param('agentName') agentName: string,
+    @Body() body: UpdateClaudeCodeSettingsDto,
+  ) {
+    const settings = body.settings ?? null;
+    if (JSON.stringify(settings).length > MAX_CLAUDE_CODE_SETTINGS) {
+      throw new BadRequestException('The settings are too large');
+    }
+    const agent = await this.resolveAgentService.resolve(ctx.tenantId, agentName);
+    await this.agentRepo.update(agent.id, { claude_code_settings: settings as never });
+    return { settings };
   }
 
   private validateTier(tier: string): void {

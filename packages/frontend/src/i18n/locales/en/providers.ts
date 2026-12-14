@@ -13,6 +13,9 @@ export default {
   },
   active: 'Active',
   inactive: 'Inactive',
+  reconnectRequired: 'Reconnect required',
+  reconnectRequiredHint:
+    'The provider signed this subscription out. Routing skips it until you sign in again.',
   custom: 'Custom',
   connected: 'Connected',
   connect: 'Connect',
@@ -151,6 +154,12 @@ export default {
     idleHint:
       "Longest pause allowed between two chunks of a streaming response before the attempt fails. Empty inherits the local server's request timeout, then STREAM_IDLE_TIMEOUT_MS (180 s).",
     idleSaved: 'Stream idle timeout saved',
+    upstreamRetry: 'Same-route retry',
+    upstreamRetryHint:
+      'Override the instance behavior for this connection: fall back right away, or wait and repeat it before the fallback. Inherit follows Organization > Gateway.',
+    loopGuard: 'Cut looping streams',
+    loopGuardHint:
+      'Off by default. When on, a streaming answer that keeps repeating the same passage (32+ characters, 10+ times in a row, 4000+ characters) is ended cleanly as a length stop, and the request timeline records the cut.',
     baseUrlSaved: 'Base URL saved; models are being discovered again.',
     credential: 'Credential',
     credentialKeyHint:
@@ -166,7 +175,21 @@ export default {
     hideKey: 'Hide key',
     revealingKey: 'Loading key...',
     revealKeyFailed: 'Could not show the key',
+    adminKey: 'Admin API key (optional)',
+    adminKeyHint:
+      'Only used to read the organization’s cost, token usage and spend limit for the Quota panel (OpenAI Admin API). It is never sent on inference. Create one under Organization → Admin keys; it starts with sk-admin-.',
+    adminKeyInvalid:
+      'This is not an admin key: an OpenAI admin key starts with sk-admin- (Organization → Admin keys).',
+    currentAdminKey: 'Current admin key',
+    newAdminKeyPlaceholder: 'sk-admin-...',
+    saveAdminKey: 'Save',
+    removeAdminKey: 'Remove',
+    adminKeySaved: 'Admin key saved',
+    adminKeyRemoved: 'Admin key removed',
     reauthenticate: 'Sign in again',
+    reconnect: 'Reconnect',
+    reconnectRequiredBody:
+      "The provider refused this subscription's login ({{ reason }}). Routing skips it and goes to the fallback until you sign in again; harness access, routes and history stay as they are.",
     reauthFailed: 'Could not start the sign-in',
     saveFailed: 'Failed to save',
     modelCount: (n: number) => `${n} models`,
@@ -194,6 +217,12 @@ export default {
     editCustomProvider: 'Edit custom provider',
   },
   customForm: {
+    template: 'Start from a provider',
+    templateNone: 'None: fill in by hand',
+    templateHint: 'Fills in the address, the format and the models; only the key is left.',
+    templateModels: (n: number) => `${n} model${n === 1 ? '' : 's'}`,
+    templateDocs: '{{ name }} documentation',
+    templateFailed: 'Failed to load the provider',
     estimatedPrice: 'Estimated price. This may not be accurate.',
     enterBaseUrl: 'Enter a base URL first',
     baseUrlOnUrlsTab: 'Enter the base URL on the URLs tab.',
@@ -219,6 +248,17 @@ export default {
     aliasHintEdit: ' Changing the alias changes the model ids your clients use.',
     apiFormat: 'API format',
     formatHelpCreate: 'Most providers use OpenAI format.',
+    decisionApi: 'Decision API',
+    decisionApiNone: 'None (decisions are emulated with chat)',
+    decisionPath: 'Decision route path',
+    decisionApiHint:
+      'Set it when the server answers decision requests natively. The path is only needed when it differs from the default.',
+    authHeader: 'Key header',
+    authHeaderDefault: 'Default of the format ({{ header }})',
+    authHeaderCustom: 'Other header…',
+    authHeaderName: 'Header name',
+    authHeaderHint:
+      'How the key is sent to the provider. A named header carries the raw key, with no scheme.',
     formatHelpEdit: "Format can't be changed after creation. Delete and recreate to switch.",
     baseUrl: 'Base URL',
     fetchModelsAnthropic: "Fetch models from the server's /v1/models endpoint",
@@ -298,6 +338,66 @@ export default {
     byokDesc: 'Connect providers you pay per token or per usage with your own API keys.',
     localDesc: 'Connect to LLM servers running on your machine.',
   },
+  quota: {
+    title: 'Quota',
+    refresh: 'Refresh',
+    refreshing: 'Refreshing…',
+    empty: 'The provider has not reported any quota for this connection yet.',
+    unavailable: 'The provider reports this connection as out of quota.',
+    plan: 'Plan',
+    balance: 'Balance',
+    spend: 'Spend',
+    credits: 'credits',
+    exhausted: 'Exhausted',
+    resetsAt: 'resets {{time}}',
+    origin: '{{source}}, {{age}}',
+    source: {
+      poll: 'asked the provider',
+      headers: 'from response headers',
+      error: 'from a quota error',
+      local: 'counted by Thinker',
+    },
+    balanceKind: {
+      prepaid: 'Prepaid',
+      included: 'Included in the plan',
+      purchased: 'Purchased',
+      granted: 'Granted',
+      credit_line: 'Credit line',
+      total: 'Total',
+    },
+    showRates: 'Show {{count}} rate limits',
+    hideRates: 'Hide rate limits',
+    pollUnavailable: 'This provider account does not expose its quota.',
+    pollFailed: 'The last quota check failed; showing the previous reading.',
+    spendOfLimit: '{{percent}}% of the monthly spend limit',
+    noSpendLimit: 'No monthly spend limit set for the organization.',
+    spendEnforcing:
+      'The organization spend limit is being enforced: OpenAI refuses requests until the limit is raised or the month resets.',
+    usageTokens: 'Tokens this month',
+    usageDetail: '{{input}} input ({{cached}} cached) · {{output}} output · {{requests}} requests',
+    adminKeyHint:
+      'Add an OpenAI admin key to this connection (Manage → Credential) to see the month’s spend, tokens and spend limit.',
+  },
+  virtualModels: {
+    subtitle:
+      'Virtual models defined once for the organization. Each harness links the ones it uses, under its own name, and follows the chain set here.',
+    emptyTitle: 'No global virtual models yet',
+    emptyBody:
+      'Create one model name with its chain here, then link it to as many harnesses as you want instead of repeating it on each one.',
+    usedBy: 'Harnesses:',
+    notLinked: 'not linked',
+    allHarnesses: 'All harnesses',
+    allHarnessesDesc:
+      'Every harness gets this model, including the ones created later. A harness can rename or disable it, but not remove it.',
+    asAlias: 'Published as "{{ alias }}"',
+    harnesses: 'Harnesses',
+    harnessesTitle: 'Harnesses using "{{ name }}"',
+    noHarnesses: 'No harnesses yet.',
+    conflictHint:
+      'When a harness already has a virtual model with this name, the link is created inactive under the name "<name>.global".',
+    deletePrompt:
+      'Delete the global virtual model "{{ name }}"? It is removed from the {{ n }} harness(es) that link it.',
+  },
   models: {
     subtitle:
       'Every model your connections offer, with the accounts that serve it, price, context window and capabilities.',
@@ -308,6 +408,14 @@ export default {
     allTypes: 'All types',
     allCapabilities: 'All capabilities',
     includeInactive: 'Include inactive accounts',
+    onlyFree: 'Free only',
+    billingFilter: {
+      label: 'Filter by billing',
+      all: 'All',
+      free: 'Free',
+      subscription: 'Subscription',
+      priced: 'Paid',
+    },
     count: '{{ shown }} of {{ total }} models',
     viewByModel: 'By model',
     viewByAccount: 'By account',
@@ -338,7 +446,7 @@ export default {
       endpoints: 'Endpoints',
       discovered: 'Discovered',
       priceHint:
-        'Prices are per million tokens as each account reports them; subscriptions and local servers have no per-token price.',
+        'Prices are per million tokens as each account reports them. Subscription: included in the plan, counts against its quota. Free: a usage-based account priced at zero. Local: runs on your hardware.',
     },
   },
 };

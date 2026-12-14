@@ -3,7 +3,7 @@ import { MessagesController } from './messages.controller';
 import { MessagesQueryService } from '../services/messages-query.service';
 import { MessageDetailsService } from '../services/message-details.service';
 import { MessageFeedbackService } from '../services/message-feedback.service';
-import { SpecificityFeedbackService } from '../services/specificity-feedback.service';
+import { RequestsCsvExportService } from '../services/requests-csv-export.service';
 
 describe('MessagesController', () => {
   let controller: MessagesController;
@@ -12,8 +12,7 @@ describe('MessagesController', () => {
   let mockGetDetails: jest.Mock;
   let mockSetFeedback: jest.Mock;
   let mockClearFeedback: jest.Mock;
-  let mockFlagMiscategorized: jest.Mock;
-  let mockClearMiscategorized: jest.Mock;
+  let mockLines: jest.Mock;
 
   beforeEach(async () => {
     mockGetMessages = jest.fn().mockResolvedValue({
@@ -30,8 +29,10 @@ describe('MessagesController', () => {
 
     mockSetFeedback = jest.fn().mockResolvedValue(undefined);
     mockClearFeedback = jest.fn().mockResolvedValue(undefined);
-    mockFlagMiscategorized = jest.fn().mockResolvedValue(undefined);
-    mockClearMiscategorized = jest.fn().mockResolvedValue(undefined);
+    mockLines = jest.fn(async function* () {
+      yield 'timestamp,request_id\r\n';
+      yield '2026-12-09T00:00:00.000Z,r1\r\n';
+    });
 
     const module: TestingModule = await Test.createTestingModule({
       controllers: [MessagesController],
@@ -51,13 +52,7 @@ describe('MessagesController', () => {
           provide: MessageFeedbackService,
           useValue: { setFeedback: mockSetFeedback, clearFeedback: mockClearFeedback },
         },
-        {
-          provide: SpecificityFeedbackService,
-          useValue: {
-            flagMiscategorized: mockFlagMiscategorized,
-            clearFlag: mockClearMiscategorized,
-          },
-        },
+        { provide: RequestsCsvExportService, useValue: { lines: mockLines } },
       ],
     }).compile();
 
@@ -84,7 +79,6 @@ describe('MessagesController', () => {
       attemptStatus: undefined,
       triggers: undefined,
       routing_tier: undefined,
-      specificity_category: undefined,
       include_total: undefined,
       cache_total: undefined,
       include_filter_options: undefined,
@@ -128,7 +122,6 @@ describe('MessagesController', () => {
       status: 'failed',
       trigger: 'fallback',
       routing_tier: 'simple',
-      specificity_category: 'coding',
       include_total: false,
       cache_total: true,
       include_filter_options: false,
@@ -150,7 +143,6 @@ describe('MessagesController', () => {
       attemptStatus: undefined,
       triggers: ['fallback'],
       routing_tier: 'simple',
-      specificity_category: 'coding',
       include_total: false,
       cache_total: true,
       include_filter_options: false,
@@ -255,15 +247,29 @@ describe('MessagesController', () => {
     expect(mockClearFeedback).toHaveBeenCalledWith('msg-1', 'tenant-1');
   });
 
-  it('delegates flagMiscategorized to specificity feedback service', async () => {
-    await controller.flagMiscategorized('msg-1', ctx as never);
-
-    expect(mockFlagMiscategorized).toHaveBeenCalledWith('msg-1', 'tenant-1');
-  });
-
-  it('delegates clearMiscategorized to specificity feedback service', async () => {
-    await controller.clearMiscategorized('msg-1', ctx as never);
-
-    expect(mockClearMiscategorized).toHaveBeenCalledWith('msg-1', 'tenant-1');
+  it('streams the CSV export scoped to the caller tenant, never a query value', async () => {
+    const { EventEmitter } = await import('node:events');
+    const res = Object.assign(new EventEmitter(), {
+      status: jest.fn(),
+      setHeader: jest.fn(),
+      write: jest.fn().mockReturnValue(true),
+      end: jest.fn(),
+      destroy: jest.fn(),
+    });
+    await controller.exportMessages(
+      { status: 'failed', model: 'a,b', max_rows: 10, organization: 'other-org' } as never,
+      ctx as never,
+      res as never,
+    );
+    const [filters, maxRows] = mockLines.mock.calls[0];
+    expect(filters).toMatchObject({ tenantId: 'tenant-1', status: 'failed', models: ['a', 'b'] });
+    expect(filters).not.toHaveProperty('organization');
+    expect(maxRows).toBe(10);
+    expect(res.setHeader).toHaveBeenCalledWith(
+      'Content-Disposition',
+      expect.stringMatching(/^attachment; filename="thinker-requests-\d{4}-\d{2}-\d{2}\.csv"$/),
+    );
+    expect(res.write).toHaveBeenCalledTimes(2);
+    expect(res.end).toHaveBeenCalled();
   });
 });

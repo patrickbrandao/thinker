@@ -179,6 +179,7 @@ describe('SessionsService.list', () => {
       cache_read_tokens: 50,
       cache_creation_tokens: 7,
       cost: 0.0123,
+      zero_cost: null,
       models: ['gpt-4o'],
       providers: ['openai'],
     });
@@ -393,5 +394,24 @@ describe('SessionsService.timeline', () => {
       cost: 0.25,
     });
     expect(out.from).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/);
+  });
+});
+
+describe('SessionsService zero_cost', () => {
+  it.each([
+    ['null when it has a cost', { cost: 0.5, costed: 2, subscriptions: ['anthropic'] }, null],
+    ['free when priced at zero', { cost: 0, costed: 2 }, 'free'],
+    [
+      'subscription on a plan',
+      { cost: 0, costed: 2, subscriptions: ['anthropic'] },
+      'subscription',
+    ],
+    ['free on a usage-billed sign-in', { cost: 0, costed: 1, subscriptions: ['opencode'] }, 'free'],
+    ['null when a price is unknown', { cost: 0, costed: 1, unpriced: 1 }, null],
+    ['null when nothing was costed', { cost: 0, costed: 0 }, null],
+  ])('is %s', async (_name, row, expected) => {
+    const { service } = build(() => [summaryRow(row)]);
+    const page = await service.list({ tenantId: TENANT, limit: 5, offset: 0 });
+    expect(page.items[0].zero_cost).toBe(expected);
   });
 });

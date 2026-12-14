@@ -1163,6 +1163,28 @@ describe('AgentKeyAuthGuard', () => {
       expect(req.ingestionContext).toMatchObject(EXPECTED_CONTEXT);
     });
 
+    it('accepts api-key only (Azure OpenAI clients)', async () => {
+      seedValidKey();
+      const { ctx, req } = makeContext({ 'api-key': VALID });
+      await expect(guard.canActivate(ctx)).resolves.toBe(true);
+      expect(req.ingestionContext).toMatchObject(EXPECTED_CONTEXT);
+    });
+
+    it('rejects api-key that disagrees with x-api-key or with the bearer', async () => {
+      seedValidKey();
+      const spy = warnSpy(guard);
+      for (const headers of [
+        { 'x-api-key': VALID, 'api-key': OTHER },
+        { authorization: `Bearer ${VALID}`, 'api-key': OTHER },
+      ]) {
+        const { ctx } = makeContext(headers);
+        await expect(guard.canActivate(ctx)).rejects.toThrow(CONFLICTING_API_KEY_HEADERS);
+      }
+      expect(mockGetMany).not.toHaveBeenCalled();
+      expect(loggedText(spy)).not.toContain(VALID);
+      expect(loggedText(spy)).not.toContain(OTHER);
+    });
+
     it('accepts both headers when they carry the same key', async () => {
       seedValidKey();
       const { ctx, req } = makeContext({ authorization: `Bearer ${VALID}`, 'x-api-key': VALID });

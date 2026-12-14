@@ -136,7 +136,7 @@ describe('MessageTable', () => {
         />,
       );
       const headers = container.querySelectorAll('th');
-      expect(headers.length).toBe(12);
+      expect(headers.length).toBe(14);
       expect(headers[0]!.textContent).toContain('Status');
       expect(headers[1]!.textContent).toContain('Date');
       expect(headers[2]!.textContent).toBe('Client IP');
@@ -146,6 +146,8 @@ describe('MessageTable', () => {
       expect(headers[7]!.textContent).toContain('Total Tokens');
       expect(headers[10]!.textContent).toContain('Cache');
       expect(headers[11]!.textContent).toContain('Latency');
+      expect(headers[12]!.textContent).toContain('TTFT');
+      expect(headers[13]!.textContent).toContain('Tok/s');
       // Tooltips should be present for token columns
       const tooltips = container.querySelectorAll('[data-testid="info-tooltip"]');
       expect(tooltips.length).toBeGreaterThanOrEqual(3);
@@ -214,7 +216,7 @@ describe('MessageTable', () => {
       expect(container.textContent).toContain('$1.50');
     });
 
-    it('renders flat-fee subscription cost as $0.00 when cost is null', () => {
+    it('renders flat-fee subscription cost as Subscription when cost is null', () => {
       const { container } = render(
         <MessageTable
           items={[makeRow({ auth_type: 'subscription', cost: null })]}
@@ -222,8 +224,10 @@ describe('MessageTable', () => {
           agentName="agent-1"
         />,
       );
-      expect(container.textContent).toContain('$0.00');
-      expect(container.querySelector('[title="Subscribed"]')).not.toBeNull();
+      expect(
+        container.querySelector('[title="Subscription: included in the plan"]')?.textContent,
+      ).toBe('Subscription');
+      expect(container.textContent).not.toContain('$0.00');
     });
 
     it('renders the per-request cost for OpenCode-Go-style subscriptions', () => {
@@ -430,27 +434,6 @@ describe('MessageTable', () => {
       const badge = container.querySelector('.tier-badge--direct');
       expect(badge).not.toBeNull();
       expect(badge!.textContent).toBe('DIRECT');
-    });
-
-    it('renders specificity category badge (with underscores replaced) over tier badge', () => {
-      const { container } = render(
-        <MessageTable
-          items={[
-            makeRow({
-              routing_tier: 'fast',
-              specificity_category: 'data_analysis',
-            }),
-          ]}
-          columns={['model']}
-          agentName="agent-1"
-        />,
-      );
-      const specBadge = container.querySelector('.tier-badge--specificity');
-      expect(specBadge).not.toBeNull();
-      // underscores replaced with spaces
-      expect(specBadge!.textContent).toBe('data analysis');
-      // When specificity is set, the tier badge is NOT rendered alongside it.
-      expect(container.querySelector('.tier-badge--fast')).toBeNull();
     });
 
     it('no longer renders a fallback badge in the model column (moved to Trigger)', () => {

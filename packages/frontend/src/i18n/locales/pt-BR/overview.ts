@@ -86,6 +86,15 @@ const ptBR: Catalog<typeof en> = {
   },
   totalAttempts: 'Total de tentativas',
   successRate: 'Taxa de sucesso',
+  latency: {
+    ttft: 'TTFT p50',
+    tps: 'Tok/s p50',
+    ttftTip:
+      'Mediana do tempo até o primeiro token das tentativas bem-sucedidas com stream (passe o mouse no valor para ver a média).',
+    tpsTip:
+      'Mediana dos tokens de saída por segundo depois do primeiro token, nas tentativas bem-sucedidas com stream (passe o mouse no valor para ver a média).',
+    mean: 'Média: {{ value }}',
+  },
   tips: {
     recoveredRequests: 'Requisições bem-sucedidas que foram recuperadas por fallback.',
     totalAttempts:

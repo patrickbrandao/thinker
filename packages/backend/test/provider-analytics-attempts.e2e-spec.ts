@@ -104,8 +104,8 @@ beforeAll(async () => {
     [C_WORK, C_PERSONAL, C_OTHER, TEST_TENANT_ID, OTHER_TENANT],
   );
   await ds.query(
-    `INSERT INTO agents (id, name, display_name, description, is_active, is_playground, complexity_routing_enabled, tenant_id, created_at, updated_at)
-     VALUES ($1, 'Playground', 'Playground', 'reserved', true, true, true, $2, now(), now())`,
+    `INSERT INTO agents (id, name, display_name, description, is_active, is_playground, tenant_id, created_at, updated_at)
+     VALUES ($1, 'Playground', 'Playground', 'reserved', true, true, $2, now(), now())`,
     [PLAYGROUND_AGENT, TEST_TENANT_ID],
   );
 

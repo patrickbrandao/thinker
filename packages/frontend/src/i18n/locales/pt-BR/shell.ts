@@ -86,8 +86,10 @@ const shell: Catalog<typeof en> = {
     proxy: 'Proxy Switch',
     globalProxy: 'Global',
     proxyServer: 'Servidor de proxy',
+    viaProxy: 'via Proxy',
+    viaGateway: 'via gateway local',
     destination: 'Destino',
-    egress: { internet: 'Internet', gateway: 'Local Gateway', local: 'Rede local' },
+    egress: { internet: 'Internet', gateway: 'Internet', local: 'Rede local' },
     disabled: 'desativado',
     metrics: {
       requests: (n: string) => `${n} req`,

@@ -302,9 +302,6 @@ beforeAll(async () => {
     `INSERT INTO agent_enabled_providers (agent_id, tenant_provider_id) VALUES ($1,$2),($1,$3),($1,$4)`,
     [TEST_AGENT_ID, 'vmp-openai', 'vmp-openai-work', 'vmp-anthropic'],
   );
-  await ds.query(`UPDATE agents SET complexity_routing_enabled = false WHERE id = $1`, [
-    TEST_AGENT_ID,
-  ]);
 
   originalFetch = global.fetch;
   global.fetch = (async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
@@ -373,7 +370,6 @@ beforeEach(async () => {
   await ds.query(`DELETE FROM virtual_models WHERE agent_id = $1`, [TEST_AGENT_ID]);
   await ds.query(`DELETE FROM agent_model_params WHERE agent_id = $1`, [TEST_AGENT_ID]);
   await setTier('default', DEFAULT_ROUTE);
-  await setTier('simple', FALLBACK);
 });
 
 describe('a virtual model on the three proxy endpoints', () => {
@@ -665,13 +661,13 @@ describe('per-route params scope', () => {
 });
 
 describe('unchanged behaviors', () => {
-  it('a heartbeat still goes to the simple tier', async () => {
+  it('a heartbeat on auto goes to the Default tier like any other request', async () => {
     const res = await send('/v1/chat/completions', 'auto', {
       extra: { messages: [{ role: 'user', content: 'HEARTBEAT_OK' }] },
     }).expect(200);
 
-    expect(res.headers['x-thinker-tier']).toBe('simple');
-    expect(res.headers['x-thinker-reason']).toBe('heartbeat');
-    expect(upstreamModels()).toEqual(['gpt-4o-mini']);
+    expect(res.headers['x-thinker-tier']).toBe('default');
+    expect(res.headers['x-thinker-reason']).toBe('default');
+    expect(upstreamModels()).toEqual(['gpt-4.1']);
   });
 });

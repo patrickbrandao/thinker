@@ -5,7 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { In, Repository } from 'typeorm';
 import { randomUUID } from 'crypto';
 import {
   DEFAULT_OUTPUT_MODALITY,
@@ -30,6 +30,7 @@ import {
   type VirtualModelView,
 } from 'thinker-shared';
 import { VirtualModel } from '../../entities/virtual-model.entity';
+import { GlobalVirtualModel } from '../../entities/global-virtual-model.entity';
 import { AgentModelParams } from '../../entities/agent-model-params.entity';
 import { ModelDiscoveryService } from '../../model-discovery/model-discovery.service';
 import type { DiscoveredModel } from '../../model-discovery/model-fetcher';
@@ -50,6 +51,21 @@ import {
   type DefaultTierChainSource,
   type RouteSnapshot,
 } from './virtual-model-chain';
+
+/**
+ * A row as the proxy and the listings read it. A link to a global virtual
+ * model (ADR 0019) carries the global one's chain and options, and is enabled
+ * only while both the link and the global one are.
+ */
+export type EffectiveVirtualModel = VirtualModel & {
+  /** The global row a link reads its chain from. */
+  global?: GlobalVirtualModel;
+  /** The link's own enabled flag, before the global one's is applied. */
+  link_enabled?: boolean;
+};
+
+const LINKED_MESSAGE =
+  'This virtual model is linked to a global one: edit the global virtual model instead';
 
 const PG_UNIQUE_VIOLATION = '23505';
 const NAME_UNIQUE_INDEX = 'IDX_virtual_models_agent_name';
@@ -108,6 +124,22 @@ function storedMatchesInput(stored: ModelRoute, input: VirtualModelRouteInput): 
   return true;
 }
 
+/**
+ * The alias a link takes on a harness: the global name, or, when a virtual
+ * model of the harness already holds it, the name with a `.global` suffix.
+ */
+export function freeAlias(
+  name: string,
+  taken: ReadonlySet<string>,
+): { name: string; conflict: boolean } {
+  if (!taken.has(name.toLowerCase())) return { name, conflict: false };
+  const base = name.slice(0, 54);
+  for (let i = 1; ; i++) {
+    const candidate = `${base}.global${i === 1 ? '' : i}`;
+    if (!taken.has(candidate.toLowerCase())) return { name: candidate, conflict: true };
+  }
+}
+
 /** `sort_order`, then name: the order `/v1/models` will publish them in. */
 function compareRows(a: VirtualModel, b: VirtualModel): number {
   if (a.sort_order !== b.sort_order) return a.sort_order - b.sort_order;
@@ -129,15 +161,88 @@ export class VirtualModelService {
     private readonly discoveryService: ModelDiscoveryService,
     private readonly providerKeyService: ProviderKeyService,
     private readonly tierService: TierService,
+    @InjectRepository(GlobalVirtualModel)
+    private readonly globalRepo: Repository<GlobalVirtualModel> | null = null,
   ) {}
 
-  /** The agent's rows in publish order, served through the routing cache. */
-  async list(agentId: string): Promise<VirtualModel[]> {
+  /**
+   * The agent's rows in publish order, served through the routing cache.
+   * Links carry their global virtual model's chain (see `effective`).
+   */
+  async list(agentId: string): Promise<EffectiveVirtualModel[]> {
     const cached = this.routingCache.getVirtualModels(agentId);
     if (cached) return cached;
-    const rows = (await this.repo.find({ where: { agent_id: agentId } })).sort(compareRows);
+    await this.ensureAllHarnessLinks(agentId);
+    const rows = await this.effective(
+      (await this.repo.find({ where: { agent_id: agentId } })).sort(compareRows),
+    );
     this.routingCache.setVirtualModels(agentId, rows);
     return rows;
+  }
+
+  /** Overlays the global virtual model's chain and options on each link. */
+  async effective(rows: readonly VirtualModel[]): Promise<EffectiveVirtualModel[]> {
+    const ids = [...new Set(rows.map((r) => r.global_id).filter((id): id is string => !!id))];
+    if (ids.length === 0 || !this.globalRepo) return [...rows];
+    const globals = new Map(
+      (await this.globalRepo.find({ where: { id: In(ids) } })).map((g) => [g.id, g]),
+    );
+    return rows.map((row) => {
+      const global = row.global_id ? globals.get(row.global_id) : undefined;
+      if (!global) return row;
+      const link: EffectiveVirtualModel = Object.assign(new VirtualModel(), row, {
+        override_route: global.override_route,
+        fallback_routes: global.fallback_routes,
+        continue_on_default: global.continue_on_default,
+        response_mode: global.response_mode,
+        output_modality: global.output_modality,
+        capability_mode: global.capability_mode,
+        effort_fit: global.effort_fit,
+        decision_emulation_enabled: global.decision_emulation_enabled,
+        decision_escalation_policy: global.decision_escalation_policy,
+        enabled: row.enabled && global.enabled,
+      });
+      link.global = global;
+      link.link_enabled = row.enabled;
+      return link;
+    });
+  }
+
+  /**
+   * Creates the links a harness is missing to the global virtual models
+   * marked for every harness (ADR 0019). Runs on a list-cache miss, so a
+   * harness created by any path gets them on its first read. When the name is
+   * taken on the harness, the link is created disabled under another alias.
+   */
+  async ensureAllHarnessLinks(agentId: string): Promise<void> {
+    if (!this.globalRepo) return;
+    const missing = (await this.repo.manager.query(
+      `SELECT g."id", g."name", g."tenant_id"
+         FROM "global_virtual_models" g
+         JOIN "agents" a ON a."tenant_id" = g."tenant_id"
+        WHERE a."id" = $1 AND g."all_harnesses" AND NOT a."is_playground"
+          AND NOT EXISTS (
+            SELECT 1 FROM "virtual_models" v
+             WHERE v."agent_id" = a."id" AND v."global_id" = g."id")
+        ORDER BY g."name"`,
+      [agentId],
+    )) as Array<{ id: string; name: string; tenant_id: string }> | undefined;
+    if (!Array.isArray(missing) || missing.length === 0) return;
+    const existing = await this.repo.find({ where: { agent_id: agentId } });
+    const taken = new Set(existing.map((r) => r.name.toLowerCase()));
+    let order = existing.reduce((max, r) => (r.sort_order > max ? r.sort_order : max), -1);
+    for (const global of missing) {
+      const { name, conflict } = freeAlias(global.name, taken);
+      taken.add(name.toLowerCase());
+      order += 1;
+      await this.repo.manager.query(
+        `INSERT INTO "virtual_models"
+           ("id", "tenant_id", "agent_id", "name", "global_id", "sort_order", "enabled")
+         VALUES ($1, $2, $3, $4, $5, $6, $7)
+         ON CONFLICT DO NOTHING`,
+        [randomUUID(), global.tenant_id, agentId, name, global.id, order, !conflict],
+      );
+    }
   }
 
   /** The admin listing: rows plus `shadows` and `context_length`, computed now. */
@@ -225,6 +330,9 @@ export class VirtualModelService {
     patch: UpdateVirtualModelInput,
   ): Promise<VirtualModelView> {
     const row = await this.findOrThrow(agentId, id);
+    if (row.global_id && Object.entries(patch).some(([k, v]) => k !== 'name' && v !== undefined)) {
+      throw new ConflictException(LINKED_MESSAGE);
+    }
     if (patch.name !== undefined) {
       const next = this.validateName(patch.name);
       const siblings = (await this.repo.find({ where: { agent_id: agentId } })).filter(
@@ -275,7 +383,7 @@ export class VirtualModelService {
     id: string,
     responseMode: ResponseMode,
   ): Promise<VirtualModelView> {
-    const row = await this.findOrThrow(agentId, id);
+    const row = await this.findEditableOrThrow(agentId, id);
     const mode = this.validateResponseMode(responseMode);
     assertStreamableResponseMode(
       mode,
@@ -293,7 +401,7 @@ export class VirtualModelService {
     id: string,
     input: VirtualModelRouteInput,
   ): Promise<VirtualModelView> {
-    const row = await this.findOrThrow(agentId, id);
+    const row = await this.findEditableOrThrow(agentId, id);
     const catalog = await this.catalog(agentId, tenantId);
     const stored = row.override_route;
     const route =
@@ -312,7 +420,7 @@ export class VirtualModelService {
 
   /** Clears the primary and the fallbacks behind it. */
   async clearOverride(agentId: string, id: string): Promise<void> {
-    const row = await this.findOrThrow(agentId, id);
+    const row = await this.findEditableOrThrow(agentId, id);
     assertStreamableResponseMode(row.response_mode, `virtual model "${row.name}"`, null, null);
     row.override_route = null;
     row.fallback_routes = null;
@@ -328,7 +436,7 @@ export class VirtualModelService {
     models: string[],
     routes?: ModelRoute[],
   ): Promise<ModelRoute[]> {
-    const row = await this.findOrThrow(agentId, id);
+    const row = await this.findEditableOrThrow(agentId, id);
     const fallbackRoutes = await this.buildFallbackRoutes(
       agentId,
       tenantId,
@@ -351,7 +459,7 @@ export class VirtualModelService {
   }
 
   async clearFallbacks(agentId: string, id: string): Promise<void> {
-    const row = await this.findOrThrow(agentId, id);
+    const row = await this.findEditableOrThrow(agentId, id);
     assertStreamableResponseMode(
       row.response_mode,
       `virtual model "${row.name}"`,
@@ -401,6 +509,14 @@ export class VirtualModelService {
    */
   async delete(agentId: string, id: string): Promise<void> {
     const row = await this.findOrThrow(agentId, id);
+    if (row.global_id && this.globalRepo) {
+      const global = await this.globalRepo.findOne({ where: { id: row.global_id } });
+      if (global?.all_harnesses) {
+        throw new ConflictException(
+          `"${global.name}" is linked to every harness: disable it here instead of removing it`,
+        );
+      }
+    }
     await this.repo.manager.transaction(async (manager) => {
       await manager.delete(AgentModelParams, {
         agent_id: agentId,
@@ -449,9 +565,15 @@ export class VirtualModelService {
   private async toViews(
     agentId: string,
     tenantId: string,
-    rows: readonly VirtualModel[],
+    stored: readonly VirtualModel[],
     snapshot?: readonly DiscoveredModel[],
   ): Promise<VirtualModelView[]> {
+    // Rows from a write are read straight from the table: give links their chain.
+    const rows: EffectiveVirtualModel[] = stored.some(
+      (r) => r.global_id && !(r as EffectiveVirtualModel).global,
+    )
+      ? await this.effective(stored)
+      : [...stored];
     const [catalog, providers, defaultTier] = await Promise.all([
       snapshot ?? this.catalog(agentId, tenantId),
       this.providerKeyService.getRouteProviderRecords(tenantId, agentId),
@@ -468,8 +590,16 @@ export class VirtualModelService {
       id: row.id,
       agent_id: row.agent_id,
       name: row.name,
+      global_id: row.global_id ?? null,
+      ...(row.global
+        ? {
+            global_name: row.global.name,
+            global_disabled: !row.global.enabled,
+            global_all_harnesses: row.global.all_harnesses,
+          }
+        : {}),
       sort_order: row.sort_order,
-      enabled: row.enabled,
+      enabled: row.link_enabled ?? row.enabled,
       override_route: row.override_route,
       fallback_routes: row.fallback_routes,
       continue_on_default: row.continue_on_default,
@@ -483,13 +613,13 @@ export class VirtualModelService {
       updated_at: row.updated_at,
       shadows: computeShadows(row.name, catalog),
       context_length: contextLengths[i],
-      routable: routable[i],
+      routable: routable[i] && row.enabled,
       route_status: chainRouteStatus(row, routeSnapshot),
     }));
   }
 
   /** One discovery snapshot of the agent's catalog. */
-  private catalog(agentId: string, tenantId: string): Promise<DiscoveredModel[]> {
+  private catalog(agentId: string | undefined, tenantId: string): Promise<DiscoveredModel[]> {
     return this.discoveryService.getModelsForAgent(tenantId, agentId);
   }
 
@@ -506,7 +636,7 @@ export class VirtualModelService {
    * (see validateKeyLabel).
    */
   private async resolveOverrideRoute(
-    agentId: string,
+    agentId: string | undefined,
     tenantId: string,
     input: VirtualModelRouteInput,
     available: readonly DiscoveredModel[],
@@ -535,7 +665,7 @@ export class VirtualModelService {
    * stays until the operator removes or disables it.
    */
   private async buildFallbackRoutes(
-    agentId: string,
+    agentId: string | undefined,
     tenantId: string,
     models: string[],
     routes: readonly VirtualModelRouteInput[] | undefined,
@@ -590,7 +720,7 @@ export class VirtualModelService {
    * tiers), so changing a provider's default key later still applies.
    */
   private async validateKeyLabel(
-    agentId: string,
+    agentId: string | undefined,
     tenantId: string,
     route: ModelRoute,
     requested: string | null | undefined,
@@ -625,6 +755,51 @@ export class VirtualModelService {
       );
     }
     return { ...base, keyLabel: match.label };
+  }
+
+  /**
+   * Validates a whole chain as create does, for callers that store it
+   * elsewhere. Without an agent the routes resolve against every connection
+   * of the organization, which is how a global virtual model is written
+   * (ADR 0019). Routes already in `stored` are kept as they are.
+   */
+  async resolveChain(
+    agentId: string | undefined,
+    tenantId: string,
+    label: string,
+    responseMode: ResponseMode,
+    override: VirtualModelRouteInput | null | undefined,
+    fallbacks: readonly VirtualModelRouteInput[] | null | undefined,
+    stored?: { override_route: ModelRoute | null; fallback_routes: ModelRoute[] | null },
+  ): Promise<{ override_route: ModelRoute | null; fallback_routes: ModelRoute[] | null }> {
+    const catalog = await this.catalog(agentId, tenantId);
+    const kept = stored?.override_route;
+    const overrideRoute = !override
+      ? null
+      : kept && storedMatchesInput(kept, override)
+        ? kept
+        : await this.resolveOverrideRoute(agentId, tenantId, override, catalog);
+    const inputs = fallbacks ?? [];
+    const fallbackRoutes =
+      inputs.length > 0
+        ? await this.buildFallbackRoutes(
+            agentId,
+            tenantId,
+            inputs.map((r) => r.model),
+            inputs,
+            catalog,
+            stored?.fallback_routes ?? [],
+          )
+        : null;
+    assertStreamableResponseMode(responseMode, label, overrideRoute, fallbackRoutes);
+    return { override_route: overrideRoute, fallback_routes: fallbackRoutes };
+  }
+
+  /** A link's chain belongs to its global virtual model and is not written here. */
+  private async findEditableOrThrow(agentId: string, id: string): Promise<VirtualModel> {
+    const row = await this.findOrThrow(agentId, id);
+    if (row.global_id) throw new ConflictException(LINKED_MESSAGE);
+    return row;
   }
 
   private async findOrThrow(agentId: string, id: string): Promise<VirtualModel> {

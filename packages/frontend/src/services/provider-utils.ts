@@ -16,6 +16,11 @@ export function validateApiKey(
   if (!trimmed) return { valid: false, error: t('providerSetup.validation.apiKeyRequired') };
   if (provider.freeKey && trimmed === provider.freeKey) return { valid: true };
 
+  // An AWS access key or a Google service account, checked by the backend.
+  if (trimmed.startsWith('{') && (provider.id === 'bedrock' || provider.id === 'vertex')) {
+    return { valid: true };
+  }
+
   const prefixes = [provider.keyPrefix, ...(provider.legacyKeyPrefixes ?? [])].filter(Boolean);
   if (prefixes.length && !prefixes.some((prefix) => trimmed.startsWith(prefix))) {
     return {

@@ -19,8 +19,6 @@ vi.mock('../../src/services/api.js', () => ({
     ]),
   getCustomProviders: () => Promise.resolve([]),
   getEnabledProviders: () => Promise.resolve({ enabled: ['p1'] }),
-  getSpecificityAssignments: () => Promise.resolve([]),
-  getComplexityStatus: () => Promise.resolve({ enabled: false }),
   getPricingHealth: () => Promise.resolve({ model_count: 100 }),
   listModelParams: () => Promise.resolve([]),
   modelParamsKey: (s: string, p: string, a: string, m: string) => `${s}::${p}::${m}::${a}`,
@@ -61,7 +59,6 @@ vi.mock('../../src/services/routing-params.js', () => ({
 }));
 
 import Routing from '../../src/pages/Routing';
-import RoutingTabs from '../../src/components/RoutingTabs';
 import { pricePerM } from '../../src/services/routing-utils';
 import { streamWarmupError } from '../../src/services/stream-warmup';
 
@@ -91,18 +88,8 @@ describe('Routing in pt-BR', () => {
     expect(screen.queryByText('Instruções de configuração')).toBeNull();
   });
 
-  it('renders the routing tabs in Portuguese', () => {
-    render(
-      <RoutingTabs specificityEnabled={false}>
-        {{ default: <div />, specificity: <div /> }}
-      </RoutingTabs>,
-    );
-    expect(screen.getByRole('tablist', { name: 'Camadas de roteamento' })).toBeDefined();
-    expect(screen.getByRole('tab', { name: /Por tarefa/ })).toBeDefined();
-  });
-
   it('formats prices and warm-up errors for pt-BR', () => {
-    expect(pricePerM(0)).toBe('Grátis');
+    expect(pricePerM(0)).toMatch(/^US\$\s0,00$/);
     expect(pricePerM(0.0000025)).toMatch(/^US\$\s2,50$/);
     expect(streamWarmupError()).toBe('Informe um valor entre 1 e 600 segundos ou deixe em branco.');
   });

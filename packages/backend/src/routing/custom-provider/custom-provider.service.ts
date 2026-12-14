@@ -18,16 +18,21 @@ import {
   normalizeCustomProviderAlias,
   normalizeProviderName,
 } from 'thinker-shared';
-import type { AuthType } from 'thinker-shared';
+import { LOCAL_DEFAULT_CONTEXT_WINDOW, type AuthType } from 'thinker-shared';
 import {
   CustomProvider,
   CustomProviderApiKind,
   CustomProviderModel,
+  LocalManualField,
 } from '../../entities/custom-provider.entity';
 import type { TenantProvider } from '../../entities/tenant-provider.entity';
 import { ProviderService } from '../routing-core/provider.service';
 import { RoutingCacheService } from '../routing-core/routing-cache.service';
-import { CreateCustomProviderDto, UpdateCustomProviderDto } from '../dto/custom-provider.dto';
+import {
+  CreateCustomProviderDto,
+  CUSTOM_PROVIDER_MODEL_LIMIT,
+  UpdateCustomProviderDto,
+} from '../dto/custom-provider.dto';
 import { validatePublicUrl } from '../../common/utils/url-validation';
 import { ssrfSafeFetch } from '../../common/utils/ssrf-safe-fetch';
 import { decryptWithAny, getDecryptionSecrets } from '../../common/utils/crypto.util';
@@ -35,6 +40,7 @@ import { ModelPricingCacheService } from '../../model-prices/model-pricing-cache
 import { ModelsDevSyncService } from '../../database/models-dev-sync.service';
 import { IngestEventBusService } from '../../common/services/ingest-event-bus.service';
 import { classifyProbeError } from './probe-error';
+import { azureOpenAiV1Base, buildCustomEndpoint, googleApiRoot } from '../proxy/provider-endpoints';
 import {
   defaultLocalServerConfig,
   invalidLocalServerConfigReason,
@@ -44,6 +50,8 @@ import {
   type LocalServerConfig,
   type LocalServerType,
 } from '../../common/constants/local-servers';
+import { samplingParams } from './local-model-facts';
+import { providerTemplate, templateModel, type ProviderTemplate } from './provider-templates';
 import { LocalProbeError, probeLocalServer, type LocalProbeResult } from './local-server-probe';
 
 const PROBE_TIMEOUT_MS = 5000;
@@ -123,6 +131,40 @@ function trimBaseUrl(baseUrl: string): string {
   return s.slice(0, end);
 }
 
+/** Where each wire protocol lists its models. `trimmed` has no trailing slash. */
+function probeModelsUrl(trimmed: string, apiKind: CustomProviderApiKind): string {
+  if (apiKind === 'anthropic') return `${trimmed}/v1/models`;
+  if (apiKind === 'google') return `${googleApiRoot(trimmed)}/v1beta/models?pageSize=1000`;
+  if (apiKind === 'azure') return `${azureOpenAiV1Base(trimmed)}/models`;
+  return `${trimmed}/models`;
+}
+
+/** Headers a provider's key must never be sent in: they belong to the transport. */
+const RESERVED_AUTH_HEADERS = new Set([
+  'host',
+  'content-type',
+  'content-length',
+  'transfer-encoding',
+  'connection',
+  'cookie',
+  'accept',
+  'accept-encoding',
+  'user-agent',
+]);
+
+/** A stored `auth_header`: null for the default, else the scheme or header name. */
+export function normalizeAuthHeader(value: string | null | undefined): string | null {
+  const trimmed = value?.trim();
+  if (!trimmed) return null;
+  const lower = trimmed.toLowerCase();
+  if (RESERVED_AUTH_HEADERS.has(lower)) {
+    throw new BadRequestException(`auth_header cannot be "${trimmed}"`);
+  }
+  if (lower === 'bearer' || lower === 'authorization-key') return lower;
+  if (lower === 'authorization') return 'bearer';
+  return trimmed;
+}
+
 function authTypeForCustomProvider(name: string, localType?: LocalServerType | null): AuthType {
   return localType || isLocalCustomProviderName(name) ? 'local' : 'api_key';
 }
@@ -146,6 +188,79 @@ export function resolveLocalServerConfig(
   const reason = invalidLocalServerConfigReason(merged);
   if (reason) throw new BadRequestException(`Invalid server settings: ${reason}`);
   return merged;
+}
+
+/** The per-model facts of a local server, cleaned of anything a client made up. */
+function localModelFields(model: CustomProviderModel): Partial<CustomProviderModel> {
+  const unsupported = model.unsupported?.filter((c) => !model.capabilities?.includes(c));
+  const params = samplingParams(model.params);
+  return {
+    ...(model.capabilities?.length ? { capabilities: [...model.capabilities] } : {}),
+    ...(unsupported?.length ? { unsupported } : {}),
+    ...(model.reasoning && model.capabilities?.includes('reasoning')
+      ? { reasoning: model.reasoning }
+      : {}),
+    ...(params ? { params } : {}),
+    ...(model.output_modalities?.length
+      ? { output_modalities: [...new Set(model.output_modalities)] }
+      : {}),
+    ...(model.context_source && model.context_window !== undefined
+      ? { context_source: model.context_source }
+      : {}),
+    ...(model.manual ? { manual: [...new Set(model.manual)] } : {}),
+  };
+}
+
+/** Fields a client that does not say so changed by hand. */
+function typedFields(
+  model: CustomProviderModel,
+  known: CustomProviderModel,
+): LocalManualField[] | undefined {
+  const typed = new Set(known.manual ?? []);
+  if (model.context_window !== undefined && model.context_window !== known.context_window) {
+    typed.add('context_window');
+  }
+  const same = (a: readonly string[] = [], b: readonly string[] = []) =>
+    a.length === b.length && a.every((c) => b.includes(c));
+  if (model.capabilities && !same(model.capabilities, known.capabilities)) {
+    typed.add('capabilities');
+  }
+  if (typed.size === 0) return known.manual;
+  // A row older than `manual`: its window may have been typed too.
+  if (
+    known.manual === undefined &&
+    known.context_window !== undefined &&
+    known.context_window !== LOCAL_DEFAULT_CONTEXT_WINDOW
+  ) {
+    typed.add('context_window');
+  }
+  return [...typed];
+}
+
+/**
+ * A client that edits the model list without sending the probed facts back
+ * (an older script, the CLI) does not erase them.
+ */
+function withStoredFacts(
+  models: readonly CustomProviderModel[],
+  stored: readonly CustomProviderModel[] | null,
+): CustomProviderModel[] {
+  const byName = new Map((stored ?? []).map((m) => [m.model_name, m]));
+  return models.map((model) => {
+    const known = byName.get(model.model_name);
+    if (!known) return model;
+    return {
+      ...model,
+      unsupported: model.unsupported ?? known.unsupported,
+      reasoning: model.reasoning ?? known.reasoning,
+      params: model.params ?? known.params,
+      output_modalities: model.output_modalities ?? known.output_modalities,
+      manual: model.manual ?? typedFields(model, known),
+      context_source:
+        model.context_source ??
+        (model.context_window === known.context_window ? known.context_source : undefined),
+    };
+  });
 }
 
 const ALIAS_UNIQUE_INDEX = 'IDX_custom_providers_tenant_alias';
@@ -187,6 +302,42 @@ export class CustomProviderService {
     @Inject(ModelsDevSyncService)
     private readonly modelsDevSync: ModelsDevSyncService | null = null,
   ) {}
+
+  /**
+   * Providers of the models.dev catalog that can be added as custom providers.
+   * Reads what the sync (or the build snapshot) already loaded; never fetches.
+   */
+  listTemplates(): ProviderTemplate[] {
+    return (this.modelsDevSync?.listCatalogProviders() ?? [])
+      .flatMap((p) => providerTemplate(p) ?? [])
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  /**
+   * One template with its models. `azure` carries no base URL (each resource
+   * has its own): its models are the ones a deployment can serve.
+   */
+  getTemplate(id: string) {
+    const provider = this.modelsDevSync?.getCatalogProvider(id);
+    const template = provider ? providerTemplate(provider) : null;
+    if (!provider || (!template && id !== 'azure')) {
+      throw new NotFoundException('Provider template not found');
+    }
+    return {
+      ...(template ?? {
+        id,
+        name: provider.name,
+        base_url: null,
+        api_kind: 'azure' as const,
+        doc_url: null,
+        model_count: provider.modelCount,
+      }),
+      models: this.modelsDevSync!.getCatalogModels(id)
+        .filter((m) => m.id.length <= 100)
+        .slice(0, CUSTOM_PROVIDER_MODEL_LIMIT)
+        .map(templateModel),
+    };
+  }
 
   /**
    * Custom providers are tenant-global, so a create/update/delete from one agent
@@ -393,9 +544,15 @@ export class CustomProviderService {
       allow_private_destination: urlPolicy(urlOpts).allowPrivate,
       // Local servers speak OpenAI Chat Completions under `/v1`.
       api_kind: localType ? 'openai' : (dto.api_kind ?? 'openai'),
+      auth_header: localType ? null : normalizeAuthHeader(dto.auth_header),
+      decision_api_format: dto.decision_api_format ?? null,
+      decision_path: dto.decision_path ?? null,
       local_type: localType,
       local_config: localConfig,
-      models: this.enrichCustomProviderModels(dto.name, dto.models, { local: !!localType }),
+      models: this.enrichCustomProviderModels(dto.name, dto.models, {
+        local: !!localType,
+        azure: !localType && dto.api_kind === 'azure',
+      }),
       created_at: new Date().toISOString(),
     });
     // A custom provider is two rows that must exist together: the
@@ -509,15 +666,27 @@ export class CustomProviderService {
     if (dto.api_kind !== undefined && !cp.local_type) {
       cp.api_kind = dto.api_kind;
     }
+    if (dto.auth_header !== undefined && !cp.local_type) {
+      cp.auth_header = normalizeAuthHeader(dto.auth_header);
+    }
+    if (dto.decision_api_format !== undefined) cp.decision_api_format = dto.decision_api_format;
+    if (dto.decision_path !== undefined) cp.decision_path = dto.decision_path;
 
     if (dto.models !== undefined) {
-      cp.models = this.enrichCustomProviderModels(cp.name, dto.models, {
-        local: !!cp.local_type,
-      });
+      cp.models = this.enrichCustomProviderModels(
+        cp.name,
+        cp.local_type ? withStoredFacts(dto.models, cp.models) : dto.models,
+        { local: !!cp.local_type, azure: cp.api_kind === 'azure' },
+      );
     }
 
     try {
+      // Models not edited here are left out: a refresh may have updated them
+      // since this row was read.
+      const { models } = cp;
+      if (dto.models === undefined) delete (cp as Partial<CustomProvider>).models;
       await this.repo.save(cp);
+      cp.models = models;
     } catch (err) {
       if (isAliasUniqueViolation(err)) {
         throw new ConflictException(`Alias "${cp.alias}" is already used by another provider`);
@@ -672,6 +841,7 @@ export class CustomProviderService {
     apiKind: CustomProviderApiKind = 'openai',
     providerName?: string,
     urlOpts: CustomProviderUrlOptions = {},
+    authHeader?: string | null,
   ): Promise<CustomProviderModel[]> {
     try {
       await validatePublicUrl(baseUrl, urlPolicy(urlOpts));
@@ -680,16 +850,22 @@ export class CustomProviderService {
     }
 
     const trimmed = trimBaseUrl(baseUrl);
-    const url = apiKind === 'anthropic' ? `${trimmed}/v1/models` : `${trimmed}/models`;
+    const url = probeModelsUrl(trimmed, apiKind);
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), PROBE_TIMEOUT_MS);
     try {
-      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-      if (apiKind === 'anthropic') {
-        headers['anthropic-version'] = '2023-06-01';
-        if (apiKey) headers['x-api-key'] = apiKey;
-      } else if (apiKey) {
-        headers['Authorization'] = `Bearer ${apiKey}`;
+      const headers = buildCustomEndpoint(
+        trimmed,
+        apiKind,
+        undefined,
+        normalizeAuthHeader(authHeader),
+      ).buildHeaders(apiKey ?? '');
+      if (!apiKey) {
+        for (const name of Object.keys(headers)) {
+          if (/^(authorization|x-api-key|api-key|x-goog-api-key)$/i.test(name)) {
+            delete headers[name];
+          }
+        }
       }
       // User-controlled URL is intentional here — this endpoint exists to
       // connect to operator-chosen LLM servers. validatePublicUrl() above is
@@ -711,8 +887,16 @@ export class CustomProviderService {
       if (!contentType.includes('application/json')) {
         throw new BadRequestException(classifyProbeError({ url, contentType }).message);
       }
-      const body = (await res.json()) as { data?: { id?: string }[] };
-      const items = body?.data ?? [];
+      const body = (await res.json()) as {
+        data?: { id?: string }[];
+        models?: { name?: string; supportedGenerationMethods?: string[] }[];
+      };
+      const items =
+        apiKind === 'google'
+          ? (body?.models ?? [])
+              .filter((m) => m.supportedGenerationMethods?.includes('generateContent') !== false)
+              .map((m) => ({ id: m.name?.replace(/^models\//, '') }))
+          : (body?.data ?? []);
       const filtered = items.filter(
         (m): m is { id: string } =>
           typeof m.id === 'string' && m.id.length > 0 && !isEmbeddingModel(m.id),
@@ -720,7 +904,7 @@ export class CustomProviderService {
       return this.enrichCustomProviderModels(
         providerName,
         filtered.map((m) => ({ model_name: m.id })),
-        { defaultContextWindow: false },
+        { defaultContextWindow: false, azure: apiKind === 'azure' },
       );
     } catch (err) {
       if (err instanceof BadRequestException) throw err;
@@ -796,7 +980,7 @@ export class CustomProviderService {
   private enrichCustomProviderModels(
     providerName: string | undefined,
     models: readonly CustomProviderModel[],
-    options: { defaultContextWindow?: boolean; local?: boolean } = {},
+    options: { defaultContextWindow?: boolean; local?: boolean; azure?: boolean } = {},
   ): CustomProviderModel[] {
     // Local inference is never billed: prices are pinned to zero whatever the
     // client sent, and no catalogue price is looked up.
@@ -805,19 +989,23 @@ export class CustomProviderService {
         model_name: model.model_name,
         input_price_per_million_tokens: 0,
         output_price_per_million_tokens: 0,
-        context_window: model.context_window ?? 128000,
-        ...(model.capabilities?.length ? { capabilities: [...model.capabilities] } : {}),
+        context_window: model.context_window ?? LOCAL_DEFAULT_CONTEXT_WINDOW,
+        ...localModelFields(model),
       }));
     }
+    // An Azure resource is priced at Azure's rates of the deployed model,
+    // whatever the connection and the deployment are called.
+    const catalogName = options.azure ? 'azure' : providerName;
     return models.map((model) => {
+      const baseModel = options.azure ? model.base_model : undefined;
       const modelsDevMatch =
-        providerName && this.modelsDevSync
-          ? this.modelsDevSync.lookupCustomProviderModel(providerName, model.model_name)
+        catalogName && this.modelsDevSync
+          ? this.modelsDevSync.lookupCustomProviderModel(catalogName, baseModel ?? model.model_name)
           : null;
       const modelOnlyMatch =
         !modelsDevMatch && this.modelsDevSync
           ? ((this.modelsDevSync as Partial<ModelsDevSyncService>).lookupModelAcrossProviders?.(
-              model.model_name,
+              baseModel ?? model.model_name,
             ) ?? null)
           : null;
       const priceSource = modelsDevMatch ?? modelOnlyMatch;
@@ -842,6 +1030,7 @@ export class CustomProviderService {
 
       const enriched: CustomProviderModel = {
         model_name: model.model_name,
+        ...(baseModel ? { base_model: baseModel } : {}),
       };
       if (inputPrice !== undefined) enriched.input_price_per_million_tokens = inputPrice;
       if (outputPrice !== undefined) enriched.output_price_per_million_tokens = outputPrice;

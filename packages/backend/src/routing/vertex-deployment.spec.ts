@@ -2,7 +2,25 @@ import {
   formatVertexDeployment,
   getVertexBaseUrl,
   parseVertexDeployment,
+  vertexEndpointKey,
+  vertexModelId,
 } from './vertex-deployment';
+
+describe('vertexEndpointKey', () => {
+  it.each([
+    ['gemini-3.8-flash', 'vertex', 'gemini-3.8-flash'],
+    ['google/gemini-3.8-flash', 'vertex', 'google/gemini-3.8-flash'],
+    ['claude-opus-5-5@default', 'vertex-anthropic', 'claude-opus-5-5'],
+    ['mistral-medium-3', 'vertex-mistral', 'mistral-medium-3'],
+    ['mistralai/codestral-2', 'vertex-mistral', 'codestral-2'],
+    ['xai/grok-4.7', 'vertex-openapi', 'xai/grok-4.7'],
+    ['openai/gpt-oss-120b-maas', 'vertex-openapi', 'openai/gpt-oss-120b-maas'],
+    ['google/gemma-4-26b-a4b-it-maas', 'vertex-openapi', 'google/gemma-4-26b-a4b-it-maas'],
+  ])('serves %s on %s', (model, key, id) => {
+    expect(vertexEndpointKey(model)).toBe(key);
+    expect(vertexModelId(model)).toBe(id);
+  });
+});
 
 describe('parseVertexDeployment', () => {
   it('parses project/location', () => {

@@ -16,7 +16,7 @@ function chunk(delta: Record<string, unknown>, finish: string | null = null): st
   })}\n\n`;
 }
 
-async function run(parts: string[], hints?: RepairHints): Promise<string> {
+async function run(parts: string[], hints?: RepairHints, maxEventSize?: number): Promise<string> {
   const encoder = new TextEncoder();
   const source = new ReadableStream<Uint8Array>({
     start(controller) {
@@ -24,7 +24,7 @@ async function run(parts: string[], hints?: RepairHints): Promise<string> {
       controller.close();
     },
   });
-  const out = source.pipeThrough(createCompletionRepairStream(hints));
+  const out = source.pipeThrough(createCompletionRepairStream(hints, maxEventSize));
   return new Response(out).text();
 }
 
@@ -168,5 +168,34 @@ describe('completion-repair-stream', () => {
     const peek = await peekFirstSseJson(source, { timeoutMs: 1000 });
     expect(peek.first?.model).toBe('m');
     expect(await new Response(peek.stream).text()).toBe(raw.join(''));
+  });
+
+  it('splits an event that arrives in many pieces without re-splitting each one', async () => {
+    const whole = chunk({ content: 'y'.repeat(100_000) });
+    const parts: string[] = [];
+    for (let i = 0; i < whole.length; i += 1000) parts.push(whole.slice(i, i + 1000));
+    const split = jest.spyOn(String.prototype, 'split');
+    const out = await run(parts);
+    const bufferSplits = split.mock.calls.filter(
+      ([sep]) => sep instanceof RegExp && sep.source === '\\r?\\n\\r?\\n',
+    ).length;
+    split.mockRestore();
+    expect(collect(out).content).toBe('y'.repeat(100_000));
+    expect(bufferSplits).toBeLessThanOrEqual(2);
+  });
+
+  it('fails the stream instead of holding an event without a boundary forever', async () => {
+    const piece = 'x'.repeat(64 * 1024);
+    const parts = ['data: {"choices":[{"delta":{"content":"'];
+    for (let i = 0; i < 20; i++) parts.push(piece);
+    await expect(run(parts)).rejects.toThrow('SSE buffer overflow');
+  });
+
+  it('lets an event that holds a generated image through when the route may send one', async () => {
+    const url = `data:image/png;base64,${'A'.repeat(2 * 1024 * 1024)}`;
+    const text = chunk({ images: [{ type: 'image_url', image_url: { url } }] });
+    const parts = text.match(/[^]{1,65536}/g)!;
+    const [event] = events(await run(parts, undefined, 4 * 1024 * 1024));
+    expect(event.choices[0].delta.images[0].image_url.url).toHaveLength(url.length);
   });
 });

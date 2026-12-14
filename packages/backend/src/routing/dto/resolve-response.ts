@@ -1,15 +1,16 @@
-import { ScoringReason } from '../../scoring';
 import type {
   CapabilityMode,
   EffortFit,
   ModelRoute,
   ResponseMode,
   OutputModality,
-  SpecificityCategory,
   TierSlot,
 } from 'thinker-shared';
 
 export type { AuthType } from 'thinker-shared';
+
+/** Why a route was picked: the Default tier (`auto`) or a virtual model. */
+export type RoutingReason = 'default' | 'virtual-model';
 
 export interface RouteParamsScope {
   route: ModelRoute;
@@ -20,7 +21,7 @@ export interface ResolveResponse {
   tier: TierSlot;
   confidence: number;
   score: number;
-  reason: ScoringReason;
+  reason: RoutingReason;
   /**
    * Resolved routing identity. Null when no model could be picked (no
    * provider connected, override invalidated, etc.). Replaces the legacy
@@ -37,7 +38,6 @@ export interface ResolveResponse {
   output_modality?: OutputModality;
   /** Effective transport policy configured on the resolved routing chain. */
   response_mode?: ResponseMode;
-  specificity_category?: SpecificityCategory;
   /** Virtual model the request named (ADR 0004). Set with reason `virtual-model`. */
   virtual_model_id?: string;
   /** The virtual model's name as the operator spelled it. */

@@ -27,6 +27,7 @@ import { me } from '../services/session-store.js';
 import { toast } from '../services/toast-store.js';
 import { useSignal } from '../lib/signal.js';
 import { useResource } from '../lib/use-resource.js';
+import { SortableTh, useTableSort } from '../lib/table-sort.js';
 import { t } from '../i18n/index.js';
 
 type UsersView = 'grid' | 'table';
@@ -71,6 +72,17 @@ export default function AdminUsers() {
 
   const list = users.data ?? [];
   const firstLoad = users.loading && !users.data && !users.error;
+  const { sorted, sort, toggle } = useTableSort(
+    list,
+    (user, key: 'user' | 'organizations' | 'status' | 'created') =>
+      key === 'user'
+        ? user.name || user.email
+        : key === 'organizations'
+          ? user.organizations.length
+          : key === 'status'
+            ? !user.mustChangePassword
+            : Date.parse(user.createdAt),
+  );
   const editing =
     target?.mode === 'edit' ? (list.find((u) => u.id === target.userId) ?? null) : null;
 
@@ -129,15 +141,23 @@ export default function AdminUsers() {
       <table className="data">
         <thead>
           <tr>
-            <th>{t('org.users.user')}</th>
-            <th>{t('org.users.organizations')}</th>
-            <th>{t('common.status')}</th>
-            <th>{t('org.users.created')}</th>
+            <SortableTh sortKey="user" sort={sort} onSort={toggle}>
+              {t('org.users.user')}
+            </SortableTh>
+            <SortableTh sortKey="organizations" sort={sort} onSort={toggle}>
+              {t('org.users.organizations')}
+            </SortableTh>
+            <SortableTh sortKey="status" sort={sort} onSort={toggle}>
+              {t('common.status')}
+            </SortableTh>
+            <SortableTh sortKey="created" sort={sort} onSort={toggle}>
+              {t('org.users.created')}
+            </SortableTh>
             <th aria-label={t('common.actions')} />
           </tr>
         </thead>
         <tbody>
-          {list.map((user) => (
+          {sorted.map((user) => (
             <tr key={user.id}>
               <td>
                 <button

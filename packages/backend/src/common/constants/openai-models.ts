@@ -12,7 +12,7 @@ export const OPENAI_RESPONSES_ONLY_RE =
 
 /** GPT-6 models that call tools only through /v1/responses. */
 const OPENAI_TOOLS_RESPONSES_ONLY_RE =
-  /^gpt-6(?:\.1)?-(?:astra|terra)(?:-|$)|^gpt-6\.1-sol(?:-|$)/i;
+  /^gpt-6(?:\.1)?-(?:astra|terra)(?:-|$)|^gpt-6\.1-sol(?:-|$)|^gpt-6\.2-(?:astra|sol)(?:-|$)/i;
 /** GPT-6 models that call tools on Chat Completions only with effort `none`. */
 const OPENAI_TOOLS_NEED_NO_REASONING_RE = /^gpt-6-(?:sol|luna)(?:-|$)/i;
 

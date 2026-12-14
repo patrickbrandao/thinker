@@ -437,7 +437,7 @@ async function configureRecordingAgent(): Promise<void> {
     .expect(201);
   customProviderId = provider.body.id as string;
 
-  for (const tier of ['simple', 'standard', 'complex', 'reasoning', 'default']) {
+  for (const tier of ['default']) {
     await dashboardAuth(api().put(`/api/v1/routing/test-agent/tiers/${tier}`))
       .send({ model: modelKey() })
       .expect(200);

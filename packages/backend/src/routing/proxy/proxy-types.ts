@@ -27,7 +27,7 @@ export type ThinkingBlockLookup = (
 ) => ThinkingBlock[] | null;
 
 export type ProxyApiMode =
-  'chat_completions' | 'responses' | 'messages' | 'systemone' | 'decisions' | 'evaluate';
+  'chat_completions' | 'responses' | 'messages' | 'systemone' | 'decisions' | 'evaluate' | 'rerank';
 
 /** Lazily derive the Chat Completions view used by legacy routing or cross-protocol adapters. */
 export type ResolveChatBody = () => Promise<Record<string, unknown>>;
@@ -96,6 +96,8 @@ export interface ProviderAttemptRef {
   finishRecording?: (response?: RecordingResponseBody | null) => Promise<void>;
   /** What the per-route param fit changed on the wire body: set by ProviderClient. */
   paramAdjustments?: string[];
+  /** Hosted tools this translated route could not run: set by ProviderClient. */
+  droppedTools?: string[];
   /** Where this provider call went out (Proxy Servers): set by ProviderClient. */
   egress?: { summary: EgressSummary | null; hops: EgressHop[] };
   /** What the upstream says served the call (served-provider.ts). */
@@ -173,6 +175,8 @@ export interface ForwardOptions {
   attempt?: ProviderAttemptRef;
   /** The route's param catalog and effort fit, for the per-route param fit (param-fit.ts). */
   paramFit?: { specs: readonly ProviderParamSpec[]; effortFit?: EffortFit };
+  /** The model's catalog max output, the default `max_tokens` for protocols that require one. */
+  modelMaxOutputTokens?: number;
   /** Outbound proxy scope of the connection serving this call. */
   egressScope?: OutboundScope | null;
 }
@@ -197,11 +201,8 @@ export interface ProxyRequestOptions {
   sessionCacheKey: string;
   /** Scoped provider prompt-cache key; absent when the caller omitted x-session-key. */
   providerCacheKey?: string;
-  /** Scoped routing-momentum key; absent when the caller omitted x-session-key. */
-  sessionMomentumKey?: string;
   agentName?: string;
   signal?: AbortSignal;
-  specificityOverride?: string;
   callerAttribution?: CallerAttribution | null;
   headers?: IncomingHttpHeaders;
   /** Allocates the next Attempt; local route failures set providerCallStarted=false. */

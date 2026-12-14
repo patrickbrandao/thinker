@@ -10,7 +10,6 @@ export interface MessageRow {
   display_name?: string | null;
   routing_tier?: string;
   routing_reason?: string;
-  specificity_category?: string;
   /** Virtual model (ADR 0004) the request was sent to, as named at the time. */
   virtual_model_id?: string | null;
   virtual_model_name?: string | null;
@@ -18,6 +17,8 @@ export interface MessageRow {
   output_tokens: number | null;
   total_tokens: number | null;
   cost: number | null;
+  /** Priced from the base model's rate: the host had no price for it (#763). */
+  cost_estimated?: boolean | null;
   status: string;
   error_message?: string | null;
   error_http_status?: number | null;
@@ -33,6 +34,10 @@ export interface MessageRow {
   cache_read_tokens?: number | null;
   cache_creation_tokens?: number | null;
   duration_ms?: number | null;
+  /** Time to first token of the attempt that answered (#756). */
+  ttft_ms?: number | null;
+  /** Its output tokens per second after the first token. */
+  tokens_per_second?: number | null;
   feedback_rating?: string | null;
   attempt_count?: number;
   /** Attempts served by a fallback route. */
@@ -54,6 +59,8 @@ export type MessageColumnKey =
   | 'model'
   | 'cache'
   | 'duration'
+  | 'ttft'
+  | 'tps'
   | 'status'
   | 'attempts'
   | 'agent'
@@ -85,4 +92,6 @@ export const DETAILED_COLUMNS: MessageColumnKey[] = [
   'output',
   'cache',
   'duration',
+  'ttft',
+  'tps',
 ];

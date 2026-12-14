@@ -6,6 +6,7 @@ import ErrorState from '../components/ErrorState.js';
 import Select, { type SelectOption } from '../components/Select.js';
 import { Badge, Button, cx, Skel, Tabs } from '../components/ui.js';
 import { t, tMaybe } from '../i18n/index.js';
+import { SortableTh, useTableSort } from '../lib/table-sort.js';
 import { useResource } from '../lib/use-resource.js';
 import { getAlerts, type AlertItem } from '../services/api/console.js';
 import { listAlertEvents, markAlertRead, markAllAlertsRead } from '../services/api/alerts.js';
@@ -15,6 +16,20 @@ const PAGE_SIZE = 25;
 type View = 'events' | 'requests';
 
 export const LEVEL_TONE = { error: 'danger', warning: 'warn', info: 'info' } as const;
+
+/** Most severe first when the level column sorts ascending. */
+const LEVEL_RANK: Record<string, number> = { error: 0, warning: 1, info: 2 };
+const NO_EVENTS: SystemEventView[] = [];
+const NO_REQUESTS: AlertItem[] = [];
+
+/** The failed request's title: "HTTP 429 · rate_limit", or its status. */
+function requestLabel(item: AlertItem): string {
+  return (
+    [item.errorHttpStatus ? `HTTP ${item.errorHttpStatus}` : null, item.errorClass]
+      .filter(Boolean)
+      .join(' · ') || item.status
+  );
+}
 
 export function categoryLabel(category: string): string {
   return tMaybe(`alerts.category.${category}`) ?? category;
@@ -78,6 +93,24 @@ export default function Alerts() {
 
   const data = events.data;
   const pages = data ? Math.max(1, Math.ceil(data.total / PAGE_SIZE)) : 1;
+  const { sorted, sort, toggle } = useTableSort(
+    data?.events ?? NO_EVENTS,
+    (e, key: 'level' | 'event' | 'category' | 'actor' | 'when' | 'read') =>
+      key === 'level'
+        ? (LEVEL_RANK[e.level] ?? 3)
+        : key === 'event'
+          ? e.title
+          : key === 'category'
+            ? categoryLabel(e.category)
+            : key === 'actor'
+              ? (e.actor_email ?? e.actor_ip)
+              : key === 'when'
+                ? Date.parse(e.created_at)
+                : // Unread first, then by when it was read.
+                  e.read_at
+                  ? Date.parse(e.read_at)
+                  : 0,
+  );
 
   return (
     <div className="page full">
@@ -156,16 +189,33 @@ export default function Alerts() {
             <table className="data alerts-table">
               <thead>
                 <tr>
-                  <th className="w-px whitespace-nowrap">{t('alerts.col.level')}</th>
-                  <th>{t('alerts.col.event')}</th>
-                  <th>{t('alerts.col.category')}</th>
-                  <th>{t('alerts.col.actor')}</th>
-                  <th>{t('alerts.col.when')}</th>
-                  <th>{t('alerts.col.read')}</th>
+                  <SortableTh
+                    sortKey="level"
+                    sort={sort}
+                    onSort={toggle}
+                    className="w-px whitespace-nowrap"
+                  >
+                    {t('alerts.col.level')}
+                  </SortableTh>
+                  <SortableTh sortKey="event" sort={sort} onSort={toggle}>
+                    {t('alerts.col.event')}
+                  </SortableTh>
+                  <SortableTh sortKey="category" sort={sort} onSort={toggle}>
+                    {t('alerts.col.category')}
+                  </SortableTh>
+                  <SortableTh sortKey="actor" sort={sort} onSort={toggle}>
+                    {t('alerts.col.actor')}
+                  </SortableTh>
+                  <SortableTh sortKey="when" sort={sort} onSort={toggle}>
+                    {t('alerts.col.when')}
+                  </SortableTh>
+                  <SortableTh sortKey="read" sort={sort} onSort={toggle}>
+                    {t('alerts.col.read')}
+                  </SortableTh>
                 </tr>
               </thead>
               <tbody>
-                {data.events.map((e) => (
+                {sorted.map((e) => (
                   <tr key={e.id} className={cx(!e.read_at && 'is-unread')}>
                     <td className="whitespace-nowrap">
                       <Badge tone={LEVEL_TONE[e.level] ?? 'neutral'}>{levelLabel(e.level)}</Badge>
@@ -235,6 +285,15 @@ export default function Alerts() {
 }
 
 function FailedRequests({ items, total }: { items: AlertItem[] | null; total: number }) {
+  const { sorted, sort, toggle } = useTableSort(
+    items ?? NO_REQUESTS,
+    (item, key: 'request' | 'harness' | 'when') =>
+      key === 'request'
+        ? requestLabel(item)
+        : key === 'harness'
+          ? item.agentName
+          : Date.parse(item.timestamp),
+  );
   if (!items) return <Skel height={320} />;
   if (items.length === 0)
     return (
@@ -249,22 +308,26 @@ function FailedRequests({ items, total }: { items: AlertItem[] | null; total: nu
         <table className="data">
           <thead>
             <tr>
-              <th>{t('alerts.col.request')}</th>
-              <th>{t('alerts.col.harness')}</th>
-              <th>{t('alerts.col.when')}</th>
+              <SortableTh sortKey="request" sort={sort} onSort={toggle}>
+                {t('alerts.col.request')}
+              </SortableTh>
+              <SortableTh sortKey="harness" sort={sort} onSort={toggle}>
+                {t('alerts.col.harness')}
+              </SortableTh>
+              <SortableTh sortKey="when" sort={sort} onSort={toggle}>
+                {t('alerts.col.when')}
+              </SortableTh>
             </tr>
           </thead>
           <tbody>
-            {items.map((item) => (
+            {sorted.map((item) => (
               <tr key={item.id}>
                 <td>
                   <Link
                     to={`/messages?request=${encodeURIComponent(item.id)}`}
                     className="row-title"
                   >
-                    {[item.errorHttpStatus ? `HTTP ${item.errorHttpStatus}` : null, item.errorClass]
-                      .filter(Boolean)
-                      .join(' · ') || item.status}
+                    {requestLabel(item)}
                   </Link>
                   {item.errorMessage ? <div className="row-sub">{item.errorMessage}</div> : null}
                 </td>

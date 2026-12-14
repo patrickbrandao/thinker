@@ -214,6 +214,23 @@ describe('resolveForwardEndpoint', () => {
     expect(out.customEndpoint?.format).toBe('google');
   });
 
+  it('sends Claude on Vertex to the Anthropic publisher', () => {
+    const out = resolveForwardEndpoint({
+      provider: 'vertex',
+      authType: 'api_key',
+      model: 'claude-opus-5-5@default',
+      providerRegion: 'my-project/eu',
+    });
+
+    expect(out.customEndpoint?.baseUrl).toBe(
+      'https://aiplatform.eu.rep.googleapis.com/v1/projects/my-project/locations/eu',
+    );
+    expect(out.customEndpoint?.buildStreamPath?.(out.forwardModel)).toBe(
+      '/publishers/anthropic/models/claude-opus-5-5:streamRawPredict',
+    );
+    expect(out.customEndpoint?.format).toBe('anthropic');
+  });
+
   it('falls back to express when the stored Vertex deployment is malformed', () => {
     const out = resolveForwardEndpoint({
       provider: 'vertex',

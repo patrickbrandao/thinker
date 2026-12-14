@@ -7,6 +7,7 @@ import { Repository } from 'typeorm';
 import { randomUUID } from 'node:crypto';
 import type { Response as ExpressResponse } from 'express';
 import type { AuthType, PlaygroundStreamEvent } from 'thinker-shared';
+import { ProviderParamSpecService } from '../routing/routing-core/provider-param-spec.service';
 import { AgentMessage } from '../entities/agent-message.entity';
 import { CustomProvider } from '../entities/custom-provider.entity';
 import { ProviderClient } from '../routing/proxy/provider-client';
@@ -39,6 +40,7 @@ import { IngestEventBusService } from '../common/services/ingest-event-bus.servi
 import { TenantContext } from '../common/decorators/tenant-context.decorator';
 import { initSseHeaders } from '../routing/proxy/stream-writer';
 import { buildProviderExtraHeaders } from '../routing/proxy/provider-hooks';
+import { anthropicWorkspaceHeaders } from '../routing/anthropic-workspace';
 import { whitelistResponseHeaders } from './playground-response-headers';
 import { sanitizeRequestHeaders } from './request-header-sanitizer';
 import { PlaygroundHistoryService } from './playground-history.service';
@@ -73,6 +75,7 @@ export class PlaygroundService {
     private readonly opencodeCatalog: OpencodeCatalogService,
     @Optional() private readonly egress?: ProxyEgressService,
     @Optional() private readonly opencodeOauth?: OpencodeOauthService,
+    @Optional() private readonly providerParamSpecs?: ProviderParamSpecService,
   ) {}
 
   /**
@@ -209,7 +212,14 @@ export class PlaygroundService {
     const extraHeaders = mergePlaygroundHeaders(
       // Headers the provider requires (e.g. x-opencode-session for OpenCode
       // Go/Zen), keyed per agent like the proxy does when no session key exists.
-      buildProviderExtraHeaders(dto.provider, undefined, `${agent.tenant_id}\u0000${agent.id}`),
+      {
+        ...buildProviderExtraHeaders(
+          dto.provider,
+          undefined,
+          `${agent.tenant_id}\u0000${agent.id}`,
+        ),
+        ...anthropicWorkspaceHeaders(dto.provider, authType, providerRegion),
+      },
       sanitizeRequestHeaders(dto.requestHeaders),
     );
     const abort = new AbortController();
@@ -251,6 +261,19 @@ export class PlaygroundService {
         providerResource,
         oauthToken: authType === 'subscription' && isRefreshableOAuthCredential(rawApiKey),
         egressScope,
+        // A local server refuses levels its model lacks, so they are fitted as in the proxy.
+        ...(customProvider?.local_type && this.providerParamSpecs
+          ? {
+              paramFit: {
+                specs: await this.providerParamSpecs.getSpecs(
+                  dto.provider,
+                  authType,
+                  dto.model,
+                  agent.tenant_id,
+                ),
+              },
+            }
+          : {}),
       };
       forward = await this.providerClient.forward(forwardOptions);
       if (forward.response.status === 401 && authType === 'subscription') {
@@ -394,7 +417,11 @@ export class PlaygroundService {
         cacheCreationTokens,
         model: dto.model,
         provider: canonicalProvider,
-        pricing: opencode?.pricing ?? this.pricingCache.getByModel(dto.model, dto.provider),
+        pricing:
+          opencode?.pricing ??
+          this.pricingCache.getByModel(dto.model, dto.provider, 'chat', {
+            estimateFromBaseModel: true,
+          }),
         isSubscription: authType === 'subscription' && !opencode?.pricing,
         // Same source order as the proxy recorder: a playground run against
         // the same provider must not report a different cost. That parity is

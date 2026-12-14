@@ -6,7 +6,9 @@ import VirtualModelSnippetModal from '../components/VirtualModelSnippetModal.js'
 import { ConfirmDialog, cx } from '../components/ui.js';
 import {
   deleteVirtualModel,
+  detachVirtualModel,
   listVirtualModels,
+  promoteVirtualModel,
   reorderVirtualModels,
   setVirtualModelOverride,
   type VirtualModel,
@@ -27,6 +29,7 @@ import { ROUTE_STATUS_CHANGED_EVENT } from '../services/api/route-status.js';
 
 // The create/edit modal only mounts on click; keep it out of the route chunk.
 const VirtualModelModal = lazy(() => import('../components/VirtualModelModal.js'));
+const LinkedVirtualModelModal = lazy(() => import('../components/LinkedVirtualModelModal.js'));
 
 export interface RoutingVirtualModelsSectionProps {
   agentName: string;
@@ -37,6 +40,8 @@ export interface RoutingVirtualModelsSectionProps {
   leading?: ReactNode;
   /** Receives the opener of the create modal, for a button outside the section. */
   onCreateRef?: (open: () => void) => void;
+  /** Receives the opener of the "link a global model" window (ADR 0019). */
+  onLinkRef?: (open: () => void) => void;
   getModelParams?: (
     scope: string,
     provider: string,
@@ -89,9 +94,16 @@ export default function RoutingVirtualModelsSection(props: RoutingVirtualModelsS
   const mutate = list.setData;
 
   const [modal, setModal] = useState<VirtualModel | 'new' | null>(null);
-  const [pendingDelete, setPendingDelete] = useState<Pick<VirtualModel, 'id' | 'name'> | null>(
-    null,
-  );
+  const [linkModal, setLinkModal] = useState<VirtualModel | 'new' | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<Pick<
+    VirtualModel,
+    'id' | 'name' | 'global_id'
+  > | null>(null);
+  const [pendingConvert, setPendingConvert] = useState<{
+    kind: 'promote' | 'detach';
+    vm: VirtualModel;
+  } | null>(null);
+  const [converting, setConverting] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [snippetFor, setSnippetFor] = useState<VirtualModel | null>(null);
   const [dragId, setDragId] = useState<string | null>(null);
@@ -99,11 +111,14 @@ export default function RoutingVirtualModelsSection(props: RoutingVirtualModelsS
   const [armedId, setArmedId] = useState<string | null>(null);
   const [announcement, setAnnouncement] = useState('');
   const listRef = useRef<HTMLDivElement>(null);
-  const { onCreateRef } = props;
+  const { onCreateRef, onLinkRef } = props;
 
   useEffect(() => {
     onCreateRef?.(() => setModal('new'));
   }, [onCreateRef]);
+  useEffect(() => {
+    onLinkRef?.(() => setLinkModal('new'));
+  }, [onLinkRef]);
 
   const replace = (saved: VirtualModel) =>
     mutate((prev) => prev?.map((v) => (v.id === saved.id ? saved : v)));
@@ -140,6 +155,28 @@ export default function RoutingVirtualModelsSection(props: RoutingVirtualModelsS
       mutate((prev) => prev?.map((v) => (v.id === vm.id ? { ...v, fallback_routes: routes } : v)));
     }
     reload();
+  };
+
+  const handleConvert = async (kind: 'promote' | 'detach', vm: VirtualModel) => {
+    setConverting(true);
+    try {
+      replace(
+        kind === 'promote'
+          ? await promoteVirtualModel(props.agentName, vm.id)
+          : await detachVirtualModel(props.agentName, vm.id),
+      );
+      toast.success(
+        t(kind === 'promote' ? 'models.section.promoted' : 'models.section.detached', {
+          name: vm.name,
+        }),
+      );
+      reload();
+    } catch {
+      // fetchMutate already showed the backend message.
+    } finally {
+      setConverting(false);
+      setPendingConvert(null);
+    }
   };
 
   const handleDelete = async (vm: Pick<VirtualModel, 'id' | 'name'>) => {
@@ -248,7 +285,15 @@ export default function RoutingVirtualModelsSection(props: RoutingVirtualModelsS
                 onFallbacksUpdate={(_models: string[], routes?: ModelRoute[] | null) =>
                   handleFallbacksUpdate(vm, routes)
                 }
-                onEdit={() => setModal(vm)}
+                onEdit={() => (vm.global_id ? setLinkModal(vm) : setModal(vm))}
+                onPromote={
+                  vm.global_id ? undefined : () => setPendingConvert({ kind: 'promote', vm })
+                }
+                onDetach={
+                  vm.global_id && !vm.global_all_harnesses
+                    ? () => setPendingConvert({ kind: 'detach', vm })
+                    : undefined
+                }
                 onDelete={() => setPendingDelete(vm)}
                 onShowExample={() => setSnippetFor(vm)}
                 onMoveUp={index > 0 ? () => void reorder(index, index - 1) : undefined}
@@ -327,11 +372,62 @@ export default function RoutingVirtualModelsSection(props: RoutingVirtualModelsS
         </Suspense>
       ) : null}
 
+      {linkModal ? (
+        <Suspense fallback={null}>
+          <LinkedVirtualModelModal
+            key={linkModal === 'new' ? 'new' : linkModal.id}
+            agentName={props.agentName}
+            existing={items}
+            editing={linkModal === 'new' ? undefined : linkModal}
+            onClose={() => setLinkModal(null)}
+            onSaved={(saved: VirtualModel, created: boolean) => {
+              setLinkModal(null);
+              if (created) {
+                mutate((prev) => [...(prev ?? []), saved]);
+                toast.success(t('models.section.linked', { name: saved.name }));
+              } else {
+                replace(saved);
+              }
+              reload();
+            }}
+          />
+        </Suspense>
+      ) : null}
+
+      <ConfirmDialog
+        open={!!pendingConvert}
+        title={
+          pendingConvert?.kind === 'detach' ? t('models.vmCard.detach') : t('models.vmCard.promote')
+        }
+        message={
+          pendingConvert
+            ? t(
+                pendingConvert.kind === 'detach'
+                  ? 'models.section.detachPrompt'
+                  : 'models.section.promotePrompt',
+                { name: pendingConvert.vm.name },
+              )
+            : ''
+        }
+        confirmLabel={t('common.confirm')}
+        busy={converting}
+        onConfirm={() =>
+          pendingConvert && void handleConvert(pendingConvert.kind, pendingConvert.vm)
+        }
+        onCancel={() => setPendingConvert(null)}
+      />
+
       <ConfirmDialog
         open={!!pendingDelete}
-        title={t('models.vmCard.delete')}
-        message={pendingDelete ? deleteVirtualModelPrompt(pendingDelete.name) : ''}
-        confirmLabel={t('common.delete')}
+        title={pendingDelete?.global_id ? t('models.vmCard.unlink') : t('models.vmCard.delete')}
+        message={
+          pendingDelete
+            ? pendingDelete.global_id
+              ? t('models.section.unlinkPrompt', { name: pendingDelete.name })
+              : deleteVirtualModelPrompt(pendingDelete.name)
+            : ''
+        }
+        confirmLabel={pendingDelete?.global_id ? t('models.vmCard.unlink') : t('common.delete')}
         danger
         busy={deleting}
         onConfirm={() => pendingDelete && void handleDelete(pendingDelete)}

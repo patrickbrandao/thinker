@@ -18,7 +18,7 @@ No menu lateral, **Providers**:
 
 - **Usage-based:** cole uma chave de API (OpenAI, Anthropic, Gemini e outros).
 - **Subscriptions:** reaproveite um plano que você já paga. Veja [Provedores por assinatura](../providers/subscription-based-providers.md).
-- **Local:** Ollama, LM Studio e llama.cpp. Veja [Provedores e roteamento](provedores-e-roteamento.md#modelos-locais).
+- **Local:** Ollama, LM Studio, llama.cpp, vLLM, SGLang e servidores compatíveis com a OpenAI. Veja [Provedores e roteamento](provedores-e-roteamento.md#modelos-locais).
 
 O Thinker descobre os modelos disponíveis assim que a conexão é salva.
 

@@ -11,6 +11,10 @@ export interface SubscriptionEndpointRegion {
   value: string;
   label: string;
   baseUrlPlaceholder?: string;
+  /** Label of the selector, read from the first option (default: "Region"). */
+  groupLabel?: string;
+  /** Label of the free-form input of this option (default: "Base URL"). */
+  fieldLabel?: string;
 }
 
 export interface ProviderDef {
@@ -30,6 +34,11 @@ export interface ProviderDef {
   supportsSubscription?: boolean;
   /** Label shown in the subscription tab for this provider. */
   subscriptionLabel?: string;
+  /**
+   * Name of a subscription connection when it differs from the provider name
+   * (OpenCode's Console login bills the pay-as-you-go balance, not a plan).
+   */
+  subscriptionName?: string;
   /** Placeholder for the subscription token input (providers that need a pasted token). */
   subscriptionKeyPlaceholder?: string;
   /** Optional note shown near the subscription credential field. */
@@ -101,6 +110,7 @@ interface ProviderUIOverlay {
   noKeyRequired?: boolean;
   supportsSubscription?: boolean;
   subscriptionLabel?: string;
+  subscriptionName?: string;
   subscriptionKeyPlaceholder?: string;
   subscriptionRequirementNote?: string;
   subscriptionTermsWarning?: string;
@@ -137,6 +147,7 @@ function region(
   value: string,
   label: () => string,
   baseUrlPlaceholder?: string,
+  labels?: { group?: () => string; field?: () => string },
 ): SubscriptionEndpointRegion {
   return {
     value,
@@ -144,6 +155,16 @@ function region(
       return label();
     },
     ...(baseUrlPlaceholder && { baseUrlPlaceholder }),
+    ...(labels?.group && {
+      get groupLabel() {
+        return labels.group!();
+      },
+    }),
+    ...(labels?.field && {
+      get fieldLabel() {
+        return labels.field!();
+      },
+    }),
   };
 }
 
@@ -195,6 +216,16 @@ const PROVIDER_UI: Record<string, ProviderUIOverlay> = {
   anthropic: {
     initial: 'A',
     subtitle: 'Claude Opus 5, Sonnet 5, Fable 5, Haiku 4.5',
+    // An organization-scoped key names its workspace on every call; the id is
+    // stored in the region (api-anthropic G7).
+    apiKeyEndpointRegions: [
+      region('default', regionLabel('anthropicWorkspaceKey'), undefined, {
+        group: regionLabel('anthropicKeyScope'),
+      }),
+      region('workspace', regionLabel('anthropicOrganizationKey'), 'wrkspc_...', {
+        field: regionLabel('anthropicWorkspaceId'),
+      }),
+    ],
     supportsSubscription: true,
     get subscriptionLabel() {
       return t('providerSetup.catalog.claudeSubscription');
@@ -251,6 +282,48 @@ const PROVIDER_UI: Record<string, ProviderUIOverlay> = {
     initial: 'Cb',
     get subtitle() {
       return t('providerSetup.catalog.subtitles.cerebras');
+    },
+    models: [],
+  },
+  cohere: {
+    initial: 'Co',
+    get subtitle() {
+      return t('providerSetup.catalog.subtitles.cohere');
+    },
+    models: [],
+  },
+  deepgram: {
+    initial: 'Dg',
+    get subtitle() {
+      return t('providerSetup.catalog.subtitles.deepgram');
+    },
+    models: [],
+  },
+  elevenlabs: {
+    initial: '11',
+    get subtitle() {
+      return t('providerSetup.catalog.subtitles.elevenlabs');
+    },
+    models: [],
+  },
+  jina: {
+    initial: 'Ji',
+    get subtitle() {
+      return t('providerSetup.catalog.subtitles.jina');
+    },
+    models: [],
+  },
+  tavily: {
+    initial: 'Ta',
+    get subtitle() {
+      return t('providerSetup.catalog.subtitles.tavily');
+    },
+    models: [],
+  },
+  voyage: {
+    initial: 'Vo',
+    get subtitle() {
+      return t('providerSetup.catalog.subtitles.voyage');
     },
     models: [],
   },
@@ -609,6 +682,7 @@ const PROVIDER_UI: Record<string, ProviderUIOverlay> = {
     // starts with the free key `public`.
     supportsSubscription: true,
     subscriptionLabel: 'OpenCode Console',
+    subscriptionName: 'OpenCode Console',
     subscriptionAuthMode: 'device_code',
     freeKey: 'public',
     models: [],
@@ -703,9 +777,12 @@ const PROVIDER_ORDER = [
   'byteplus',
   'cerebras',
   'cline-pass',
+  'cohere',
   'commandcode',
+  'deepgram',
   'deepseek',
   'edenai',
+  'elevenlabs',
   'pioneer',
   'fireworks',
   'copilot',
@@ -713,6 +790,7 @@ const PROVIDER_ORDER = [
   'vertex',
   'groq',
   'huggingface',
+  'jina',
   'kilo',
   'kiro',
   'llamacpp',
@@ -730,7 +808,9 @@ const PROVIDER_ORDER = [
   'opencode-go',
   'openrouter',
   'requesty',
+  'tavily',
   'typesafe',
+  'voyage',
   'xai',
   'xiaomi',
   'zai',
@@ -779,141 +859,51 @@ export const DEFAULT_STAGE: StageDef = {
   },
 };
 
-export const STAGES: StageDef[] = [
-  {
-    id: 'simple',
-    step: 1,
-    get label() {
-      return t('providerSetup.stages.simple.label');
-    },
-    get desc() {
-      return t('providerSetup.stages.simple.desc');
-    },
-  },
-  {
-    id: 'standard',
-    step: 2,
-    get label() {
-      return t('providerSetup.stages.standard.label');
-    },
-    get desc() {
-      return t('providerSetup.stages.standard.desc');
-    },
-  },
-  {
-    id: 'complex',
-    step: 3,
-    get label() {
-      return t('providerSetup.stages.complex.label');
-    },
-    get desc() {
-      return t('providerSetup.stages.complex.desc');
-    },
-  },
-  {
-    id: 'reasoning',
-    step: 4,
-    get label() {
-      return t('providerSetup.stages.reasoning.label');
-    },
-    get desc() {
-      return t('providerSetup.stages.reasoning.desc');
-    },
-  },
-];
-
-export const SPECIFICITY_STAGES: StageDef[] = [
-  {
-    id: 'coding',
-    step: 1,
-    get label() {
-      return t('providerSetup.stages.coding.label');
-    },
-    get desc() {
-      return t('providerSetup.stages.coding.desc');
-    },
-  },
-  {
-    id: 'web_browsing',
-    step: 2,
-    get label() {
-      return t('providerSetup.stages.web_browsing.label');
-    },
-    get desc() {
-      return t('providerSetup.stages.web_browsing.desc');
-    },
-  },
-  {
-    id: 'data_analysis',
-    step: 3,
-    get label() {
-      return t('providerSetup.stages.data_analysis.label');
-    },
-    get desc() {
-      return t('providerSetup.stages.data_analysis.desc');
-    },
-  },
-  {
-    id: 'image_generation',
-    step: 4,
-    get label() {
-      return t('providerSetup.stages.image_generation.label');
-    },
-    get desc() {
-      return t('providerSetup.stages.image_generation.desc');
-    },
-  },
-  {
-    id: 'video_generation',
-    step: 5,
-    get label() {
-      return t('providerSetup.stages.video_generation.label');
-    },
-    get desc() {
-      return t('providerSetup.stages.video_generation.desc');
-    },
-  },
-  {
-    id: 'social_media',
-    step: 6,
-    get label() {
-      return t('providerSetup.stages.social_media.label');
-    },
-    get desc() {
-      return t('providerSetup.stages.social_media.desc');
-    },
-  },
-  {
-    id: 'email_management',
-    step: 7,
-    get label() {
-      return t('providerSetup.stages.email_management.label');
-    },
-    get desc() {
-      return t('providerSetup.stages.email_management.desc');
-    },
-  },
-  {
-    id: 'calendar_management',
-    step: 8,
-    get label() {
-      return t('providerSetup.stages.calendar_management.label');
-    },
-    get desc() {
-      return t('providerSetup.stages.calendar_management.desc');
-    },
-  },
-  {
-    id: 'trading',
-    step: 9,
-    get label() {
-      return t('providerSetup.stages.trading.label');
-    },
-    get desc() {
-      return t('providerSetup.stages.trading.desc');
-    },
-  },
-];
-
-/* ── Helpers ── */
 export { getProvider, getModelLabel } from './provider-utils.js';
+
+/**
+ * Local runtimes that are only a server type: they have no shared provider,
+ * which would reserve their names as model prefixes.
+ */
+function localRuntime(id: string, name: string, initial: string, color: string): ProviderDef {
+  return {
+    id,
+    name,
+    color,
+    initial,
+    get subtitle() {
+      return tMaybe(`providerSetup.catalog.subtitles.${id}`) ?? '';
+    },
+    models: [],
+    keyPrefix: '',
+    minKeyLength: 0,
+    keyPlaceholder: '',
+    noKeyRequired: true,
+    localOnly: true,
+  };
+}
+
+/** Every local server type that can be added. */
+export const LOCAL_PROVIDERS: ProviderDef[] = [
+  ...PROVIDERS.filter((provider) => provider.localOnly),
+  localRuntime('vllm', 'vLLM', 'vL', '#30a2ff'),
+  localRuntime('sglang', 'SGLang', 'SG', '#d55816'),
+  localRuntime('generic', 'OpenAI-compatible', 'AI', '#6b7280'),
+  localRuntime('searxng', 'SearXNG', 'SX', '#3050ff'),
+];
+
+/**
+ * Azure OpenAI and Azure AI Foundry. Each resource has its own address and
+ * its own deployments, so a connection is stored as a custom provider.
+ */
+export const AZURE_PROVIDER: ProviderDef = {
+  id: 'azure',
+  name: 'Azure OpenAI / Foundry',
+  color: '#0078d4',
+  initial: 'Az',
+  subtitle: 'GPT, Claude, DeepSeek, Mistral via Microsoft Azure',
+  models: [],
+  keyPrefix: '',
+  minKeyLength: 0,
+  keyPlaceholder: '',
+};

@@ -1,8 +1,9 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { Boxes, List, RefreshCw, Rows3 } from 'lucide-react';
-import type { ModelCapability } from 'thinker-shared';
+import { retirementStatus, type ModelCapability } from 'thinker-shared';
 import ErrorState from '../../components/ErrorState.js';
+import RetirementBadge from '../../components/RetirementBadge.js';
 import ModelCapabilityBadges, {
   CAPABILITY_LABELS,
   ModelModalityBadges,
@@ -12,6 +13,7 @@ import Select, { type SelectOption } from '../../components/Select.js';
 import { Badge, Button, FloatingWindow, Skel } from '../../components/ui.js';
 import { t } from '../../i18n/index.js';
 import { useResource } from '../../lib/use-resource.js';
+import { SortableTh, useTableSort } from '../../lib/table-sort.js';
 import {
   getProviderModels,
   type ModelAccountKind,
@@ -20,6 +22,12 @@ import {
 } from '../../services/api/provider-models.js';
 import { refreshConnectionModels } from '../../services/api/routing.js';
 import { formatDateTime, formatNumber, usd } from '../../services/formatters.js';
+import {
+  billingClass,
+  billingHint,
+  billingLabel,
+  modelBilling,
+} from '../../services/model-billing.js';
 import { PROVIDERS } from '../../services/providers.js';
 import { toast } from '../../services/toast-store.js';
 
@@ -33,20 +41,53 @@ const perMillion = (perToken: number) => {
   return price < 0.01 ? usd(price, 4) : price < 1 ? usd(price, 3) : usd(price, 2);
 };
 
-const providerName = (m: Pick<ProviderModelEntry, 'provider' | 'provider_name'>) =>
+export const providerName = (m: Pick<ProviderModelEntry, 'provider' | 'provider_name'>) =>
   m.provider_name ?? PROVIDERS.find((p) => p.id === m.provider)?.name ?? m.provider;
 
 const kindLabel = (kind: ModelAccountKind) =>
   t(`providers.models.kind.${kind}` as 'providers.models.kind.api_key');
 
-/** "$x / $y" per million tokens, or Subscription / Local when there is no price. */
-export function priceCell(
-  account: Pick<ProviderModelAccount, 'kind' | 'input_price_per_token' | 'output_price_per_token'>,
-) {
-  if (account.input_price_per_token == null && account.output_price_per_token == null) {
+type PricedAccount = Pick<
+  ProviderModelAccount,
+  'kind' | 'input_price_per_token' | 'output_price_per_token'
+>;
+
+/** How `account` is billed for a model of `provider` (see {@link modelBilling}). */
+export const accountBilling = (account: PricedAccount, provider: string) =>
+  modelBilling({
+    authType: account.kind,
+    provider,
+    input: account.input_price_per_token,
+    output: account.output_price_per_token,
+  });
+
+/**
+ * A free model: a usage-based account with input and output both priced at
+ * zero (a missing price is unknown, not free). Models included in a
+ * subscription draw on the plan's quota and local ones run on your hardware,
+ * so neither is "free".
+ */
+export const isFree = (account: PricedAccount, provider: string) =>
+  accountBilling(account, provider) === 'free';
+
+/**
+ * Subscription for a model included in a plan, whatever price a catalog
+ * lists; Local for a local server; Free for a usage-based account priced at
+ * zero; "$x / $y" per million tokens otherwise, and a dash when unknown.
+ */
+export function priceCell(account: PricedAccount, provider: string) {
+  const kind = accountBilling(account, provider);
+  if (kind === 'unknown') {
     return (
-      <span className="text-muted">
-        {account.kind === 'api_key' ? '—' : kindLabel(account.kind)}
+      <span className="text-muted" title={billingHint(kind)}>
+        —
+      </span>
+    );
+  }
+  if (kind !== 'priced') {
+    return (
+      <span className={billingClass(kind, 'text-muted')} title={billingHint(kind)}>
+        {billingLabel(kind)}
       </span>
     );
   }
@@ -59,13 +100,24 @@ export function priceCell(
   );
 }
 
-/** Cheapest priced API-key account of a model, else its first account. */
+/** Price to sort by: the input price, none when the cell shows a label instead. */
+export const priceSortValue = (account: PricedAccount | undefined, provider: string) =>
+  account && accountBilling(account, provider) === 'priced' ? account.input_price_per_token : null;
+
+/** Cheapest usage-based account of a model (a free one first), else its first account. */
 function headlineAccount(m: ProviderModelEntry): ProviderModelAccount | undefined {
   const priced = m.accounts
-    .filter((a) => a.input_price_per_token != null)
+    .filter((a) => {
+      const kind = accountBilling(a, m.provider);
+      return (kind === 'priced' || kind === 'free') && a.input_price_per_token != null;
+    })
     .sort((a, b) => (a.input_price_per_token ?? 0) - (b.input_price_per_token ?? 0));
   return priced[0] ?? m.accounts[0];
 }
+
+/** Number of capabilities a model shows (reasoning counts as one). */
+export const capabilityCount = (m: ProviderModelEntry) =>
+  m.capabilities.length + (m.capability_reasoning ? 1 : 0);
 
 export function ProviderCell({ m }: { m: ProviderModelEntry }) {
   return (
@@ -77,9 +129,13 @@ export function ProviderCell({ m }: { m: ProviderModelEntry }) {
 }
 
 export function ModelCell({ m }: { m: ProviderModelEntry }) {
+  const retirement = retirementStatus(m.retires_at);
   return (
     <div className="min-w-0">
-      <div className="row-title truncate">{m.display_name}</div>
+      <div className="row-title flex min-w-0 items-center gap-1.5">
+        <span className="truncate">{m.display_name}</span>
+        {retirement ? <RetirementBadge status={retirement} /> : null}
+      </div>
       {m.display_name !== m.id ? <div className="row-sub mono truncate">{m.id}</div> : null}
     </div>
   );
@@ -103,20 +159,47 @@ interface ViewProps {
 }
 
 function ByModel({ models, onOpen }: ViewProps) {
+  const { sorted, sort, toggle } = useTableSort(
+    models,
+    (m, key: 'model' | 'provider' | 'accounts' | 'price' | 'context' | 'capabilities') =>
+      key === 'model'
+        ? m.display_name
+        : key === 'provider'
+          ? providerName(m)
+          : key === 'accounts'
+            ? m.accounts.length
+            : key === 'price'
+              ? priceSortValue(headlineAccount(m), m.provider)
+              : key === 'context'
+                ? m.context_window || null
+                : capabilityCount(m),
+  );
   return (
     <table className="data data-table">
       <thead>
         <tr>
-          <th>{t('providers.models.col.model')}</th>
-          <th>{t('providers.models.col.provider')}</th>
-          <th>{t('providers.models.col.accounts')}</th>
-          <th className="text-right">{t('providers.models.col.price')}</th>
-          <th className="text-right">{t('providers.models.col.context')}</th>
-          <th>{t('providers.models.col.capabilities')}</th>
+          <SortableTh sortKey="model" sort={sort} onSort={toggle}>
+            {t('providers.models.col.model')}
+          </SortableTh>
+          <SortableTh sortKey="provider" sort={sort} onSort={toggle}>
+            {t('providers.models.col.provider')}
+          </SortableTh>
+          <SortableTh sortKey="accounts" sort={sort} onSort={toggle}>
+            {t('providers.models.col.accounts')}
+          </SortableTh>
+          <SortableTh sortKey="price" sort={sort} onSort={toggle} className="text-right">
+            {t('providers.models.col.price')}
+          </SortableTh>
+          <SortableTh sortKey="context" sort={sort} onSort={toggle} className="text-right">
+            {t('providers.models.col.context')}
+          </SortableTh>
+          <SortableTh sortKey="capabilities" sort={sort} onSort={toggle}>
+            {t('providers.models.col.capabilities')}
+          </SortableTh>
         </tr>
       </thead>
       <tbody>
-        {models.map((m) => {
+        {sorted.map((m) => {
           const head = headlineAccount(m);
           return (
             <tr key={m.key} className="msg-row--clickable cursor-pointer" onClick={() => onOpen(m)}>
@@ -139,7 +222,9 @@ function ByModel({ models, onOpen }: ViewProps) {
                   ))}
                 </div>
               </td>
-              <td className="whitespace-nowrap text-right">{head ? priceCell(head) : '—'}</td>
+              <td className="whitespace-nowrap text-right">
+                {head ? priceCell(head, m.provider) : '—'}
+              </td>
               <td className="text-right tabular-nums">{contextCell(m)}</td>
               <td>
                 <Capabilities m={m} />
@@ -153,50 +238,76 @@ function ByModel({ models, onOpen }: ViewProps) {
 }
 
 function ByAccount({ models, onOpen }: ViewProps) {
+  const rows = useMemo(() => models.flatMap((m) => m.accounts.map((a) => ({ m, a }))), [models]);
+  const { sorted, sort, toggle } = useTableSort(
+    rows,
+    ({ m, a }, key: 'model' | 'provider' | 'account' | 'type' | 'price' | 'context') =>
+      key === 'model'
+        ? m.display_name
+        : key === 'provider'
+          ? providerName(m)
+          : key === 'account'
+            ? a.label
+            : key === 'type'
+              ? kindLabel(a.kind)
+              : key === 'price'
+                ? priceSortValue(a, m.provider)
+                : m.context_window || null,
+  );
   return (
     <table className="data data-table">
       <thead>
         <tr>
-          <th>{t('providers.models.col.model')}</th>
-          <th>{t('providers.models.col.provider')}</th>
-          <th>{t('providers.models.col.account')}</th>
-          <th>{t('providers.models.col.type')}</th>
-          <th className="text-right">{t('providers.models.col.price')}</th>
-          <th className="text-right">{t('providers.models.col.context')}</th>
+          <SortableTh sortKey="model" sort={sort} onSort={toggle}>
+            {t('providers.models.col.model')}
+          </SortableTh>
+          <SortableTh sortKey="provider" sort={sort} onSort={toggle}>
+            {t('providers.models.col.provider')}
+          </SortableTh>
+          <SortableTh sortKey="account" sort={sort} onSort={toggle}>
+            {t('providers.models.col.account')}
+          </SortableTh>
+          <SortableTh sortKey="type" sort={sort} onSort={toggle}>
+            {t('providers.models.col.type')}
+          </SortableTh>
+          <SortableTh sortKey="price" sort={sort} onSort={toggle} className="text-right">
+            {t('providers.models.col.price')}
+          </SortableTh>
+          <SortableTh sortKey="context" sort={sort} onSort={toggle} className="text-right">
+            {t('providers.models.col.context')}
+          </SortableTh>
         </tr>
       </thead>
       <tbody>
-        {models.flatMap((m) =>
-          m.accounts.map((a) => (
-            <tr
-              key={`${m.key}@${a.connection_id}`}
-              className="msg-row--clickable cursor-pointer"
-              onClick={() => onOpen(m)}
-            >
-              <td className="max-w-[320px]">
-                <ModelCell m={m} />
-              </td>
-              <td>
-                <ProviderCell m={m} />
-              </td>
-              <td>
-                <Link
-                  to={`/providers/connections/${encodeURIComponent(a.connection_id)}`}
-                  onClick={(e) => e.stopPropagation()}
-                  className="text-ink"
-                >
-                  {a.label}
-                </Link>
-                {a.is_active ? null : (
-                  <span className="ml-1.5 text-xs text-muted">{t('providers.inactive')}</span>
-                )}
-              </td>
-              <td className="whitespace-nowrap">{kindLabel(a.kind)}</td>
-              <td className="whitespace-nowrap text-right">{priceCell(a)}</td>
-              <td className="text-right tabular-nums">{contextCell(m)}</td>
-            </tr>
-          )),
-        )}
+        {sorted.map(({ m, a }) => (
+          <tr
+            key={`${m.key}@${a.connection_id}`}
+            className="msg-row--clickable cursor-pointer"
+            onClick={() => onOpen(m)}
+          >
+            <td className="max-w-[320px]">
+              <ModelCell m={m} />
+            </td>
+            <td>
+              <ProviderCell m={m} />
+            </td>
+            <td>
+              <Link
+                to={`/providers/connections/${encodeURIComponent(a.connection_id)}`}
+                onClick={(e) => e.stopPropagation()}
+                className="text-ink"
+              >
+                {a.label}
+              </Link>
+              {a.is_active ? null : (
+                <span className="ml-1.5 text-xs text-muted">{t('providers.inactive')}</span>
+              )}
+            </td>
+            <td className="whitespace-nowrap">{kindLabel(a.kind)}</td>
+            <td className="whitespace-nowrap text-right">{priceCell(a, m.provider)}</td>
+            <td className="text-right tabular-nums">{contextCell(m)}</td>
+          </tr>
+        ))}
       </tbody>
     </table>
   );
@@ -278,7 +389,7 @@ export function Details({ m }: { m: ProviderModelEntry }) {
                   </Link>
                 </td>
                 <td>{kindLabel(a.kind)}</td>
-                <td className="whitespace-nowrap text-right">{priceCell(a)}</td>
+                <td className="whitespace-nowrap text-right">{priceCell(a, m.provider)}</td>
                 <td className="whitespace-nowrap text-xs text-muted">
                   {a.models_fetched_at ? formatDateTime(a.models_fetched_at) : '—'}
                 </td>
@@ -299,6 +410,7 @@ export default function ProviderModels() {
   const [provider, setProvider] = useState('');
   const [kind, setKind] = useState('');
   const [capability, setCapability] = useState('');
+  const [onlyFree, setOnlyFree] = useState(false);
   const [open, setOpen] = useState<ProviderModelEntry | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const data = useResource(() => getProviderModels(includeInactive), [includeInactive]);
@@ -334,6 +446,9 @@ export default function ProviderModels() {
     const q = search.trim().toLowerCase();
     return models
       .map((m) => (kind ? { ...m, accounts: m.accounts.filter((a) => a.kind === kind) } : m))
+      .map((m) =>
+        onlyFree ? { ...m, accounts: m.accounts.filter((a) => isFree(a, m.provider)) } : m,
+      )
       .filter((m) => m.accounts.length > 0)
       .filter((m) => !provider || m.provider === provider)
       .filter((m) =>
@@ -350,7 +465,7 @@ export default function ProviderModels() {
           m.display_name.toLowerCase().includes(q) ||
           providerName(m).toLowerCase().includes(q),
       );
-  }, [models, search, provider, kind, capability]);
+  }, [models, search, provider, kind, capability, onlyFree]);
 
   const refresh = async () => {
     setRefreshing(true);
@@ -396,6 +511,14 @@ export default function ProviderModels() {
         <div className="w-full sm:w-44">
           <Select value={capability} onChange={setCapability} options={capabilityOptions} />
         </div>
+        <label className="check text-sm">
+          <input
+            type="checkbox"
+            checked={onlyFree}
+            onChange={(e) => setOnlyFree(e.currentTarget.checked)}
+          />
+          {t('providers.models.onlyFree')}
+        </label>
         <label className="check text-sm">
           <input
             type="checkbox"

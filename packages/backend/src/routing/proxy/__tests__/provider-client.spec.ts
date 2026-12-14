@@ -6,6 +6,7 @@ import { Buffer } from 'node:buffer';
 import { ProviderClient } from '../provider-client';
 import { messagesToChatCompletionsRequest } from '../anthropic-messages-adapter';
 import { buildCustomEndpoint, buildEndpointOverride } from '../provider-endpoints';
+import { vertexEndpointKey } from '../../vertex-deployment';
 import { ThinkingBlockCache, type ThinkingBlockRouteContext } from '../thinking-block-cache';
 import { ModelsDevReasoningCatalog } from '../reasoning-model-catalog';
 import type { ProviderModelRegistryService } from '../../../model-discovery/provider-model-registry.service';
@@ -659,6 +660,107 @@ describe('ProviderClient', () => {
       const secondBody = JSON.parse(mockFetch.mock.calls[1][1].body);
       expect(firstBody.prompt_cache_key).toBeUndefined();
       expect(secondBody.prompt_cache_key).toBeUndefined();
+    });
+
+    it('signs a Bedrock request of an AWS access key and sends no key', async () => {
+      mockFetch.mockResolvedValue(new Response('{}', { status: 200 }));
+      const secret = 'wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY';
+
+      await client.forward({
+        provider: 'bedrock',
+        apiKey: JSON.stringify({
+          type: 'aws_access_key',
+          access_key_id: 'AKIDEXAMPLEEXAMPLE00',
+          secret_access_key: secret,
+        }),
+        model: 'mistral.ministral-3-8b-instruct',
+        body,
+        stream: false,
+        customEndpoint: buildEndpointOverride(
+          'https://bedrock-mantle.sa-east-1.api.aws',
+          'bedrock',
+        ),
+      });
+
+      const init = mockFetch.mock.calls[0][1];
+      expect(init.headers.Authorization).toMatch(
+        /^AWS4-HMAC-SHA256 Credential=AKIDEXAMPLEEXAMPLE00\/\d{8}\/sa-east-1\/bedrock-mantle\//,
+      );
+      expect(JSON.stringify(init)).not.toContain(secret);
+    });
+
+    it.each([
+      [false, ':rawPredict'],
+      [true, ':streamRawPredict'],
+    ])('sends Claude on Vertex as raw Messages (stream %s)', async (stream, method) => {
+      mockFetch.mockResolvedValue(new Response('{}', { status: 200 }));
+
+      const result = await client.forward({
+        provider: 'vertex',
+        apiKey: 'token',
+        model: 'claude-opus-5-5',
+        body,
+        stream,
+        customEndpoint: buildEndpointOverride(
+          'https://aiplatform.googleapis.com/v1/projects/p1/locations/global',
+          'vertex-anthropic',
+        ),
+      });
+
+      expect(mockFetch.mock.calls[0][0]).toBe(
+        `https://aiplatform.googleapis.com/v1/projects/p1/locations/global/publishers/anthropic/models/claude-opus-5-5${method}`,
+      );
+      const sent = JSON.parse(mockFetch.mock.calls[0][1].body);
+      expect(sent.model).toBeUndefined();
+      expect(sent.anthropic_version).toBe('vertex-2023-10-16');
+      expect(sent.messages).toHaveLength(1);
+      expect(result.isAnthropic).toBe(true);
+    });
+
+    it.each([
+      [false, 'mistral-medium-3', '/publishers/mistralai/models/mistral-medium-3:rawPredict'],
+      [true, 'mistral-medium-3', '/publishers/mistralai/models/mistral-medium-3:streamRawPredict'],
+      [true, 'xai/grok-4.7', '/endpoints/openapi/chat/completions'],
+    ])('sends Vertex partner models as chat (stream %s, %s)', async (stream, model, path) => {
+      mockFetch.mockResolvedValue(new Response('{}', { status: 200 }));
+      const base = 'https://us-central1-aiplatform.googleapis.com/v1/projects/p1/locations/x';
+
+      await client.forward({
+        provider: 'vertex',
+        apiKey: 'token',
+        model,
+        body: {
+          messages: [
+            { role: 'user', content: 'hi' },
+            {
+              role: 'assistant',
+              content: null,
+              tool_calls: [
+                {
+                  id: 'call_long_identifier',
+                  type: 'function',
+                  function: { name: 'f', arguments: '{}' },
+                },
+              ],
+            },
+            { role: 'tool', tool_call_id: 'call_long_identifier', content: 'ok' },
+          ],
+          reasoning_effort: 'low',
+          thinking: { type: 'enabled' },
+        },
+        stream,
+        customEndpoint: buildEndpointOverride(base, vertexEndpointKey(model)),
+      });
+
+      expect(mockFetch.mock.calls[0][0]).toBe(`${base}${path}`);
+      const sent = JSON.parse(mockFetch.mock.calls[0][1].body);
+      const mistral = model.startsWith('mistral');
+      expect(sent.model).toBe(model);
+      expect(sent.thinking).toBeUndefined();
+      expect(sent.reasoning_effort).toBe(mistral ? undefined : 'low');
+      const callId = sent.messages[1].tool_calls[0].id;
+      expect(sent.messages[2].tool_call_id).toBe(callId);
+      expect(/^[A-Za-z0-9]{9}$/.test(callId)).toBe(mistral);
     });
 
     it('builds Bedrock Mantle chat completions requests with bearer API-key auth', async () => {
@@ -1887,8 +1989,9 @@ describe('ProviderClient', () => {
       });
 
       const sent = JSON.parse(mockFetch.mock.calls[0][1].body);
-      // Only the client tool the provider can actually run survives.
+      // Only the tools the client itself runs survive.
       expect(sent.tools).toEqual([
+        { type: 'function', function: { name: 'bash' } },
         { type: 'function', function: { name: 'lookup', parameters: { type: 'object' } } },
       ]);
       // tool_choice pinned to a dropped tool is relaxed to auto.
@@ -1924,7 +2027,7 @@ describe('ProviderClient', () => {
 
       const sent = JSON.parse(mockFetch.mock.calls[0][1].body);
       expect(sent).not.toHaveProperty('tools');
-      expect(sent.tool_choice).toBe('auto');
+      expect(sent).not.toHaveProperty('tool_choice');
     });
 
     it('still uses toAnthropicRequest for chat_completions inbound forwarded to an Anthropic upstream', async () => {

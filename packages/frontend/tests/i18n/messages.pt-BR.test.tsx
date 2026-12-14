@@ -15,8 +15,8 @@ vi.mock('../../src/services/api.js', () => ({
   getMessageCount: () => Promise.resolve(undefined),
   getMessageFilterOptions: () => Promise.resolve({ providers: [] }),
   getAgents: () => Promise.resolve({ agents: [] }),
-  getSpecificityAssignments: () => Promise.resolve([]),
   getRoutingStatus: () => Promise.resolve({ enabled: false }),
+  getMessagesExportUrl: () => '/api/v1/messages/export',
 }));
 
 vi.mock('../../src/services/api/providers.js', () => ({

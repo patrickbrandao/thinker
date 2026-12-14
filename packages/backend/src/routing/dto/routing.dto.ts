@@ -20,7 +20,12 @@ import {
 } from 'class-validator';
 import { Transform, Type } from 'class-transformer';
 import { MAX_LOG_RETENTION_DAYS } from '../../config/recording-retention';
-import { MODEL_LISTING_MODES, type ModelListingMode } from '../../entities/agent.entity';
+import {
+  HOSTED_TOOLS_POLICIES,
+  MODEL_LISTING_MODES,
+  type HostedToolsPolicy,
+  type ModelListingMode,
+} from '../../entities/agent.entity';
 
 import {
   AUTH_TYPES,
@@ -313,12 +318,37 @@ export class SetStreamIdleDto {
   stream_idle_timeout_ms!: number | null;
 }
 
+/**
+ * Body for setting a connection's same-route retry mode override (#764):
+ * `off` (straight to the fallback), `last-route`, `always`, or null to
+ * follow the instance setting.
+ */
+export class SetUpstreamRetryDto {
+  @ValidateIf((_obj, value) => value !== null)
+  @IsIn(['off', 'last-route', 'always'])
+  upstream_retry_mode!: 'off' | 'last-route' | 'always' | null;
+}
+
+/** Body for turning a connection's degenerate stream guard on or off (#766). */
+export class SetStreamLoopGuardDto {
+  @IsBoolean()
+  stream_loop_guard!: boolean;
+}
+
 /** Body for setting (string) or clearing (null) an API-key connection's base URL. */
 export class SetBaseUrlDto {
   @ValidateIf((_obj, value) => value !== null)
   @IsString()
   @MaxLength(2048)
   base_url!: string | null;
+}
+
+/** Body for setting (string) or clearing (null) a connection's optional admin key. */
+export class SetAdminKeyDto {
+  @ValidateIf((_obj, value) => value !== null)
+  @IsString()
+  @MaxLength(512)
+  admin_key!: string | null;
 }
 
 /** `PATCH /api/v1/providers/connections/:id/urls`: slot id → URL, null = back to the default. */
@@ -342,11 +372,22 @@ export class UpdateRecordingDto {
   @Min(1)
   @Max(MAX_LOG_RETENTION_DAYS)
   retention_days?: number | null;
+
+  /** Model that writes compaction summaries; null uses the request's own. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  compaction_model?: string | null;
 }
 
 export class UpdateModelListingDto {
   @IsIn(MODEL_LISTING_MODES)
   mode!: ModelListingMode;
+}
+
+export class UpdateHostedToolsPolicyDto {
+  @IsIn(HOSTED_TOOLS_POLICIES)
+  policy!: HostedToolsPolicy;
 }
 
 /** Body for pinning a routing point (e.g. a virtual model) to one model route. */
@@ -390,4 +431,13 @@ export class FallbacksBody {
   @ValidateNested({ each: true })
   @Type(() => ModelRouteDto)
   routes?: ModelRouteDto[];
+}
+
+export const MAX_CLAUDE_CODE_SETTINGS = 64 * 1024;
+
+/** `managed-settings.json` of Claude Code, merged over what Thinker derives; null clears it. */
+export class UpdateClaudeCodeSettingsDto {
+  @IsOptional()
+  @IsObject()
+  settings?: Record<string, unknown> | null;
 }

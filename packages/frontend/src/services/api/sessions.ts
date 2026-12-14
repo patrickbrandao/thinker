@@ -2,6 +2,12 @@ import { getActiveOrganizationId } from '../org-context.js';
 import type { LiveEvent, LiveGlance, LiveSessionMeta } from 'thinker-shared';
 import { fetchJson } from './core.js';
 
+/**
+ * Why a session cost nothing: served by a plan, or priced at zero. Null when it
+ * has a cost, or when a price is unknown.
+ */
+export type ZeroCost = 'subscription' | 'free' | null;
+
 /** A harness session (subagent sessions folded into their main session). */
 export interface SessionSummary {
   id: string;
@@ -18,6 +24,7 @@ export interface SessionSummary {
   cache_read_tokens: number;
   cache_creation_tokens: number;
   cost: number;
+  zero_cost: ZeroCost;
   models: string[];
   providers: string[];
 }
@@ -32,6 +39,7 @@ export interface SessionPart {
   input_tokens: number;
   output_tokens: number;
   cost: number;
+  zero_cost: ZeroCost;
 }
 
 export interface SessionDetail extends SessionSummary {

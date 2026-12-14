@@ -1,5 +1,10 @@
+import { RerankProxyService } from '../rerank/rerank-proxy.service';
+import { ServiceProxyService } from '../services/service-proxy.service';
+import { PassthroughController } from '../passthrough/passthrough.controller';
+import { PassthroughService } from '../passthrough/passthrough.service';
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { Agent } from '../../entities/agent.entity';
 import { AgentMessage } from '../../entities/agent-message.entity';
 import { CustomProvider } from '../../entities/custom-provider.entity';
 import { ReasoningContentCacheEntry } from '../../entities/reasoning-content-cache-entry.entity';
@@ -20,7 +25,6 @@ import { ProxyFallbackService } from './proxy-fallback.service';
 import { ProviderClient } from './provider-client';
 import { ProxyRateLimiter } from './proxy-rate-limiter';
 import { ProxyMessageRecorder } from './proxy-message-recorder';
-import { SessionMomentumService } from './session-momentum.service';
 import { CopilotTokenService } from './copilot-token.service';
 import { ThoughtSignatureCache } from './thought-signature-cache';
 import { ThinkingBlockCache } from './thinking-block-cache';
@@ -30,13 +34,24 @@ import { CodexSessionAffinity } from './codex-session-affinity';
 import { ProxyExceptionFilter } from './proxy-exception.filter';
 import { AttemptRecordingService } from './attempt-recording.service';
 import { ModelFactsService } from './model-facts.service';
+import { RouteWireFitService } from './route-wire-fit.service';
 import { LiveSessionModule } from '../../live-session/live-session.module';
 import { DecisionsController } from '../decisions/decisions.controller';
 import { DecisionProxyService } from '../decisions/decision-proxy.service';
+import { RealtimeRelayService } from '../realtime/realtime-relay.service';
+import { AsyncJobsService } from '../responses-state/async-jobs.service';
+import { GatewayFilesController } from '../responses-state/gateway-files.controller';
+import { GatewayFilesStore } from '../responses-state/gateway-files.store';
+import { GatewayStateController } from '../responses-state/gateway-state.controller';
+import { JobWebhookService } from '../responses-state/job-webhook.service';
+import { ResponsesSocketService } from '../responses-state/responses-socket.service';
+import { ResponsesStateService } from '../responses-state/responses-state.service';
+import { ResponsesStoreService } from '../responses-state/responses-store.service';
 
 @Module({
   imports: [
     TypeOrmModule.forFeature([
+      Agent,
       AgentMessage,
       CustomProvider,
       ReasoningContentCacheEntry,
@@ -54,14 +69,19 @@ import { DecisionProxyService } from '../decisions/decision-proxy.service';
     VirtualModelsModule,
     LiveSessionModule,
   ],
-  controllers: [ProxyController, DecisionsController],
+  controllers: [
+    ProxyController,
+    GatewayStateController,
+    GatewayFilesController,
+    DecisionsController,
+    PassthroughController,
+  ],
   providers: [
     ProxyService,
     ProxyFallbackService,
     ProviderClient,
     ProxyRateLimiter,
     ProxyMessageRecorder,
-    SessionMomentumService,
     CopilotTokenService,
     ThoughtSignatureCache,
     ThinkingBlockCache,
@@ -71,7 +91,18 @@ import { DecisionProxyService } from '../decisions/decision-proxy.service';
     ProxyExceptionFilter,
     AttemptRecordingService,
     ModelFactsService,
+    RouteWireFitService,
     DecisionProxyService,
+    RerankProxyService,
+    ServiceProxyService,
+    ResponsesStoreService,
+    GatewayFilesStore,
+    ResponsesStateService,
+    JobWebhookService,
+    AsyncJobsService,
+    ResponsesSocketService,
+    RealtimeRelayService,
+    PassthroughService,
   ],
   exports: [ProviderClient, DecisionProxyService],
 })
