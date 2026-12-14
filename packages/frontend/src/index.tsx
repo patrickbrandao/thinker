@@ -235,6 +235,8 @@ function AppRoutes() {
             </Lazy>
           }
         />
+        {/* Where the gateway's error messages send people. */}
+        <Route path="providers" element={<Navigate to="/providers/usage-based" replace />} />
         <Route
           path="providers/subscriptions"
           element={

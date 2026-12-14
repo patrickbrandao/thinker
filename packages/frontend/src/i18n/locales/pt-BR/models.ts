@@ -22,6 +22,8 @@ const ptBR: Catalog<typeof en> = {
     ocr: 'OCR',
     speech: 'Fala',
     images: 'Geração de imagem',
+    search: 'Busca na web',
+    web_fetch: 'Extração de páginas',
     unknown: 'Capacidades desconhecidas',
     textOnly: 'Somente texto',
     summary: 'Capacidades: {{ list }}',

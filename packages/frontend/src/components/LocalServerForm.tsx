@@ -31,6 +31,7 @@ export const LOCAL_SERVER_TYPE_NAMES: Record<LocalServerType, string> = {
   vllm: 'vLLM',
   sglang: 'SGLang',
   generic: 'OpenAI-compatible',
+  searxng: 'SearXNG',
 };
 
 interface Props {

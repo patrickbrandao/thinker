@@ -135,6 +135,7 @@ export const LOCAL_SERVER_TYPES = [
   'vllm',
   'sglang',
   'generic',
+  'searxng',
 ] as const;
 export type LocalServerType = (typeof LOCAL_SERVER_TYPES)[number];
 
@@ -187,6 +188,9 @@ export interface LocalServerTypeDefaults {
  *   `/v1` only, so `/version` and `/openapi.json` stay public.
  * - SGLang `sglang serve`: binds 127.0.0.1:30000; `--api-key` (Bearer) guards
  *   everything but `/health`.
+ * - SearXNG: web search, not a model runner. The container listens on 8080
+ *   (a plain install on 8888); `/search?format=json` answers 403 until `json`
+ *   is listed in `search.formats`. No auth of its own.
  * - generic: any other server with OpenAI's `/v1/models` and
  *   `/v1/chat/completions`.
  */
@@ -240,6 +244,14 @@ export const LOCAL_SERVER_TYPE_DEFAULTS: Readonly<
     defaultPort: 8080,
     healthPath: '/v1/models',
     modelsPath: '/v1/models',
+  },
+  searxng: {
+    type: 'searxng',
+    displayName: 'SearXNG',
+    env: 'THINKER_SEARXNG_BASE_URL',
+    defaultPort: 8080,
+    healthPath: '/config',
+    modelsPath: '/search?format=json',
   },
 };
 

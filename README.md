@@ -93,6 +93,7 @@ O Thinker conecta dezenas de provedores embutidos e qualquer endpoint customizad
 | [**llama.cpp**](https://github.com/ggml-org/llama.cpp)                                   |    🖥️ Local     | —                            | Modelos GGUF locais, porta `8080`                                  |
 | [**vLLM**](https://github.com/vllm-project/vllm)                                         |    🖥️ Local     | —                            | Modelos do Hugging Face em GPU, porta `8000`                       |
 | [**SGLang**](https://github.com/sgl-project/sglang)                                      |    🖥️ Local     | —                            | Modelos do Hugging Face em GPU, porta `30000`                      |
+| [**SearXNG**](https://github.com/searxng/searxng)                                        |    🖥️ Local     | —                            | Self-hosted web search for `/v1/search`, port `8080`            |
 | [**OpenRouter**](https://openrouter.ai/)                                                 |       ✅        | —                            | 300+ models across labs                                         |
 | [**OpenCode**](https://opencode.ai/)                                                     |       ✅        | —                            | Pay-as-you-go Claude, GPT, Gemini and free models (no key)      |
 | [**Kilo**](https://kilo.ai/)                                                             |       ✅        | —                            | Kilo Gateway catalog                                            |
@@ -101,6 +102,7 @@ O Thinker conecta dezenas de provedores embutidos e qualquer endpoint customizad
 | [**Deepgram**](https://deepgram.com/)                                                    |       ✅        | —                            | Nova (transcription) and Aura (voices); no chat                 |
 | [**ElevenLabs**](https://elevenlabs.io/)                                                 |       ✅        | —                            | Text to speech and Scribe transcription; no chat                |
 | [**Jina AI**](https://jina.ai/)                                                          |       ✅        | —                            | Embeddings, rerankers, classify and segment; no chat            |
+| [**Tavily**](https://tavily.com/)                                                        |       ✅        | —                            | Web search and page extraction; no chat                         |
 | [**Voyage AI**](https://www.voyageai.com/)                                               |       ✅        | —                            | Embeddings and rerankers; no chat                               |
 | [**Fireworks AI**](https://fireworks.ai/)                                                |       ✅        | —                            | DeepSeek V4, Kimi K2.7, Qwen 3.7, Nemotron                      |
 | [**Groq**](https://groq.com/)                                                            |       ✅        | —                            | Llama 4, Qwen 3.6, GPT-OSS, Gemma                               |

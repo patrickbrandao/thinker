@@ -121,6 +121,7 @@ describe('LOCAL_SERVER_TYPE_NAMES', () => {
       vllm: 'vLLM',
       sglang: 'SGLang',
       generic: 'OpenAI-compatible',
+      searxng: 'SearXNG',
     });
   });
 });

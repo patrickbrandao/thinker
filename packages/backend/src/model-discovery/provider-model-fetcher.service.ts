@@ -11,6 +11,7 @@ import {
   parseDeepgram,
   parseElevenLabs,
   parseJina,
+  tavilyModels,
   voyageModels,
 } from './media-provider-parsers';
 import {
@@ -1909,6 +1910,7 @@ export function modelsConfigKey(providerId: string, authType?: string | null): s
     key === 'opencode-go' ||
     key === 'cline-pass' ||
     key === 'kiro' ||
+    key === 'tavily' ||
     key === 'voyage'
   ) {
     return key;
@@ -2037,7 +2039,9 @@ export function defaultModelsUrl(
   if (configKey === 'opencode' || configKey === 'opencode-go') {
     return OPENCODE_CATALOG_URLS[configKey];
   }
-  if (configKey === 'cline-pass' || configKey === 'voyage') return null;
+  if (configKey === 'cline-pass' || configKey === 'tavily' || configKey === 'voyage') {
+    return null;
+  }
   if (configKey === 'kiro') return KIRO_BASE_URL;
   return regionalModelsUrl(configKey, '', modelsRegionEndpoint(provider, authType, region));
 }
@@ -2071,6 +2075,9 @@ export class ProviderModelFetcherService {
       return this.fetchClinePassModels(options?.urls?.models_recommended);
     }
     if (configKey === 'kiro') return this.fetchKiroModels(apiKey, modelsUrl);
+    if (configKey === 'tavily') {
+      return filterNonChatModels(tavilyModels(providerId), configKey);
+    }
     if (configKey === 'voyage') {
       return filterNonChatModels(voyageModels(providerId), configKey);
     }

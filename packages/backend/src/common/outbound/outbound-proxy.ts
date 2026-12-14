@@ -273,6 +273,7 @@ export function defaultNoProxyEntries(env: NodeJS.ProcessEnv = process.env): str
     hostOf(env['THINKER_LLAMACPP_BASE_URL']),
     hostOf(env['THINKER_VLLM_BASE_URL']),
     hostOf(env['THINKER_SGLANG_BASE_URL']),
+    hostOf(env['THINKER_SEARXNG_BASE_URL']),
     hostOf(env['THINKER_LOCAL_OPENAI_BASE_URL']),
   ];
   // Without overrides the LM Studio / llama.cpp defaults live on the

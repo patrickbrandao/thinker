@@ -560,6 +560,18 @@ export const SHARED_PROVIDERS: readonly SharedProviderEntry[] = [
     keyPlaceholder: 'Requesty API key',
   },
   {
+    id: 'tavily',
+    displayName: 'Tavily',
+    aliases: [],
+    openRouterPrefixes: [],
+    requiresApiKey: true,
+    localOnly: false,
+    color: '#FF9A3C',
+    keyPrefix: 'tvly-',
+    minKeyLength: 20,
+    keyPlaceholder: 'tvly-...',
+  },
+  {
     id: 'typesafe',
     displayName: 'TypeSafe AI',
     aliases: ['typesafe-ai', 'typesafe ai'],

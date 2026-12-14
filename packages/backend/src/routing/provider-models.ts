@@ -1,3 +1,4 @@
+import { SERVICE_OUTPUTS } from '../model-discovery/service-models';
 import type { DiscoveredModel } from '../model-discovery/model-fetcher';
 import { modelRetiresAt } from '../model-discovery/model-retirement';
 import type { TenantProvider } from '../entities/tenant-provider.entity';
@@ -52,15 +53,17 @@ function kindOf(row: Pick<TenantProvider, 'auth_type'>, custom?: CustomProvider)
 }
 
 /**
- * Capabilities the catalog shows and filters by. Deciding is something a model
- * does, and most providers state it only as an output modality.
+ * Capabilities the catalog shows and filters by. Deciding, embedding, searching
+ * and the like are things a model does, stated only as an output modality.
  */
 function catalogCapabilities(
   capabilities: readonly string[] | undefined,
   outputModalities: readonly string[] | undefined,
 ): string[] {
   const out = new Set((capabilities ?? []).map(String));
-  if (outputModalities?.includes('decisions')) out.add('decisions');
+  for (const output of ['decisions', ...SERVICE_OUTPUTS]) {
+    if (outputModalities?.includes(output)) out.add(output);
+  }
   return [...out];
 }
 

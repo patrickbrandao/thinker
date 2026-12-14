@@ -36,6 +36,7 @@ import {
   PROVIDER_ENDPOINTS,
   resolveEndpointKey,
 } from '../proxy/provider-endpoints';
+import type { ServiceOutput } from '../../model-discovery/service-models';
 import { ProxyService } from '../proxy/proxy.service';
 import { authorizeCloudRequest } from '../cloud-credentials/authorize-request';
 import { CloudCredentialError } from '../cloud-credentials/cloud-credentials';
@@ -54,6 +55,8 @@ import { servicePriceSeed } from './service-price-seeds';
 import { openAiApiRoot, tokenCost, versionlessBase } from './service-wire';
 
 export const SERVICE_TIMEOUT_MS = 300_000;
+/** Refusals about the connection, not the request (432 and 433: Tavily plan and spend limits). */
+const RETRIED_4XX = [401, 403, 404, 408, 429, 432, 433];
 const LOCAL_PROVIDERS = new Set(['llamacpp', 'lmstudio', 'ollama']);
 
 export interface ServiceExecutionInput<R extends ServiceRequest> {
@@ -178,7 +181,7 @@ export class ServiceProxyService {
         timestamp: toSqlTimestamp(new Date(startedAtMs)),
         duration_ms: null,
         status: PENDING_STATUS,
-        requested_model: request.model,
+        requested_model: request.model || 'auto',
         api_mode: def.kind,
         caller_attribution: input.callerAttribution ?? null,
       }),
@@ -229,7 +232,11 @@ export class ServiceProxyService {
       let routes: ModelRoute[] = [];
       let virtualModel: { id: string; name: string } | null = null;
       try {
-        ({ routes, virtualModel } = await this.resolveRoutes(input, request.model));
+        ({ routes, virtualModel } = await this.resolveRoutes(
+          input,
+          request.model,
+          def.defaultOutput,
+        ));
       } catch (err) {
         this.logger.warn(`${def.label} model resolution failed: ${(err as Error).message}`);
       }
@@ -248,10 +255,13 @@ export class ServiceProxyService {
             : {
                 status: 404,
                 code: 'M302',
-                message: formatThinkerError('M302', {
-                  model: request.model,
-                  dashboardUrl: '/providers',
-                }),
+                message: request.model
+                  ? formatThinkerError('M302', {
+                      model: request.model,
+                      dashboardUrl: '/providers',
+                    })
+                  : `No provider connected to this agent serves ${def.label}. ` +
+                    'Connect one under /providers.',
               },
           true,
         );
@@ -350,7 +360,16 @@ export class ServiceProxyService {
   private async resolveRoutes(
     input: { tenantId: string; agentId: string },
     model: string,
+    defaultOutput?: ServiceOutput,
   ): Promise<{ routes: ModelRoute[]; virtualModel: { id: string; name: string } | null }> {
+    if (defaultOutput && (!model || model.toLowerCase() === 'auto')) {
+      const routes = await this.proxyService.serviceRoutes(
+        input.agentId,
+        input.tenantId,
+        defaultOutput,
+      );
+      return { routes, virtualModel: null };
+    }
     const wanted = model.toLowerCase();
     const virtuals = await this.virtualModelRepo.find({
       where: { tenant_id: input.tenantId, agent_id: input.agentId, enabled: true },
@@ -582,10 +601,12 @@ export class ServiceProxyService {
         const body = json as
           | { error?: { message?: unknown } | string; message?: unknown; detail?: unknown }
           | undefined;
+        // Tavily: `{detail: {error}}`.
+        const detail = body?.detail as { error?: unknown } | string | undefined;
         const upstreamMessage =
           (typeof body?.error === 'object' ? body.error?.message : body?.error) ??
           body?.message ??
-          body?.detail;
+          (detail && typeof detail === 'object' ? detail.error : detail);
         return failAttempt(
           {
             status,
@@ -593,10 +614,11 @@ export class ServiceProxyService {
               typeof upstreamMessage === 'string'
                 ? upstreamMessage
                 : `Provider ${route.provider} answered HTTP ${status}.`,
-            upstreamBody: json && typeof json === 'object' ? json : undefined,
+            // Only the shape SDKs read; another one is rewritten as `{error}`.
+            upstreamBody: json && typeof json === 'object' && 'error' in json ? json : undefined,
             // A malformed request fails on every route; auth, rate limits and
             // server errors may not.
-            stop: status >= 400 && status < 500 && ![401, 403, 404, 408, 429].includes(status),
+            stop: status >= 400 && status < 500 && !RETRIED_4XX.includes(status),
           },
           false,
         );
@@ -631,6 +653,7 @@ export class ServiceProxyService {
           );
         }
         outcome = def.read ? def.read(json, ctx) : {};
+        if (outcome.failure) return failAttempt(outcome.failure, false);
         const cost = this.costOf(def, ctx, outcome, route);
         if (cost !== null) res.setHeader('X-Thinker-Cost-USD', formatCostHeader(cost));
         if (outcome.clientEvents) {

@@ -437,7 +437,7 @@ export const PROVIDER_ENDPOINTS: Record<string, ProviderEndpoint> = {
     format: 'openai',
     ...openaiStreamUsage,
   },
-  // Deepgram, ElevenLabs, Jina and Voyage serve no chat: only the routed
+  // Deepgram, ElevenLabs, Jina, Tavily and Voyage serve no chat: only the routed
   // services (`routing/services/`, `/v1/rerank`) reach them.
   deepgram: {
     baseUrl: 'https://api.deepgram.com',
@@ -459,6 +459,12 @@ export const PROVIDER_ENDPOINTS: Record<string, ProviderEndpoint> = {
   },
   jina: {
     baseUrl: 'https://api.jina.ai',
+    buildHeaders: openaiHeaders,
+    buildPath: openaiPath,
+    format: 'openai',
+  },
+  tavily: {
+    baseUrl: 'https://api.tavily.com',
     buildHeaders: openaiHeaders,
     buildPath: openaiPath,
     format: 'openai',

@@ -184,6 +184,7 @@ const RUNTIME_PARAMS: Readonly<Record<LocalServerType, readonly ModelParamDefini
     ...penalties,
     seed,
   ],
+  searxng: [],
 };
 
 /** Levels offered for a model the user marked as reasoning and the server says nothing about. */

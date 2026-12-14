@@ -281,6 +281,7 @@ const SPECS: Record<string, SlotSpec[]> = {
   deepgram: apiKeyBasic,
   elevenlabs: apiKeyBasic,
   jina: apiKeyBasic,
+  tavily: [['inference', A]],
   // No model listing: Thinker carries Voyage's documented models.
   voyage: [['inference', A]],
   groq: apiKeyBasic,

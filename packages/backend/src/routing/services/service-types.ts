@@ -1,5 +1,6 @@
 import type { CustomProvider } from '../../entities/custom-provider.entity';
 import type { PricingEntry } from '../../model-prices/model-pricing-cache.service';
+import type { ServiceOutput } from '../../model-discovery/service-models';
 import type { ProviderEndpoint } from '../proxy/provider-endpoints';
 
 /**
@@ -20,11 +21,13 @@ export type ServiceKind =
   | 'images'
   | 'classify'
   | 'segment'
+  | 'search'
+  | 'web_fetch'
   /** One turn of a realtime session (`routing/realtime/`), not a routed POST. */
   | 'realtime';
 
 export interface ServiceRequest {
-  /** Model as the caller named it (virtual model, catalog id or bare id). */
+  /** Model as the caller named it (virtual model, catalog id or bare id); '' when left out. */
   model: string;
   stream: boolean;
   /** Small summary recorded with the attempt; never the content itself. */
@@ -84,6 +87,8 @@ export interface ServiceOutcome {
    * provider answered one JSON document; `[DONE]` is appended.
    */
   clientEvents?: unknown[];
+  /** The provider answered 2xx with nothing usable: the next route is tried. */
+  failure?: { status: number; message: string };
 }
 
 export interface ServiceContext<R extends ServiceRequest> {
@@ -102,6 +107,11 @@ export interface ServiceDefinition<R extends ServiceRequest = ServiceRequest> {
   /** Name used in error messages (`OCR`, `text completions`). */
   label: string;
   timeoutMs?: number;
+  /**
+   * The service whose connected models serve a request without `model` (or with
+   * `auto`), local ones first. Without it every request names a model.
+   */
+  defaultOutput?: ServiceOutput;
   /** The provider call of a route, or null when the provider has no such route. */
   upstream(target: ServiceTarget, request: R): ServiceUpstream | null;
   /** Usage (and an optional rewritten body) of a JSON answer. */

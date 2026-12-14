@@ -9,6 +9,7 @@ export const ROUTING_PROVIDER_API_KEY_URLS: Record<string, string> = {
   deepgram: 'https://console.deepgram.com',
   elevenlabs: 'https://elevenlabs.io/app/settings/api-keys',
   jina: 'https://jina.ai/api-dashboard',
+  tavily: 'https://app.tavily.com/home',
   voyage: 'https://dashboard.voyageai.com/organization/api-keys',
   deepseek: 'https://platform.deepseek.com/api_keys',
   edenai: 'https://app.edenai.run/settings/api-keys',

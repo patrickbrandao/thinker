@@ -125,6 +125,22 @@ export function parseCohere(body: unknown, provider: string): DiscoveredModel[] 
   });
 }
 
+/** Tavily's search depths and extraction depths: its API has no models. */
+const TAVILY_MODELS: readonly [id: string, output: ServiceOutput, name: string][] = [
+  ['search', 'search', 'Search (basic)'],
+  ['search-fast', 'search', 'Search (fast)'],
+  ['search-ultra-fast', 'search', 'Search (ultra-fast)'],
+  ['search-advanced', 'search', 'Search (advanced)'],
+  ['extract', 'web_fetch', 'Extract (basic)'],
+  ['extract-advanced', 'web_fetch', 'Extract (advanced)'],
+];
+
+export function tavilyModels(provider: string): DiscoveredModel[] {
+  return TAVILY_MODELS.map(([id, output, displayName]) =>
+    model(provider, id, output, { displayName }),
+  );
+}
+
 /** Voyage AI has no listing: its documented models, with USD per million tokens. */
 const VOYAGE_MODELS: readonly [id: string, output: ServiceOutput, context: number, usd: number][] =
   [

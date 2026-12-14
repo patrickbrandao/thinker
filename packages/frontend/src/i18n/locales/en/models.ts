@@ -20,6 +20,8 @@ export default {
     ocr: 'OCR',
     speech: 'Speech',
     images: 'Image generation',
+    search: 'Web search',
+    web_fetch: 'Page extraction',
     unknown: 'Capabilities unknown',
     textOnly: 'Text only',
     summary: 'Capabilities: {{ list }}',
