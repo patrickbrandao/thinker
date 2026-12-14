@@ -689,7 +689,15 @@ export const limit: Record<string, Handler> = {
 
 // ─── Local servers ───────────────────────────────────────────────────────────
 
-const LOCAL_TYPES = ['ollama', 'lmstudio', 'llamacpp', 'vllm', 'sglang', 'generic'] as const;
+const LOCAL_TYPES = [
+  'ollama',
+  'lmstudio',
+  'llamacpp',
+  'vllm',
+  'sglang',
+  'generic',
+  'searxng',
+] as const;
 const MODEL_CAPABILITIES = new Set(['tools', 'vision', 'reasoning']);
 
 export const providerLocal: Record<string, Handler> = {

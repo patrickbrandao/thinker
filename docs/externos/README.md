@@ -110,6 +110,7 @@ Cada pesquisador atualiza a própria linha (data da revisão, lacunas abertas e 
 | `api-jina` | API | Jina AI | `jina` | [dossiê](api/api-jina.md) | 2026-12-13 | 5 | doc+sonda |
 | `api-cohere` | API | Cohere | `cohere` | [dossiê](api/api-cohere.md) | 2026-12-13 | 7 | doc+sonda |
 | `api-azure` | API | Azure OpenAI e Azure AI Foundry | `azure` | [dossiê](api/api-azure.md) | 2026-12-13 | 9 | doc+sonda |
+| `api-tavily` | API | Tavily | `tavily` | [dossiê](api/api-tavily.md) | 2026-12-13 | 2 | doc+sonda |
 | `sub-anthropic` | Assinatura | Claude Max / Pro | `anthropic` | [dossiê](assinatura/sub-anthropic.md) | 2026-12-09 | 5 | doc+sonda |
 | `sub-byteplus` | Assinatura | BytePlus ModelArk Coding Plan | `byteplus` | [dossiê](assinatura/sub-byteplus.md) | 2026-12-09 | 5 | doc+sonda |
 | `sub-openai` | Assinatura | ChatGPT Plus / Pro / Team (Codex) | `openai` | [dossiê](assinatura/sub-openai.md) | 2026-12-09 | 3 | doc+sonda |
@@ -134,6 +135,7 @@ Cada pesquisador atualiza a própria linha (data da revisão, lacunas abertas e 
 | `local-llamacpp` | Local | llama.cpp (llama-server) | `llamacpp` | [dossiê](local/local-llamacpp.md) | 2026-12-12 | 4 | doc |
 | `local-vllm` | Local | vLLM | `vllm` | [dossiê](local/local-vllm.md) | 2026-12-13 | 5 | doc |
 | `local-sglang` | Local | SGLang | `sglang` | [dossiê](local/local-sglang.md) | 2026-12-13 | 6 | doc |
+| `local-searxng` | Local | SearXNG | `searxng` | [dossiê](local/local-searxng.md) | 2026-12-13 | 2 | doc+sonda |
 | `harness-claude-code` | Harness | Claude Code | `claude-code` | [dossiê](harness/harness-claude-code.md) | 2026-12-09 | 4 | doc |
 | `harness-opencode` | Harness | OpenCode | `opencode` | [dossiê](harness/harness-opencode.md) | 2026-12-09 | 8 | doc |
 | `harness-codex` | Harness | Codex CLI | `codex` | [dossiê](harness/harness-codex.md) | 2026-12-13 | 7 | doc |

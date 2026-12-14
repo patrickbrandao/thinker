@@ -4,7 +4,8 @@ import type { DiscoveredModel } from './model-fetcher';
 /**
  * Models that answer a Thinker route of their own instead of chat:
  * `/v1/embeddings`, `/v1/rerank`, `/v1/audio/transcriptions`,
- * `/v1/moderations`, `/v1/ocr`, `/v1/audio/speech` and `/v1/images/*`.
+ * `/v1/moderations`, `/v1/ocr`, `/v1/audio/speech`, `/v1/images/*`,
+ * `/v1/search` and `/v1/web/fetch`.
  */
 export const SERVICE_OUTPUTS = [
   'embeddings',
@@ -14,6 +15,8 @@ export const SERVICE_OUTPUTS = [
   'ocr',
   'speech',
   'images',
+  'search',
+  'web_fetch',
 ] as const;
 
 export type ServiceOutput = (typeof SERVICE_OUTPUTS)[number];
@@ -64,6 +67,7 @@ const SERVED: Readonly<
   // The only two rerankers of the compatible path the proxy calls (api-qwen).
   qwen: { rerank: /^(?:qwen3-rerank|qwen3\.7-text-rerank)$/i },
   requesty: { embeddings: true, transcription: true },
+  tavily: { search: true, web_fetch: true },
   voyage: { embeddings: true, rerank: true },
   xai: { images: /imagine-image/i },
 };
@@ -107,7 +111,11 @@ export function asServiceModel(model: DiscoveredModel, output: ServiceOutput): D
     ...(inputModalities ? { inputModalities } : {}),
     outputModalities: [output],
     // Billed per second, page or character in most listings, never per token.
-    ...(output === 'transcription' || output === 'ocr' || output === 'speech'
+    ...(output === 'transcription' ||
+    output === 'ocr' ||
+    output === 'speech' ||
+    output === 'search' ||
+    output === 'web_fetch'
       ? { inputPricePerToken: null, outputPricePerToken: null }
       : {}),
   };

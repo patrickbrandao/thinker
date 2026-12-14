@@ -87,6 +87,7 @@ O Thinker grava o corpo das requisições e respostas dos provedores (por harnes
 | `THINKER_VLLM_BASE_URL` | vazio | O mesmo para um servidor vLLM (porta 8000). |
 | `THINKER_SGLANG_BASE_URL` | vazio | O mesmo para um servidor SGLang (porta 30000). |
 | `THINKER_LOCAL_OPENAI_BASE_URL` | vazio | O mesmo para o tipo OpenAI-compatible (porta 8080). |
+| `THINKER_SEARXNG_BASE_URL` | vazio | O mesmo para um buscador SearXNG (porta 8080). |
 
 Cada servidor local guarda a própria configuração (host, porta, prefixo, chave, timeouts); essas variáveis não são configuração global escondida. Fora do Docker o host padrão é `localhost` (e `host.containers.internal` no Podman).
 

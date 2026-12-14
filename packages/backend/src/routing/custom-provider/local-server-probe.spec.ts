@@ -359,6 +359,29 @@ describe('probeLocalServer', () => {
     });
   });
 
+  describe('SearXNG', () => {
+    const probe = (status: number, config_: object = { version: '2026.12.12', engines: [] }) => {
+      const { fn } = fakeFetch({
+        'GET /config': { body: config_ },
+        'GET /search': { status, body: { error: 'No query' } },
+      });
+      return probeLocalServer('searxng', config(8080), undefined, fn);
+    };
+
+    it('lists the instance as one search model', async () => {
+      expect(await probe(400)).toEqual({
+        version: '2026.12.12',
+        models: [{ model_name: 'searxng', output_modalities: ['search'], loaded: true }],
+      });
+    });
+
+    it('says what to change when JSON is off, and refuses another server', async () => {
+      await expect(probe(403)).rejects.toThrow('search.formats');
+      await expect(probe(429)).rejects.toThrow('limiter');
+      await expect(probe(400, { name: 'other' })).rejects.toThrow('not a SearXNG');
+    });
+  });
+
   describe('SGLang', () => {
     const probe = async (id: string, info?: object) => {
       const { fn, calls } = fakeFetch({

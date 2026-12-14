@@ -313,6 +313,13 @@ const PROVIDER_UI: Record<string, ProviderUIOverlay> = {
     },
     models: [],
   },
+  tavily: {
+    initial: 'Ta',
+    get subtitle() {
+      return t('providerSetup.catalog.subtitles.tavily');
+    },
+    models: [],
+  },
   voyage: {
     initial: 'Vo',
     get subtitle() {
@@ -801,6 +808,7 @@ const PROVIDER_ORDER = [
   'opencode-go',
   'openrouter',
   'requesty',
+  'tavily',
   'typesafe',
   'voyage',
   'xai',
@@ -881,6 +889,7 @@ export const LOCAL_PROVIDERS: ProviderDef[] = [
   localRuntime('vllm', 'vLLM', 'vL', '#30a2ff'),
   localRuntime('sglang', 'SGLang', 'SG', '#d55816'),
   localRuntime('generic', 'OpenAI-compatible', 'AI', '#6b7280'),
+  localRuntime('searxng', 'SearXNG', 'SX', '#3050ff'),
 ];
 
 /**

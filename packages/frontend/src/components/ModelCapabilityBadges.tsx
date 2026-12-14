@@ -52,6 +52,12 @@ export const CAPABILITY_LABELS: Record<ModelCapability, string> = {
   get images() {
     return t('models.capability.images');
   },
+  get search() {
+    return t('models.capability.search');
+  },
+  get web_fetch() {
+    return t('models.capability.web_fetch');
+  },
 };
 
 export const CAPABILITY_ICONS: Record<ModelCapability, string> = {
@@ -81,6 +87,10 @@ export const CAPABILITY_ICONS: Record<ModelCapability, string> = {
     '<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" fill="currentColor" viewBox="0 0 24 24"><path d="M3 9v6h4l5 5V4L7 9zm13.500 3A4.500 4.500 0 0 0 14 8v8a4.500 4.500 0 0 0 2.500-4M14 3.200v2.100a7 7 0 0 1 0 13.400v2.100a9 9 0 0 0 0-17.600"/></svg>',
   images:
     '<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" fill="currentColor" viewBox="0 0 24 24"><path d="M19 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2m0 16H5V5h14zM8.500 11a1.500 1.500 0 1 0 0-3 1.500 1.500 0 0 0 0 3M6 17h12l-4-5-3 4-2-2.500z"/></svg>',
+  search:
+    '<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" fill="currentColor" viewBox="0 0 24 24"><path d="M10 3a7 7 0 1 0 4.200 12.600L19.600 21 21 19.600l-5.400-5.400A7 7 0 0 0 10 3m0 2a5 5 0 1 1 0 10 5 5 0 0 1 0-10"/></svg>',
+  web_fetch:
+    '<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" fill="currentColor" viewBox="0 0 24 24"><path d="M6 2h8l6 6v14H4V2zm7 2H6v16h12V9h-5zM8 12h8v2H8zm0 4h8v2H8z"/></svg>',
 };
 
 const DISPLAY_ORDER: readonly ModelCapability[] = [
@@ -92,6 +102,8 @@ const DISPLAY_ORDER: readonly ModelCapability[] = [
   'ocr',
   'speech',
   'images',
+  'search',
+  'web_fetch',
   'stream',
   'tools',
   'image',
@@ -108,6 +120,8 @@ const MODALITY_ORDER: readonly ModelModality[] = [
   'ocr',
   'speech',
   'images',
+  'search',
+  'web_fetch',
   'image',
   'audio',
   'video',

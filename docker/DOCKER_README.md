@@ -110,7 +110,7 @@ O compose publica a porta só em `127.0.0.1`. Para a LAN, ponha `HOST_BIND_ADDRE
 
 ## Modelos locais
 
-Em Providers, **Local**, cada tipo (Ollama, LM Studio, llama.cpp, vLLM, SGLang, OpenAI-compatible) aceita vários servidores, cada um com nome, host, porta, prefixo, chave e timeouts próprios. Servidores do host ficam em `host.docker.internal:<porta>`: Ollama 11434, LM Studio 1234, llama.cpp 9931 (8080 em builds antigos), vLLM 8000, SGLang 30000. `OLLAMA_HOST`, `THINKER_LMSTUDIO_BASE_URL`, `THINKER_LLAMACPP_BASE_URL`, `THINKER_VLLM_BASE_URL`, `THINKER_SGLANG_BASE_URL` e `THINKER_LOCAL_OPENAI_BASE_URL` só pré-preenchem um servidor novo. Ligue o servidor em `0.0.0.0`.
+Em Providers, **Local**, cada tipo (Ollama, LM Studio, llama.cpp, vLLM, SGLang, OpenAI-compatible, SearXNG) aceita vários servidores, cada um com nome, host, porta, prefixo, chave e timeouts próprios. Servidores do host ficam em `host.docker.internal:<porta>`: Ollama 11434, LM Studio 1234, llama.cpp 9931 (8080 em builds antigos), vLLM 8000, SGLang 30000. `OLLAMA_HOST`, `THINKER_LMSTUDIO_BASE_URL`, `THINKER_LLAMACPP_BASE_URL`, `THINKER_VLLM_BASE_URL`, `THINKER_SGLANG_BASE_URL` e `THINKER_LOCAL_OPENAI_BASE_URL` só pré-preenchem um servidor novo. Ligue o servidor em `0.0.0.0`.
 
 ## Variáveis de ambiente
 

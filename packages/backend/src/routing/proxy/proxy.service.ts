@@ -1,4 +1,5 @@
 import type { OutboundScope } from '../../common/outbound/outbound-proxy';
+import { serviceOutputOf, type ServiceOutput } from '../../model-discovery/service-models';
 import { Injectable, Logger, HttpStatus, Optional, BadRequestException } from '@nestjs/common';
 import { ProxyEgressService } from '../../proxy-servers/proxy-egress.service';
 import { ConfigService } from '@nestjs/config';
@@ -1104,6 +1105,37 @@ export class ProxyService {
     if (requestedModel.toLowerCase() === OPENAI_MODEL_ID_AUTO) return null;
     const explicit = await this.resolveExplicitModel(agentId, tenantId, requestedModel);
     return explicit?.route ?? null;
+  }
+
+  /**
+   * One route per connected provider that serves `output` (web search, page
+   * extraction), for requests that name no model: local servers first, then
+   * the catalog's order.
+   */
+  async serviceRoutes(
+    agentId: string,
+    tenantId: string,
+    output: ServiceOutput,
+  ): Promise<ModelRoute[]> {
+    const models = await this.modelDiscovery.getModelsForAgent(tenantId, agentId);
+    const byProvider = new Map<string, ModelRoute>();
+    for (const m of models) {
+      if (serviceOutputOf(m) !== output || byProvider.has(m.provider)) continue;
+      byProvider.set(m.provider, {
+        provider: m.provider,
+        authType: m.authType ?? 'api_key',
+        model: m.id,
+      });
+    }
+    const routes = [...byProvider.values()].sort(
+      (a, b) => Number(b.authType === 'local') - Number(a.authType === 'local'),
+    );
+    return Promise.all(
+      routes.map(
+        async (route) =>
+          (await this.resolveService.pinRouteKeyLabel(agentId, tenantId, route)) ?? route,
+      ),
+    );
   }
 
   /** The credential of one route hop (key pin honoured), for non-chat surfaces. */

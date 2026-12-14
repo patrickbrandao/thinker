@@ -229,6 +229,11 @@ export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
     authTypes: ['api_key'],
   },
   {
+    id: 'tavily',
+    displayName: 'Tavily',
+    authTypes: ['api_key'],
+  },
+  {
     id: 'typesafe',
     displayName: 'TypeSafe AI',
     aliases: ['typesafe-ai', 'typesafe ai'],

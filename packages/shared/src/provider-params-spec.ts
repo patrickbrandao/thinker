@@ -5,7 +5,7 @@ import type { JsonPrimitive, JsonValue } from './request-params';
 
 /**
  * `decisions`, `embeddings`, `rerank`, `transcription`, `moderation`, `ocr`,
- * `speech` and `images` are outputs only: what a model answers on its own
+ * `speech`, `images`, `search` and `web_fetch` are outputs only: what a model answers on its own
  * route instead of chat.
  */
 export const MODEL_MODALITIES = [
@@ -21,6 +21,8 @@ export const MODEL_MODALITIES = [
   'ocr',
   'speech',
   'images',
+  'search',
+  'web_fetch',
 ] as const;
 
 export type ModelModality = (typeof MODEL_MODALITIES)[number];

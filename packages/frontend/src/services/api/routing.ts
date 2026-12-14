@@ -657,7 +657,8 @@ export function getProviderTemplate(agentName: string, id: string) {
   );
 }
 
-export type LocalServerType = 'ollama' | 'lmstudio' | 'llamacpp' | 'vllm' | 'sglang' | 'generic';
+export type LocalServerType =
+  'ollama' | 'lmstudio' | 'llamacpp' | 'vllm' | 'sglang' | 'generic' | 'searxng';
 export type LocalModelCapability = 'tools' | 'vision' | 'reasoning';
 
 /** Connection settings of one local server (all user-editable). */

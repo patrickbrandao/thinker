@@ -93,6 +93,7 @@ services:
       - THINKER_VLLM_BASE_URL=${THINKER_VLLM_BASE_URL:-}
       - THINKER_SGLANG_BASE_URL=${THINKER_SGLANG_BASE_URL:-}
       - THINKER_LOCAL_OPENAI_BASE_URL=${THINKER_LOCAL_OPENAI_BASE_URL:-}
+      - THINKER_SEARXNG_BASE_URL=${THINKER_SEARXNG_BASE_URL:-}
       # Who may use private/LAN provider URLs and local runners:
       # allow | admin-only (default) | deny.
       - THINKER_PROVIDER_PRIVATE_URLS=${THINKER_PROVIDER_PRIVATE_URLS:-}

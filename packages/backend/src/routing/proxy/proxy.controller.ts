@@ -146,6 +146,12 @@ import {
   parseClassifyRequest,
   parseSegmentRequest,
 } from '../services/text-services';
+import {
+  parseSearchRequest,
+  parseWebFetchRequest,
+  searchService,
+  webFetchService,
+} from '../services/search-services';
 import { embeddingsService, parseEmbeddingsRequest } from '../services/embedding-services';
 import {
   imagesService,
@@ -835,6 +841,24 @@ export class ProxyController {
     @Res() res: ExpressResponse,
   ): Promise<void> {
     await this.runService(req, res, classifyService, parseClassifyRequest(req.body));
+  }
+
+  /** `POST /v1/search` (Perplexity shape): web search. */
+  @Post('search')
+  async search(
+    @Req() req: Request & { ingestionContext: IngestionContext },
+    @Res() res: ExpressResponse,
+  ): Promise<void> {
+    await this.runService(req, res, searchService, parseSearchRequest(req.body));
+  }
+
+  /** `POST /v1/web/fetch`: the readable content of web pages. */
+  @Post('web/fetch')
+  async webFetch(
+    @Req() req: Request & { ingestionContext: IngestionContext },
+    @Res() res: ExpressResponse,
+  ): Promise<void> {
+    await this.runService(req, res, webFetchService, parseWebFetchRequest(req.body));
   }
 
   /** `POST /v1/segment` (Jina shape): splits a text into chunks. */

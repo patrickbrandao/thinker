@@ -57,6 +57,7 @@ const START_HINT: Record<LocalServerType, (port: number) => string> = {
   sglang: (port) =>
     `Start it with \`sglang serve --model-path <model> --host 0.0.0.0 --port ${port}\` (without --host it only answers on its own machine).`,
   generic: () => 'Check that the server is running and listens on this address.',
+  searxng: (port) => `Start it with \`docker run -p ${port}:8080 searxng/searxng\`.`,
 };
 
 interface ProbeCtx {
@@ -606,6 +607,42 @@ async function probeGeneric(ctx: ProbeCtx): Promise<LocalProbeResult> {
   };
 }
 
+/** The one entry a SearXNG server lists: the instance itself. */
+export const SEARXNG_MODEL = 'searxng';
+
+async function probeSearxng(ctx: ProbeCtx): Promise<LocalProbeResult> {
+  const config = await getJson<{ version?: string; engines?: unknown }>(ctx, '/config');
+  if (!Array.isArray(config?.engines)) {
+    throw new LocalProbeError(`${ctx.root} answers, but it is not a SearXNG instance.`);
+  }
+  // A search without words runs no engine: 400 when JSON is on, 403 when off.
+  const url = `${ctx.root}/search?format=json`;
+  const answer = await ctx
+    .fetch(url, {
+      method: 'GET',
+      headers: ctx.headers,
+      signal: AbortSignal.timeout(ctx.timeoutMs),
+      redirect: 'manual',
+    })
+    .catch(() => null);
+  if (answer?.status === 403) {
+    throw new LocalProbeError(
+      'This SearXNG does not answer in JSON. In its settings.yml add `json` to ' +
+        '`search.formats` (next to `html`) and restart it.',
+    );
+  }
+  if (answer?.status === 429) {
+    throw new LocalProbeError(
+      'SearXNG is rate limiting Thinker. Turn its limiter off (`server.limiter: false`) or ' +
+        "let Thinker's address through in limiter.toml.",
+    );
+  }
+  return {
+    version: config.version,
+    models: [{ model_name: SEARXNG_MODEL, ...outputFields('search'), loaded: true }],
+  };
+}
+
 const PROBES: Record<LocalServerType, (ctx: ProbeCtx) => Promise<LocalProbeResult>> = {
   ollama: probeOllama,
   lmstudio: probeLmStudio,
@@ -613,6 +650,7 @@ const PROBES: Record<LocalServerType, (ctx: ProbeCtx) => Promise<LocalProbeResul
   vllm: probeVllm,
   sglang: probeSglang,
   generic: probeGeneric,
+  searxng: probeSearxng,
 };
 
 /**

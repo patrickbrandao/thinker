@@ -23,6 +23,7 @@ export const LOCAL_MODEL_OUTPUTS = [
   'embeddings',
   'rerank',
   'transcription',
+  'search',
 ] as const;
 export type LocalModelOutput = (typeof LOCAL_MODEL_OUTPUTS)[number];
 
