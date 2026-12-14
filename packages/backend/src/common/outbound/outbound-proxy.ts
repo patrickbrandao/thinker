@@ -25,7 +25,8 @@ const logger = new Logger('OutboundProxy');
  *   (refused, timeout, 407, TLS with the proxy, non-2xx CONNECT) or a 429 from
  *   the provider moves on to the next item. "Direct" is the container's own
  *   internet and ignores the global proxy. When nothing succeeds the call
- *   fails closed with {@link ProviderProxyFailedError}.
+ *   fails closed with {@link ProviderProxyFailedError}. An object assigned
+ *   straight to one proxy server is a chain of that single item.
  * - no chain: the global proxy (`THINKER_HTTP_PROXY`) unless the host matches
  *   `THINKER_NO_PROXY`; a failure of the global proxy also fails closed.
  * - otherwise: a plain direct fetch, exactly as before.

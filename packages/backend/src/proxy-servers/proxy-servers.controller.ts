@@ -152,7 +152,7 @@ export class ProxyServersController {
     return this.proxies.getAssignment(ctx.tenantId, targetType, targetId);
   }
 
-  /** Body `{ mode: 'inherit' | 'global' | 'direct' | 'profile', profile_id? }`. */
+  /** Body `{ mode: 'inherit' | 'global' | 'direct' | 'profile' | 'proxy', profile_id?, proxy_id? }`. */
   @Audit({
     entity: 'proxy_assignment',
     action: 'updated',

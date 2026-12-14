@@ -340,7 +340,8 @@ export function buildTopologyGraph(
   }
   for (const proxy of data.proxies) {
     if (!keep(proxy.id)) continue;
-    const name = proxy.profileId ? proxy.name : t('shell.flow.globalProxy');
+    const name = proxy.profileId || proxy.serverId ? proxy.name : t('shell.flow.globalProxy');
+    const title = t(proxy.serverId ? 'shell.flow.proxyServer' : 'shell.flow.proxy');
     const items = members.get(proxy.id);
     push(
       {
@@ -350,11 +351,11 @@ export function buildTopologyGraph(
           kind: items ? 'list' : 'node',
           icon: items
             ? createElement(Waypoints, { size: 24, strokeWidth: 1.5 })
-            : lucide(Waypoints),
+            : lucide(proxy.serverId ? HandPlatter : Waypoints),
           items,
-          title: t('shell.flow.proxy'),
+          title,
           subtitle: name,
-          tooltip: usageTooltip(`${t('shell.flow.proxy')} · ${name}`, proxy),
+          tooltip: usageTooltip(`${title} · ${name}`, proxy),
           state: nodeState(proxy),
           href: '/proxy-servers',
         },

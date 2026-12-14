@@ -5,7 +5,7 @@ const ptBR: Catalog<typeof en> = {
   title: 'Configuração de Proxy',
   metaDescription: 'Proxies HTTP de saída, perfis de saída e padrões dos provedores.',
   subtitle:
-    'Proxies HTTP de saída pelos quais provedores, conexões e triggers podem enviar o tráfego. Ordene-os em um perfil de saída.',
+    'Proxies HTTP de saída pelos quais provedores, conexões e triggers podem enviar o tráfego. Escolha um diretamente ou ordene-os em um perfil de saída.',
   create: 'Adicionar servidor proxy',
   adminOnly: 'Só admins e owners podem ver e gerenciar servidores proxy.',
   back: '← Configuração de Proxy',
@@ -15,7 +15,8 @@ const ptBR: Catalog<typeof en> = {
   },
   list: {
     emptyTitle: 'Nenhum servidor proxy ainda',
-    emptyBody: 'Adicione um servidor proxy e coloque-o em um perfil de saída.',
+    emptyBody:
+      'Adicione um servidor proxy e escolha-o em um provedor, conexão ou trigger, ou coloque-o em um perfil de saída.',
     name: 'Nome',
     endpoint: 'Endereço',
     status: 'Status',
@@ -141,7 +142,7 @@ const ptBR: Catalog<typeof en> = {
   },
   bindings: {
     title: 'Usado por ({{ count }})',
-    empty: 'Ainda não está em nenhum perfil de saída.',
+    empty: 'Ainda não é usado por nenhum perfil de saída, provedor, conexão ou trigger.',
   },
   delete: {
     title: 'Remover',
@@ -149,9 +150,10 @@ const ptBR: Catalog<typeof en> = {
     button: 'Remover servidor proxy',
     modalTitle: 'Remover {{ name }}',
     confirm: 'Remover o servidor proxy {{ name }}? Não dá para desfazer.',
-    inUse: 'Este proxy está em {{ count }} perfil(is) de saída. Escolha o que acontece com eles:',
-    removeAll: 'Retirar de todos os perfis',
-    losesProxy: 'Estes perfis ficarão sem proxy (passam a usar o proxy global):',
+    inUse: 'Este proxy é usado por {{ count }} item(ns). Escolha o que acontece com eles:',
+    removeAll: 'Retirar de todos',
+    losesProxy:
+      'Estes ficarão sem proxy. Perfis passam a usar o proxy global; os demais voltam ao padrão deles, que pode ser a internet direta:',
     replace: 'Substituir por outro proxy',
     pickReplacement: 'Escolha um proxy…',
     submit: 'Remover',
@@ -232,10 +234,11 @@ const ptBR: Catalog<typeof en> = {
     globalNone: 'Padrão global (sem proxy global: direto)',
     direct: 'Direto - Sem proxy',
     profileNamed: 'Perfil: {{ name }}',
+    proxyNamed: 'Servidor: {{ name }}',
+    proxyHint:
+      'Só este servidor proxy é usado. Se ele estiver offline ou desativado, as requisições falham: nunca saem pela internet padrão.',
     inheritProvider: 'Padrão do provedor ({{ mode }})',
     inheritGlobal: 'Padrão global',
-    noProfiles: 'Nenhum perfil de saída ainda.',
-    manageProfiles: 'Criar um',
   },
   lines: {
     modes: {
@@ -273,7 +276,7 @@ const ptBR: Catalog<typeof en> = {
   },
   profiles: {
     subtitle:
-      'Um perfil de saída é uma lista ordenada de até 6 linhas: um proxy, vários proxies balanceados por afinidade de sessão ou por requisição, ou Direto. A primeira linha é de proxy. Provedores, conexões e triggers usam um perfil, o padrão global ou conexão direta.',
+      'Um perfil de saída é uma lista ordenada de até 6 linhas: um proxy, vários proxies balanceados por afinidade de sessão ou por requisição, ou Direto. A primeira linha é de proxy. Provedores, conexões e triggers usam um perfil, um único servidor proxy, o padrão global ou conexão direta.',
     create: 'Novo perfil',
     createTitle: 'Novo perfil de saída',
     editTitle: 'Editar perfil de saída',
@@ -296,7 +299,7 @@ const ptBR: Catalog<typeof en> = {
   },
   providerDefaults: {
     subtitle:
-      'Como cada provedor sai do Thinker por padrão: padrão global (THINKER_HTTP_PROXY, ou direto se não estiver definido), conexão direta ou um perfil de saída. Uma conexão pode sobrescrever isso no diálogo Gerenciar.',
+      'Como cada provedor sai do Thinker por padrão: padrão global (THINKER_HTTP_PROXY, ou direto se não estiver definido), conexão direta, um perfil de saída ou um servidor proxy específico (se ele estiver offline, as requisições falham em vez de sair direto). Uma conexão pode sobrescrever isso no diálogo Gerenciar.',
     locals: 'Locais',
     usageBased: 'Por uso (chave de API)',
     subscriptions: 'Assinaturas',

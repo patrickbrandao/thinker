@@ -548,10 +548,13 @@ export const proxy: Record<string, Handler> = {
     { maxPositionals: 2 },
   ),
   'assign set': async (io, argv) => {
-    const args = parseArgs(argv, { strings: ['url', 'mode', 'profile'], maxPositionals: 2 });
+    const args = parseArgs(argv, {
+      strings: ['url', 'mode', 'profile', 'proxy'],
+      maxPositionals: 2,
+    });
     const targetType = requirePositional(args, 0, '<target-type>');
     const targetId = requirePositional(args, 1, '<target-id>');
-    const mode = oneOf(args, 'mode', ['inherit', 'global', 'direct', 'profile'] as const);
+    const mode = oneOf(args, 'mode', ['inherit', 'global', 'direct', 'profile', 'proxy'] as const);
     if (!mode) throw new CliError('missing_flag', '--mode is required');
     let profileId: string | undefined;
     if (mode === 'profile') {
@@ -560,11 +563,22 @@ export const proxy: Record<string, Handler> = {
       const rows = rowsOf(await client.request('GET', '/proxy-profiles'), 'profiles');
       profileId = findRow(rows, needle, 'proxy profile', 'See thinker proxy profile list').id;
     }
+    let proxyId: string | undefined;
+    if (mode === 'proxy') {
+      const needle = requireString(args, 'proxy');
+      const { client } = clientFromFlags(io, args);
+      const rows = rowsOf(await client.request('GET', '/proxy-servers'), 'proxies');
+      proxyId = findRow(rows, needle, 'proxy server', 'See thinker proxy server list').id;
+    }
     const { client } = clientFromFlags(io, args);
     printJson(
       io,
       await client.request('PUT', `/proxy-assignments/${enc(targetType)}/${enc(targetId)}`, {
-        body: { mode, ...(profileId ? { profile_id: profileId } : {}) },
+        body: {
+          mode,
+          ...(profileId ? { profile_id: profileId } : {}),
+          ...(proxyId ? { proxy_id: proxyId } : {}),
+        },
       }),
     );
   },

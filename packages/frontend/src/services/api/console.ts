@@ -68,8 +68,13 @@ export interface Topology {
       localType?: string | null;
     }
   >;
-  /** Outbound proxy profiles in use (`profileId` null: the global proxy). */
-  proxies: Array<Usage & { id: string; profileId: string | null; name: string }>;
+  /**
+   * Outbound proxy profiles and directly assigned proxy servers (`serverId`)
+   * in use; both null: the global proxy.
+   */
+  proxies: Array<
+    Usage & { id: string; profileId: string | null; serverId?: string | null; name: string }
+  >;
   /** Proxy servers of the profiles' chains, each linked to the internet. */
   servers: Array<
     Usage & {

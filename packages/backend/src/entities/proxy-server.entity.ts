@@ -137,9 +137,13 @@ export class ProxyProfileLine {
   profile?: ProxyProfile;
 }
 
-/** How a provider default, connection, trigger or e-mail config leaves: global, direct or a profile. */
+/**
+ * How a provider default, connection, trigger or e-mail config leaves: global,
+ * direct, a profile or one proxy server.
+ */
 @Entity('proxy_assignments')
 @Index(['profile_id'])
+@Index(['proxy_id'])
 export class ProxyAssignment {
   @PrimaryColumn('varchar')
   tenant_id!: string;
@@ -162,6 +166,14 @@ export class ProxyAssignment {
   @ManyToOne(() => ProxyProfile, { onDelete: 'RESTRICT', nullable: true })
   @JoinColumn({ name: 'profile_id' })
   profile?: ProxyProfile | null;
+
+  /** Set in `proxy` mode: the only way out, with no fallback. */
+  @Column('varchar', { nullable: true })
+  proxy_id!: string | null;
+
+  @ManyToOne(() => ProxyServer, { onDelete: 'RESTRICT', nullable: true })
+  @JoinColumn({ name: 'proxy_id' })
+  proxy?: ProxyServer | null;
 }
 
 @Entity('proxy_logs')

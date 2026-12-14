@@ -17,7 +17,7 @@ import { groupLines, type ProfileLine } from './profile-lines';
 
 export const PROXY_TARGET_TYPES = ['provider', 'connection', 'trigger', 'email_config'] as const;
 export type ProxyTargetType = (typeof PROXY_TARGET_TYPES)[number];
-export type ProxyMode = 'global' | 'direct' | 'profile';
+export type ProxyMode = 'global' | 'direct' | 'profile' | 'proxy';
 /** Provider defaults are kept apart for local, usage-based and subscription connections. */
 export type ProviderAuthKind = 'local' | 'api_key' | 'subscription';
 
@@ -72,6 +72,7 @@ interface ConnectionMeta {
 interface Assignment {
   mode: ProxyMode;
   profile_id: string | null;
+  proxy_id?: string | null;
 }
 
 interface Snapshot {
@@ -117,6 +118,31 @@ export function toOutboundProxy(row: ProxyServerRow): OutboundProxy {
     debug: isDebugActive(row),
     version: new Date(row.updated_at).toISOString(),
   };
+}
+
+/**
+ * A chain that never lets a call out: used when an object must leave through a
+ * proxy that cannot be resolved. An empty chain would go out directly.
+ */
+function blockedChain(name: string): EgressItem[] {
+  return [
+    {
+      kind: 'proxy',
+      proxy: {
+        id: 'unavailable',
+        name,
+        scheme: 'http',
+        host: 'unavailable.invalid',
+        port: 1,
+        username: null,
+        password: null,
+        enabled: false,
+        connectTimeoutMs: 1,
+        debug: false,
+        version: 'unavailable',
+      },
+    },
+  ];
 }
 
 function unwrap<T>(result: unknown): T[] {
@@ -196,7 +222,8 @@ export class ProxyEgressService implements OnModuleInit, OnModuleDestroy {
         [tenantId],
       ),
       this.ds.query(
-        `SELECT target_type, target_id, mode, profile_id FROM proxy_assignments WHERE tenant_id = $1`,
+        `SELECT target_type, target_id, mode, profile_id, proxy_id FROM proxy_assignments
+          WHERE tenant_id = $1`,
         [tenantId],
       ),
       this.ds.query(
@@ -233,6 +260,7 @@ export class ProxyEgressService implements OnModuleInit, OnModuleDestroy {
       snap.assignments.set(`${row.target_type}:${row.target_id}`, {
         mode: row.mode,
         profile_id: row.profile_id,
+        proxy_id: row.proxy_id ?? null,
       });
     }
     for (const row of unwrap<ConnectionMeta & { id: string }>(connections)) {
@@ -277,9 +305,16 @@ export class ProxyEgressService implements OnModuleInit, OnModuleDestroy {
     return items.length > 0 ? items : null;
   }
 
-  /** Chain of an assignment: null for global (or an empty profile), [Direct] for direct. */
+  /**
+   * Chain of an assignment: null for global (or an empty profile), [Direct] for
+   * direct, and only the proxy itself in `proxy` mode, so it fails closed.
+   */
   private resolve(tenantId: string, snap: Snapshot, assignment: Assignment): EgressItem[] | null {
     if (assignment.mode === 'direct') return [{ kind: 'direct' }];
+    if (assignment.mode === 'proxy') {
+      const proxy = assignment.proxy_id ? snap.proxies.get(assignment.proxy_id) : undefined;
+      return proxy ? [{ kind: 'proxy', proxy }] : blockedChain('missing proxy server');
+    }
     if (assignment.mode === 'profile' && assignment.profile_id) {
       const id = assignment.profile_id;
       return this.items(tenantId, snap, id, snap.profiles.get(id));
@@ -342,7 +377,8 @@ export class ProxyEgressService implements OnModuleInit, OnModuleDestroy {
         hops: [],
       };
     } catch (err) {
-      // Never loaded for this workspace (database down): no known binding.
+      // Never loaded for this workspace (database down): the object may be bound
+      // to a proxy server, so the call is refused instead of going out directly.
       this.logger.warn(
         `Could not resolve the outbound proxy chain: ${err instanceof Error ? err.message : err}`,
       );
@@ -351,7 +387,7 @@ export class ProxyEgressService implements OnModuleInit, OnModuleDestroy {
         sourceType: 'provider',
         sourceId: providerName,
         sourceLabel: providerName,
-        chain: null,
+        chain: blockedChain('outbound settings unavailable'),
         hops: [],
       };
     }

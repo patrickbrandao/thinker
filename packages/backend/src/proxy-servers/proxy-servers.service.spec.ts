@@ -236,7 +236,27 @@ function createFakeDb() {
     const joinName = (a: Row): Row => ({
       ...a,
       profile_name: db.profiles.find((p) => p.id === a.profile_id)?.name ?? null,
+      proxy_name: db.servers.find((s) => s.id === a.proxy_id)?.name ?? null,
+      proxy_enabled: db.servers.find((s) => s.id === a.proxy_id)?.enabled ?? null,
     });
+    if (sql.includes("FROM proxy_assignments WHERE tenant_id = $1 AND mode = 'proxy'")) {
+      const only = sql.includes('AND proxy_id = $2') ? params[1] : null;
+      return db.assignments.filter(
+        (a) => a.tenant_id === params[0] && a.mode === 'proxy' && (!only || a.proxy_id === only),
+      );
+    }
+    if (sql.startsWith('UPDATE proxy_assignments SET proxy_id = $3')) {
+      for (const a of db.assignments) {
+        if (a.tenant_id === params[0] && a.proxy_id === params[1]) a.proxy_id = params[2];
+      }
+      return [];
+    }
+    if (sql.startsWith('DELETE FROM proxy_assignments WHERE tenant_id = $1 AND proxy_id = $2')) {
+      db.assignments = db.assignments.filter(
+        (a) => !(a.tenant_id === params[0] && a.proxy_id === params[1]),
+      );
+      return [];
+    }
     if (sql.includes("FROM proxy_assignments WHERE tenant_id = $1 AND mode = 'profile'")) {
       const only = sql.includes('AND profile_id = $2') ? params[1] : null;
       return db.assignments
@@ -281,7 +301,7 @@ function createFakeDb() {
         );
     }
     if (sql.startsWith('INSERT INTO proxy_assignments')) {
-      const [tenant_id, target_type, target_id, mode, profile_id] = params;
+      const [tenant_id, target_type, target_id, mode, profile_id, proxy_id] = params;
       db.assignments = db.assignments.filter(
         (a) =>
           !(
@@ -290,7 +310,7 @@ function createFakeDb() {
             a.target_id === target_id
           ),
       );
-      db.assignments.push({ tenant_id, target_type, target_id, mode, profile_id });
+      db.assignments.push({ tenant_id, target_type, target_id, mode, profile_id, proxy_id });
       return [];
     }
 
@@ -1552,6 +1572,7 @@ describe('ProxyServersService assignments', () => {
           target_id: 'c-key',
           mode: 'profile',
           profile_id: profile.id,
+          proxy_id: null,
         },
       ]);
       await service.setAssignment(T1, 'connection', 'c-key', { mode: 'direct' });
@@ -1562,6 +1583,7 @@ describe('ProxyServersService assignments', () => {
           target_id: 'c-key',
           mode: 'direct',
           profile_id: null,
+          proxy_id: null,
         },
       ]);
       const out = await service.setAssignment(T1, 'connection', 'c-key', { mode: 'inherit' });
@@ -1610,9 +1632,83 @@ describe('ProxyServersService assignments', () => {
       expect(db.assignments[0]!.profile_id).toBeNull();
     });
 
+    it('points straight to one proxy server, without a profile', async () => {
+      const { service, db, addServer } = build();
+      const a = addServer({ name: 'Account A' });
+      const foreign = addServer({ tenant_id: T2 });
+      db.connections.push({
+        id: 'c1',
+        tenant_id: T1,
+        provider: 'openai',
+        auth_type: 'api_key',
+        label: 'Main',
+      });
+      const saved = await service.setAssignment(T1, 'connection', 'c1', {
+        mode: 'proxy',
+        proxy_id: a.id,
+      });
+      expect(saved).toMatchObject({
+        mode: 'proxy',
+        profile_id: null,
+        proxy_id: a.id,
+        effective: {
+          source: 'connection',
+          mode: 'proxy',
+          proxy_name: 'Account A',
+          chain: [{ kind: 'proxy', proxy_id: a.id, name: 'Account A', enabled: true }],
+        },
+      });
+      await service.setAssignment(T1, 'provider', 'api_key:openai', {
+        mode: 'proxy',
+        proxy_id: a.id,
+      });
+      await service.setAssignment(T1, 'connection', 'c1', { mode: 'inherit' });
+      expect(await service.getAssignment(T1, 'connection', 'c1')).toMatchObject({
+        mode: 'inherit',
+        inherited: { mode: 'proxy', proxy_id: a.id, proxy_name: 'Account A' },
+        effective: { source: 'provider', mode: 'proxy', proxy_id: a.id },
+      });
+      for (const proxy_id of [undefined, foreign.id]) {
+        expect(
+          await httpError(
+            service.setAssignment(T1, 'connection', 'c1', { mode: 'proxy', proxy_id }),
+          ),
+        ).toBeInstanceOf(proxy_id ? NotFoundException : BadRequestException);
+      }
+    });
+
+    it('a directly assigned server counts as in use; delete replaces or releases it', async () => {
+      const { service, db, addServer } = build();
+      const [a, b] = [addServer({ name: 'A' }), addServer({ name: 'B' })];
+      const target = () => db.assignments.map((x) => x.proxy_id);
+      await service.setAssignment(T1, 'provider', 'api_key:openai', {
+        mode: 'proxy',
+        proxy_id: a.id,
+      });
+      expect((await service.list(T1)).proxies.map((p) => p.binding_count)).toEqual([1, 0]);
+      const detail = await service.get(T1, a.id);
+      expect(detail.bindings).toEqual([
+        {
+          target_type: 'provider',
+          target_id: 'api_key:openai',
+          label: 'openai (usage-based)',
+          loses_proxy: true,
+        },
+      ]);
+      expect(detail.suggested_test_url).toContain('api.openai.com');
+      expect(await httpError(service.remove(T1, a.id))).toBeInstanceOf(ConflictException);
+      expect(await service.remove(T1, a.id, 'replace', b.id)).toEqual({
+        deleted: true,
+        affected: 1,
+      });
+      expect(target()).toEqual([b.id]);
+      await service.remove(T1, b.id, 'remove');
+      expect(target()).toEqual([]);
+    });
+
     it('refuses an unknown mode', async () => {
       const { service, db } = setup();
-      for (const mode of ['proxy', 'DIRECT', 'none']) {
+      for (const mode of ['server', 'DIRECT', 'none']) {
         expect(
           await httpError(service.setAssignment(T1, 'connection', 'c-key', { mode })),
         ).toBeInstanceOf(BadRequestException);
