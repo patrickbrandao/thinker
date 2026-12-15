@@ -198,4 +198,126 @@ describe('completion-repair-stream', () => {
     const [event] = events(await run(parts, undefined, 4 * 1024 * 1024));
     expect(event.choices[0].delta.images[0].image_url.url).toHaveLength(url.length);
   });
+
+  it('flushes buffered content incrementally once the tool buffer cap is exceeded', async () => {
+    const encoder = new TextEncoder();
+    const decoder = new TextDecoder();
+    const stream = createCompletionRepairStream(tools, undefined, 1024);
+    const writer = stream.writable.getWriter();
+    const reader = stream.readable.getReader();
+
+    const received: string[] = [];
+    const pump = (async () => {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        received.push(decoder.decode(value, { stream: true }));
+      }
+    })();
+
+    await writer.write(encoder.encode(chunk({ content: '```json\n' })));
+    await writer.write(encoder.encode(chunk({ content: 'a'.repeat(500) })));
+    // Still under 1024-byte cap: held in buffer
+    expect(received.join('')).toBe('');
+
+    // Crosses 1024-byte cap: must flush immediately while stream is still open
+    await writer.write(encoder.encode(chunk({ content: 'b'.repeat(600) })));
+    await writer.write(encoder.encode(chunk({ content: 'c'.repeat(100) })));
+    await writer.write(encoder.encode(chunk({}, 'stop')));
+    await writer.close();
+    await pump;
+
+    const parsed = collect(received.join(''));
+    expect(parsed.toolCalls).toEqual([]);
+    expect(parsed.content).toBe('```json\n' + 'a'.repeat(500) + 'b'.repeat(600) + 'c'.repeat(100));
+    expect(events(received.join('')).length).toBeGreaterThanOrEqual(3);
+  });
+
+  it('bails out of buffering immediately on non-JSON code fences and caps leading whitespace', async () => {
+    // Non-JSON fence (```python\n) flushes right away without waiting for stream end
+    const encoder = new TextEncoder();
+    const decoder = new TextDecoder();
+    const stream = createCompletionRepairStream(tools);
+    const writer = stream.writable.getWriter();
+    const reader = stream.readable.getReader();
+
+    const received: string[] = [];
+    const pump = (async () => {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        received.push(decoder.decode(value, { stream: true }));
+      }
+    })();
+
+    await writer.write(encoder.encode(chunk({ content: '```python\nprint(1)\n' })));
+    await writer.write(encoder.encode(chunk({ content: 'print(2)\n```' })));
+    await writer.write(encoder.encode(chunk({}, 'stop')));
+    await writer.close();
+    await pump;
+
+    const out = events(received.join(''));
+    expect(out[0].choices[0].delta.content).toBe('```python\nprint(1)\n');
+    expect(collect(received.join('')).content).toBe('```python\nprint(1)\nprint(2)\n```');
+
+    // Leading whitespace exceeding 256 bytes flushes without unbounded state.lead growth
+    const spaces = ' '.repeat(600);
+    const wsOut = collect(
+      await run([chunk({ content: spaces }), chunk({ content: 'hi' }), chunk({}, 'stop')], tools),
+    );
+    expect(wsOut.content).toBe(spaces + 'hi');
+  });
+
+  it('still rescues explicit <tool_call> markers after a leading non-JSON code fence', async () => {
+    const out = collect(
+      await run(
+        [
+          chunk({ content: '```python\nprint(1)\n```' }),
+          chunk({
+            content:
+              '\n<tool_call>{"name":"get_weather","arguments":{"city":"Recife"}}</tool_call>',
+          }),
+          chunk({}, 'stop'),
+        ],
+        tools,
+      ),
+    );
+    expect(out.content).toBe('```python\nprint(1)\n```\n');
+    expect(out.toolCalls).toHaveLength(1);
+    expect(out.toolCalls[0].function.name).toBe('get_weather');
+    expect(out.finish).toBe('tool_calls');
+  });
+
+  it('enforces aggregate buffer cap across multiple choices and bounds tracked choice indices', async () => {
+    const encoder = new TextEncoder();
+    const decoder = new TextDecoder();
+    const stream = createCompletionRepairStream(tools, undefined, 1024);
+    const writer = stream.writable.getWriter();
+    const reader = stream.readable.getReader();
+
+    const received: string[] = [];
+    const pump = (async () => {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        received.push(decoder.decode(value, { stream: true }));
+      }
+    })();
+
+    // Choice 0 buffers 600 chars, choice 1 adds 600 chars -> aggregate exceeds 1024 -> choice 1 flushes immediately
+    const c0 = `data: ${JSON.stringify({ id: '1', choices: [{ index: 0, delta: { content: '```json\n' + 'a'.repeat(592) }, finish_reason: null }] })}\n\n`;
+    const c1 = `data: ${JSON.stringify({ id: '1', choices: [{ index: 1, delta: { content: '```json\n' + 'b'.repeat(592) }, finish_reason: null }] })}\n\n`;
+    await writer.write(encoder.encode(c0));
+    expect(received.join('')).toBe('');
+    await writer.write(encoder.encode(c1));
+    await writer.close();
+    await pump;
+
+    const allEvents = events(received.join(''));
+    expect(
+      allEvents.some(
+        (e) => e.choices[0].index === 1 && e.choices[0].delta.content?.includes('b'.repeat(592)),
+      ),
+    ).toBe(true);
+  });
 });

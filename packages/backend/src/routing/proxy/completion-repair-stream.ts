@@ -30,6 +30,11 @@ function isRecord(value: unknown): value is Json {
 
 const THINK_OPEN = '<think>';
 const THINK_CLOSE = '</think>';
+const MAX_LEAD_BUFFER_CHARS = 256;
+const MAX_TRACKED_CHOICES = 16;
+export const DEFAULT_MAX_TOOL_BUFFER_CHARS = 64 * 1024;
+/** @deprecated Alias kept for callers expecting the previous constant name. */
+export const DEFAULT_MAX_TOOL_BUFFER_BYTES = DEFAULT_MAX_TOOL_BUFFER_CHARS;
 
 type ThinkMode = 'lead' | 'think' | 'afterClose' | 'body';
 type ToolMode = 'scan' | 'buffer' | 'off';
@@ -81,14 +86,28 @@ function thinkFeed(state: ChoiceState, text: string, out: Emit): void {
         state.lead += rest;
         rest = '';
         const s = state.lead.trimStart();
-        if (s.length === 0) return;
+        if (s.length === 0) {
+          if (state.lead.length > MAX_LEAD_BUFFER_CHARS) {
+            state.think = 'body';
+            out.content += state.lead;
+            state.lead = '';
+          }
+          return;
+        }
         if (s.startsWith(THINK_OPEN)) {
           state.think = 'think';
           rest = s.slice(THINK_OPEN.length);
           state.lead = '';
           continue;
         }
-        if (THINK_OPEN.startsWith(s)) return;
+        if (THINK_OPEN.startsWith(s)) {
+          if (state.lead.length > MAX_LEAD_BUFFER_CHARS) {
+            state.think = 'body';
+            out.content += state.lead;
+            state.lead = '';
+          }
+          return;
+        }
         state.think = 'body';
         out.content += state.lead;
         state.lead = '';
@@ -131,32 +150,98 @@ function thinkFlush(state: ChoiceState, out: Emit): void {
   state.think = 'body';
 }
 
+const ALLOWED_TOOL_FENCE_LANGS = new Set(['', 'json', 'tool_call', 'toolcall']);
+
+/**
+ * Returns true when a buffered code fence declares a non-JSON language tag
+ * (e.g. ` ```python\n `), proving it is prose/code rather than a JSON tool call.
+ */
+function isNonJsonCodeFence(text: string): boolean {
+  const lead = text.trimStart();
+  if (!lead.startsWith('```')) return false;
+  const nl = lead.indexOf('\n');
+  if (nl < 0) return false;
+  const firstLine = lead.slice(3, nl);
+  const langMatch = /^[a-zA-Z0-9_-]*/.exec(firstLine);
+  const lang = (langMatch?.[0] ?? '').toLowerCase();
+  return !ALLOWED_TOOL_FENCE_LANGS.has(lang);
+}
+
+interface BufferBudget {
+  used: number;
+  limit: number;
+}
+
+function setPending(state: ChoiceState, next: string, budget: BufferBudget): void {
+  budget.used += next.length - state.pending.length;
+  state.pending = next;
+}
+
 /** Feed think-filtered content through the tool-call scanner. */
-function toolFeed(state: ChoiceState, text: string): string {
+function toolFeed(state: ChoiceState, text: string, budget: BufferBudget): string {
   if (state.tool === 'off') return text;
   if (state.tool === 'buffer') {
-    state.pending += text;
-    return '';
+    const combined = state.pending + text;
+    const nextUsed = budget.used + text.length;
+    if (nextUsed > budget.limit) {
+      setPending(state, '', budget);
+      state.tool = 'off';
+      return combined;
+    }
+    if (isNonJsonCodeFence(combined)) {
+      // Bail out of bare-fence buffering, but stay in 'scan' mode so an
+      // explicit `<tool_call>` marker after the code block can still be rescued.
+      setPending(state, combined, budget);
+      state.tool = 'scan';
+      state.emittedContent = true;
+    } else {
+      setPending(state, combined, budget);
+      return '';
+    }
+  } else {
+    setPending(state, state.pending + text, budget);
   }
-  state.pending += text;
   const lead = state.pending.trimStart();
   if (!state.emittedContent) {
-    if (lead.length === 0) return '';
-    if (lead.startsWith('{') || lead.startsWith('```')) {
-      state.tool = 'buffer';
+    if (lead.length === 0) {
+      if (state.pending.length > MAX_LEAD_BUFFER_CHARS) {
+        const flush = state.pending;
+        setPending(state, '', budget);
+        return flush;
+      }
       return '';
+    }
+    if (lead.startsWith('{') || lead.startsWith('```')) {
+      if (budget.used > budget.limit) {
+        const flush = state.pending;
+        setPending(state, '', budget);
+        state.tool = 'off';
+        return flush;
+      }
+      if (!isNonJsonCodeFence(state.pending)) {
+        state.tool = 'buffer';
+        return '';
+      }
+      state.emittedContent = true;
     }
   }
   const at = indexOfToolCallMarker(state.pending);
   if (at >= 0) {
     const before = state.pending.slice(0, at);
-    state.pending = state.pending.slice(at);
+    const tail = state.pending.slice(at);
+    if (budget.used - before.length > budget.limit) {
+      const flush = before + tail;
+      setPending(state, '', budget);
+      state.tool = 'off';
+      return flush;
+    }
+    setPending(state, tail, budget);
     state.tool = 'buffer';
     return before;
   }
   const hold = partialMarkerSuffix(state.pending);
   const out = state.pending.slice(0, state.pending.length - hold);
-  state.pending = state.pending.slice(state.pending.length - hold);
+  setPending(state, state.pending.slice(state.pending.length - hold), budget);
   return out;
 }
 
@@ -165,14 +250,18 @@ interface FinalFlush {
   toolCalls: Json[];
 }
 
-function finalize(state: ChoiceState, hints: RepairHints): FinalFlush & { reasoning: string } {
+function finalize(
+  state: ChoiceState,
+  hints: RepairHints,
+  budget: BufferBudget,
+): FinalFlush & { reasoning: string } {
   const out: Emit = { reasoning: '', content: '' };
   thinkFlush(state, out);
-  const tail = toolFeed(state, out.content);
+  const tail = toolFeed(state, out.content, budget);
   state.finished = true;
   const buffered = state.pending;
-  state.pending = '';
-  if (state.tool !== 'buffer') {
+  setPending(state, '', budget);
+  if (state.tool !== 'buffer' || buffered.length > budget.limit) {
     return { reasoning: out.reasoning, content: tail + buffered, toolCalls: [] };
   }
   const rescued = rescueToolCalls(buffered, hints.tools);
@@ -209,18 +298,21 @@ function chunkFrom(template: Json, index: number, delta: Json): Json {
 export function createCompletionRepairStream(
   hints: RepairHints | undefined,
   maxEventSize = DEFAULT_MAX_SSE_BUFFER_SIZE,
+  maxToolBufferSize = DEFAULT_MAX_TOOL_BUFFER_BYTES,
 ): TransformStream<Uint8Array, Uint8Array> {
   const toolsOffered = (hints?.tools.size ?? 0) > 0;
   const effective: RepairHints = hints ?? { tools: new Map(), wantsJson: false };
   const decoder = new TextDecoder();
   const encoder = new TextEncoder();
   const states = new Map<number, ChoiceState>();
+  const budget: BufferBudget = { used: 0, limit: maxToolBufferSize };
   let buffer = '';
   let template: Json = {};
 
-  const stateFor = (index: number): ChoiceState => {
+  const stateFor = (index: number): ChoiceState | null => {
     let s = states.get(index);
     if (!s) {
+      if (states.size >= MAX_TRACKED_CHOICES) return null;
       s = newState(toolsOffered);
       states.set(index, s);
     }
@@ -229,7 +321,7 @@ export function createCompletionRepairStream(
 
   /** Flush a finishing choice into a chunk placed before its finish chunk. */
   const flushChoice = (index: number, state: ChoiceState): { text: string; rescued: boolean } => {
-    const final = finalize(state, effective);
+    const final = finalize(state, effective, budget);
     const delta: Json = {};
     if (final.reasoning) delta.reasoning_content = final.reasoning;
     if (final.content) delta.content = final.content;
@@ -253,7 +345,7 @@ export function createCompletionRepairStream(
       if (!isRecord(raw)) continue;
       const index = typeof raw.index === 'number' ? raw.index : 0;
       const state = stateFor(index);
-      if (state.finished) continue;
+      if (!state || state.finished) continue;
       const delta = isRecord(raw.delta) ? raw.delta : null;
       if (delta) {
         if (
@@ -265,14 +357,14 @@ export function createCompletionRepairStream(
           const out: Emit = { reasoning: '', content: '' };
           thinkFlush(state, out);
           const held = out.content + state.pending;
-          state.pending = '';
+          setPending(state, '', budget);
           state.tool = 'off';
           if (held) before += sse(chunkFrom(template, index, { content: held }));
         }
         if (typeof delta.content === 'string' && delta.content.length > 0) {
           const out: Emit = { reasoning: '', content: '' };
           thinkFeed(state, delta.content, out);
-          const content = toolFeed(state, out.content);
+          const content = toolFeed(state, out.content, budget);
           if (out.reasoning) {
             delta.reasoning_content =
               (typeof delta.reasoning_content === 'string' ? delta.reasoning_content : '') +
