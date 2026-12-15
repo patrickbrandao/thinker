@@ -7,7 +7,9 @@ import {
   setAgentUsageDailyAutomaticReadsReady,
 } from '../../common/utils/agent-usage-daily-flags';
 
-const AGENT_USAGE_ROLLUP_LOCK_KEY = 1_802_700_000;
+import { ADVISORY_LOCK_KEYS } from '../../database/advisory-locks';
+
+const AGENT_USAGE_ROLLUP_LOCK_KEY = ADVISORY_LOCK_KEYS.agentUsageRollup;
 const DEFAULT_BATCH_SIZE = 250;
 const DEFAULT_RUN_BUDGET_MS = 5_000;
 // The 365-day dashboard comparison also reads the preceding 365 days.

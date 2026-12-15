@@ -6,13 +6,12 @@ import { isSignupValveOpen, runAsServerUserCreation } from '../auth/signup-polic
 import { getContainerHostAlias } from '../common/utils/container-host';
 import { isEmailConfigured } from '../notifications/services/email-providers/send-email';
 import { mcpAvailability } from '../auth/mcp-availability';
+import { ADVISORY_LOCK_KEYS } from '../database/advisory-locks';
 
 /**
  * Postgres advisory lock key reserved for the first-run setup wizard.
- * A random-ish constant — collisions only matter if another call site
- * uses the same key, which we control.
  */
-const SETUP_ADVISORY_LOCK_KEY = 9001;
+const SETUP_ADVISORY_LOCK_KEY = ADVISORY_LOCK_KEYS.setup;
 
 @Injectable()
 export class SetupService {

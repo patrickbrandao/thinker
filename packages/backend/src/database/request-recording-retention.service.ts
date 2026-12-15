@@ -9,9 +9,11 @@ import {
 } from '../config/recording-retention';
 import { InstanceSettingsService } from '../instance-settings/instance-settings.service';
 import { parseInvalidKeyPolicy } from '../instance-settings/invalid-key-settings';
-const RETENTION_LOCK_KEY = 4011986;
+import { ADVISORY_LOCK_KEYS } from './advisory-locks';
+
+const RETENTION_LOCK_KEY = ADVISORY_LOCK_KEYS.recordingRetention;
 /** Separate lock, so the hourly invalid-key purge never waits on the daily run. */
-const INVALID_KEY_LOCK_KEY = 4011987;
+const INVALID_KEY_LOCK_KEY = ADVISORY_LOCK_KEYS.invalidKeyRetention;
 
 const TRY_LOCK_SQL = `
   SELECT pg_try_advisory_lock(${RETENTION_LOCK_KEY}::bigint) AS acquired
