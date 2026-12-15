@@ -144,9 +144,44 @@ function parseJson(text: string): unknown {
   }
 }
 
+function isFenceLangChar(code: number): boolean {
+  return (
+    (code >= 48 && code <= 57) || // 0-9
+    (code >= 65 && code <= 90) || // A-Z
+    (code >= 97 && code <= 122) || // a-z
+    code === 95 || // _
+    code === 45 // -
+  );
+}
+
+function isAsciiSpace(code: number): boolean {
+  return code === 32 || code === 9 || code === 13 || code === 10 || code === 12 || code === 11;
+}
+
+/** O(N) removal of a single wrapping markdown code fence (` ```lang ... ``` `). */
 function stripFence(text: string): string {
-  const m = /^\s*```[a-zA-Z0-9_-]*\s*\n?([\s\S]*?)\n?\s*```\s*$/.exec(text);
-  return m ? m[1]! : text;
+  const trimmed = text.trim();
+  if (!trimmed.startsWith('```') || !trimmed.endsWith('```') || trimmed.length < 6) {
+    return text;
+  }
+  const end = trimmed.length - 3;
+  let start = 3;
+  while (start < end && isFenceLangChar(trimmed.charCodeAt(start))) start++;
+  while (start < end && isAsciiSpace(trimmed.charCodeAt(start))) {
+    const ch = trimmed.charCodeAt(start);
+    start++;
+    if (ch === 10) break;
+  }
+  let contentEnd = end;
+  while (
+    contentEnd > start &&
+    (trimmed[contentEnd - 1] === ' ' || trimmed[contentEnd - 1] === '\t')
+  ) {
+    contentEnd--;
+  }
+  if (contentEnd > start && trimmed[contentEnd - 1] === '\n') contentEnd--;
+  if (contentEnd > start && trimmed[contentEnd - 1] === '\r') contentEnd--;
+  return trimmed.slice(start, contentEnd);
 }
 
 function argumentsObject(value: unknown): Json | undefined {
@@ -178,84 +213,262 @@ function coerceParam(raw: string, schema: unknown): unknown {
   return parsed === undefined ? value : parsed;
 }
 
-function paramsFromXml(body: string, pattern: RegExp, schema: Json | undefined): Json | undefined {
+/**
+ * Scan from `start` until `>` or `<`. Returns `{ gt }` if `>` came first,
+ * `{ nextLt }` if `<` came first, or `null` if EOF was reached (strictly O(N)
+ * across a caller loop because every character is visited at most once).
+ */
+function scanTagHeaderEnd(text: string, start: number): { gt: number } | { nextLt: number } | null {
+  for (let i = start; i < text.length; i++) {
+    const ch = text.charCodeAt(i);
+    if (ch === 62 /* '>' */) return { gt: i };
+    if (ch === 60 /* '<' */) return { nextLt: i };
+  }
+  return null;
+}
+
+/** O(N) parser for `<parameter=name>value</parameter>`. */
+function paramsFromXmlEq(body: string, schema: Json | undefined): Json | undefined {
   const props = isRecord(schema?.properties) ? schema.properties : {};
   const out: Json = {};
   let found = false;
-  for (const m of body.matchAll(pattern)) {
+  let pos = 0;
+  const openPrefix = '<parameter=';
+  const closeTag = '</parameter>';
+  while (pos < body.length) {
+    const start = body.indexOf(openPrefix, pos);
+    if (start < 0) break;
+    const nameStart = start + openPrefix.length;
+    const scan = scanTagHeaderEnd(body, nameStart);
+    if (!scan) break;
+    if ('nextLt' in scan) {
+      pos = scan.nextLt;
+      continue;
+    }
+    const name = body.slice(nameStart, scan.gt);
+    if (!name || /\s/.test(name)) {
+      pos = scan.gt + 1;
+      continue;
+    }
+    const close = body.indexOf(closeTag, scan.gt + 1);
+    if (close < 0) break;
     found = true;
-    out[m[1]!] = coerceParam(m[2]!, props[m[1]!]);
+    out[name] = coerceParam(body.slice(scan.gt + 1, close), props[name]);
+    pos = close + closeTag.length;
+  }
+  return found ? out : undefined;
+}
+
+/** O(N) parser for `<parameter name="...">value</parameter>`. */
+function paramsFromXmlAttr(body: string, schema: Json | undefined): Json | undefined {
+  const props = isRecord(schema?.properties) ? schema.properties : {};
+  const out: Json = {};
+  let found = false;
+  let pos = 0;
+  const openPrefix = '<parameter';
+  const closeTag = '</parameter>';
+  while (pos < body.length) {
+    const start = body.indexOf(openPrefix, pos);
+    if (start < 0) break;
+    const headerStart = start + openPrefix.length;
+    const scan = scanTagHeaderEnd(body, headerStart);
+    if (!scan) break;
+    if ('nextLt' in scan) {
+      pos = scan.nextLt;
+      continue;
+    }
+    const tagHeader = body.slice(headerStart, scan.gt);
+    const nameMatch = /^\s+name="([^"]+)"\s*$/.exec(tagHeader);
+    if (!nameMatch) {
+      pos = scan.gt + 1;
+      continue;
+    }
+    const close = body.indexOf(closeTag, scan.gt + 1);
+    if (close < 0) break;
+    const name = nameMatch[1]!;
+    found = true;
+    out[name] = coerceParam(body.slice(scan.gt + 1, close), props[name]);
+    pos = close + closeTag.length;
   }
   return found ? out : undefined;
 }
 
 function rescueQwen(text: string, known: Map<string, Json | undefined>): RescuedCall[] {
   const calls: RescuedCall[] = [];
-  for (const m of text.matchAll(/<tool_call>([\s\S]*?)(?:<\/tool_call>|$)/g)) {
-    const inner = m[1]!.trim();
+  const openTag = '<tool_call>';
+  const closeTag = '</tool_call>';
+  let pos = 0;
+  while (pos < text.length) {
+    const start = text.indexOf(openTag, pos);
+    if (start < 0) break;
+    const bodyStart = start + openTag.length;
+    const close = text.indexOf(closeTag, bodyStart);
+    const inner = (close >= 0 ? text.slice(bodyStart, close) : text.slice(bodyStart)).trim();
     const call = callFromJson(parseJson(stripFence(inner)), known);
     if (call) {
       calls.push(call);
-      continue;
+    } else {
+      // Qwen3-Coder: <tool_call><function=name><parameter=k>v</parameter></function></tool_call>
+      calls.push(...rescueFunctionEq(inner, known));
     }
-    // Qwen3-Coder: <tool_call><function=name><parameter=k>v</parameter></function></tool_call>
-    calls.push(...rescueFunctionEq(inner, known));
+    if (close < 0) break;
+    pos = close + closeTag.length;
   }
   return calls;
 }
 
 function rescueFunctionEq(text: string, known: Map<string, Json | undefined>): RescuedCall[] {
   const calls: RescuedCall[] = [];
-  for (const m of text.matchAll(/<function=([^>\s]+)>([\s\S]*?)(?:<\/function>|$)/g)) {
-    const name = m[1]!.trim();
-    if (!known.has(name)) continue;
-    const body = m[2]!.trim();
-    const parsed = body.length === 0 ? undefined : parseJson(stripFence(body));
-    const args =
-      (parsed === undefined ? undefined : argumentsObject(parsed)) ??
-      paramsFromXml(body, /<parameter=([^>\s]+)>([\s\S]*?)<\/parameter>/g, known.get(name)) ??
-      (body.length === 0 ? {} : undefined);
-    if (args) calls.push({ name, arguments: JSON.stringify(args) });
+  const openPrefix = '<function=';
+  const closeTag = '</function>';
+  let pos = 0;
+  while (pos < text.length) {
+    const start = text.indexOf(openPrefix, pos);
+    if (start < 0) break;
+    const nameStart = start + openPrefix.length;
+    const scan = scanTagHeaderEnd(text, nameStart);
+    if (!scan) break;
+    if ('nextLt' in scan) {
+      pos = scan.nextLt;
+      continue;
+    }
+    const rawName = text.slice(nameStart, scan.gt);
+    if (!rawName || /\s/.test(rawName)) {
+      pos = scan.gt + 1;
+      continue;
+    }
+    const close = text.indexOf(closeTag, scan.gt + 1);
+    const bodyEnd = close >= 0 ? close : text.length;
+    const name = rawName.trim();
+    if (known.has(name)) {
+      const body = text.slice(scan.gt + 1, bodyEnd).trim();
+      const parsed = body.length === 0 ? undefined : parseJson(stripFence(body));
+      const args =
+        (parsed === undefined ? undefined : argumentsObject(parsed)) ??
+        paramsFromXmlEq(body, known.get(name)) ??
+        (body.length === 0 ? {} : undefined);
+      if (args) calls.push({ name, arguments: JSON.stringify(args) });
+    }
+    if (close < 0) break;
+    pos = close + closeTag.length;
   }
   return calls;
 }
 
 function rescueKimi(text: string, known: Map<string, Json | undefined>): RescuedCall[] {
   const calls: RescuedCall[] = [];
-  const re =
-    /<\|tool_call_begin\|>\s*(?:functions\.)?([^\s:<]+)(?::\d+)?\s*<\|tool_call_argument_begin\|>([\s\S]*?)<\|tool_call_end\|>/g;
-  for (const m of text.matchAll(re)) {
-    const name = m[1]!;
-    const args = argumentsObject(parseJson(m[2]!.trim()));
+  const beginTag = '<|tool_call_begin|>';
+  const argTag = '<|tool_call_argument_begin|>';
+  const endTag = '<|tool_call_end|>';
+  let pos = 0;
+  let cachedArg = -1;
+  while (pos < text.length) {
+    const start = text.indexOf(beginTag, pos);
+    if (start < 0) break;
+    const afterBegin = start + beginTag.length;
+    if (cachedArg < afterBegin) {
+      cachedArg = text.indexOf(argTag, afterBegin);
+      if (cachedArg < 0) break;
+    }
+    // If another beginTag appears before argTag, jump straight to it so a
+    // malformed prefix never swallows the valid call that follows.
+    const nextBegin = text.indexOf(beginTag, afterBegin);
+    if (nextBegin >= 0 && nextBegin < cachedArg) {
+      pos = nextBegin;
+      continue;
+    }
+    const rawHeader = text.slice(afterBegin, cachedArg).trim();
+    const nameMatch = /^(?:functions\.)?([^\s:<]+)(?::\d+)?$/.exec(rawHeader);
+    if (!nameMatch) {
+      pos = cachedArg + argTag.length;
+      continue;
+    }
+    const endStart = text.indexOf(endTag, cachedArg + argTag.length);
+    if (endStart < 0) break;
+    const name = nameMatch[1]!;
+    const rawArgs = text.slice(cachedArg + argTag.length, endStart).trim();
+    const args = argumentsObject(parseJson(rawArgs));
     if (known.has(name) && args) calls.push({ name, arguments: JSON.stringify(args) });
+    pos = endStart + endTag.length;
   }
   return calls;
 }
 
 function rescueDeepSeek(text: string, known: Map<string, Json | undefined>): RescuedCall[] {
   const calls: RescuedCall[] = [];
-  const re =
-    /<｜tool▁call▁begin｜>(?:function)?<｜tool▁sep｜>([^\n<]+)\n?([\s\S]*?)<｜tool▁call▁end｜>/g;
-  for (const m of text.matchAll(re)) {
-    const name = m[1]!.trim();
-    const args = argumentsObject(parseJson(stripFence(m[2]!.trim())));
+  const beginTag = '<｜tool▁call▁begin｜>';
+  const sepTag = '<｜tool▁sep｜>';
+  const fnSepTag = `function${sepTag}`;
+  const endTag = '<｜tool▁call▁end｜>';
+  let pos = 0;
+  while (pos < text.length) {
+    const start = text.indexOf(beginTag, pos);
+    if (start < 0) break;
+    const afterBegin = start + beginTag.length;
+    let afterSep: number;
+    if (text.startsWith(sepTag, afterBegin)) {
+      afterSep = afterBegin + sepTag.length;
+    } else if (text.startsWith(fnSepTag, afterBegin)) {
+      afterSep = afterBegin + fnSepTag.length;
+    } else {
+      pos = afterBegin;
+      continue;
+    }
+    // Find the end of the tool name (up to '\n' or '<') without scanning past
+    // the next call marker.
+    let nameEnd = afterSep;
+    while (nameEnd < text.length) {
+      const ch = text.charCodeAt(nameEnd);
+      if (ch === 10 /* '\n' */ || ch === 60 /* '<' */) break;
+      nameEnd++;
+    }
+    const name = text.slice(afterSep, nameEnd).trim();
+    if (!name) {
+      pos = nameEnd > afterSep ? nameEnd : afterSep + 1;
+      continue;
+    }
+    const argsStart =
+      nameEnd < text.length && text.charCodeAt(nameEnd) === 10 ? nameEnd + 1 : nameEnd;
+    const endStart = text.indexOf(endTag, argsStart);
+    if (endStart < 0) break;
+    const rawArgs = text.slice(argsStart, endStart).trim();
+    const args = argumentsObject(parseJson(stripFence(rawArgs)));
     if (known.has(name) && args) calls.push({ name, arguments: JSON.stringify(args) });
+    pos = endStart + endTag.length;
   }
   return calls;
 }
 
 function rescueInvoke(text: string, known: Map<string, Json | undefined>): RescuedCall[] {
   const calls: RescuedCall[] = [];
-  for (const m of text.matchAll(/<invoke\s+name="([^"]+)"\s*>([\s\S]*?)<\/invoke>/g)) {
-    const name = m[1]!;
-    if (!known.has(name)) continue;
-    const args =
-      paramsFromXml(
-        m[2]!,
-        /<parameter\s+name="([^"]+)"\s*>([\s\S]*?)<\/parameter>/g,
-        known.get(name),
-      ) ?? {};
-    calls.push({ name, arguments: JSON.stringify(args) });
+  const openPrefix = '<invoke';
+  const closeTag = '</invoke>';
+  let pos = 0;
+  while (pos < text.length) {
+    const start = text.indexOf(openPrefix, pos);
+    if (start < 0) break;
+    const headerStart = start + openPrefix.length;
+    const scan = scanTagHeaderEnd(text, headerStart);
+    if (!scan) break;
+    if ('nextLt' in scan) {
+      pos = scan.nextLt;
+      continue;
+    }
+    const tagHeader = text.slice(headerStart, scan.gt);
+    const nameMatch = /^\s+name="([^"]+)"\s*$/.exec(tagHeader);
+    if (!nameMatch) {
+      pos = scan.gt + 1;
+      continue;
+    }
+    const close = text.indexOf(closeTag, scan.gt + 1);
+    if (close < 0) break;
+    const name = nameMatch[1]!;
+    if (known.has(name)) {
+      const inner = text.slice(scan.gt + 1, close);
+      const args = paramsFromXmlAttr(inner, known.get(name)) ?? {};
+      calls.push({ name, arguments: JSON.stringify(args) });
+    }
+    pos = close + closeTag.length;
   }
   return calls;
 }
@@ -349,8 +562,39 @@ export function repairToolArguments(args: string, schema: Json | undefined): str
 
 /* ── JSON answers ── */
 
+const MAX_HEAL_PARSE_ATTEMPTS = 8;
+
+/** Single-pass O(N) finder for the matching closing delimiter of a JSON value starting at `start`. */
+function findBalancedJsonEnd(text: string, start: number, open: string, close: string): number {
+  let depth = 0;
+  let inString = false;
+  let escape = false;
+  for (let i = start; i < text.length; i++) {
+    const ch = text[i]!;
+    if (inString) {
+      if (escape) {
+        escape = false;
+      } else if (ch === '\\') {
+        escape = true;
+      } else if (ch === '"') {
+        inString = false;
+      }
+      continue;
+    }
+    if (ch === '"') {
+      inString = true;
+    } else if (ch === open) {
+      depth++;
+    } else if (ch === close) {
+      depth--;
+      if (depth === 0) return i;
+    }
+  }
+  return -1;
+}
+
 /**
- * The JSON inside an answer: as is, inside a code fence, or the longest
+ * The JSON inside an answer: as is, inside a code fence, or the balanced
  * `{...}`/`[...]` slice that parses. Null when there is none.
  */
 export function healJson(content: string): string | null {
@@ -364,10 +608,20 @@ export function healJson(content: string): string | null {
     ['[', ']'],
   ] as const) {
     const first = trimmed.indexOf(open);
-    let last = trimmed.lastIndexOf(close);
-    while (first >= 0 && last > first) {
-      const slice = trimmed.slice(first, last + 1);
+    if (first < 0) continue;
+    const balanced = findBalancedJsonEnd(trimmed, first, open, close);
+    if (balanced > first) {
+      const slice = trimmed.slice(first, balanced + 1);
       if (parseJson(slice) !== undefined) return slice;
+    }
+    let last = trimmed.lastIndexOf(close);
+    let attempts = 0;
+    while (last > first && attempts < MAX_HEAL_PARSE_ATTEMPTS) {
+      if (last !== balanced) {
+        const slice = trimmed.slice(first, last + 1);
+        if (parseJson(slice) !== undefined) return slice;
+        attempts++;
+      }
       last = trimmed.lastIndexOf(close, last - 1);
     }
   }

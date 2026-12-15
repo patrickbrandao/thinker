@@ -287,4 +287,74 @@ describe('completion-repair', () => {
       expect(run(body)).toEqual({ changed: false, notes: [] });
     });
   });
+
+  describe('linear-time adversarial inputs (ReDoS protection)', () => {
+    it('handles unclosed code fences, unclosed XML/marker tags, and many braces in linear time', () => {
+      const start = performance.now();
+
+      // Formerly O(N^3) in stripFence
+      const unclosedFence = '```' + ' '.repeat(50_000) + 'a';
+      expect(healJson(unclosedFence)).toBeNull();
+      expect(rescueToolCalls(unclosedFence, tools)).toBeNull();
+
+      // Formerly O(N^2) in unclosed XML/Kimi/DeepSeek/invoke tags
+      const unclosedParams = '<function=get_weather>' + '<parameter=city>x'.repeat(5_000);
+      expect(rescueToolCalls(unclosedParams, tools)).toBeNull();
+
+      const unclosedInvoke = '<function_calls>' + '<invoke name="get_weather">x'.repeat(5_000);
+      expect(rescueToolCalls(unclosedInvoke, tools)).toBeNull();
+
+      const unclosedKimi = '<|tool_call_begin|>get_weather<|tool_call_argument_begin|>x'.repeat(
+        5_000,
+      );
+      expect(rescueToolCalls(unclosedKimi, tools)).toBeNull();
+
+      const unclosedDeepSeek = '<｜tool▁call▁begin｜>function<｜tool▁sep｜>read_file\nx'.repeat(
+        5_000,
+      );
+      expect(rescueToolCalls(unclosedDeepSeek, tools)).toBeNull();
+
+      // Formerly O(N^2) in rescueFunctionEq (missing '>') and rescueDeepSeek (repeated begin)
+      expect(rescueToolCalls('<function=a'.repeat(10_000), tools)).toBeNull();
+      expect(
+        rescueToolCalls('<｜tool▁call▁begin｜>'.repeat(10_000) + '<｜tool▁sep｜>', tools),
+      ).toBeNull();
+
+      // Formerly O(N^2) JSON.parse loop in healJson
+      const manyBraces = '{' + '"a":1,'.repeat(5_000) + 'x' + '}'.repeat(2_000);
+      expect(healJson(manyBraces)).toBeNull();
+
+      expect(performance.now() - start).toBeLessThan(200);
+    });
+
+    it('recovers a valid tag or call after a malformed prefix', () => {
+      expect(
+        rescueToolCalls(
+          '<function=get_weather><parameter=bad <parameter=city>Recife</parameter></function>',
+          tools,
+        )?.calls,
+      ).toEqual([{ name: 'get_weather', arguments: '{"city":"Recife"}' }]);
+
+      expect(
+        rescueToolCalls(
+          '<function_calls><invoke broken\n<invoke name="get_weather"><parameter foo <parameter name="city">Belém</parameter></invoke></function_calls>',
+          tools,
+        )?.calls,
+      ).toEqual([{ name: 'get_weather', arguments: '{"city":"Belém"}' }]);
+
+      expect(
+        rescueToolCalls(
+          '<|tool_call_begin|>broken<|tool_call_begin|>functions.get_weather:0<|tool_call_argument_begin|>{"city":"Natal"}<|tool_call_end|>',
+          tools,
+        )?.calls,
+      ).toEqual([{ name: 'get_weather', arguments: '{"city":"Natal"}' }]);
+
+      expect(
+        rescueToolCalls(
+          '<｜tool▁call▁begin｜>function<｜tool▁sep｜>\n<｜tool▁call▁begin｜>function<｜tool▁sep｜>read_file\n{"path":"x"}<｜tool▁call▁end｜>',
+          tools,
+        )?.calls,
+      ).toEqual([{ name: 'read_file', arguments: '{"path":"x"}' }]);
+    });
+  });
 });
