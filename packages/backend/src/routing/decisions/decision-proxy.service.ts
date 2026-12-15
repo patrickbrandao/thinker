@@ -22,6 +22,7 @@ import { CustomProvider } from '../../entities/custom-provider.entity';
 import { ThinkerRequest } from '../../entities/request.entity';
 import { VirtualModel } from '../../entities/virtual-model.entity';
 import { toSqlTimestamp } from '../../common/utils/postgres-sql';
+import { allowsPrivateDestination } from '../../common/utils/private-url-policy';
 import { validatePublicUrl } from '../../common/utils/url-validation';
 import { outboundFetch } from '../../common/outbound/outbound-proxy';
 import { ModelDiscoveryService } from '../../model-discovery/model-discovery.service';
@@ -833,6 +834,7 @@ export class DecisionProxyService {
           candidate,
           primaryKey?.apiKey ?? '',
           primaryKey?.baseUrl ?? candidate.customProvider?.base_url ?? null,
+          primaryKey?.baseUrlAllowsPrivate,
         );
       } else {
         response = await this.executeNativeAttempt(
@@ -1018,8 +1020,9 @@ export class DecisionProxyService {
 
     const url = `${endpoint.baseUrl}${endpoint.buildPath(wireModel, wireFormat)}`;
     const timeoutMs = endpoint.timeoutMs ?? DEFAULT_HOSTED_DECISION_TIMEOUT_MS;
-    const allowPrivate = endpoint.allowPrivateDestination !== false;
-    if (isCustom) await assertCustomUrlAllowed(url, allowPrivate);
+    const needsSsrf = isCustom || endpoint.requiresSsrfRevalidation === true;
+    const allowPrivate = allowsPrivateDestination(endpoint.allowPrivateDestination);
+    if (needsSsrf) await assertCustomUrlAllowed(url, allowPrivate);
 
     let keyIndex = 0;
     let retriesLeft = MAX_INTERNAL_RETRIES;
@@ -1049,9 +1052,9 @@ export class DecisionProxyService {
             headers,
             body: JSON.stringify(bodyPayload),
             signal: controller.signal,
-            ...(isCustom ? { redirect: 'error' as const } : {}),
+            ...(needsSsrf ? { redirect: 'error' as const } : {}),
           },
-          isCustom ? { pinDestination: true, allowPrivateDestination: allowPrivate } : {},
+          needsSsrf ? { pinDestination: true, allowPrivateDestination: allowPrivate } : {},
         );
         rawText = await res.text();
       } catch (err) {
@@ -1153,6 +1156,7 @@ export class DecisionProxyService {
     candidate: CandidateRoute,
     apiKey: string,
     baseUrlOverride: string | null,
+    baseUrlAllowsPrivate?: boolean,
   ): Promise<DecisionIrResponse> {
     const isCustom = candidate.provider.startsWith('custom:');
     const template = PROVIDER_ENDPOINTS[candidate.provider.toLowerCase()];
@@ -1177,8 +1181,11 @@ export class DecisionProxyService {
           'Content-Type': 'application/json',
         };
 
-    const allowPrivate = candidate.customProvider?.allow_private_destination !== false;
-    if (isCustom) await assertCustomUrlAllowed(url, allowPrivate);
+    const needsSsrf = isCustom || Boolean(baseUrlOverride);
+    const allowPrivate = allowsPrivateDestination(
+      isCustom ? candidate.customProvider?.allow_private_destination : baseUrlAllowsPrivate,
+    );
+    if (needsSsrf) await assertCustomUrlAllowed(url, allowPrivate);
 
     const mode: 'json_schema' | 'tool_call' =
       candidate.provider.toLowerCase() === 'anthropic' ? 'tool_call' : 'json_schema';
@@ -1201,9 +1208,9 @@ export class DecisionProxyService {
           headers,
           body: JSON.stringify(chatBody),
           signal: input.signal,
-          ...(isCustom ? { redirect: 'error' as const } : {}),
+          ...(needsSsrf ? { redirect: 'error' as const } : {}),
         },
-        isCustom ? { pinDestination: true, allowPrivateDestination: allowPrivate } : {},
+        needsSsrf ? { pinDestination: true, allowPrivateDestination: allowPrivate } : {},
       );
       const rawText = await res.text();
       if (!res.ok) {

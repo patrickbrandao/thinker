@@ -12,6 +12,9 @@ jest.mock('../../common/utils/url-validation', () => ({
 const { outboundFetch } = jest.requireMock('../../common/outbound/outbound-proxy') as {
   outboundFetch: jest.Mock;
 };
+const { validatePublicUrl } = jest.requireMock('../../common/utils/url-validation') as {
+  validatePublicUrl: jest.Mock;
+};
 
 function makeInput(model: string): DecisionExecutionInput {
   return {
@@ -195,6 +198,109 @@ describe('DecisionProxyService', () => {
 
       expect(out.status).toBe(200);
       expect(outboundFetch).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('SSRF, DNS pinning and redirect blocking for overridden baseUrl (task 168)', () => {
+    it('applies validatePublicUrl, redirect:error and pinDestination on built-in native decision overrides', async () => {
+      outboundFetch.mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            id: 'dec_2',
+            model: 'jev-1.14.0',
+            answers: { approve: { type: 'noul', noul: 0.85 } },
+            usage: { prompt_tokens: 10, completion_tokens: 0 },
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        ),
+      );
+      const { service } = makeService({
+        virtualModels: [
+          {
+            id: 'vm-ts',
+            name: 'ts-override',
+            enabled: true,
+            override_route: { provider: 'typesafe', authType: 'api_key', model: 'jev-1.14.0' },
+            fallback_routes: [],
+          },
+        ],
+        keys: [
+          {
+            id: 'tp-1',
+            label: 'Default',
+            apiKey: 'sk-ts',
+            baseUrl: 'https://custom-ts.example.com',
+            baseUrlAllowsPrivate: false,
+          },
+        ],
+      });
+
+      const out = await service.execute(makeInput('ts-override'));
+      expect(out.status).toBe(200);
+      expect(validatePublicUrl).toHaveBeenCalledWith('https://custom-ts.example.com/v1/systemone', {
+        allowPrivate: false,
+      });
+      expect(outboundFetch).toHaveBeenCalledWith(
+        'https://custom-ts.example.com/v1/systemone',
+        expect.objectContaining({ redirect: 'error' }),
+        { pinDestination: true, allowPrivateDestination: false },
+      );
+    });
+
+    it('applies validatePublicUrl, redirect:error and pinDestination on built-in emulated decision overrides', async () => {
+      outboundFetch.mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            id: 'chat_1',
+            model: 'llama-3.3-70b-versatile',
+            choices: [
+              {
+                message: {
+                  content: JSON.stringify({ approve: 0.75 }),
+                },
+              },
+            ],
+            usage: { prompt_tokens: 12, completion_tokens: 8 },
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        ),
+      );
+      const groq = makeService({
+        virtualModels: [
+          {
+            id: 'vm-emu-groq',
+            name: 'emu-groq',
+            enabled: true,
+            override_route: {
+              provider: 'groq',
+              authType: 'api_key',
+              model: 'llama-3.3-70b-versatile',
+            },
+            fallback_routes: [],
+            decision_emulation_enabled: true,
+          },
+        ],
+        keys: [
+          {
+            id: 'tp-2',
+            label: 'Default',
+            apiKey: 'gsk-test',
+            baseUrl: 'https://custom-groq.example.com',
+            baseUrlAllowsPrivate: false,
+          },
+        ],
+      });
+      const out = await groq.service.execute(makeInput('emu-groq'));
+      expect(out.status).toBe(200);
+      expect(validatePublicUrl).toHaveBeenCalledWith(
+        'https://custom-groq.example.com/v1/chat/completions',
+        { allowPrivate: false },
+      );
+      expect(outboundFetch).toHaveBeenCalledWith(
+        'https://custom-groq.example.com/v1/chat/completions',
+        expect.objectContaining({ redirect: 'error' }),
+        { pinDestination: true, allowPrivateDestination: false },
+      );
     });
   });
 });
