@@ -303,4 +303,89 @@ describe('DecisionProxyService', () => {
       );
     });
   });
+
+  describe('per-connection URL isolation on key rotation (task 169)', () => {
+    it('re-resolves endpoint URL and SSRF policy per connection and records the served connection on rotation', async () => {
+      outboundFetch
+        .mockResolvedValueOnce(
+          new Response(JSON.stringify({ detail: 'invalid key' }), {
+            status: 401,
+            headers: { 'content-type': 'application/json' },
+          }),
+        )
+        .mockResolvedValueOnce(
+          new Response(
+            JSON.stringify({
+              id: 'dec_rotated',
+              model: 'jev-1.14.0',
+              answers: { approve: { type: 'noul', noul: 0.91 } },
+              usage: { prompt_tokens: 10, completion_tokens: 0 },
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } },
+          ),
+        );
+
+      const { service, messageRepo } = makeService({
+        virtualModels: [
+          {
+            id: 'vm-rot',
+            name: 'ts-rotate',
+            enabled: true,
+            override_route: { provider: 'typesafe', authType: 'api_key', model: 'jev-1.14.0' },
+            fallback_routes: [],
+          },
+        ],
+        keys: [
+          {
+            id: 'tp-proxy-a',
+            label: 'ProxyA',
+            apiKey: 'sk-key-a',
+            baseUrl: 'https://proxy-a.example.com',
+            baseUrlAllowsPrivate: false,
+          },
+          {
+            id: 'tp-official',
+            label: 'Official',
+            apiKey: 'sk-secret-official',
+            baseUrl: null,
+          },
+        ],
+      });
+
+      const out = await service.execute(makeInput('ts-rotate'));
+      expect(out.status).toBe(200);
+      expect(outboundFetch).toHaveBeenCalledTimes(2);
+
+      // First call went to proxy-a with key-a (pinned + redirect:error)
+      const [url0, init0, opts0] = outboundFetch.mock.calls[0] as [
+        string,
+        { headers: Record<string, string>; redirect?: string },
+        Record<string, unknown>,
+      ];
+      expect(url0).toBe('https://proxy-a.example.com/v1/systemone');
+      expect(JSON.stringify(init0.headers)).toContain('sk-key-a');
+      expect(JSON.stringify(init0.headers)).not.toContain('sk-secret-official');
+      expect(init0.redirect).toBe('error');
+      expect(opts0).toEqual({ pinDestination: true, allowPrivateDestination: false });
+
+      // Second call rotated to the official TypeSafe host with official key — NEVER sent to proxy-a!
+      const [url1, init1] = outboundFetch.mock.calls[1] as [
+        string,
+        { headers: Record<string, string> },
+      ];
+      expect(url1).not.toContain('proxy-a.example.com');
+      expect(url1).toMatch(/^https:\/\/.+\/v1\/systemone$/);
+      expect(JSON.stringify(init1.headers)).toContain('sk-secret-official');
+
+      // Audit record reflects the connection that actually served the request
+      expect(messageRepo.update).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({
+          status: 'success',
+          tenant_provider_id: 'tp-official',
+          provider_key_label: 'Official',
+        }),
+      );
+    });
+  });
 });

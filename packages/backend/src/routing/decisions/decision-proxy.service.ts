@@ -826,6 +826,9 @@ export class DecisionProxyService {
       }),
     );
 
+    let servedProviderId: string | null = primaryProviderId;
+    let servedKeyLabel: string | null = primaryKey?.label ?? null;
+
     try {
       let response: DecisionIrResponse;
       if (willEmulate) {
@@ -842,10 +845,16 @@ export class DecisionProxyService {
           candidate,
           eligibility.wireFormat ?? 'typesafe_systemone',
           selectedKeys.map((k) => ({
+            id: k.id && k.id !== SYNTHETIC_OLLAMA_PROVIDER_ID ? k.id : null,
+            label: k.label ?? null,
             apiKey: k.apiKey ?? '',
             baseUrl: k.baseUrl ?? null,
             allowPrivate: k.baseUrlAllowsPrivate,
           })),
+          (used) => {
+            servedProviderId = used.id;
+            servedKeyLabel = used.label;
+          },
         );
       }
 
@@ -875,6 +884,8 @@ export class DecisionProxyService {
         {
           status: SUCCESS_STATUS,
           duration_ms: Math.max(0, Date.now() - startedMs),
+          tenant_provider_id: servedProviderId,
+          provider_key_label: servedKeyLabel,
           input_tokens: response.usage.inputTokens,
           output_tokens: response.usage.outputTokens,
           cache_read_tokens: response.usage.cachedTokens ?? 0,
@@ -906,6 +917,8 @@ export class DecisionProxyService {
         {
           status: FAILED_STATUS,
           duration_ms: Math.max(0, Date.now() - startedMs),
+          tenant_provider_id: servedProviderId,
+          provider_key_label: servedKeyLabel,
           error_message: httpErr.message.slice(0, 500),
           error_http_status: httpErr.status,
           error_code: httpErr.code && /^M\d{3}$/.test(httpErr.code) ? httpErr.code : null,
@@ -928,7 +941,14 @@ export class DecisionProxyService {
     input: DecisionExecutionInput,
     candidate: CandidateRoute,
     defaultWireFormat: DecisionWireFormat,
-    credentials: Array<{ apiKey: string; baseUrl: string | null; allowPrivate?: boolean }>,
+    credentials: Array<{
+      id: string | null;
+      label: string | null;
+      apiKey: string;
+      baseUrl: string | null;
+      allowPrivate?: boolean;
+    }>,
+    onKeySelected?: (used: { id: string | null; label: string | null }) => void,
   ): Promise<DecisionIrResponse> {
     const isCustom = candidate.provider.startsWith('custom:');
     const caps: DecisionCapabilities = getProviderDecisionCapabilities(
@@ -952,7 +972,7 @@ export class DecisionProxyService {
     const customPath =
       candidate.customProvider?.decision_path ||
       (defaultWireFormat === 'openai_decisions' ? '/v1/decisions' : '/v1/systemone');
-    const endpoint: DecisionProviderEndpoint | null = isCustom
+    const customEndpoint: DecisionProviderEndpoint | null = isCustom
       ? {
           // The registered base usually ends in /v1, which the path repeats.
           baseUrl: (candidate.customProvider?.base_url ?? '')
@@ -970,13 +990,18 @@ export class DecisionProxyService {
           requiresSsrfRevalidation: true,
           allowPrivateDestination: candidate.customProvider?.allow_private_destination,
         }
-      : resolveDecisionEndpoint(
-          candidate.provider,
-          credentials[0]?.baseUrl,
-          credentials[0]?.allowPrivate,
-        );
+      : null;
 
-    if (!endpoint) {
+    const resolveIterEndpoint = (cred: {
+      baseUrl: string | null;
+      allowPrivate?: boolean;
+    }): DecisionProviderEndpoint | null =>
+      isCustom
+        ? customEndpoint
+        : resolveDecisionEndpoint(candidate.provider, cred.baseUrl, cred.allowPrivate);
+
+    const initialEndpoint = resolveIterEndpoint(credentials[0]!);
+    if (!initialEndpoint) {
       throw new DecisionHttpError({
         status: 400,
         detail: `No decision endpoint configured for provider "${candidate.provider}".`,
@@ -987,10 +1012,10 @@ export class DecisionProxyService {
     }
 
     // Choose wire format: match ingress dialect when provider supports both
-    let wireFormat: DecisionWireFormat = endpoint.wireFormat;
+    let wireFormat: DecisionWireFormat = initialEndpoint.wireFormat;
     if (
       input.ir.ingressDialect === 'openai_decisions' &&
-      endpoint.alternateWireFormat === 'openai_decisions'
+      initialEndpoint.alternateWireFormat === 'openai_decisions'
     ) {
       wireFormat = 'openai_decisions';
     } else if (
@@ -1018,12 +1043,6 @@ export class DecisionProxyService {
       extraHeaders = serialized.extraHeaders;
     }
 
-    const url = `${endpoint.baseUrl}${endpoint.buildPath(wireModel, wireFormat)}`;
-    const timeoutMs = endpoint.timeoutMs ?? DEFAULT_HOSTED_DECISION_TIMEOUT_MS;
-    const needsSsrf = isCustom || endpoint.requiresSsrfRevalidation === true;
-    const allowPrivate = allowsPrivateDestination(endpoint.allowPrivateDestination);
-    if (needsSsrf) await assertCustomUrlAllowed(url, allowPrivate);
-
     let keyIndex = 0;
     let retriesLeft = MAX_INTERNAL_RETRIES;
 
@@ -1032,8 +1051,28 @@ export class DecisionProxyService {
         throw new DOMException('Aborted', 'AbortError');
       }
       const cred = credentials[keyIndex] ?? credentials[0]!;
+      onKeySelected?.({ id: cred.id, label: cred.label });
+
+      // Resolve endpoint, URL, and SSRF policy per connection so key rotation
+      // never sends one connection's secret to another connection's baseUrl.
+      const iterEndpoint = resolveIterEndpoint(cred);
+      if (!iterEndpoint) {
+        throw new DecisionHttpError({
+          status: 400,
+          detail: `No decision endpoint configured for provider "${candidate.provider}".`,
+          code: 'M305',
+          isCapacityError: true,
+          noCooldown: true,
+        });
+      }
+      const url = `${iterEndpoint.baseUrl}${iterEndpoint.buildPath(wireModel, wireFormat)}`;
+      const timeoutMs = iterEndpoint.timeoutMs ?? DEFAULT_HOSTED_DECISION_TIMEOUT_MS;
+      const needsSsrf = isCustom || iterEndpoint.requiresSsrfRevalidation === true;
+      const allowPrivate = allowsPrivateDestination(iterEndpoint.allowPrivateDestination);
+      if (needsSsrf) await assertCustomUrlAllowed(url, allowPrivate);
+
       const headers = {
-        ...endpoint.buildHeaders(cred.apiKey, candidate.authType),
+        ...iterEndpoint.buildHeaders(cred.apiKey, candidate.authType),
         ...extraHeaders,
       };
 
