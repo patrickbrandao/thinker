@@ -31,7 +31,10 @@ import {
 } from '../../model-discovery/model-capabilities';
 import { ModelPricingCacheService } from '../../model-prices/model-pricing-cache.service';
 import { LimitCheckService } from '../../notifications/services/limit-check.service';
-import { ProviderKeyService } from '../routing-core/provider-key.service';
+import {
+  ProviderKeyService,
+  SYNTHETIC_OLLAMA_PROVIDER_ID,
+} from '../routing-core/provider-key.service';
 import {
   customAuthHeaders,
   PROVIDER_ENDPOINTS,
@@ -506,6 +509,7 @@ export class DecisionProxyService {
       if (Array.isArray(vm.fallback_routes)) chain.push(...vm.fallback_routes);
       const candidates: CandidateRoute[] = [];
       for (const r of chain) {
+        if (r.disabled === true) continue;
         const customProvider = r.provider.startsWith('custom:')
           ? await this.customProviderRepo.findOne({
               where: { id: r.provider.slice('custom:'.length), tenant_id: input.tenantId },
@@ -692,6 +696,45 @@ export class DecisionProxyService {
     const startedMs = Date.now();
     const isCustom = candidate.provider.startsWith('custom:');
 
+    // Enforce tenant/agent provider scope and active credentials BEFORE
+    // eligibility or emulation checks, so disabled or unassigned providers
+    // cannot be probed via M305/M306 or accessed via synthetic ollama keys.
+    const isLegacyOllama = candidate.provider.toLowerCase() === 'ollama';
+    const hasOllamaAccess = isLegacyOllama
+      ? await this.providerKeyService.hasActiveProvider(
+          input.tenantId,
+          candidate.provider,
+          input.agentId,
+        )
+      : true;
+    const keys = hasOllamaAccess
+      ? await this.providerKeyService.getProviderKeys(
+          input.tenantId,
+          candidate.provider,
+          candidate.authType,
+          input.agentId,
+        )
+      : [];
+    const selectedKeys = candidate.keyLabel
+      ? keys.filter((k) => k.label === candidate.keyLabel)
+      : keys;
+    if (selectedKeys.length === 0) {
+      return {
+        ok: false,
+        error: new DecisionHttpError({
+          status: 401,
+          detail: formatThinkerError('M100', {
+            provider: candidate.provider,
+            dashboardUrl: '/providers',
+          }),
+          code: 'M100',
+          noFallback: false,
+          noCooldown: true,
+          thinkerReason: 'no_provider_key',
+        }),
+      };
+    }
+
     // Check `(provider, authType)` eligibility BEFORE contacting upstream
     const eligibility = isCustom
       ? {
@@ -749,35 +792,9 @@ export class DecisionProxyService {
       assertEmulationAllowed(input.ir, candidate.provider, candidate.authType, true);
     }
 
-    // Resolve credentials (keys for rotation on 401/429)
-    const keys = await this.providerKeyService.getProviderKeys(
-      input.tenantId,
-      candidate.provider,
-      candidate.authType,
-      input.agentId,
-    );
-    const selectedKeys = candidate.keyLabel
-      ? keys.filter((k) => k.label === candidate.keyLabel)
-      : keys;
-    const isLocalNoKey = candidate.authType === 'local' || candidate.provider === 'ollama';
-    if (!isCustom && !isLocalNoKey && selectedKeys.length === 0) {
-      return {
-        ok: false,
-        error: new DecisionHttpError({
-          status: 401,
-          detail: formatThinkerError('M100', {
-            provider: candidate.provider,
-            dashboardUrl: '/providers',
-          }),
-          code: 'M100',
-          noFallback: false,
-          noCooldown: true,
-          thinkerReason: 'no_provider_key',
-        }),
-      };
-    }
-
     const primaryKey = selectedKeys[0];
+    const primaryProviderId =
+      primaryKey?.id && primaryKey.id !== SYNTHETIC_OLLAMA_PROVIDER_ID ? primaryKey.id : null;
 
     // Open Provider Attempt row in `agent_messages` with status `pending`
     await this.messageRepo.save(
@@ -799,7 +816,7 @@ export class DecisionProxyService {
         model: candidate.model,
         provider: candidate.provider,
         auth_type: candidate.authType,
-        tenant_provider_id: primaryKey?.id ?? null,
+        tenant_provider_id: primaryProviderId,
         provider_key_label: primaryKey?.label ?? null,
         virtual_model_id: virtualModel?.id ?? null,
         virtual_model_name: virtualModel?.name ?? null,
@@ -822,19 +839,11 @@ export class DecisionProxyService {
           input,
           candidate,
           eligibility.wireFormat ?? 'typesafe_systemone',
-          selectedKeys.length > 0
-            ? selectedKeys.map((k) => ({
-                apiKey: k.apiKey ?? '',
-                baseUrl: k.baseUrl ?? null,
-                allowPrivate: k.baseUrlAllowsPrivate,
-              }))
-            : [
-                {
-                  apiKey: '',
-                  baseUrl: candidate.customProvider?.base_url ?? null,
-                  allowPrivate: candidate.customProvider?.allow_private_destination,
-                },
-              ],
+          selectedKeys.map((k) => ({
+            apiKey: k.apiKey ?? '',
+            baseUrl: k.baseUrl ?? null,
+            allowPrivate: k.baseUrlAllowsPrivate,
+          })),
         );
       }
 
