@@ -2,6 +2,7 @@ import express, { Request, Response } from 'express';
 import { EventEmitter } from 'events';
 import request from 'supertest';
 import { createServer, type RequestListener, type Server } from 'http';
+import * as zlib from 'node:zlib';
 import {
   API_BODY_LIMIT,
   PROXY_BODY_KEY_SHARE_BYTES,
@@ -11,6 +12,7 @@ import {
   bodyParserErrorHandler,
   createProxyBodyBudgetMiddleware,
   createProxyPreAuthMiddleware,
+  onlyAuthenticatedProxyBodies,
   proxyPreAuth,
   skipPassthroughBodies,
   skipRefusedProxyBodies,
@@ -297,6 +299,62 @@ describe('proxy bodies are read only after the agent key is accepted', () => {
     middleware({ method: 'GET', headers: {} } as express.Request, createMockResponse(), next);
     expect(authenticate).not.toHaveBeenCalled();
     expect(next).toHaveBeenCalledTimes(1);
+  });
+
+  it('never parses or decompresses JSON bodies on GET, HEAD, or OPTIONS requests', async () => {
+    const seen: Array<{ method: string; body: unknown }> = [];
+    const app = express();
+    app.use(
+      '/v1',
+      createProxyPreAuthMiddleware(async () => false),
+    );
+    app.use('/v1', createProxyBodyBudgetMiddleware());
+    app.use('/v1', onlyAuthenticatedProxyBodies(express.json({ limit: PROXY_BODY_LIMIT })));
+    app.use(skipRefusedProxyBodies(express.json({ limit: API_BODY_LIMIT })));
+    app.use(bodyParserErrorHandler);
+    app.all('/v1/models', (req: Request, res: Response) => {
+      seen.push({ method: req.method, body: req.body });
+      res.status(401).json({ ok: false });
+    });
+
+    const server = await serveOnLoopback(app);
+    await request(server)
+      .get('/v1/models')
+      .set('Content-Type', 'application/json')
+      .set('Content-Encoding', 'gzip')
+      .send(zlib.gzipSync(Buffer.from('{"huge":"payload"}')))
+      .expect(401);
+    await request(server)
+      .head('/v1/models')
+      .set('Content-Type', 'application/json')
+      .send('{"huge":"payload"}')
+      .expect(401);
+    await request(server)
+      .options('/v1/models')
+      .set('Content-Type', 'application/json')
+      .send('{"huge":"payload"}')
+      .expect(401);
+
+    expect(seen).toEqual([
+      { method: 'GET', body: undefined },
+      { method: 'HEAD', body: undefined },
+      { method: 'OPTIONS', body: undefined },
+    ]);
+
+    // Direct middleware verification for HEAD and fail-closed unauthenticated POST
+    const parser = jest.fn((_req, _res, next) => next());
+    const wrappedOnlyAuth = onlyAuthenticatedProxyBodies(parser);
+    const wrappedSkipRefused = skipRefusedProxyBodies(parser);
+    const next = jest.fn();
+    wrappedOnlyAuth({ method: 'HEAD', headers: {} } as express.Request, createMockResponse(), next);
+    wrappedOnlyAuth({ method: 'POST', headers: {} } as express.Request, createMockResponse(), next);
+    wrappedSkipRefused(
+      { method: 'HEAD', headers: {} } as express.Request,
+      createMockResponse(),
+      next,
+    );
+    expect(parser).not.toHaveBeenCalled();
+    expect(next).toHaveBeenCalledTimes(3);
   });
 
   it('a refused key reserves no budget: a full-size claim leaves room for others', () => {

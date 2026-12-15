@@ -27,6 +27,7 @@ import {
   bodyParserErrorHandler,
   createProxyBodyBudgetMiddleware,
   createProxyPreAuthMiddleware,
+  onlyAuthenticatedProxyBodies,
   skipPassthroughBodies,
   skipRefusedProxyBodies,
 } from './common/middleware/body-parser-limits';
@@ -284,10 +285,10 @@ export async function bootstrap() {
   expressApp.use('/v1/systemone', systemOneBodyMiddleware);
   expressApp.use('/typesafe/v1/systemone', systemOneBodyMiddleware);
   expressApp.use('/v1', createProxyBodyBudgetMiddleware());
-  expressApp.use('/v1', skipRefusedProxyBodies(express.json({ limit: PROXY_BODY_LIMIT })));
+  expressApp.use('/v1', onlyAuthenticatedProxyBodies(express.json({ limit: PROXY_BODY_LIMIT })));
   expressApp.use(
     '/v1',
-    skipRefusedProxyBodies(express.urlencoded({ extended: true, limit: PROXY_BODY_LIMIT })),
+    onlyAuthenticatedProxyBodies(express.urlencoded({ extended: true, limit: PROXY_BODY_LIMIT })),
   );
   expressApp.use('/v1', createAzureDeploymentModelMiddleware());
   expressApp.use(createProtocolRequestMiddleware());

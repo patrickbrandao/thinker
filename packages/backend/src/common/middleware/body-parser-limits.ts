@@ -74,10 +74,30 @@ export function createProxyPreAuthMiddleware(
   };
 }
 
-/** Wraps a body parser so it never reads the body of a refused proxy request. */
+/**
+ * Wraps a body parser so it never reads the body of a refused proxy request or
+ * a bodyless HTTP method (GET, HEAD, OPTIONS).
+ */
 export function skipRefusedProxyBodies(parser: express.RequestHandler): express.RequestHandler {
   return (req, res, next) => {
-    if (proxyPreAuth(req)?.ok === false) {
+    if (BODYLESS_METHODS.has(req.method) || proxyPreAuth(req)?.ok === false) {
+      next();
+      return;
+    }
+    parser(req, res, next);
+  };
+}
+
+/**
+ * Wraps a `/v1` proxy body parser fail-closed: only reads a request body when
+ * the HTTP method carries one and pre-authentication explicitly accepted the
+ * agent key.
+ */
+export function onlyAuthenticatedProxyBodies(
+  parser: express.RequestHandler,
+): express.RequestHandler {
+  return (req, res, next) => {
+    if (BODYLESS_METHODS.has(req.method) || proxyPreAuth(req)?.ok !== true) {
       next();
       return;
     }
