@@ -1,7 +1,8 @@
 import express, { Request, Response } from 'express';
 import { EventEmitter } from 'events';
 import request from 'supertest';
-import { createServer, type RequestListener, type Server } from 'http';
+import { createServer, request as httpRequest, type RequestListener, type Server } from 'http';
+import type { AddressInfo } from 'net';
 import * as zlib from 'node:zlib';
 import {
   API_BODY_LIMIT,
@@ -405,5 +406,144 @@ describe('proxy bodies are read only after the agent key is accepted', () => {
     const afterRelease = jest.fn();
     middleware(fromKey('k1', 1), createMockResponse(), afterRelease);
     expect(afterRelease).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('compressed proxy bodies are bounded by the live body budget (task 183)', () => {
+  function createCompressedTestApp(opts?: {
+    maxBytes?: number;
+    keyShareBytes?: number;
+    maxDecompressedBytes?: number;
+  }) {
+    const app = express();
+    app.use(
+      '/v1',
+      createProxyPreAuthMiddleware(async () => true),
+    );
+    app.use('/v1', createProxyBodyBudgetMiddleware(opts));
+    app.use(
+      '/v1',
+      onlyAuthenticatedProxyBodies(express.json({ limit: PROXY_BODY_LIMIT, inflate: false })),
+    );
+    app.use(bodyParserErrorHandler);
+    app.post('/v1/chat/completions', (req: Request, res: Response) => {
+      res.json({ ok: true, length: String(req.body?.content ?? '').length });
+    });
+    return app;
+  }
+
+  function postRaw(
+    server: Server,
+    path: string,
+    headers: Record<string, string>,
+    body: Buffer,
+  ): Promise<{ status: number; body: Record<string, unknown> }> {
+    const port = (server.address() as AddressInfo).port;
+    return new Promise((resolve, reject) => {
+      const req = httpRequest(
+        {
+          host: '127.0.0.1',
+          port,
+          method: 'POST',
+          path,
+          headers: { 'content-length': String(body.length), ...headers },
+        },
+        (res) => {
+          const chunks: Buffer[] = [];
+          res.on('data', (c: Buffer) => chunks.push(c));
+          res.on('end', () => {
+            const text = Buffer.concat(chunks).toString('utf8');
+            resolve({
+              status: res.statusCode ?? 0,
+              body: text ? (JSON.parse(text) as Record<string, unknown>) : {},
+            });
+          });
+        },
+      );
+      req.on('error', reject);
+      req.end(body);
+    });
+  }
+
+  it('decompresses valid gzip and zstd JSON bodies within budget', async () => {
+    const app = createCompressedTestApp({ maxBytes: 1024 * 1024, maxDecompressedBytes: 64 * 1024 });
+    const server = await serveOnLoopback(app);
+    const raw = Buffer.from(JSON.stringify({ content: 'hello world' }));
+
+    const gzipRes = await postRaw(
+      server,
+      '/v1/chat/completions',
+      { 'content-type': 'application/json', 'content-encoding': 'gzip' },
+      zlib.gzipSync(raw),
+    );
+    expect(gzipRes.status).toBe(200);
+    expect(gzipRes.body).toEqual({ ok: true, length: 11 });
+
+    const zstdCompressSync = (zlib as unknown as { zstdCompressSync?: (b: Buffer) => Buffer })
+      .zstdCompressSync;
+    if (typeof zstdCompressSync === 'function') {
+      const zstdRes = await postRaw(
+        server,
+        '/v1/chat/completions',
+        { 'content-type': 'application/json', 'content-encoding': 'zstd' },
+        zstdCompressSync(raw),
+      );
+      expect(zstdRes.status).toBe(200);
+      expect(zstdRes.body).toEqual({ ok: true, length: 11 });
+    }
+  });
+
+  it('rejects decompression bombs exceeding maxDecompressedBytes with 413', async () => {
+    const app = createCompressedTestApp({ maxBytes: 1024 * 1024, maxDecompressedBytes: 4096 });
+    const server = await serveOnLoopback(app);
+    // Highly compressible payload (~200 bytes compressed, > 100 KB decompressed)
+    const bomb = zlib.gzipSync(Buffer.from(JSON.stringify({ content: 'A'.repeat(100_000) })));
+    expect(bomb.length).toBeLessThan(1024);
+
+    const res = await postRaw(
+      server,
+      '/v1/chat/completions',
+      { 'content-type': 'application/json', 'content-encoding': 'gzip' },
+      bomb,
+    );
+    expect(res.status).toBe(413);
+    expect(res.body.statusCode).toBe(413);
+  });
+
+  it('rejects compressed bodies whose decompressed bytes exceed the remaining live budget with 429', async () => {
+    const app = createCompressedTestApp({ maxBytes: 8192, maxDecompressedBytes: 65536 });
+    const server = await serveOnLoopback(app);
+    // Compressed size ~100 bytes (< 8192), decompressed size ~20 KB (> 8192 budget)
+    const payload = zlib.gzipSync(Buffer.from(JSON.stringify({ content: 'B'.repeat(20_000) })));
+    expect(payload.length).toBeLessThan(1024);
+
+    const res = await postRaw(
+      server,
+      '/v1/chat/completions',
+      { 'content-type': 'application/json', 'content-encoding': 'gzip' },
+      payload,
+    );
+    expect(res.status).toBe(429);
+    expect(res.body.statusCode).toBe(429);
+
+    // Budget was released cleanly: a small request succeeds immediately afterwards.
+    await request(server)
+      .post('/v1/chat/completions')
+      .set('Content-Type', 'application/json')
+      .send({ content: 'ok' })
+      .expect(200);
+  });
+
+  it('rejects multi-layer Content-Encoding with 415', async () => {
+    const app = createCompressedTestApp();
+    const server = await serveOnLoopback(app);
+
+    const res = await postRaw(
+      server,
+      '/v1/chat/completions',
+      { 'content-type': 'application/json', 'content-encoding': 'gzip, br' },
+      zlib.gzipSync(Buffer.from('{"content":"x"}')),
+    );
+    expect(res.status).toBe(415);
   });
 });

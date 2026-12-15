@@ -285,10 +285,15 @@ export async function bootstrap() {
   expressApp.use('/v1/systemone', systemOneBodyMiddleware);
   expressApp.use('/typesafe/v1/systemone', systemOneBodyMiddleware);
   expressApp.use('/v1', createProxyBodyBudgetMiddleware());
-  expressApp.use('/v1', onlyAuthenticatedProxyBodies(express.json({ limit: PROXY_BODY_LIMIT })));
   expressApp.use(
     '/v1',
-    onlyAuthenticatedProxyBodies(express.urlencoded({ extended: true, limit: PROXY_BODY_LIMIT })),
+    onlyAuthenticatedProxyBodies(express.json({ limit: PROXY_BODY_LIMIT, inflate: false })),
+  );
+  expressApp.use(
+    '/v1',
+    onlyAuthenticatedProxyBodies(
+      express.urlencoded({ extended: true, limit: PROXY_BODY_LIMIT, inflate: false }),
+    ),
   );
   expressApp.use('/v1', createAzureDeploymentModelMiddleware());
   expressApp.use(createProtocolRequestMiddleware());
