@@ -282,8 +282,8 @@ export async function bootstrap() {
   // System One routes accept single-layer zstd/gzip compression, multipart/form-data
   // with binary image parts, and chunked transfer encoding up to 32 MiB.
   const systemOneBodyMiddleware = createSystemOneBodyMiddleware();
-  expressApp.use('/v1/systemone', systemOneBodyMiddleware);
-  expressApp.use('/typesafe/v1/systemone', systemOneBodyMiddleware);
+  expressApp.use('/v1/systemone', onlyAuthenticatedProxyBodies(systemOneBodyMiddleware));
+  expressApp.use('/typesafe/v1/systemone', onlyAuthenticatedProxyBodies(systemOneBodyMiddleware));
   expressApp.use('/v1', createProxyBodyBudgetMiddleware());
   expressApp.use(
     '/v1',

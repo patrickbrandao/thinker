@@ -60,7 +60,7 @@ export function createProxyPreAuthMiddleware(
         resumed = true;
         next();
       };
-      if (req.readableEnded) {
+      if (req.readableEnded || req.destroyed || req.readableAborted) {
         proceed();
         return;
       }
@@ -375,6 +375,13 @@ export function createProxyBodyBudgetMiddleware(
       return;
     }
 
+    if (req.readableAborted || (req.destroyed && !req.readableEnded)) {
+      decompressor.on('error', () => undefined);
+      decompressor.destroy();
+      release();
+      return;
+    }
+
     // Stream-decompress while charging decompressed bytes against the live budget.
     const chunks: Buffer[] = [];
     let compressedBytes = 0;
@@ -401,6 +408,7 @@ export function createProxyBodyBudgetMiddleware(
     const cleanupStreams = () => {
       req.removeListener('error', onReqError);
       req.removeListener('aborted', onReqAborted);
+      req.removeListener('close', onReqClose);
       req.unpipe(compressedCounter);
       compressedCounter.unpipe(decompressor);
       compressedCounter.removeAllListeners();
@@ -435,6 +443,11 @@ export function createProxyBodyBudgetMiddleware(
       release();
     };
 
+    const onReqClose = () => {
+      if (settled || req.complete) return;
+      onReqAborted();
+    };
+
     decompressor.on('data', (chunk: Buffer | string) => {
       if (settled) return;
       const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
@@ -459,6 +472,7 @@ export function createProxyBodyBudgetMiddleware(
       settled = true;
       req.removeListener('error', onReqError);
       req.removeListener('aborted', onReqAborted);
+      req.removeListener('close', onReqClose);
       const buf = Buffer.concat(chunks, decompressedBytes);
       delete req.headers['content-encoding'];
       if (bodyKind === 'json') {
@@ -484,7 +498,13 @@ export function createProxyBodyBudgetMiddleware(
 
     req.on('error', onReqError);
     req.on('aborted', onReqAborted);
-    req.pipe(compressedCounter).pipe(decompressor);
+    req.on('close', onReqClose);
+    if (req.readableEnded) {
+      compressedCounter.pipe(decompressor);
+      compressedCounter.end();
+    } else {
+      req.pipe(compressedCounter).pipe(decompressor);
+    }
   };
 }
 
