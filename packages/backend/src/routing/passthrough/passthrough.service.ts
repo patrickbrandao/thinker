@@ -24,7 +24,10 @@ import { ModelPricingCacheService } from '../../model-prices/model-pricing-cache
 import { LimitCheckService } from '../../notifications/services/limit-check.service';
 import { authorizeCloudRequest } from '../cloud-credentials/authorize-request';
 import { CloudCredentialError, isCloudCredential } from '../cloud-credentials/cloud-credentials';
-import { CustomProviderService } from '../custom-provider/custom-provider.service';
+import {
+  CustomProviderService,
+  isLocalCustomProviderName,
+} from '../custom-provider/custom-provider.service';
 import { azureFoundryRoot } from '../proxy/azure-endpoint';
 import type { CallerAttribution } from '../proxy/caller-classifier';
 import {
@@ -335,7 +338,11 @@ export class PassthroughService {
    */
   private async resolveConnection(input: PassthroughInput): Promise<Connection> {
     const name = input.target.provider;
-    const builtIn = PROVIDER_BY_ID_OR_ALIAS.get(name);
+    // Local servers live in `custom_providers` (with tenant/agent scoping,
+    // private-URL policy, and `isLocal: true` admin-path blocking), so never
+    // match legacy local-only entries in SHARED_PROVIDERS (e.g. `ollama`).
+    const matchedBuiltIn = PROVIDER_BY_ID_OR_ALIAS.get(name);
+    const builtIn = matchedBuiltIn?.localOnly ? undefined : matchedBuiltIn;
     const custom = builtIn ? null : await this.findCustomProvider(input.tenantId, name);
     if (!builtIn && !custom) {
       throw new PassthroughFailure(
@@ -344,7 +351,10 @@ export class PassthroughService {
       );
     }
     const provider = custom ? CustomProviderService.providerKey(custom.id) : builtIn!.id;
-    const authType: AuthType = custom?.local_type ? 'local' : 'api_key';
+    const isLocalCustom = Boolean(
+      custom && (custom.local_type != null || isLocalCustomProviderName(custom.name ?? '')),
+    );
+    const authType: AuthType = isLocalCustom ? 'local' : 'api_key';
     const credentials = await this.proxyService.resolveRouteCredentialsFor(
       input.agentId,
       input.tenantId,
@@ -386,7 +396,7 @@ export class PassthroughService {
       if (custom.api_kind === 'azure' && !custom.auth_header) headers['x-api-key'] = apiKey;
       return {
         ...common,
-        rules: { provider: null, isLocal: custom.local_type != null },
+        rules: { provider: null, isLocal: isLocalCustom },
         base: {
           url:
             custom.api_kind === 'azure'
