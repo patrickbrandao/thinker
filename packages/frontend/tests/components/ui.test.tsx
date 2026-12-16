@@ -3,6 +3,7 @@ import { render, screen, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { useRef, useState } from 'react';
+import Select from '../../src/components/Select';
 import {
   Avatar,
   Badge,
@@ -792,5 +793,57 @@ describe('FloatingWindow', () => {
     fireEvent.click(screen.getByRole('button', { name: 'toggle' }));
     expect(screen.getByRole('dialog').style.left).toBe('');
     vi.restoreAllMocks();
+  });
+
+  it('focuses the first body control (or autoFocus field) on open and restores opener focus on close', () => {
+    function Host() {
+      const [open, setOpen] = useState(false);
+      return (
+        <>
+          <button type="button" onClick={() => setOpen(true)}>
+            Open window
+          </button>
+          <FloatingWindow open={open} title="Form" onClose={() => setOpen(false)}>
+            <input aria-label="First field" autoFocus />
+          </FloatingWindow>
+        </>
+      );
+    }
+    render(<Host />);
+    const opener = screen.getByRole('button', { name: 'Open window' });
+    opener.focus();
+    fireEvent.click(opener);
+    const input = screen.getByLabelText('First field');
+    expect(document.activeElement).toBe(input);
+
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(opener);
+  });
+
+  it('closes only an open Select on Escape without closing the FloatingWindow', () => {
+    const onClose = vi.fn();
+    render(
+      <FloatingWindow open title="With select" onClose={onClose}>
+        <Select
+          value="a"
+          onChange={() => {}}
+          options={[
+            { value: 'a', label: 'Alpha' },
+            { value: 'b', label: 'Beta' },
+          ]}
+        />
+      </FloatingWindow>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: /Alpha/i }));
+    expect(screen.getByRole('listbox')).toBeDefined();
+
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('listbox')).toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
+
+    // A second Escape now closes the FloatingWindow itself.
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });
