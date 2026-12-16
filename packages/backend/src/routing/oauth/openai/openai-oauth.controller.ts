@@ -9,9 +9,11 @@ import {
   Logger,
   HttpException,
   HttpStatus,
+  Optional,
   UseInterceptors,
 } from '@nestjs/common';
 import { OutboundProviderScope } from '../../../proxy-servers/outbound-provider-scope.interceptor';
+import { ProxyEgressService } from '../../../proxy-servers/proxy-egress.service';
 import { ConfigService } from '@nestjs/config';
 import { randomBytes } from 'crypto';
 import { Request, Response } from 'express';
@@ -38,6 +40,7 @@ export class OpenaiOauthController {
     private readonly providerKeyService: ProviderKeyService,
     private readonly providerService: ProviderService,
     private readonly configService: ConfigService,
+    @Optional() private readonly egress?: ProxyEgressService,
   ) {}
 
   /**
@@ -113,16 +116,29 @@ export class OpenaiOauthController {
       if (!key.apiKey) continue;
       try {
         const blob = JSON.parse(key.apiKey) as OAuthTokenBlob;
-        if (blob.t)
-          await this.oauthService.revokeToken(
-            blob.t,
-            keyUrlConnection('openai', 'subscription', key),
+        const doRevoke = async () => {
+          if (blob.t)
+            await this.oauthService.revokeToken(
+              blob.t,
+              keyUrlConnection('openai', 'subscription', key),
+            );
+          if (blob.r)
+            await this.oauthService.revokeToken(
+              blob.r,
+              keyUrlConnection('openai', 'subscription', key),
+            );
+        };
+        if (this.egress) {
+          await this.egress.runForConnection(
+            agent.tenant_id,
+            'openai',
+            key.id,
+            doRevoke,
+            'subscription',
           );
-        if (blob.r)
-          await this.oauthService.revokeToken(
-            blob.r,
-            keyUrlConnection('openai', 'subscription', key),
-          );
+        } else {
+          await doRevoke();
+        }
       } catch {
         this.logger.warn('Could not parse OAuth token blob for revocation');
       }

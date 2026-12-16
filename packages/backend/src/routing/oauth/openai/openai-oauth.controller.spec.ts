@@ -310,6 +310,49 @@ describe('OpenaiOauthController', () => {
       );
       expect(result).toEqual({ ok: true, notifications: [] });
     });
+
+    it('runs revokeToken inside the specific connection egress scope (task 102)', async () => {
+      const egress = {
+        runForConnection: jest.fn(
+          async (
+            _tenantId: string,
+            _provider: string,
+            _connId: string | null,
+            fn: () => Promise<unknown>,
+          ) => fn(),
+        ),
+      };
+      const scoped = new OpenaiOauthController(
+        oauthService as never,
+        resolveAgent as never,
+        providerKeyService as never,
+        providerService as never,
+        configService as never,
+        egress as never,
+      );
+      resolveAgent.resolve.mockResolvedValue({ id: 'agent-id-1', tenant_id: 'tenant-1' } as never);
+      providerKeyService.getProviderKeys.mockResolvedValue([
+        {
+          id: 'conn-42',
+          label: 'Work',
+          priority: 0,
+          apiKey: JSON.stringify({ t: 'acc-1', r: 'ref-1', e: Date.now() + 3600000 }),
+          region: null,
+        },
+      ]);
+
+      await scoped.revoke('my-agent', 'Work', { tenantId: 'tenant-1', userId: 'user-1' } as never);
+
+      expect(egress.runForConnection).toHaveBeenCalledWith(
+        'tenant-1',
+        'openai',
+        'conn-42',
+        expect.any(Function),
+        'subscription',
+      );
+      expect(oauthService.revokeToken).toHaveBeenCalledWith('acc-1', expect.anything());
+      expect(oauthService.revokeToken).toHaveBeenCalledWith('ref-1', expect.anything());
+    });
   });
 
   describe('callback (POST)', () => {

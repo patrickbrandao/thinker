@@ -268,6 +268,13 @@ export class OpencodeOauthService {
     };
   }
 
+  /** Provider (`opencode` | `opencode-go`) of a pending flow for this workspace. */
+  getFlowProvider(flowId: string, tenantId: string): OpencodeConsoleProvider | null {
+    const pending = this.pending.get(flowId);
+    if (!pending || pending.tenantId !== tenantId) return null;
+    return pending.provider;
+  }
+
   /**
    * The dashboard may ask at any time (several tabs, a page back in focus);
    * the Console is polled only on the client's own cadence: one wait before
