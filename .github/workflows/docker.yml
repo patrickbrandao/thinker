@@ -17,8 +17,12 @@ on:
     paths:
       - ".github/workflows/docker.yml"
       - "docker/Dockerfile"
+      - "docker/pricing-snapshot.mjs"
+      - "docker/third-party-notices.mjs"
       - ".dockerignore"
+      - "LICENSE"
       - "packages/backend/**"
+      - "packages/cli/**"
       - "packages/frontend/**"
       - "packages/shared/**"
       - "packages/thinker/**"
@@ -97,6 +101,10 @@ jobs:
           docker run --rm thinker:ci -e \
             "for (const f of ['packages/backend/dist/main.js', 'packages/frontend/dist/index.html', 'LICENSE', 'THIRD_PARTY_NOTICES']) require('fs').accessSync(f)"
           test "$(docker run --rm thinker:ci -p 'process.env.PORT')" = 2099
+          # Verify the bundled CLI launcher executes natively inside the image.
+          cli_version=$(docker run --rm thinker:ci thinker --version)
+          echo "cli version=$cli_version"
+          test -n "$cli_version"
 
       - name: Image size
         run: docker image ls thinker:ci --format '{{.Repository}}:{{.Tag}} {{.Size}}'
