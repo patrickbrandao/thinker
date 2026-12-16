@@ -170,31 +170,70 @@ export class ApiKeyGeneratorService {
     }
   }
 
+  private async findPrimaryKeyForUpdate(
+    repo: Repository<AgentApiKey>,
+    agentId: string,
+  ): Promise<AgentApiKey | null> {
+    if (
+      typeof repo.createQueryBuilder === 'function' &&
+      this.keyRepo.manager &&
+      typeof this.keyRepo.manager.transaction === 'function'
+    ) {
+      return repo
+        .createQueryBuilder('k')
+        .setLock('pessimistic_write')
+        .where('k.agent_id = :agentId', { agentId })
+        .andWhere('k.is_primary = true')
+        .getOne();
+    }
+    return repo.findOneBy({ agent_id: agentId, is_primary: true });
+  }
+
   /**
-   * Replaces the harness's primary key; its other keys are untouched. The new
-   * primary key keeps the old one's source-IP restriction.
+   * Replaces the harness's primary key; its other keys are untouched. Runs
+   * inside a single transaction with `FOR UPDATE` on the primary row so a
+   * failed insert rolls back cleanly, preserving name, status, and source-IP
+   * restriction links.
    */
   async rotateKey(tenantId: string, agentName: string): Promise<{ apiKey: string }> {
     const agent = await this.findAgent(tenantId, agentName);
     const rawKey = this.generateKey();
     const keyId = randomUUID();
+    const encryptedKey = encrypt(rawKey, getEncryptionSecret());
+    const keyHash = hashKey(rawKey);
+    const prefix = keyPrefix(rawKey);
 
-    const { enabled, links } = await this.readPrimaryIpRestriction(this.keyRepo, agent.id);
-    await this.keyRepo.delete({ agent_id: agent.id, is_primary: true });
-    this.otlpAuthGuard.clearCache();
-    await this.keyRepo.insert({
-      id: keyId,
-      key: encrypt(rawKey, getEncryptionSecret()),
-      key_hash: hashKey(rawKey),
-      key_prefix: keyPrefix(rawKey),
-      label: `${agent.name} ingest key (rotated)`,
-      tenant_id: agent.tenant_id,
-      agent_id: agent.id,
-      is_active: true,
-      is_primary: true,
-      ip_restriction_enabled: enabled,
+    await this.runWithKeyRepo(async (repo) => {
+      const primary = await this.findPrimaryKeyForUpdate(repo, agent.id);
+      const links = primary
+        ? ((await repo.query(
+            `SELECT list_id, tenant_id FROM agent_api_key_ip_prefix_lists WHERE key_id = $1`,
+            [primary.id],
+          )) as Array<{ list_id: string; tenant_id: string }>)
+        : [];
+      const enabled = primary?.ip_restriction_enabled ?? false;
+      const isActive = primary?.is_active ?? true;
+      const name = primary?.name ?? null;
+      const label = primary?.name ? primary.name : `${agent.name} ingest key (rotated)`;
+
+      await repo.delete({ agent_id: agent.id, is_primary: true });
+      await repo.insert({
+        id: keyId,
+        key: encryptedKey,
+        key_hash: keyHash,
+        key_prefix: prefix,
+        name,
+        label,
+        tenant_id: agent.tenant_id,
+        agent_id: agent.id,
+        is_active: isActive,
+        is_primary: true,
+        ip_restriction_enabled: enabled,
+      });
+      await this.copyIpRestrictionLinks(repo, keyId, links);
     });
-    await this.copyIpRestrictionLinks(this.keyRepo, keyId, links);
+
+    this.otlpAuthGuard.clearCache();
     clearIpRestrictionCache();
 
     return { apiKey: rawKey };

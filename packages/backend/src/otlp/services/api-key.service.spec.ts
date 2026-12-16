@@ -564,6 +564,96 @@ describe('ApiKeyGeneratorService', () => {
 
       expect(mockClearCache).toHaveBeenCalledTimes(1);
     });
+
+    it('preserves name, disabled status, and IP restriction links when rotating primary key', async () => {
+      mockAgentGetOne.mockResolvedValue(existingAgent);
+      mockKeyFindOneBy.mockResolvedValueOnce({
+        id: 'old-primary',
+        name: 'Primary prod',
+        is_active: false,
+        ip_restriction_enabled: true,
+      });
+      mockKeyQuery
+        .mockResolvedValueOnce([{ list_id: 'list-a', tenant_id: 'tenant-id-1' }])
+        .mockResolvedValueOnce([]);
+
+      await service.rotateKey('tenant-1', 'my-agent');
+
+      expect(mockKeyInsert).toHaveBeenCalledWith(
+        expect.objectContaining({
+          name: 'Primary prod',
+          label: 'Primary prod',
+          is_active: false,
+          is_primary: true,
+          ip_restriction_enabled: true,
+        }),
+      );
+      expect(mockKeyQuery).toHaveBeenCalledWith(
+        expect.stringContaining('INSERT INTO agent_api_key_ip_prefix_lists'),
+        [expect.any(String), 'list-a', 'tenant-id-1'],
+      );
+    });
+
+    it('runs rotation inside a transaction with FOR UPDATE and leaves old key intact when insert fails', async () => {
+      mockAgentGetOne.mockResolvedValue(existingAgent);
+
+      let committedRows = [
+        {
+          id: 'old-primary',
+          agent_id: 'agent-id-1',
+          is_primary: true,
+          is_active: false,
+          name: 'Keep me',
+          ip_restriction_enabled: true,
+        },
+      ];
+      const setLock = jest.fn().mockReturnThis();
+      const txQb = {
+        setLock,
+        where: jest.fn().mockReturnThis(),
+        andWhere: jest.fn().mockReturnThis(),
+        getOne: jest.fn().mockImplementation(async () => committedRows[0] ?? null),
+      };
+
+      const txManager = {
+        transaction: jest.fn(async (cb: (tx: unknown) => Promise<unknown>) => {
+          const snapshot = [...committedRows];
+          const txRepo = {
+            createQueryBuilder: jest.fn().mockReturnValue(txQb),
+            query: jest.fn().mockResolvedValue([{ list_id: 'list-1', tenant_id: 'tenant-id-1' }]),
+            delete: jest.fn().mockImplementation(async () => {
+              committedRows = [];
+            }),
+            insert: jest.fn().mockRejectedValue(new Error('insert boom')),
+          };
+          try {
+            return await cb({ getRepository: () => txRepo });
+          } catch (err) {
+            committedRows = snapshot;
+            throw err;
+          }
+        }),
+      };
+
+      const txService = new ApiKeyGeneratorService(
+        { findOne: mockTenantFindOne, insert: mockTenantInsert } as never,
+        {
+          insert: mockAgentInsert,
+          createQueryBuilder: jest.fn().mockReturnValue(mockAgentQb),
+        } as never,
+        { manager: txManager } as never,
+        { clearCache: mockClearCache } as never,
+        { invalidate: jest.fn() } as never,
+      );
+
+      await expect(txService.rotateKey('tenant-1', 'my-agent')).rejects.toThrow('insert boom');
+      expect(txManager.transaction).toHaveBeenCalledTimes(1);
+      expect(setLock).toHaveBeenCalledWith('pessimistic_write');
+      expect(committedRows).toHaveLength(1);
+      expect(committedRows[0].id).toBe('old-primary');
+      expect(committedRows[0].ip_restriction_enabled).toBe(true);
+      expect(mockClearCache).not.toHaveBeenCalled();
+    });
   });
 
   describe('createKey IP ACL inheritance', () => {
