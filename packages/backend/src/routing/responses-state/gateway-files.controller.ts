@@ -20,7 +20,10 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import { SkipThrottle } from '@nestjs/throttler';
 import type { Response as ExpressResponse } from 'express';
 import { Public } from '../../common/decorators/public.decorator';
-import { runWithOutboundScope } from '../../common/outbound/outbound-proxy';
+import {
+  isProviderProxyFailedError,
+  runWithOutboundScope,
+} from '../../common/outbound/outbound-proxy';
 import { SsrfBlockedError } from '../../common/utils/ssrf-safe-fetch';
 import { AgentKeyAuthGuard } from '../../otlp/guards/agent-key-auth.guard';
 import { anthropicWorkspaceHeaders } from '../anthropic-workspace';
@@ -28,7 +31,9 @@ import { fetchProviderUrl, ProviderUrlRefusedError } from '../provider-urls/prov
 import { resolveProviderUrl } from '../provider-urls/provider-urls';
 import { resolvePassthroughTarget } from '../proxy/passthrough';
 import { PROVIDER_ENDPOINTS } from '../proxy/provider-endpoints';
+import { PROVIDER_PROXY_FAILED_MESSAGE } from '../proxy/proxy-error-sanitizer';
 import { ProxyExceptionFilter } from '../proxy/proxy-exception.filter';
+import { PROVIDER_PROXY_FAILED_CODE } from '../proxy/proxy-transport';
 import {
   isRateLimitChecked,
   ProxyRateLimiter,
@@ -161,6 +166,11 @@ export class GatewayFilesController {
         response = await connection.call('/v1/files', init, abortController.signal);
       } catch (err) {
         if (abortController.signal.aborted) return;
+        if (isProviderProxyFailedError(err)) {
+          return sendError(res, 502, PROVIDER_PROXY_FAILED_MESSAGE, {
+            code: PROVIDER_PROXY_FAILED_CODE,
+          });
+        }
         if (isBlockedUrlError(err)) {
           return sendError(res, 400, blockedUrlMessage(err));
         }
@@ -337,6 +347,12 @@ export class GatewayFilesController {
       );
     } catch (err) {
       if (signal?.aborted) return null;
+      if (isProviderProxyFailedError(err)) {
+        sendError(res, 502, PROVIDER_PROXY_FAILED_MESSAGE, {
+          code: PROVIDER_PROXY_FAILED_CODE,
+        });
+        return null;
+      }
       if (isBlockedUrlError(err)) {
         sendError(res, 400, blockedUrlMessage(err));
         return null;

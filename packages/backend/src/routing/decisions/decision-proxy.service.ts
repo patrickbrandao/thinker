@@ -25,7 +25,20 @@ import { VirtualModelService } from '../virtual-models/virtual-model.service';
 import { toSqlTimestamp } from '../../common/utils/postgres-sql';
 import { allowsPrivateDestination } from '../../common/utils/private-url-policy';
 import { validatePublicUrl } from '../../common/utils/url-validation';
-import { outboundFetch } from '../../common/outbound/outbound-proxy';
+import {
+  childScope,
+  type EgressHop,
+  isProviderProxyFailedError,
+  outboundFetch,
+  type OutboundScope,
+  runWithOutboundScope,
+  summarizeEgress,
+} from '../../common/outbound/outbound-proxy';
+import { ProxyEgressService } from '../../proxy-servers/proxy-egress.service';
+import { authorizeCloudRequest } from '../cloud-credentials/authorize-request';
+import { CloudCredentialError } from '../cloud-credentials/cloud-credentials';
+import { PROVIDER_PROXY_FAILED_MESSAGE } from '../proxy/proxy-error-sanitizer';
+import { PROVIDER_PROXY_FAILED_CODE } from '../proxy/proxy-transport';
 import { ModelDiscoveryService } from '../../model-discovery/model-discovery.service';
 import {
   isDecisionOnlyModel,
@@ -172,7 +185,9 @@ export class DecisionProxyService {
     private readonly modelDiscovery: ModelDiscoveryService,
     private readonly pricingCache: ModelPricingCacheService,
     @Optional()
-    private readonly limitCheck: LimitCheckService | null = null,
+    private readonly limitCheck?: LimitCheckService,
+    @Optional()
+    private readonly egress?: ProxyEgressService,
   ) {}
 
   async execute(input: DecisionExecutionInput): Promise<DecisionExecutionOutput> {
@@ -828,6 +843,11 @@ export class DecisionProxyService {
 
     let servedProviderId: string | null = primaryProviderId;
     let servedKeyLabel: string | null = primaryKey?.label ?? null;
+    const recordedHops: EgressHop[] = [];
+    const egressColumns = () =>
+      recordedHops.length > 0
+        ? { egress: summarizeEgress(recordedHops), egress_hops: recordedHops }
+        : {};
 
     try {
       let response: DecisionIrResponse;
@@ -838,6 +858,11 @@ export class DecisionProxyService {
           primaryKey?.apiKey ?? '',
           primaryKey?.baseUrl ?? candidate.customProvider?.base_url ?? null,
           primaryKey?.baseUrlAllowsPrivate,
+          primaryProviderId,
+          primaryKey?.region ?? null,
+          requestId,
+          attemptId,
+          recordedHops,
         );
       } else {
         response = await this.executeNativeAttempt(
@@ -850,11 +875,15 @@ export class DecisionProxyService {
             apiKey: k.apiKey ?? '',
             baseUrl: k.baseUrl ?? null,
             allowPrivate: k.baseUrlAllowsPrivate,
+            region: k.region ?? null,
           })),
           (used) => {
             servedProviderId = used.id;
             servedKeyLabel = used.label;
           },
+          requestId,
+          attemptId,
+          recordedHops,
         );
       }
 
@@ -895,22 +924,38 @@ export class DecisionProxyService {
           served_provider: response.servedProvider ?? null,
           upstream_generation_id: response.upstreamRequestId ?? null,
           decision_metadata: decisionMetadata,
+          ...egressColumns(),
         },
       );
 
       return { ok: true, response, costUsd };
     } catch (err) {
       if (input.signal?.aborted || isAbortError(err)) {
+        if (recordedHops.length > 0) {
+          await this.messageRepo.update({ id: attemptId }, egressColumns()).catch(() => undefined);
+        }
         throw err;
       }
       const httpErr =
         err instanceof DecisionHttpError
           ? err
-          : new DecisionHttpError({
-              status: 502,
-              detail: (err as Error)?.message ?? 'Upstream decision request failed',
-              code: 'upstream_error',
-            });
+          : isProviderProxyFailedError(err)
+            ? new DecisionHttpError({
+                status: 502,
+                detail: PROVIDER_PROXY_FAILED_MESSAGE,
+                code: PROVIDER_PROXY_FAILED_CODE,
+              })
+            : err instanceof CloudCredentialError
+              ? new DecisionHttpError({
+                  status: err.status,
+                  detail: err.message,
+                  code: 'authentication_error',
+                })
+              : new DecisionHttpError({
+                  status: 502,
+                  detail: (err as Error)?.message ?? 'Upstream decision request failed',
+                  code: 'upstream_error',
+                });
 
       await this.messageRepo.update(
         { id: attemptId },
@@ -919,6 +964,7 @@ export class DecisionProxyService {
           duration_ms: Math.max(0, Date.now() - startedMs),
           tenant_provider_id: servedProviderId,
           provider_key_label: servedKeyLabel,
+          ...egressColumns(),
           error_message: httpErr.message.slice(0, 500),
           error_http_status: httpErr.status,
           error_code: httpErr.code && /^M\d{3}$/.test(httpErr.code) ? httpErr.code : null,
@@ -937,6 +983,32 @@ export class DecisionProxyService {
     }
   }
 
+  private async resolveEgressScope(
+    tenantId: string,
+    provider: string,
+    connectionId: string | null,
+    authType: AuthType,
+    requestId: string,
+    agentMessageId: string,
+  ): Promise<OutboundScope> {
+    if (this.egress) {
+      return childScope(
+        await this.egress.scopeForConnection(tenantId, provider, connectionId, authType),
+        { requestId, agentMessageId },
+      );
+    }
+    return {
+      tenantId,
+      sourceType: 'connection',
+      sourceId: connectionId ?? provider,
+      sourceLabel: provider,
+      chain: null,
+      requestId,
+      agentMessageId,
+      hops: [],
+    };
+  }
+
   private async executeNativeAttempt(
     input: DecisionExecutionInput,
     candidate: CandidateRoute,
@@ -947,8 +1019,12 @@ export class DecisionProxyService {
       apiKey: string;
       baseUrl: string | null;
       allowPrivate?: boolean;
+      region?: string | null;
     }>,
     onKeySelected?: (used: { id: string | null; label: string | null }) => void,
+    requestId = '',
+    attemptId = '',
+    recordedHops?: EgressHop[],
   ): Promise<DecisionIrResponse> {
     const isCustom = candidate.provider.startsWith('custom:');
     const caps: DecisionCapabilities = getProviderDecisionCapabilities(
@@ -1081,25 +1157,62 @@ export class DecisionProxyService {
       const forwardAbort = () => controller.abort();
       input.signal?.addEventListener('abort', forwardAbort, { once: true });
 
+      const egressScope = await this.resolveEgressScope(
+        input.tenantId,
+        candidate.provider,
+        cred.id,
+        candidate.authType,
+        requestId || input.requestId,
+        attemptId,
+      );
+      const bodyStr = JSON.stringify(bodyPayload);
+
       let res: Response;
       let rawText: string;
       try {
-        res = await outboundFetch(
-          url,
-          {
+        res = await runWithOutboundScope(egressScope, async () => {
+          const signedHeaders = await authorizeCloudRequest(cred.apiKey, {
             method: 'POST',
+            url,
             headers,
-            body: JSON.stringify(bodyPayload),
-            signal: controller.signal,
-            ...(needsSsrf ? { redirect: 'error' as const } : {}),
-          },
-          needsSsrf ? { pinDestination: true, allowPrivateDestination: allowPrivate } : {},
-        );
+            body: bodyStr,
+            region: cred.region ?? null,
+          });
+          return outboundFetch(
+            url,
+            {
+              method: 'POST',
+              headers: signedHeaders,
+              body: bodyStr,
+              signal: controller.signal,
+              ...(needsSsrf ? { redirect: 'error' as const } : {}),
+            },
+            needsSsrf ? { pinDestination: true, allowPrivateDestination: allowPrivate } : {},
+          );
+        });
         rawText = await res.text();
       } catch (err) {
+        if (recordedHops && egressScope.hops.length > 0) recordedHops.push(...egressScope.hops);
         clearTimeout(timer);
         input.signal?.removeEventListener('abort', forwardAbort);
         if (input.signal?.aborted) throw err;
+        if (isProviderProxyFailedError(err)) {
+          this.logger.warn(
+            `Decision request to ${candidate.provider} proxy failed: ${err.message}`,
+          );
+          throw new DecisionHttpError({
+            status: 502,
+            detail: PROVIDER_PROXY_FAILED_MESSAGE,
+            code: PROVIDER_PROXY_FAILED_CODE,
+          });
+        }
+        if (err instanceof CloudCredentialError) {
+          throw new DecisionHttpError({
+            status: err.status,
+            detail: err.message,
+            code: 'authentication_error',
+          });
+        }
         if (retriesLeft > 0) {
           retriesLeft -= 1;
           continue;
@@ -1113,6 +1226,7 @@ export class DecisionProxyService {
         clearTimeout(timer);
         input.signal?.removeEventListener('abort', forwardAbort);
       }
+      if (recordedHops && egressScope.hops.length > 0) recordedHops.push(...egressScope.hops);
 
       // Check Bedrock Runtime HTTP 200 UnknownOperationException
       if (res.ok && isBedrockUnknownOperationBody(rawText)) {
@@ -1196,6 +1310,11 @@ export class DecisionProxyService {
     apiKey: string,
     baseUrlOverride: string | null,
     baseUrlAllowsPrivate?: boolean,
+    connectionId: string | null = null,
+    region: string | null = null,
+    requestId = '',
+    attemptId = '',
+    recordedHops?: EgressHop[],
   ): Promise<DecisionIrResponse> {
     const isCustom = candidate.provider.startsWith('custom:');
     const template = PROVIDER_ENDPOINTS[candidate.provider.toLowerCase()];
@@ -1229,6 +1348,15 @@ export class DecisionProxyService {
     const mode: 'json_schema' | 'tool_call' =
       candidate.provider.toLowerCase() === 'anthropic' ? 'tool_call' : 'json_schema';
 
+    const baseEgressScope = await this.resolveEgressScope(
+      input.tenantId,
+      candidate.provider,
+      connectionId,
+      candidate.authType,
+      requestId || input.requestId,
+      attemptId,
+    );
+
     let correctiveError: string | undefined;
     let previousRawText: string | undefined;
 
@@ -1240,17 +1368,52 @@ export class DecisionProxyService {
         correctiveError,
         previousRawText,
       );
-      const res = await outboundFetch(
-        url,
-        {
-          method: 'POST',
-          headers,
-          body: JSON.stringify(chatBody),
-          signal: input.signal,
-          ...(needsSsrf ? { redirect: 'error' as const } : {}),
-        },
-        needsSsrf ? { pinDestination: true, allowPrivateDestination: allowPrivate } : {},
-      );
+      const attemptScope = childScope(baseEgressScope);
+      const bodyStr = JSON.stringify(chatBody);
+      let res: Response;
+      try {
+        res = await runWithOutboundScope(attemptScope, async () => {
+          const signedHeaders = await authorizeCloudRequest(apiKey, {
+            method: 'POST',
+            url,
+            headers,
+            body: bodyStr,
+            region,
+          });
+          return outboundFetch(
+            url,
+            {
+              method: 'POST',
+              headers: signedHeaders,
+              body: bodyStr,
+              signal: input.signal,
+              ...(needsSsrf ? { redirect: 'error' as const } : {}),
+            },
+            needsSsrf ? { pinDestination: true, allowPrivateDestination: allowPrivate } : {},
+          );
+        });
+      } catch (err) {
+        if (recordedHops && attemptScope.hops.length > 0) recordedHops.push(...attemptScope.hops);
+        if (isProviderProxyFailedError(err)) {
+          this.logger.warn(
+            `Decision request to ${candidate.provider} proxy failed: ${err.message}`,
+          );
+          throw new DecisionHttpError({
+            status: 502,
+            detail: PROVIDER_PROXY_FAILED_MESSAGE,
+            code: PROVIDER_PROXY_FAILED_CODE,
+          });
+        }
+        if (err instanceof CloudCredentialError) {
+          throw new DecisionHttpError({
+            status: err.status,
+            detail: err.message,
+            code: 'authentication_error',
+          });
+        }
+        throw err;
+      }
+      if (recordedHops && attemptScope.hops.length > 0) recordedHops.push(...attemptScope.hops);
       const rawText = await res.text();
       if (!res.ok) {
         const classified = classifyUpstreamDecisionError(

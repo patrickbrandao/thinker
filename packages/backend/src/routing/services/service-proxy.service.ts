@@ -17,10 +17,15 @@ import { ProviderKeyService } from '../routing-core/provider-key.service';
 import { VirtualModelService } from '../virtual-models/virtual-model.service';
 import { toSqlTimestamp } from '../../common/utils/postgres-sql';
 import {
+  childScope,
   type EgressItem,
+  isProviderProxyFailedError,
   outboundFetch,
   runWithOutboundScope,
+  summarizeEgress,
 } from '../../common/outbound/outbound-proxy';
+import { PROVIDER_PROXY_FAILED_MESSAGE } from '../proxy/proxy-error-sanitizer';
+import { PROVIDER_PROXY_FAILED_CODE } from '../proxy/proxy-transport';
 import { allowsPrivateDestination } from '../../common/utils/private-url-policy';
 import { formatThinkerError } from '../../common/errors/error-codes';
 import { ModelPricingCacheService } from '../../model-prices/model-pricing-cache.service';
@@ -109,7 +114,12 @@ function errorBody(message: string, status: number, code: string | null = null) 
   return {
     error: {
       message,
-      type: status >= 500 ? 'server_error' : 'invalid_request_error',
+      type:
+        code === PROVIDER_PROXY_FAILED_CODE
+          ? PROVIDER_PROXY_FAILED_CODE
+          : status >= 500
+            ? 'server_error'
+            : 'invalid_request_error',
       code,
     },
   };
@@ -162,7 +172,7 @@ export class ServiceProxyService {
     private readonly proxyService: ProxyService,
     private readonly pricingCache: ModelPricingCacheService,
     @Optional()
-    private readonly limitCheck: LimitCheckService | null = null,
+    private readonly limitCheck?: LimitCheckService,
   ) {}
 
   async execute<R extends ServiceRequest>(
@@ -475,12 +485,25 @@ export class ServiceProxyService {
       }),
     );
 
+    const egressScope =
+      credentials.ok && credentials.egressScope
+        ? childScope(credentials.egressScope, {
+            requestId: params.requestId,
+            agentMessageId: attemptId,
+          })
+        : null;
+    const egressColumns = () =>
+      egressScope && egressScope.hops.length > 0
+        ? { egress: summarizeEgress(egressScope.hops), egress_hops: egressScope.hops }
+        : {};
+
     const failAttempt = async (failure: AttemptFailure, thinkerOrigin: boolean) => {
       await this.messageRepo.update(
         { id: attemptId },
         {
           status: FAILED_STATUS,
           duration_ms: Math.max(0, Date.now() - startedMs),
+          ...egressColumns(),
           error_message: failure.message.slice(0, 500),
           error_http_status: failure.status,
           error_code: failure.code && /^M\d{3}$/.test(failure.code) ? failure.code : null,
@@ -528,7 +551,11 @@ export class ServiceProxyService {
     const cancelled = async () => {
       await this.messageRepo.update(
         { id: attemptId, status: PENDING_STATUS },
-        { status: CANCELLED_STATUS, duration_ms: Math.max(0, Date.now() - startedMs) },
+        {
+          status: CANCELLED_STATUS,
+          duration_ms: Math.max(0, Date.now() - startedMs),
+          ...egressColumns(),
+        },
       );
     };
 
@@ -552,7 +579,7 @@ export class ServiceProxyService {
           headers['Content-Type'] = encoded.headers.get('content-type') ?? 'multipart/form-data';
           body = Buffer.from(await encoded.arrayBuffer());
         }
-        response = await runWithOutboundScope(credentials.egressScope, async () => {
+        const send = async () => {
           const init: RequestInit = {
             method: 'POST',
             headers: await authorizeCloudRequest(credentials.apiKey, {
@@ -568,7 +595,8 @@ export class ServiceProxyService {
           return resolved.resolved.overridden
             ? fetchProviderUrl(resolved.resolved, init, upstream.url)
             : outboundFetch(upstream.url, init);
-        });
+        };
+        response = egressScope ? await runWithOutboundScope(egressScope, send) : await send();
       } catch (err) {
         if (input.signal?.aborted) {
           await cancelled();
@@ -576,6 +604,17 @@ export class ServiceProxyService {
             ok: false,
             failure: { status: 499, message: 'Client disconnected.', stop: true },
           };
+        }
+        if (isProviderProxyFailedError(err)) {
+          this.logger.warn(`${def.label} to ${route.provider} proxy failed: ${err.message}`);
+          return failAttempt(
+            {
+              status: 502,
+              code: PROVIDER_PROXY_FAILED_CODE,
+              message: PROVIDER_PROXY_FAILED_MESSAGE,
+            },
+            false,
+          );
         }
         if (err instanceof CloudCredentialError) {
           return failAttempt({ status: err.status, message: err.message }, false);
@@ -703,6 +742,7 @@ export class ServiceProxyService {
           cost_usd: costUsd,
           served_model: outcome.servedModel?.slice(0, 200) ?? null,
           upstream_generation_id: outcome.upstreamId?.slice(0, 128) ?? null,
+          ...egressColumns(),
           ...(outcome.description ? { description: outcome.description.slice(0, 500) } : {}),
         },
       );

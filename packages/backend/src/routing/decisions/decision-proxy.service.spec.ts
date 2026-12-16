@@ -1,10 +1,29 @@
+import {
+  currentOutboundScope,
+  ProviderProxyFailedError,
+  type OutboundScope,
+} from '../../common/outbound/outbound-proxy';
+import { ProxyEgressService } from '../../proxy-servers/proxy-egress.service';
+import { LimitCheckService } from '../../notifications/services/limit-check.service';
 import { DecisionProxyService, type DecisionExecutionInput } from './decision-proxy.service';
 import type { CustomProvider } from '../../entities/custom-provider.entity';
 import { VirtualModel } from '../../entities/virtual-model.entity';
 import { VirtualModelService } from '../virtual-models/virtual-model.service';
 
-jest.mock('../../common/outbound/outbound-proxy', () => ({
-  outboundFetch: jest.fn(),
+jest.mock('../../common/outbound/outbound-proxy', () => {
+  const actual = jest.requireActual<typeof import('../../common/outbound/outbound-proxy')>(
+    '../../common/outbound/outbound-proxy',
+  );
+  return {
+    ...actual,
+    outboundFetch: jest.fn(),
+  };
+});
+
+jest.mock('../cloud-credentials/authorize-request', () => ({
+  authorizeCloudRequest: jest.fn(
+    async (_apiKey: string, req: { headers: Record<string, string> }) => req.headers,
+  ),
 }));
 
 jest.mock('../../common/utils/url-validation', () => ({
@@ -13,6 +32,9 @@ jest.mock('../../common/utils/url-validation', () => ({
 
 const { outboundFetch } = jest.requireMock('../../common/outbound/outbound-proxy') as {
   outboundFetch: jest.Mock;
+};
+const { authorizeCloudRequest } = jest.requireMock('../cloud-credentials/authorize-request') as {
+  authorizeCloudRequest: jest.Mock;
 };
 const { validatePublicUrl } = jest.requireMock('../../common/utils/url-validation') as {
   validatePublicUrl: jest.Mock;
@@ -53,7 +75,9 @@ function makeService(overrides: {
     apiKey: string;
     baseUrl?: string | null;
     baseUrlAllowsPrivate?: boolean;
+    region?: string | null;
   }>;
+  egress?: { scopeForConnection: jest.Mock };
 }) {
   const requestRepo = {
     create: (x: unknown) => x,
@@ -95,7 +119,8 @@ function makeService(overrides: {
     providerKeyService as never,
     modelDiscovery as never,
     pricingCache as never,
-    null,
+    undefined,
+    overrides.egress as never,
   );
   return { service, requestRepo, messageRepo, providerKeyService, virtualModelService };
 }
@@ -510,7 +535,7 @@ describe('DecisionProxyService', () => {
         } as never,
         { getModelsForAgent: jest.fn(async () => []) } as never,
         { getByModel: jest.fn(() => null) } as never,
-        null,
+        undefined,
       );
 
       const catalog = await service.listTypeSafeModels('tenant-1', 'agent-1');
@@ -522,6 +547,168 @@ describe('DecisionProxyService', () => {
 
       const disabledOut = await service.execute(makeInput('disabled-global'));
       expect(disabledOut.status).toBe(404);
+    });
+  });
+
+  describe('egress scoping, cloud authorization and provider_proxy_failed (task 179)', () => {
+    it('emits ProxyEgressService and LimitCheckService in NestJS DI metadata (never Object)', () => {
+      const paramTypes = Reflect.getMetadata(
+        'design:paramtypes',
+        DecisionProxyService,
+      ) as unknown[];
+      expect(paramTypes).toContain(ProxyEgressService);
+      expect(paramTypes).toContain(LimitCheckService);
+    });
+
+    it('runs outboundFetch inside connection OutboundScope, persists egress/egress_hops, and signs emulated requests', async () => {
+      const proxyScope: OutboundScope = {
+        tenantId: 'tenant-1',
+        sourceType: 'connection',
+        sourceId: 'tp-proxy',
+        sourceLabel: 'bedrock',
+        chain: [
+          { kind: 'proxy', proxy: { id: 'px-1', name: 'EU-Corp', url: 'http://px:8080' } as never },
+        ],
+        hops: [],
+      };
+      const egress = {
+        scopeForConnection: jest.fn(async () => proxyScope),
+      };
+      let observedScope: OutboundScope | null = null;
+      outboundFetch.mockImplementationOnce(async () => {
+        observedScope = currentOutboundScope();
+        observedScope?.hops.push({
+          kind: 'proxy',
+          proxy_id: 'px-1',
+          name: 'EU-Corp',
+          position: 1,
+          result: 'ok',
+          ms: 12,
+          tunnel_ms: 4,
+          status: 200,
+        });
+        return new Response(
+          JSON.stringify({
+            id: 'chatcmpl_1',
+            model: 'mistral.mistral-large',
+            choices: [
+              {
+                message: {
+                  content: JSON.stringify({ approve: 0.85 }),
+                },
+              },
+            ],
+            usage: { prompt_tokens: 15, completion_tokens: 5 },
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      });
+
+      const { service, messageRepo } = makeService({
+        virtualModels: [
+          {
+            id: 'vm-emu',
+            name: 'emu-cloud',
+            enabled: true,
+            decision_emulation_enabled: true,
+            override_route: {
+              provider: 'bedrock',
+              authType: 'api_key',
+              model: 'mistral.mistral-large',
+            },
+            fallback_routes: [],
+          },
+        ],
+        keys: [{ id: 'tp-proxy', label: 'Corp', apiKey: 'sk-corp', region: 'us-east-1' }],
+        egress,
+      });
+
+      const out = await service.execute(makeInput('emu-cloud'));
+      expect(out.status).toBe(200);
+      expect(egress.scopeForConnection).toHaveBeenCalledWith(
+        'tenant-1',
+        'bedrock',
+        'tp-proxy',
+        'api_key',
+      );
+      expect(observedScope).not.toBeNull();
+      expect(observedScope!.chain).toEqual(proxyScope.chain);
+      expect(authorizeCloudRequest).toHaveBeenCalledWith(
+        'sk-corp',
+        expect.objectContaining({ method: 'POST', region: 'us-east-1' }),
+      );
+      expect(messageRepo.update).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({
+          status: 'success',
+          egress: { kind: 'proxy', proxy_id: 'px-1', name: 'EU-Corp' },
+          egress_hops: [expect.objectContaining({ kind: 'proxy', proxy_id: 'px-1', result: 'ok' })],
+        }),
+      );
+    });
+
+    it('maps ProviderProxyFailedError to HTTP 502 with code provider_proxy_failed and records egress_hops', async () => {
+      const egress = {
+        scopeForConnection: jest.fn(async () => ({
+          tenantId: 'tenant-1',
+          sourceType: 'connection' as const,
+          sourceId: 'tp-1',
+          sourceLabel: 'typesafe',
+          chain: [],
+          hops: [],
+        })),
+      };
+      outboundFetch.mockImplementationOnce(async () => {
+        currentOutboundScope()?.hops.push({
+          kind: 'proxy',
+          proxy_id: 'px-down',
+          name: 'Dead-Proxy',
+          position: 1,
+          result: 'refused',
+          ms: 5,
+          tunnel_ms: null,
+          status: null,
+        });
+        throw new ProviderProxyFailedError('Proxy Dead-Proxy refused connection', []);
+      });
+
+      const { service, messageRepo } = makeService({
+        virtualModels: [
+          {
+            id: 'vm-px-fail',
+            name: 'ts-fail',
+            enabled: true,
+            override_route: { provider: 'typesafe', authType: 'api_key', model: 'jev-1.14.0' },
+            fallback_routes: [],
+          },
+        ],
+        keys: [{ id: 'tp-1', label: 'Official', apiKey: 'sk-ts' }],
+        egress,
+      });
+
+      const out = await service.execute(makeInput('ts-fail'));
+      expect(out.status).toBe(502);
+      expect(out.body).toMatchObject({
+        detail: { code: 'provider_proxy_failed' },
+      });
+      // OpenAI Decisions dialect also emits error.code and error.type === 'provider_proxy_failed'
+      outboundFetch.mockRejectedValueOnce(new ProviderProxyFailedError('Proxy refused', []));
+      const oaiInput = makeInput('ts-fail');
+      oaiInput.ir.ingressDialect = 'openai_decisions';
+      const oaiOut = await service.execute(oaiInput);
+      expect(oaiOut.status).toBe(502);
+      expect(oaiOut.body).toMatchObject({
+        error: { code: 'provider_proxy_failed', type: 'provider_proxy_failed' },
+      });
+      expect(messageRepo.update).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({
+          status: 'failed',
+          error_http_status: 502,
+          egress: { kind: 'proxy', proxy_id: 'px-down', name: 'Dead-Proxy' },
+          egress_hops: [expect.objectContaining({ proxy_id: 'px-down', result: 'refused' })],
+        }),
+      );
     });
   });
 });

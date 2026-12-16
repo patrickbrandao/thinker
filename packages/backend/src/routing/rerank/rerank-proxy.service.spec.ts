@@ -1,10 +1,33 @@
 import { jest } from '@jest/globals';
+import {
+  currentOutboundScope,
+  ProviderProxyFailedError,
+  type OutboundScope,
+} from '../../common/outbound/outbound-proxy';
 import { VirtualModel } from '../../entities/virtual-model.entity';
 import { VirtualModelService } from '../virtual-models/virtual-model.service';
 import { RerankProxyService } from './rerank-proxy.service';
 
-describe('RerankProxyService global virtual models (task 181)', () => {
-  it('resolves overlaid global virtual models and ignores disabled globals', async () => {
+jest.mock('../../common/outbound/outbound-proxy', () => {
+  const actual = jest.requireActual<typeof import('../../common/outbound/outbound-proxy')>(
+    '../../common/outbound/outbound-proxy',
+  );
+  return {
+    ...actual,
+    outboundFetch: jest.fn(),
+  };
+});
+
+const { outboundFetch } = jest.requireMock('../../common/outbound/outbound-proxy') as {
+  outboundFetch: jest.Mock;
+};
+
+describe('RerankProxyService', () => {
+  beforeEach(() => {
+    outboundFetch.mockReset();
+  });
+
+  it('resolves overlaid global virtual models and ignores disabled globals (task 181)', async () => {
     const repo = {
       find: jest.fn(async () => [
         Object.assign(new VirtualModel(), {
@@ -91,7 +114,7 @@ describe('RerankProxyService global virtual models (task 181)', () => {
       providerKeyService as never,
       proxyService as never,
       { getByModel: jest.fn(() => null) } as never,
-      null,
+      undefined,
     );
 
     const resolveRoutes = (
@@ -118,5 +141,122 @@ describe('RerankProxyService global virtual models (task 181)', () => {
     );
     expect(disabled.virtualModel).toBeNull();
     expect(disabled.routes).toEqual([]);
+  });
+
+  it('persists egress/egress_hops and maps ProviderProxyFailedError to HTTP 502 provider_proxy_failed (task 179)', async () => {
+    const messageRepo = {
+      create: (x: unknown) => x,
+      save: jest.fn(async (x: unknown) => x),
+      update: jest.fn(async () => undefined),
+    };
+    const baseScope: OutboundScope = {
+      tenantId: 'tenant-1',
+      sourceType: 'connection',
+      sourceId: 'tp-coh',
+      sourceLabel: 'cohere',
+      chain: [],
+      hops: [],
+    };
+    const proxyService = {
+      resolveExplicitModelRoute: jest.fn(async () => ({
+        provider: 'cohere',
+        authType: 'api_key',
+        model: 'rerank-v3.5',
+      })),
+      resolveRouteCredentialsFor: jest.fn(async () => ({
+        ok: true,
+        apiKey: 'sk-cohere',
+        tenantProviderId: 'tp-coh',
+        keyLabel: 'default',
+        egressScope: baseScope,
+      })),
+    };
+    const service = new RerankProxyService(
+      {
+        create: (x: unknown) => x,
+        save: jest.fn(async (x: unknown) => x),
+        update: jest.fn(),
+      } as never,
+      messageRepo as never,
+      { findOne: jest.fn(async () => null) } as never,
+      { list: jest.fn(async () => []) } as never,
+      { hasRouteCredentials: jest.fn(async () => true) } as never,
+      proxyService as never,
+      { getByModel: jest.fn(() => null) } as never,
+      undefined,
+    );
+
+    // 1. Success records egress + egress_hops
+    outboundFetch.mockImplementationOnce(async () => {
+      currentOutboundScope()?.hops.push({
+        kind: 'proxy',
+        proxy_id: 'px-rr',
+        name: 'Rerank-Proxy',
+        position: 1,
+        result: 'ok',
+        ms: 11,
+        tunnel_ms: 3,
+        status: 200,
+      });
+      return new Response(
+        JSON.stringify({
+          id: 'rr_1',
+          results: [{ index: 0, relevance_score: 0.99 }],
+          meta: { billed_units: { search_units: 1 } },
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      );
+    });
+    const okOut = await service.execute({
+      tenantId: 'tenant-1',
+      agentId: 'agent-1',
+      agentName: 'bot',
+      userId: null,
+      body: { model: 'rerank-v3.5', query: 'capital of france', documents: ['Paris'] },
+    });
+    expect(okOut.status).toBe(200);
+    expect(messageRepo.update).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        status: 'success',
+        egress: { kind: 'proxy', proxy_id: 'px-rr', name: 'Rerank-Proxy' },
+        egress_hops: [expect.objectContaining({ proxy_id: 'px-rr', result: 'ok' })],
+      }),
+    );
+
+    // 2. ProviderProxyFailedError maps to 502 with error.code === 'provider_proxy_failed'
+    messageRepo.update.mockClear();
+    outboundFetch.mockImplementationOnce(async () => {
+      currentOutboundScope()?.hops.push({
+        kind: 'proxy',
+        proxy_id: 'px-rr-dead',
+        name: 'Dead-Rerank-Proxy',
+        position: 1,
+        result: 'refused',
+        ms: 3,
+        tunnel_ms: null,
+        status: null,
+      });
+      throw new ProviderProxyFailedError('Proxy Dead-Rerank-Proxy failed', []);
+    });
+    const failOut = await service.execute({
+      tenantId: 'tenant-1',
+      agentId: 'agent-1',
+      agentName: 'bot',
+      userId: null,
+      body: { model: 'rerank-v3.5', query: 'capital of france', documents: ['Paris'] },
+    });
+    expect(failOut.status).toBe(502);
+    expect(failOut.body).toMatchObject({
+      error: { code: 'provider_proxy_failed', type: 'provider_proxy_failed' },
+    });
+    expect(messageRepo.update).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        status: 'failed',
+        egress: { kind: 'proxy', proxy_id: 'px-rr-dead', name: 'Dead-Rerank-Proxy' },
+        egress_hops: [expect.objectContaining({ proxy_id: 'px-rr-dead', result: 'refused' })],
+      }),
+    );
   });
 });

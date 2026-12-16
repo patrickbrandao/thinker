@@ -392,8 +392,9 @@ export function formatDecisionErrorResponse(
 
   if (dialect === 'systemone') {
     const detail =
-      typeof err.detail === 'string' && err.code === 'max_tokens_exceeded'
-        ? { code: 'max_tokens_exceeded', message: err.detail }
+      typeof err.detail === 'string' &&
+      (err.code === 'max_tokens_exceeded' || err.code === 'provider_proxy_failed')
+        ? { code: err.code, message: err.detail }
         : err.detail;
     return { status, body: { detail }, headers };
   }
@@ -406,17 +407,19 @@ export function formatDecisionErrorResponse(
         ? err.detail.map((d) => `${d.loc.join('.')}: ${d.msg}`).join('; ')
         : JSON.stringify(err.detail);
   const errorType =
-    status === 401
-      ? 'authentication_error'
-      : status === 403
-        ? 'permission_error'
-        : status === 404
-          ? 'not_found_error'
-          : status === 429
-            ? 'rate_limit_error'
-            : status >= 500
-              ? 'server_error'
-              : 'invalid_request_error';
+    err.code === 'provider_proxy_failed'
+      ? 'provider_proxy_failed'
+      : status === 401
+        ? 'authentication_error'
+        : status === 403
+          ? 'permission_error'
+          : status === 404
+            ? 'not_found_error'
+            : status === 429
+              ? 'rate_limit_error'
+              : status >= 500
+                ? 'server_error'
+                : 'invalid_request_error';
 
   return {
     status: status === 529 ? 503 : status,
