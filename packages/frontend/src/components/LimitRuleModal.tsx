@@ -86,6 +86,8 @@ export default function LimitRuleModal({ open, onClose, onSave, editData }: Prop
         warning_thresholds: parsedWarnings,
       });
       reset();
+    } catch {
+      // Error toast is emitted by the caller; keep the user's input intact so they can fix and retry.
     } finally {
       setSaving(false);
     }

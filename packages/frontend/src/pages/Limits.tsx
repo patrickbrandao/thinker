@@ -99,20 +99,16 @@ export default function Limits() {
   };
 
   const handleSave = async (data: LimitRuleData) => {
-    try {
-      if (editRule) {
-        await updateNotificationRule(editRule.id, { ...data });
-        toast.success(t('limits.toast.ruleUpdated'));
-      } else {
-        await createNotificationRule({ agent_name: agentName, ...data });
-        toast.success(t('limits.toast.ruleCreated'));
-      }
-      await rules.reload();
-      setShowModal(false);
-      setEditRule(null);
-    } catch {
-      // error toast from fetchMutate
+    if (editRule) {
+      await updateNotificationRule(editRule.id, { ...data });
+      toast.success(t('limits.toast.ruleUpdated'));
+    } else {
+      await createNotificationRule({ agent_name: agentName, ...data });
+      toast.success(t('limits.toast.ruleCreated'));
     }
+    await rules.reload();
+    setShowModal(false);
+    setEditRule(null);
   };
 
   const openDeleteConfirm = (rule: NotificationRule) => {
