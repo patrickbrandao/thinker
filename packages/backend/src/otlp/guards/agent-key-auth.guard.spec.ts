@@ -1587,6 +1587,76 @@ describe('AgentKeyAuthGuard', () => {
         g.onModuleDestroy();
       }
     });
+    it('caches the verified key on first M008 rejection and does not update last_used_at', async () => {
+      const { g } = guardWithLists(true, ['198.51.100.0/24']);
+      mockGetMany.mockResolvedValue([keyRow()]);
+      try {
+        for (let i = 0; i < 3; i++) {
+          const { req, ctx } = makeContext({ authorization: `Bearer ${token}` }, '203.0.113.50');
+          await expect(g.canActivate(ctx)).rejects.toThrow(SOURCE_IP_NOT_ALLOWED);
+          expect(
+            (req as { thinkerErrorContext?: { agentId: string } }).thinkerErrorContext?.agentId,
+          ).toBe('agent-r');
+        }
+        // Only the first request ran candidate lookup + scryptSync; repeats used the cache.
+        expect(mockGetMany).toHaveBeenCalledTimes(1);
+        expect(mockExecute).not.toHaveBeenCalled();
+      } finally {
+        g.onModuleDestroy();
+      }
+    });
+  });
+
+  it('negative-caches expired keys (M004) while preserving thinkerErrorContext on hits', async () => {
+    const token = 'thk_expired-cached-key';
+    mockGetMany.mockResolvedValue([
+      {
+        id: 'key-exp',
+        tenant_id: 'tenant-1',
+        agent_id: 'agent-1',
+        key_hash: hashKey(token),
+        expires_at: new Date(Date.now() - 60_000),
+        is_active: true,
+        is_primary: false,
+        agent: { name: 'exp-agent' },
+        tenant: { owner_user_id: 'user-1' },
+      },
+    ]);
+
+    for (let i = 0; i < 3; i++) {
+      const { req, ctx } = makeContext({ authorization: `Bearer ${token}` });
+      await expect(guard.canActivate(ctx)).rejects.toThrow('API key expired');
+      expect(
+        (req as { thinkerErrorContext?: { agentId: string } }).thinkerErrorContext?.agentId,
+      ).toBe('agent-1');
+    }
+    expect(mockGetMany).toHaveBeenCalledTimes(1);
+  });
+
+  it('preserves thinkerErrorContext on negative-cache hits for disabled keys (M007)', async () => {
+    const token = 'thk_disabled-cached-key';
+    mockGetMany.mockResolvedValue([
+      {
+        id: 'key-dis',
+        tenant_id: 'tenant-1',
+        agent_id: 'agent-1',
+        key_hash: hashKey(token),
+        expires_at: null,
+        is_active: false,
+        is_primary: false,
+        agent: { name: 'dis-agent' },
+        tenant: { owner_user_id: 'user-1' },
+      },
+    ]);
+
+    for (let i = 0; i < 2; i++) {
+      const { req, ctx } = makeContext({ authorization: `Bearer ${token}` });
+      await expect(guard.canActivate(ctx)).rejects.toThrow('API key disabled');
+      expect(
+        (req as { thinkerErrorContext?: { agentId: string } }).thinkerErrorContext?.agentId,
+      ).toBe('agent-1');
+    }
+    expect(mockGetMany).toHaveBeenCalledTimes(1);
   });
 
   it('rechecks key_hash and expires_at on cache hit so in-place rotation takes effect across replicas', async () => {
