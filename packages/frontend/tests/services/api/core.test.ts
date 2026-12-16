@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
+  ApiError,
   fetchJson,
   fetchMutate,
   parseErrorMessage,
@@ -169,6 +170,42 @@ describe('core api helpers', () => {
       vi.stubGlobal('fetch', fetchMock);
 
       await expect(fetchJson('/anything')).rejects.toThrow('boom');
+    });
+
+    it('extracts message and code from JSON error bodies into ApiError on GET failures', async () => {
+      const body = JSON.stringify({
+        message: 'This action needs the admin role',
+        statusCode: 403,
+        code: 'role_required',
+      });
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue(makeResponse({ ok: false, status: 403, text: body })),
+      );
+
+      let caught: unknown;
+      try {
+        await fetchJson('/admin/only');
+      } catch (err) {
+        caught = err;
+      }
+      expect(caught).toBeInstanceOf(ApiError);
+      expect((caught as ApiError).message).toBe('This action needs the admin role');
+      expect((caught as ApiError).status).toBe(403);
+      expect((caught as ApiError).code).toBe('role_required');
+    });
+
+    it('joins validation message arrays from JSON error bodies on GET failures', async () => {
+      const body = JSON.stringify({
+        message: ['range is invalid', 'limit must be positive'],
+        statusCode: 400,
+      });
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue(makeResponse({ ok: false, status: 400, text: body })),
+      );
+
+      await expect(fetchJson('/bad')).rejects.toThrow('range is invalid, limit must be positive');
     });
 
     it('throws a generic message when body is empty', async () => {
