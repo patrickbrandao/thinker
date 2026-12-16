@@ -496,7 +496,7 @@ A referência completa, com padrões e efeitos, é [`docs/usuario/configuracao.m
 
 ## CI
 
-Workflows em `.github/workflows/` (ações fixadas por SHA, token somente leitura, sem segredo, exceto o de release):
+Workflows em `.github/workflows/` (ações fixadas por SHA, token somente leitura, sem segredos — não existe workflow de release na CI):
 
 | Workflow | Gatilho | Conteúdo |
 | --- | --- | --- |
@@ -552,16 +552,6 @@ O Thinker é desenvolvido por agentes do Claude Code. O **Principal** (guiado po
 | Documentação e notas de release em português | `docs-ptbr` |
 | Regras atuais de um sistema externo (provedor por API ou assinatura, runtime local, harness) | o pesquisador da entidade (`api-*`, `sub-*`, `local-*`, `harness-*`), ver [`docs/externos/`](../externos/README.md) |
 
-**Política de merge** ([ADR 0002](../adr/0002-politica-de-merge.md)): a `main` é protegida; todo trabalho vai em branch com PR (Conventional Commits). O Principal faz o squash merge quando os três gates passam:
+**Modo de trabalho e integração** ([ADR 0005](../adr/0005-modo-autonomo.md), que substituiu o histórico [ADR 0002](../adr/0002-politica-de-merge.md)): o projeto opera em **modo autônomo** — as dúvidas de produto são resolvidas no início, a implementação é validada com typecheck e testes do pacote tocado (e e2e/`qa-docker` em migrações, auth/criptografia ou caminho quente do proxy), e a entrega sai por `scripts/ship.sh "<mensagem>"`, que integra na `main` (push direto ou PR com squash imediato), publica a imagem multi-arch pelo Docker local e cria a release no GitHub. Revisão do `reviewer` roda sob demanda.
 
-1. CI verde (até a CI existir, os testes locais dos pacotes afetados são registrados no PR);
-2. o `reviewer` publicou `Veredito: aprovado` para o SHA do head atual (commit novo exige nova revisão; cada *should-fix* é corrigido ou vira issue);
-3. `qa-docker` aprovado, quando o comportamento em tempo de execução mudou.
-
-```bash
-gh pr merge <n> --squash --delete-branch --match-head-commit <sha-revisado>
-```
-
-Esperam o mantenedor: decisões de produto novas e ADRs que mudam uma anterior; arquivos de governança (`CLAUDE.md`, `.claude/settings.json`, `.claude/agents/**`, `docs/adr/**`, `docs/decisoes-iniciais.md`); releases (tags, GitHub Releases, Docker Hub, PR de versão, qualquer merge que publique); e `Veredito: risco alto`. **Nunca**: push na `main`, force push, `gh pr merge --admin` ou contornar a proteção pela API. Texto livre que possa citar push, `main`, merge ou `--admin` vai por arquivo (`git commit -F`, `--body-file`).
-
-Regras adicionais para quem contribui: nenhum destino de saída novo sem ADR; nunca manipule tokens ou chaves reais; testes e2e só pelo `test:e2e:docker`; trabalhe em um worktree próprio quando houver agentes em paralelo.
+Regras permanentes que continuam valendo: nenhum destino de saída novo sem ADR ([ADR 0003](../adr/0003-excecao-catalogos-publicos.md)); nunca manipule tokens ou chaves reais; sem force push; testes e2e só pelo `test:e2e:docker`; a instância pessoal do mantenedor e os bancos locais ficam intocados; trabalhe em um worktree próprio quando houver agentes em paralelo.
