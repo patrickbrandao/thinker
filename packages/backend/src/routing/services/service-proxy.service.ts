@@ -497,7 +497,9 @@ export class ServiceProxyService {
         ? { egress: summarizeEgress(egressScope.hops), egress_hops: egressScope.hops }
         : {};
 
+    let settled = false;
     const failAttempt = async (failure: AttemptFailure, thinkerOrigin: boolean) => {
+      settled = true;
       await this.messageRepo.update(
         { id: attemptId },
         {
@@ -549,6 +551,7 @@ export class ServiceProxyService {
     input.signal?.addEventListener('abort', forwardAbort, { once: true });
 
     const cancelled = async () => {
+      settled = true;
       await this.messageRepo.update(
         { id: attemptId, status: PENDING_STATUS },
         {
@@ -668,19 +671,41 @@ export class ServiceProxyService {
         );
       }
 
-      // From here the route is committed: the answer goes to the caller.
-      res.setHeader('X-Thinker-Provider', route.provider);
       let outcome: ServiceOutcome = {};
       let aborted = false;
+      let streamError: unknown = null;
 
       if (/text\/event-stream/i.test(contentType)) {
+        res.setHeader('X-Thinker-Provider', route.provider);
         outcome = await this.relayEventStream(response, res, def, ctx).catch((err) => {
           aborted = true;
+          streamError = err;
           this.logger.warn(`${def.label} stream from ${route.provider} broke: ${String(err)}`);
           return {};
         });
       } else if (/json/i.test(contentType)) {
-        const text = await response.text();
+        let text: string;
+        try {
+          text = await response.text();
+        } catch (err) {
+          if (input.signal?.aborted) {
+            await cancelled();
+            return {
+              ok: false,
+              failure: { status: 499, message: 'Client disconnected.', stop: true },
+            };
+          }
+          this.logger.warn(`${def.label} body from ${route.provider} failed: ${String(err)}`);
+          return failAttempt(
+            {
+              status: isAbortError(err) ? 504 : 502,
+              message: isAbortError(err)
+                ? `Provider ${route.provider} timed out reading ${def.label} response.`
+                : `Provider ${route.provider} interrupted ${def.label} response.`,
+            },
+            false,
+          );
+        }
         let json: unknown;
         try {
           json = text ? JSON.parse(text) : undefined;
@@ -698,6 +723,7 @@ export class ServiceProxyService {
         }
         outcome = def.read ? def.read(json, ctx) : {};
         if (outcome.failure) return failAttempt(outcome.failure, false);
+        res.setHeader('X-Thinker-Provider', route.provider);
         const cost = this.costOf(def, ctx, outcome, route);
         if (cost !== null) res.setHeader('X-Thinker-Cost-USD', formatCostHeader(cost));
         if (outcome.clientEvents) {
@@ -713,6 +739,7 @@ export class ServiceProxyService {
           else res.send(text);
         }
       } else {
+        res.setHeader('X-Thinker-Provider', route.provider);
         // What a binary answer bills (characters) is known before its bytes:
         // the cost header has to go out ahead of the body.
         if (def.readBinary) {
@@ -721,17 +748,33 @@ export class ServiceProxyService {
         }
         await this.relayBinary(response, res, contentType).catch((err) => {
           aborted = true;
+          streamError = err;
           this.logger.warn(`${def.label} body from ${route.provider} broke: ${String(err)}`);
         });
-        outcome = def.readBinary ? def.readBinary(ctx) : {};
+        if (!aborted) {
+          outcome = def.readBinary ? def.readBinary(ctx) : {};
+        }
       }
 
-      if (aborted && input.signal?.aborted) {
-        await cancelled();
-        return { ok: true, cancelled: true };
+      if (aborted) {
+        if (input.signal?.aborted) {
+          await cancelled();
+          return { ok: true, cancelled: true };
+        }
+        return failAttempt(
+          {
+            status: isAbortError(streamError) ? 504 : 502,
+            message: isAbortError(streamError)
+              ? `Provider ${route.provider} timed out during ${def.label} stream.`
+              : `Provider ${route.provider} interrupted ${def.label} stream.`,
+            stop: true,
+          },
+          false,
+        );
       }
 
       const costUsd = this.costOf(def, ctx, outcome, route);
+      settled = true;
       await this.messageRepo.update(
         { id: attemptId },
         {
@@ -750,6 +793,29 @@ export class ServiceProxyService {
     } finally {
       clearTimeout(timer);
       input.signal?.removeEventListener('abort', forwardAbort);
+      if (!settled) {
+        settled = true;
+        await this.messageRepo
+          .update(
+            { id: attemptId, status: PENDING_STATUS },
+            input.signal?.aborted
+              ? {
+                  status: CANCELLED_STATUS,
+                  duration_ms: Math.max(0, Date.now() - startedMs),
+                  ...egressColumns(),
+                }
+              : {
+                  status: FAILED_STATUS,
+                  duration_ms: Math.max(0, Date.now() - startedMs),
+                  ...egressColumns(),
+                  error_message: `Unexpected error while serving ${def.label}.`,
+                  error_http_status: 500,
+                  error_origin: 'request',
+                  error_class: 'server_error',
+                },
+          )
+          .catch(() => undefined);
+      }
     }
   }
 

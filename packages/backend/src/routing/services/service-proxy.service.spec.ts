@@ -6,6 +6,7 @@ import {
 } from '../../common/outbound/outbound-proxy';
 import { VirtualModel } from '../../entities/virtual-model.entity';
 import { embeddingsService, parseEmbeddingsRequest } from './embedding-services';
+import { parseSpeechRequest, speechService } from './speech-services';
 import { VirtualModelService } from '../virtual-models/virtual-model.service';
 import { ServiceProxyService } from './service-proxy.service';
 
@@ -20,7 +21,7 @@ jest.mock('../../common/outbound/outbound-proxy', () => {
 });
 
 const { outboundFetch } = jest.requireMock('../../common/outbound/outbound-proxy') as {
-  outboundFetch: jest.Mock;
+  outboundFetch: jest.Mock<(...args: unknown[]) => Promise<unknown>>;
 };
 
 describe('ServiceProxyService', () => {
@@ -299,6 +300,173 @@ describe('ServiceProxyService', () => {
         egress: { kind: 'proxy', proxy_id: 'px-dead', name: 'Dead-Proxy' },
         egress_hops: [expect.objectContaining({ proxy_id: 'px-dead', result: 'refused' })],
       }),
+    );
+  });
+
+  it('closes attempt 1 as failed and falls back to route 2 when response.text() throws, and marks interrupted binary streams failed without billing (task 187)', async () => {
+    const requestRepo = {
+      create: (x: unknown) => x,
+      save: jest.fn(async (x: unknown) => x),
+      update: jest.fn(async () => undefined),
+    };
+    const messageRepo = {
+      create: (x: unknown) => x,
+      save: jest.fn(async (x: unknown) => x),
+      update: jest.fn(async () => undefined),
+    };
+    const virtualModelService = {
+      list: jest.fn(async () => [
+        {
+          id: 'vm-emb',
+          tenant_id: 'tenant-1',
+          agent_id: 'agent-1',
+          name: 'emb-fallback',
+          enabled: true,
+          override_route: {
+            provider: 'openai',
+            authType: 'api_key',
+            model: 'text-embedding-3-small',
+          },
+          fallback_routes: [{ provider: 'mistral', authType: 'api_key', model: 'mistral-embed' }],
+        },
+      ]),
+    };
+    const proxyService = {
+      resolveExplicitModelRoute: jest.fn(async () => ({
+        provider: 'openai',
+        authType: 'api_key',
+        model: 'tts-1',
+      })),
+      resolveRouteCredentialsFor: jest.fn(async () => ({
+        ok: true,
+        apiKey: 'sk-test',
+        tenantProviderId: 'tp-1',
+        keyLabel: 'default',
+        egressScope: {
+          tenantId: 'tenant-1',
+          sourceType: 'connection',
+          sourceId: 'tp-1',
+          sourceLabel: 'openai',
+          chain: [],
+          hops: [],
+        },
+      })),
+    };
+    const service = new ServiceProxyService(
+      requestRepo as never,
+      messageRepo as never,
+      { findOne: jest.fn(async () => null) } as never,
+      virtualModelService as never,
+      { hasRouteCredentials: jest.fn(async () => true) } as never,
+      proxyService as never,
+      { getByModel: jest.fn(() => null) } as never,
+      undefined,
+    );
+
+    // 1. Route 1 response.text() throws mid-body -> attempt 1 marked failed (not left pending), fallback route 2 succeeds
+    const brokenJsonResponse = {
+      status: 200,
+      headers: new Headers({ 'content-type': 'application/json' }),
+      text: jest.fn(async () => {
+        throw new Error('ECONNRESET mid-body');
+      }),
+    };
+    outboundFetch.mockResolvedValueOnce(brokenJsonResponse).mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          object: 'list',
+          data: [{ object: 'embedding', index: 0, embedding: [0.5] }],
+          model: 'mistral-embed',
+          usage: { prompt_tokens: 3, total_tokens: 3 },
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      ),
+    );
+    const embParsed = parseEmbeddingsRequest({ model: 'emb-fallback', input: 'hello' });
+    if (!embParsed.ok) throw new Error('expected valid embeddings');
+    const resFallback = {
+      headersSent: false,
+      writableEnded: false,
+      setHeader: jest.fn(),
+      status: jest.fn().mockReturnThis(),
+      type: jest.fn().mockReturnThis(),
+      json: jest.fn(),
+      send: jest.fn(),
+    };
+    await service.execute(
+      {
+        tenantId: 'tenant-1',
+        agentId: 'agent-1',
+        agentName: 'bot',
+        userId: null,
+        def: embeddingsService,
+        request: embParsed.request,
+      },
+      resFallback as never,
+    );
+    expect(outboundFetch).toHaveBeenCalledTimes(2);
+    expect(messageRepo.update).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ status: 'failed', error_http_status: 502 }),
+    );
+    expect(messageRepo.update).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ status: 'success' }),
+    );
+    expect(requestRepo.update).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ status: 'success' }),
+    );
+
+    // 2. Interrupted binary stream (TTS) with client still connected -> failed in both agent_messages and requests (never success or billed)
+    messageRepo.update.mockClear();
+    requestRepo.update.mockClear();
+    const brokenStream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new Uint8Array([1, 2, 3]));
+        controller.error(new Error('upstream TCP reset'));
+      },
+    });
+    outboundFetch.mockResolvedValueOnce(
+      new Response(brokenStream, {
+        status: 200,
+        headers: { 'content-type': 'audio/mpeg' },
+      }),
+    );
+    const ttsParsed = parseSpeechRequest({ model: 'tts-1', input: 'hello world', voice: 'alloy' });
+    if (!ttsParsed.ok) throw new Error('expected valid speech');
+    const resBinary = {
+      headersSent: true,
+      writableEnded: false,
+      destroyed: false,
+      setHeader: jest.fn(),
+      status: jest.fn().mockReturnThis(),
+      write: jest.fn(() => true),
+      end: jest.fn(),
+      json: jest.fn(),
+    };
+    await service.execute(
+      {
+        tenantId: 'tenant-1',
+        agentId: 'agent-1',
+        agentName: 'bot',
+        userId: null,
+        def: speechService,
+        request: ttsParsed.request,
+      },
+      resBinary as never,
+    );
+    expect(messageRepo.update).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ status: 'failed', error_origin: 'provider' }),
+    );
+    expect(messageRepo.update).not.toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ status: 'success' }),
+    );
+    expect(requestRepo.update).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ status: 'failed', error_origin: 'provider' }),
     );
   });
 });
