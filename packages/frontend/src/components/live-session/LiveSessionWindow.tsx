@@ -142,13 +142,6 @@ export interface LiveSessionWindowProps {
   focusRequestId?: string | null;
   /** Bumped when the same window is asked to position on a request again. */
   focusNonce?: number;
-  /**
-   * Render as a tile in a grid (the live agents wall) instead of a floating
-   * window: no drag, resize or minimize; maximize fills the page.
-   */
-  tile?: boolean;
-  /** Extra title-bar content before the window buttons (tile badges, pin). */
-  titleExtra?: ReactNode;
   /** The session stopped and its feed was closed on purpose: not a lost connection. */
   ended?: boolean;
 }
@@ -163,8 +156,6 @@ export default function LiveSessionWindow({
   onClose,
   focusRequestId,
   focusNonce = 0,
-  tile = false,
-  titleExtra,
   ended = false,
 }: LiveSessionWindowProps) {
   useLiveFeed(feed);
@@ -184,9 +175,7 @@ export default function LiveSessionWindow({
         }
       : null,
   );
-  // The short view and maximize were removed: saved prefs fall back to the full window.
   const mode: LiveMode = prefs.mode === 'minimized' ? 'minimized' : 'normal';
-  const maximized = false;
   const tab: LiveTab = prefs.tab ?? 'chat';
   const setMode = (m: LiveMode) => onPrefs({ mode: m });
   const [stick, setStick] = useState(true);
@@ -314,7 +303,7 @@ export default function LiveSessionWindow({
   const onPointerDownCapture = (e: ReactPointerEvent<HTMLDivElement>) => {
     onFocus();
     const el = ref.current;
-    if (tile || !el || mode !== 'normal' || maximized) return;
+    if (!el || mode !== 'normal') return;
     const r = el.getBoundingClientRect();
     if (e.clientX < r.right - 20 || e.clientY < r.bottom - 20) return;
     const start = { w: r.width, h: r.height };
@@ -333,8 +322,7 @@ export default function LiveSessionWindow({
 
   // --------------------------------------------------------------- drag
   const onPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
-    if (tile || (e.target as HTMLElement).closest('button') || (maximized && mode === 'normal'))
-      return;
+    if ((e.target as HTMLElement).closest('button')) return;
     const r = ref.current!.getBoundingClientRect();
     drag.current = { dx: e.clientX - r.left, dy: e.clientY - r.top, moved: false };
     e.currentTarget.setPointerCapture?.(e.pointerId);
@@ -388,23 +376,15 @@ export default function LiveSessionWindow({
   const lost = !ended && live && (conn === 'reconnecting' || (conn === 'closed' && !feed.error));
   const atEnd = replay == null;
 
-  const style: CSSProperties = tile
-    ? { background: 'transparent' }
-    : { zIndex: 66 + z, background: 'transparent' };
-  if (tile) {
-    if (maximized && mode === 'normal') style.zIndex = 40;
-  } else if (maximized && mode === 'normal')
-    Object.assign(style, { inset: 12, width: 'auto', height: 'auto', resize: 'none' });
-  else {
-    if (pos) Object.assign(style, { left: pos.x, top: pos.y });
-    else
-      Object.assign(style, {
-        right: Math.min(24 + slot * 32, Math.max(8, window.innerWidth - 400)),
-        top: 64 + slot * 32,
-      });
-    // Short and minimized views drop the saved size (React clears what it set).
-    if (mode === 'normal' && size) Object.assign(style, { width: size.w, height: size.h });
-  }
+  const style: CSSProperties = { zIndex: 66 + z, background: 'transparent' };
+  if (pos) Object.assign(style, { left: pos.x, top: pos.y });
+  else
+    Object.assign(style, {
+      right: Math.min(24 + slot * 32, Math.max(8, window.innerWidth - 400)),
+      top: 64 + slot * 32,
+    });
+  // Minimized view drops the saved size (React clears what it set).
+  if (mode === 'normal' && size) Object.assign(style, { width: size.w, height: size.h });
 
   const dot = (
     <span className="relative flex size-2.5 shrink-0">
@@ -443,29 +423,21 @@ export default function LiveSessionWindow({
   return (
     <div
       ref={ref}
-      role={tile ? 'region' : 'dialog'}
+      role="dialog"
       aria-label={t('liveSession.windowLabel', { title })}
       onPointerDownCapture={onPointerDownCapture}
       className={cx(
-        'lab-hex flex flex-col overflow-hidden rounded-[16px]',
-        tile
-          ? maximized && mode === 'normal'
-            ? 'fixed inset-2'
-            : cx('relative', mode === 'normal' ? 'h-[440px]' : 'h-auto')
-          : 'fixed',
-        !tile &&
-          mode === 'normal' &&
-          !maximized &&
+        'lab-hex fixed flex flex-col overflow-hidden rounded-[16px]',
+        mode === 'normal' &&
           'h-[min(720px,calc(100vh-96px))] w-[min(640px,calc(100vw-16px))] min-h-[280px] min-w-[min(380px,calc(100vw-16px))] max-w-[calc(100vw-8px)] resize',
-        !tile && mode === 'normal' && maximized && 'h-auto w-auto',
-        !tile && mode === 'minimized' && 'w-[min(320px,calc(100vw-16px))]',
+        mode === 'minimized' && 'w-[min(320px,calc(100vw-16px))]',
       )}
       style={style}
     >
       <div className={cx('lab-hex-win', glow && 'lab-hex-win--glow')}>
         {/* Title bar */}
         <div
-          className={cx('lab-hex-win__head h-auto min-h-[36px] py-1', tile && 'cursor-default')}
+          className="lab-hex-win__head h-auto min-h-[36px] py-1"
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
           onPointerUp={onPointerUp}
@@ -511,15 +483,12 @@ export default function LiveSessionWindow({
             </span>
           )}
           <span className="lab-hex-win__sep" aria-hidden="true" />
-          {titleExtra}
-          {!tile && (
-            <IconBtn
-              title={mode === 'minimized' ? t('liveSession.restore') : t('liveSession.minimize')}
-              onClick={() => setMode(mode === 'minimized' ? 'normal' : 'minimized')}
-            >
-              <Minus size={15} />
-            </IconBtn>
-          )}
+          <IconBtn
+            title={mode === 'minimized' ? t('liveSession.restore') : t('liveSession.minimize')}
+            onClick={() => setMode(mode === 'minimized' ? 'normal' : 'minimized')}
+          >
+            <Minus size={15} />
+          </IconBtn>
           <IconBtn title={t('liveSession.close')} onClick={onClose}>
             <X size={15} />
           </IconBtn>

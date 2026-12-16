@@ -1,4 +1,4 @@
-/* Views of a live session: Chat, Details, Inspector, Compact and the per-attempt timeline. */
+/* Views of a live session: Chat, Details, Inspector and the per-attempt timeline. */
 import {
   createContext,
   useContext,
@@ -23,7 +23,6 @@ import {
   liveProviderFrames,
   type LiveAttempt,
   type LiveBlock,
-  type LiveItem,
   type LiveMessage,
   type LiveState,
 } from 'thinker-shared';
@@ -851,122 +850,5 @@ export function InspectorView({ state }: { state: LiveState }) {
         <AttemptInspector key={a.attemptId} a={a} open={i === attempts.length - 1} />
       ))}
     </>
-  );
-}
-
-// ------------------------------------------------------------------ compact
-
-interface Entry {
-  key: string;
-  icon: ReactNode;
-  text: string;
-  live: boolean;
-  tone?: 'danger' | 'muted';
-}
-
-/** Everything that happened, as one line each (the short view shows the last three). */
-export function compactEntries(state: LiveState, showThinking: boolean): Entry[] {
-  const out: Entry[] = [];
-  const results = new Map<string, LiveMessage>();
-  for (const it of state.items)
-    if (it.kind === 'message' && it.role === 'tool' && it.toolCallId)
-      results.set(it.toolCallId, it);
-  for (const it of state.items) {
-    if (it.kind === 'message') {
-      if (it.role === 'user')
-        out.push({
-          key: `u${it.seq}`,
-          icon: <CircleUser size={13} className="text-accent" />,
-          text: it.text,
-          live: false,
-        });
-      continue;
-    }
-    if (it.status === 'waiting')
-      out.push({
-        key: `${it.attemptId}w`,
-        icon: <Bot size={13} className="text-muted" />,
-        text: t('liveSession.compact.waiting', { model: it.model }),
-        live: true,
-        tone: 'muted',
-      });
-    it.blocks.forEach((b, i) => {
-      if (!b) return;
-      const live = !b.done && !b.endedTs;
-      const key = `${it.attemptId}.${i}`;
-      if (b.type === 'thinking') {
-        if (showThinking)
-          out.push({
-            key,
-            icon: <Brain size={13} className="text-[var(--port-2)]" />,
-            text: b.redacted && !b.text ? t('liveSession.thinking.encrypted') : b.text.slice(-220),
-            live,
-            tone: 'muted',
-          });
-      } else if (b.type === 'tool_use') {
-        const r = b.toolCallId ? results.get(b.toolCallId) : undefined;
-        out.push({
-          key,
-          icon: <Wrench size={13} className="text-warn" />,
-          text: `${b.name ?? ''} ${toolSummary(b)}${r ? ' ✓' : b.done ? ` · ${t('liveSession.compact.running')}` : ''}`,
-          live: live || (b.done && !r),
-        });
-      } else
-        out.push({
-          key,
-          icon: <Bot size={13} className="text-ok" />,
-          text: b.text.slice(-300),
-          live,
-        });
-    });
-    if (it.status === 'failed')
-      out.push({
-        key: `${it.attemptId}f`,
-        icon: <TriangleAlert size={13} className="text-danger" />,
-        text: `${it.provider}: ${it.error?.status ?? ''} ${it.error?.message ?? ''}`,
-        live: false,
-        tone: 'danger',
-      });
-    if (it.status === 'cancelled')
-      out.push({
-        key: `${it.attemptId}c`,
-        icon: <OctagonX size={13} className="text-muted" />,
-        text: t('liveSession.compact.cancelled'),
-        live: false,
-        tone: 'muted',
-      });
-  }
-  return out;
-}
-
-/** Short mode: only the last three things that happened, updating live. */
-export function CompactView({ state, showThinking }: { state: LiveState; showThinking: boolean }) {
-  const last = compactEntries(state, showThinking).slice(-3);
-  if (!last.length)
-    return <div className="px-3 py-3 text-[12px] text-muted">{t('liveSession.compact.empty')}</div>;
-  return (
-    <div className="divide-y divide-line">
-      {last.map((e) => (
-        <div
-          key={e.key}
-          className={cx(
-            'flex gap-2 px-3 py-2 text-[12px] leading-snug',
-            e.tone === 'danger' && 'bg-danger-tint',
-            e.tone === 'muted' && 'italic text-muted',
-          )}
-        >
-          <span className="mt-0.5 shrink-0">{e.icon}</span>
-          <span
-            className={cx(
-              'line-clamp-3 min-w-0 flex-1 whitespace-pre-wrap break-words',
-              !e.tone && 'text-ink',
-            )}
-          >
-            {e.text}
-            {e.live && <Caret />}
-          </span>
-        </div>
-      ))}
-    </div>
   );
 }

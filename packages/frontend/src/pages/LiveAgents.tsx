@@ -713,31 +713,8 @@ export default function LiveAgents({
   const onPrefs = useCallback((id: string, patch: LiveWindowPrefs) => {
     touchedAt.current.set(id, Date.now());
     setTiles((prev) =>
-      prev.map((tile) => {
-        // One maximized tile at a time.
-        if (tile.id !== id)
-          return patch.maximized && tile.prefs.maximized
-            ? { ...tile, prefs: { ...tile.prefs, maximized: false } }
-            : tile;
-        return { ...tile, prefs: { ...tile.prefs, ...patch } };
-      }),
+      prev.map((tile) => (tile.id === id ? { ...tile, prefs: { ...tile.prefs, ...patch } } : tile)),
     );
-  }, []);
-
-  // Escape restores a maximized tile.
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
-      setTiles((prev) =>
-        prev.some((tile) => tile.prefs.maximized)
-          ? prev.map((tile) =>
-              tile.prefs.maximized ? { ...tile, prefs: { ...tile.prefs, maximized: false } } : tile,
-            )
-          : prev,
-      );
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
   }, []);
 
   // A harness change keeps only that harness's tiles.
