@@ -4,6 +4,8 @@ export default {
   metaDescription: 'Lists of IP addresses and prefixes that harness keys can be restricted to.',
   subtitle:
     'Named lists of IPv4 and IPv6 addresses or CIDR prefixes. Each harness API key can be accepted only from the addresses in the lists you pick.',
+  trustedProxiesDefaultWarning:
+    'TRUSTED_PROXIES is not set, so all private/reserved IP ranges are trusted for X-Forwarded-For and X-Real-IP. Clients on a LAN, VPN, or Docker network can spoof their source IP and bypass IP ACLs. Set TRUSTED_PROXIES to your reverse proxy IP, or TRUSTED_PROXIES=none when Thinker is exposed directly.',
   adminOnly: 'Only admins and owners can see and manage IP ACLs.',
   create: 'New IP ACL',
   list: {

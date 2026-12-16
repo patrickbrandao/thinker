@@ -7,6 +7,8 @@ const ptBR: Catalog<typeof en> = {
     'Listas de endereços e prefixos IP às quais as chaves de harness podem ser restritas.',
   subtitle:
     'Listas nomeadas de endereços IPv4 e IPv6 ou prefixos CIDR. Cada chave de API de um harness pode ser aceita só a partir dos endereços das listas escolhidas.',
+  trustedProxiesDefaultWarning:
+    'TRUSTED_PROXIES não está definida, então todas as faixas IP privadas e reservadas são aceitas como proxy para X-Forwarded-For e X-Real-IP. Clientes em LAN, VPN ou rede Docker podem forjar o IP de origem e contornar ACLs IP. Defina TRUSTED_PROXIES com o IP exato do proxy reverso, ou TRUSTED_PROXIES=none quando o Thinker for exposto diretamente.',
   adminOnly: 'Só admins e owners podem ver e gerenciar ACLs IP.',
   create: 'Nova ACL IP',
   list: {

@@ -79,9 +79,18 @@ export async function bootstrap() {
     throw err;
   }
   setTrustedProxies(trusted);
-  logger.log(
-    `Trusted proxies (${trusted.mode === 'env' ? 'TRUSTED_PROXIES' : 'default private ranges'}): ${trusted.prefixes.join(', ')}`,
-  );
+  if (trusted.mode === 'none') {
+    logger.log('Trusted proxies (TRUSTED_PROXIES=none): disabled — forwarding headers are ignored');
+  } else {
+    logger.log(
+      `Trusted proxies (${trusted.mode === 'env' ? 'TRUSTED_PROXIES' : 'default private ranges'}): ${trusted.prefixes.join(', ')}`,
+    );
+  }
+  if (trusted.mode === 'default') {
+    logger.warn(
+      'TRUSTED_PROXIES is not set — all private/reserved ranges are trusted for X-Forwarded-For and X-Real-IP. Clients on a LAN, VPN, or Docker network can spoof source IP and bypass IP ACLs. Set TRUSTED_PROXIES=<proxy-ip> behind a reverse proxy or TRUSTED_PROXIES=none when exposed directly.',
+    );
+  }
   if (process.env['TRUST_PROXY']) {
     logger.warn('TRUST_PROXY is no longer read; set TRUSTED_PROXIES instead.');
   }

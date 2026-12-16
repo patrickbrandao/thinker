@@ -119,4 +119,27 @@ describe('loadTrustedProxies', () => {
     expect(() => loadTrustedProxies(raw)).toThrow(TrustedProxiesError);
     expect(() => loadTrustedProxies(raw)).toThrow(`"${entry}"`);
   });
+
+  it.each(['none', 'NONE', ' none '])('disables proxy trust when TRUSTED_PROXIES is %p', (raw) => {
+    const set = loadTrustedProxies(raw);
+    expect(set.mode).toBe('none');
+    expect(set.prefixes).toEqual([]);
+    expect(set.contains('127.0.0.1')).toBe(false);
+    expect(set.contains('192.168.1.50')).toBe(false);
+    expect(set.contains('10.0.0.1')).toBe(false);
+  });
+});
+
+describe('resolveClientIp with TRUSTED_PROXIES=none', () => {
+  const trusted = loadTrustedProxies('none');
+  const rows: Row[] = [
+    ['192.168.1.50', '203.0.113.7', '203.0.113.7', '192.168.1.50', 'tcp'],
+    ['127.0.0.1', '203.0.113.7', null, '127.0.0.1', 'tcp'],
+    ['10.0.0.5', '198.51.100.10', null, '10.0.0.5', 'tcp'],
+    ['172.18.0.5', null, '203.0.113.7', '172.18.0.5', 'tcp'],
+  ];
+
+  it.each(rows)('ignores forged headers from %s → %s (%s)', (...row) => {
+    expect(run(trusted, row)).toEqual({ clientIp: row[3], source: row[4], peerIp: row[0] });
+  });
 });

@@ -7,6 +7,7 @@ import {
   SOURCE_IP_NOT_ALLOWED,
 } from './agent-key-auth.guard';
 import { clearIpRestrictionCache } from '../../ip-prefixes/ip-restriction-cache';
+import { loadTrustedProxies, setTrustedProxies, clientIpInfo } from '../../common/utils/client-ip';
 import { hashKey } from '../../common/utils/hash.util';
 import { scryptFingerprint } from '../../common/utils/crypto.util';
 
@@ -1489,6 +1490,32 @@ describe('AgentKeyAuthGuard', () => {
       const { ctx } = makeContext({ authorization: `Bearer ${token}` }, '198.51.100.9');
       await expect(g.canActivate(ctx)).rejects.toThrow(SOURCE_IP_NOT_ALLOWED);
       g.onModuleDestroy();
+    });
+
+    it('rejects forged X-Forwarded-For from a LAN peer when TRUSTED_PROXIES=none', async () => {
+      setTrustedProxies(loadTrustedProxies('none'));
+      const { g } = guardWithLists(true, ['198.51.100.0/24']);
+      try {
+        mockGetMany.mockResolvedValue([keyRow()]);
+        const request: Record<string, unknown> = {
+          headers: {
+            authorization: `Bearer ${token}`,
+            'x-forwarded-for': '198.51.100.9',
+          },
+          headersDistinct: {
+            'x-forwarded-for': ['198.51.100.9'],
+          },
+          socket: { remoteAddress: '192.168.1.50' },
+        };
+        request.ip = clientIpInfo(request as never).clientIp;
+        const ctx = {
+          switchToHttp: () => ({ getRequest: () => request }),
+        } as unknown as ExecutionContext;
+        await expect(g.canActivate(ctx)).rejects.toThrow(SOURCE_IP_NOT_ALLOWED);
+      } finally {
+        setTrustedProxies(loadTrustedProxies(undefined));
+        g.onModuleDestroy();
+      }
     });
   });
 });
