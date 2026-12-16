@@ -19,7 +19,7 @@ import GuestGuard from './components/GuestGuard.jsx';
 import MeGate from './components/MeGate.jsx';
 import ToastContainer from './components/ToastContainer.jsx';
 import NotFound from './pages/NotFound.jsx';
-import { lazyReload, clearReloadFlag } from './services/lazy-reload.js';
+import { lazyReload } from './services/lazy-reload.js';
 import { RightSidebarProvider } from './services/right-sidebar.jsx';
 import { cleanUpStoredHeaders } from './services/playground-request-headers.js';
 import { removeLegacyStorageKeys } from './services/legacy-storage.js';
@@ -27,7 +27,6 @@ import { watchSystemTheme } from './lib/theme.js';
 import { useLocale } from './i18n/index.js';
 import './styles/index.css';
 
-clearReloadFlag();
 // Wipe Playground header values saved in plain text by older builds, even if
 // the Playground is never opened again (#105). Never throws.
 cleanUpStoredHeaders();
