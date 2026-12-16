@@ -158,14 +158,14 @@ O dashboard mostra um aviso (**Shadows** na listagem, **This name matches** ao d
 
 A cadeia é o **principal** seguido de **até 9 fallbacks**. Rotas cujo provedor, modelo ou credencial não está mais disponível saem da cadeia na hora do pedido. Em tempo de execução vale o mesmo [fallback](#fallback) dos tiers: se a primeira tentativa falha, o Thinker tenta a próxima.
 
-A cadeia só tem modelos concretos: um virtual não aponta para outro virtual, para `auto` nem para um tier customizado.
+A cadeia só tem modelos concretos: um virtual não aponta para outro virtual nem para `auto`.
 
 **Continue on Default**, desligado por padrão, acrescenta ao fim da cadeia do virtual a cadeia do tier `default` (principal e fallbacks, sem duplicar rotas que já estão na cadeia). Ele entra nos dois casos:
 
 - na montagem, quando as rotas do virtual estão indisponíveis: a primeira rota que sobra, que pode ser a do `default`, vira o principal;
 - em tempo de execução, quando as rotas do virtual falham: a parte do Default é tentada como fallbacks comuns.
 
-O modo de resposta do virtual vale para a cadeia inteira, inclusive a parte do Default. Com as duas partes, a cadeia tem no máximo 12 tentativas. A cadeia de um virtual é sempre a mesma, e a parte do Default é a do tier `default`.
+O modo de resposta do virtual vale para a cadeia inteira, inclusive a parte do Default. Com as duas partes, a cadeia tem no máximo 20 tentativas. A cadeia de um virtual é sempre a mesma, e a parte do Default é a do tier `default`.
 
 ### Precedência e virtual desativado
 
