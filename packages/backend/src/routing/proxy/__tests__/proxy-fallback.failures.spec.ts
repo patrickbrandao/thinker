@@ -870,4 +870,67 @@ describe('ProxyFallbackService.tryFallbacks — failure chain by status code', (
     expect(result.failures).toHaveLength(1);
     expect(result.failures[0]).toMatchObject({ keyLabel: 'Work', status: 401 });
   });
+
+  it('turns a non-401 Copilot token exchange error into a failed hop and continues fallback (task 052)', async () => {
+    const copilotToken = (service as unknown as { copilotToken: { getCopilotToken: jest.Mock } })
+      .copilotToken;
+    copilotToken.getCopilotToken.mockRejectedValueOnce(
+      new Error('Copilot token exchange failed: 403'),
+    );
+    providerClient.forward.mockResolvedValueOnce({
+      response: new Response('{"choices":[{"message":{"content":"ok"}}]}', {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      }),
+      isGoogle: false,
+      isAnthropic: false,
+      isChatGpt: false,
+    });
+
+    const routes: ModelRoute[] = [
+      route('copilot', 'gpt-4o', 'subscription'),
+      route('openai', 'gpt-4o-mini', 'api_key'),
+    ];
+    const result = await runFallbacks(['gpt-4o', 'gpt-4o-mini'], routes);
+
+    expect(result.success).not.toBeNull();
+    expect(result.success!.provider).toBe('openai');
+    expect(result.failures).toHaveLength(1);
+    expect(result.failures[0]).toMatchObject({ provider: 'copilot', status: 403 });
+  });
+
+  it('turns a 200 HTML (non-JSON) body into a 502 hop failure and continues fallback (task 052)', async () => {
+    providerClient.forward
+      .mockResolvedValueOnce({
+        response: new Response('<html><body>Corporate Proxy Error</body></html>', {
+          status: 200,
+          headers: { 'content-type': 'text/html' },
+        }),
+        isGoogle: false,
+        isAnthropic: false,
+        isChatGpt: false,
+      })
+      .mockResolvedValueOnce({
+        response: new Response('{"choices":[{"message":{"content":"recovered"}}]}', {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        }),
+        isGoogle: false,
+        isAnthropic: true,
+        isChatGpt: false,
+      });
+
+    const routes: ModelRoute[] = [
+      route('openai', 'gpt-4o-mini'),
+      route('anthropic', 'claude-haiku-3.5'),
+    ];
+    const result = await runFallbacks(['gpt-4o-mini', 'claude-haiku-3.5'], routes);
+
+    expect(providerClient.forward).toHaveBeenCalledTimes(2);
+    expect(result.success).not.toBeNull();
+    expect(result.success!.provider).toBe('anthropic');
+    expect(result.failures).toHaveLength(1);
+    expect(result.failures[0]).toMatchObject({ provider: 'openai', status: 502 });
+    expect(result.failures[0].errorBody).toContain('invalid JSON');
+  });
 });

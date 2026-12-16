@@ -1632,6 +1632,14 @@ export class ProxyController {
         // last one is included too: the pending guard makes it a no-op unless
         // recordCancelledRequest failed to write it.
         await this.recorder.cancelPendingProviderAttempts(startedAttempts);
+      } else if (startedAttempts.length > 0 && this.recorder.failPendingProviderAttempts) {
+        // Any attempt still `pending` after an unexpected exception must be
+        // closed as `failed` so no orphan pending rows survive in the DB.
+        await this.recorder.failPendingProviderAttempts(
+          startedAttempts,
+          this.errorStatusOf(err),
+          this.extractErrorMessage(err),
+        );
       }
     } finally {
       if (slotAcquired) this.rateLimiter.releaseSlot(tenantId);

@@ -997,6 +997,43 @@ export class ProxyFallbackService {
           providerCallStarted: true,
         };
       }
+      // Non-streaming routes that call `.json()` (or non-SSE Responses/ChatGPT)
+      // must validate JSON here while the fallback chain can still recover;
+      // otherwise an HTML gateway page or truncated payload blows up later as M500.
+      const decodedText = new TextDecoder().decode(body);
+      const trimmedText = decodedText.trimStart();
+      const contentType = (response.headers.get('content-type') ?? '').toLowerCase();
+      const isExpectedSse =
+        (forward.isChatGpt || forward.isResponses) &&
+        (contentType.includes('text/event-stream') ||
+          trimmedText.startsWith('event:') ||
+          trimmedText.startsWith('data:'));
+      if (!isExpectedSse) {
+        try {
+          JSON.parse(decodedText);
+        } catch {
+          this.logger.warn(
+            `Provider returned invalid JSON body on 200: provider=${opts.provider} model=${opts.model} content_type=${contentType || 'none'}`,
+          );
+          return {
+            ...forward,
+            response: embeddedErrorResponse(
+              {
+                status: 502,
+                body: JSON.stringify({
+                  error: {
+                    message: 'Provider returned invalid JSON body',
+                    type: 'upstream_invalid_json',
+                  },
+                }),
+                contextLength: false,
+              },
+              response.headers,
+            ),
+            providerCallStarted: true,
+          };
+        }
+      }
       const repaired = this.repairNonStreamBody(forward, body, opts);
       if (repaired instanceof Response) {
         return { ...forward, response: repaired, providerCallStarted: true };
@@ -1545,8 +1582,31 @@ export class ProxyFallbackService {
           resolveProviderUrl(urls, 'token_exchange') ?? undefined,
         );
       } catch (err) {
-        if (!isReconnectRequiredError(err)) throw err;
-        return this.buildReconnectRequiredForward(opts, err);
+        if (isReconnectRequiredError(err)) {
+          return this.buildReconnectRequiredForward(opts, err);
+        }
+        if (opts.signal?.aborted) throw err;
+        const msg = err instanceof Error ? err.message : String(err);
+        const statusMatch = /\b([45]\d{2})\b/.exec(msg);
+        const status = statusMatch ? Number(statusMatch[1]) : 502;
+        this.logger.warn(
+          `Copilot token exchange failed (falling back): model=${opts.model} status=${status} message=${msg}`,
+        );
+        return {
+          response: new Response(
+            JSON.stringify({
+              error: {
+                message: msg,
+                type: 'copilot_token_exchange_error',
+              },
+            }),
+            { status, headers: { 'content-type': 'application/json' } },
+          ),
+          isGoogle: false,
+          isAnthropic: false,
+          isChatGpt: false,
+          providerCallStarted: false,
+        };
       }
     }
 

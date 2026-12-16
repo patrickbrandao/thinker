@@ -868,6 +868,50 @@ export class ProxyMessageRecorder implements OnModuleDestroy {
     );
   }
 
+  /**
+   * Close any still-pending Provider Attempt rows as `failed` when an unexpected
+   * exception escapes the proxy pipeline before a terminal writer lands. Rows
+   * that already reached a terminal state are untouched by the `status = pending` guard.
+   */
+  async failPendingProviderAttempts(
+    attempts: ProviderAttemptRef[],
+    status = 500,
+    errorBody?: string,
+  ): Promise<void> {
+    const cleanMessage =
+      scrubSecrets(stripGatewayMarker(errorBody ?? ''))
+        .trim()
+        .slice(0, 2000) || FAILED_WITHOUT_MESSAGE;
+    const errorCode = extractThinkerErrorCode(cleanMessage);
+    const classified = classifyRow({
+      status: 'error',
+      error_http_status: status,
+      error_code: errorCode,
+      error_message: cleanMessage,
+    });
+    await Promise.all(
+      attempts.map(async (attempt) => {
+        if (!(await attempt.pendingWrite.catch(() => false))) return;
+        await this.messageRepo
+          .update(
+            { id: attempt.id, status: PENDING_STATUS },
+            {
+              status: FAILED_STATUS,
+              error_message: cleanMessage,
+              error_code: errorCode,
+              error_http_status: status,
+              duration_ms: attemptDurationMs(attempt),
+              ...classified,
+              ...egressColumns(attempt),
+              ...servedColumns(attempt),
+              ...paramFitColumns(attempt),
+            },
+          )
+          .catch((e) => this.logger.warn(`Failed to close Provider Attempt ${attempt.id}: ${e}`));
+      }),
+    );
+  }
+
   /** Complete an intermediate provider call that is retried below the proxy layer. */
   async completePendingProviderFailure(
     attempt: ProviderAttemptRef,
