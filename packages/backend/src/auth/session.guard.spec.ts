@@ -17,7 +17,12 @@ import { SessionGuard } from './session.guard';
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const { auth } = require('./auth.instance');
 
-function createMockContext(overrides: { ip?: string; headers?: Record<string, string> }): {
+function createMockContext(overrides: {
+  ip?: string;
+  headers?: Record<string, string>;
+  originalUrl?: string;
+  query?: Record<string, unknown>;
+}): {
   context: ExecutionContext;
   request: Record<string, unknown>;
 } {
@@ -28,6 +33,8 @@ function createMockContext(overrides: { ip?: string; headers?: Record<string, st
     ip: peerIp,
     socket: { remoteAddress: peerIp },
     headers: overrides.headers ?? {},
+    ...(overrides.originalUrl ? { originalUrl: overrides.originalUrl } : {}),
+    ...(overrides.query ? { query: overrides.query } : {}),
   };
 
   const context = {
@@ -444,6 +451,25 @@ describe('SessionGuard', () => {
       // 'c' is still cached
       await guard.canActivate(createMockContext({ headers: { cookie: 'c' } }).context);
       expect(auth.api.getSession).toHaveBeenCalledTimes(4);
+    });
+  });
+
+  describe('organization query parameter for EventSource routes', () => {
+    it('accepts ?organization= on /api/v1/events', async () => {
+      jest.spyOn(reflector, 'getAllAndOverride').mockReturnValue(false);
+      (auth.api.getSession as jest.Mock).mockResolvedValue({
+        user: { id: 'u-org', name: 'A', email: 'a@b.c' },
+        session: { id: 's-org' },
+      });
+      const { context } = createMockContext({
+        headers: { cookie: 'session=ev' },
+        originalUrl: '/api/v1/events?organization=org-2',
+        query: { organization: 'org-2' },
+      });
+
+      await guard.canActivate(context);
+
+      expect(tenantCache.resolveAccess).toHaveBeenCalledWith('u-org', 'org-2');
     });
   });
 });

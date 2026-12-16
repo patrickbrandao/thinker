@@ -15,6 +15,9 @@ import {
   type ReactNode,
 } from 'react';
 import { LiveSessionFeed } from '../../services/live-session-feed.js';
+import { getActiveOrganizationId } from '../../services/org-context.js';
+import { me } from '../../services/session-store.js';
+import { useSignal } from '../../lib/signal.js';
 import LiveSessionWindow from './LiveSessionWindow.js';
 import {
   closeLiveWindow,
@@ -55,7 +58,12 @@ export function LiveSessionWindowsProvider({
   /** Test seam: how a window's feed is built. */
   createFeed?: (sessionId: string, live: boolean) => LiveSessionFeed;
 }) {
-  const [snap, setSnap] = useState<LiveWindowsSnapshot>(() => readLiveWindows());
+  const profile = useSignal(me);
+  const activeOrgId = profile?.organization?.id ?? getActiveOrganizationId();
+  const prevOrgRef = useRef(activeOrgId);
+  const [snap, setSnap] = useState<LiveWindowsSnapshot>(() =>
+    readLiveWindows(undefined, activeOrgId),
+  );
   const [focus, setFocus] = useState<Record<string, { requestId: string; nonce: number }>>({});
   const feeds = useRef(new Map<string, LiveSessionFeed>());
   // Feeds live in a ref (they are not state); this re-renders once they change.
@@ -93,7 +101,15 @@ export function LiveSessionWindowsProvider({
     };
   }, []);
 
-  useEffect(() => writeLiveWindows(snap), [snap]);
+  // Switching organizations loads that organization's windows and drops the old feeds.
+  useEffect(() => {
+    if (prevOrgRef.current === activeOrgId) return;
+    prevOrgRef.current = activeOrgId;
+    setSnap(readLiveWindows(undefined, activeOrgId));
+    setFocus({});
+  }, [activeOrgId]);
+
+  useEffect(() => writeLiveWindows(snap, undefined, activeOrgId), [snap, activeOrgId]);
 
   const openLiveSession = useCallback((sessionId: string, opts: OpenLiveSessionOptions = {}) => {
     const live = opts.live !== false;

@@ -52,6 +52,8 @@ import type { LiveTab } from '../components/live-session/live-windows-store.js';
 import { PROVIDERS } from '../services/providers.js';
 import { LiveDot } from '../components/live-session/WatchLiveButton.js';
 import type { LiveWindowPrefs } from '../components/live-session/live-windows-store.js';
+import { getActiveOrganizationId } from '../services/org-context.js';
+import { me } from '../services/session-store.js';
 import { t } from '../i18n/index.js';
 import { useSignal } from '../lib/signal.js';
 import { effectiveTheme, themePreference, toggleTheme } from '../lib/theme.js';
@@ -491,6 +493,32 @@ export default function LiveAgents({
   const feeds = useRef(new Map<string, LiveSessionFeed>());
   const createRef = useRef(createFeed);
   createRef.current = createFeed;
+  const profile = useSignal(me);
+  const activeOrgId = profile?.organization?.id ?? getActiveOrganizationId();
+  const wallOrgRef = useRef(activeOrgId);
+
+  const resetWallForOrgChange = useCallback((nextOrgId: string | null) => {
+    wallOrgRef.current = nextOrgId;
+    for (const feed of feeds.current.values()) feed.dispose();
+    feeds.current.clear();
+    dismissed.current.clear();
+    manual.current.clear();
+    providerOf.current.clear();
+    touchedAt.current.clear();
+    shownAt.current.clear();
+    itemsRef.current = [];
+    setTiles([]);
+    setSessions([]);
+    setLingering(new Map());
+    setChipPos(new Map());
+    setProviders([]);
+    setGlance(new Map());
+  }, []);
+
+  useEffect(() => {
+    if (wallOrgRef.current === activeOrgId) return;
+    resetWallForOrgChange(activeOrgId);
+  }, [activeOrgId, resetWallForOrgChange]);
 
   useEffect(() => {
     document.title = t('sessions.wall.pageTitle');
@@ -548,6 +576,10 @@ export default function LiveAgents({
     let busy = false;
     const poll = async () => {
       if (busy) return;
+      const storedOrg = getActiveOrganizationId();
+      if (storedOrg && storedOrg !== wallOrgRef.current) {
+        resetWallForOrgChange(storedOrg);
+      }
       busy = true;
       try {
         const res = await getSessions({
@@ -606,7 +638,7 @@ export default function LiveAgents({
       alive = false;
       clearInterval(timer);
     };
-  }, [agent, provider, budget, applyItems]);
+  }, [agent, provider, budget, applyItems, resetWallForOrgChange]);
 
   // Turning "show automatically" on opens the windows right away.
   useEffect(() => {

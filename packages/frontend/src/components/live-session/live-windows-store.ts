@@ -5,6 +5,8 @@
  * the windows do not come back after a reload.
  */
 
+import { getActiveOrganizationId } from '../../services/org-context.js';
+
 export type LiveTab = 'chat' | 'details' | 'inspector';
 export type LiveMode = 'normal' | 'compact' | 'minimized';
 
@@ -36,6 +38,12 @@ export interface LiveWindowsSnapshot {
 
 export const LIVE_WINDOWS_KEY = 'thinker.liveWindows';
 export const MAX_LIVE_WINDOWS = 4;
+
+/** Storage key scoped to the active organization so org switches do not restore foreign windows. */
+export function liveWindowsStorageKey(orgId?: string | null): string {
+  const resolved = orgId !== undefined ? orgId : getActiveOrganizationId();
+  return resolved ? `${LIVE_WINDOWS_KEY}.${resolved}` : LIVE_WINDOWS_KEY;
+}
 /** Sessions whose prefs are kept (most recent first); older ones are forgotten. */
 const MAX_PREFS = 30;
 const CASCADE_SLOTS = 6;
@@ -60,9 +68,12 @@ function cleanPrefs(raw: unknown): LiveWindowPrefs {
 }
 
 /** Reads the saved windows; anything malformed is dropped. */
-export function readLiveWindows(storage: Storage | null = safeStorage()): LiveWindowsSnapshot {
+export function readLiveWindows(
+  storage: Storage | null = safeStorage(),
+  orgId?: string | null,
+): LiveWindowsSnapshot {
   try {
-    const raw = storage?.getItem(LIVE_WINDOWS_KEY);
+    const raw = storage?.getItem(liveWindowsStorageKey(orgId));
     if (!raw) return emptyLiveWindows();
     const parsed = JSON.parse(raw) as Partial<LiveWindowsSnapshot>;
     const seen = new Set<string>();
@@ -90,6 +101,7 @@ export function readLiveWindows(storage: Storage | null = safeStorage()): LiveWi
 export function writeLiveWindows(
   snap: LiveWindowsSnapshot,
   storage: Storage | null = safeStorage(),
+  orgId?: string | null,
 ): void {
   try {
     // Keep the open windows' prefs and the most recently touched others.
@@ -101,7 +113,7 @@ export function writeLiveWindows(
       if (Object.keys(prefs).length >= MAX_PREFS) break;
       if (!(id in prefs)) prefs[id] = snap.prefs[id]!;
     }
-    storage?.setItem(LIVE_WINDOWS_KEY, JSON.stringify({ ...snap, prefs }));
+    storage?.setItem(liveWindowsStorageKey(orgId), JSON.stringify({ ...snap, prefs }));
   } catch {
     // Storage blocked or full: the windows last for this page only.
   }

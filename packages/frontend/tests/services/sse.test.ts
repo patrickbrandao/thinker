@@ -36,6 +36,12 @@ describe('sse', { timeout: 20000 }, () => {
     expect(EventSource).toHaveBeenCalledWith('/api/v1/events');
   });
 
+  it('appends ?organization= when an active organization is pinned', async () => {
+    const { connectSse } = await import('../../src/services/sse');
+    connectSse('org-42');
+    expect(EventSource).toHaveBeenCalledWith('/api/v1/events?organization=org-42');
+  });
+
   it('returns a cleanup function that closes the connection', async () => {
     const { connectSse } = await import('../../src/services/sse');
     const cleanup = connectSse();
