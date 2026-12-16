@@ -79,9 +79,9 @@ export const appConfig = registerAs('app', () => ({
   // Global outbound proxy (THINKER_HTTP_PROXY / THINKER_NO_PROXY). An invalid
   // value fails boot naming the variable; display form only, no credentials.
   outboundProxy: getGlobalProxyConfig()?.display ?? null,
-  // Recording storage uses capability detection by default: complete S3
-  // credentials win, otherwise self-hosted installs use their mounted
-  // filesystem. The explicit selector is an escape hatch for custom setups.
+  // Recording storage defaults to `auto` (= `postgres`, ADR 0013), even when
+  // S3 or filesystem settings are present (those serve as legacy read/migration
+  // sources). Pick `s3`, `filesystem`, or `disabled` explicitly to override.
   requestRecordingStorage: process.env['THINKER_RECORDING_STORAGE'] ?? 'auto',
   requestRecordingFilesystemPath: process.env['THINKER_RECORDING_FILESYSTEM_PATH'] ?? '',
   requestRecordingS3Bucket: process.env['THINKER_RECORDING_S3_BUCKET'] ?? '',

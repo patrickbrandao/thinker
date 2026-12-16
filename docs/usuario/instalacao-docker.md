@@ -68,7 +68,7 @@ Para escolher o token em vez de procurá-lo no log, defina `THINKER_SETUP_TOKEN`
 
 Sem `THINKER_SETUP_TOKEN`, se o container reiniciar antes do setup, um token novo é impresso (o token fica só na memória do processo). Depois do primeiro administrador, o cadastro público continua fechado e o admin da instância cria contas em **Usuários** (veja [Organizações](organizacoes.md)). Se precisar reabrir o cadastro público por e-mail e login social temporariamente, defina `THINKER_ALLOW_SIGNUP=true` e desligue depois (veja [Configuração](configuracao.md)).
 
-> **Várias réplicas:** cada processo guarda o seu próprio token. Num deploy com mais de uma réplica, faça o primeiro setup na réplica cujo log imprimiu o token, ou rode com uma única réplica até o administrador existir. Em deploys assim, desligue as migrações nas demais com `RUN_MIGRATIONS_ON_BOOT=false` e use armazenamento S3 para as gravações.
+> **Várias réplicas:** cada processo guarda o seu próprio token. Num deploy com mais de uma réplica, faça o primeiro setup na réplica cujo log imprimiu o token, ou defina `THINKER_SETUP_TOKEN` (que vale em todas as réplicas), ou rode com uma única réplica até o administrador existir. Em deploys assim, desligue as migrações nas demais com `RUN_MIGRATIONS_ON_BOOT=false`; por padrão as gravações já ficam no PostgreSQL compartilhado (ADR 0013), ou use `THINKER_RECORDING_STORAGE=s3` se preferir armazenamento de objetos.
 
 Depois do setup, siga [Primeiros passos](primeiros-passos.md).
 
@@ -123,11 +123,11 @@ Para trocar `THINKER_ENCRYPTION_KEY`, o mesmo procedimento vale para uma rotaç�
 3. Reinicie (`docker compose up -d`) e espere o log `Secret re-encryption complete` e a linha `Nothing left under an older secret — THINKER_ENCRYPTION_KEY_PREVIOUS can be removed.` (`docker compose logs thinker | grep -i 're-encryption\|Nothing left'`).
 4. Remova `THINKER_ENCRYPTION_KEY_PREVIOUS` do `.env` e reinicie.
 
-Chaves de provedores e tokens OAuth são regravados com a chave nova. **As gravações de requisições não são regravadas:** o que foi gravado sob a chave antiga fica ilegível (o dashboard mostra como indisponível) até a retenção apagá-lo.
+Chaves de provedores e tokens OAuth são regravados com a chave nova. **Gravações em disco ou S3 não são regravadas:** nesse modo, o que foi gravado sob a chave antiga fica ilegível (o dashboard mostra como indisponível) até a retenção apagá-lo. No modo padrão (`postgres`, ADR 0013), as gravações ficam no PostgreSQL em JSON legível e não dependem da chave de cifragem.
 
 ## Backup
 
-O estado fica em dois volumes: `thinker_pgdata` (PostgreSQL) e `thinker_request_recordings` (gravações locais, que **não** entram no dump do PostgreSQL). Guarde também o `.env`: sem a `THINKER_ENCRYPTION_KEY` as credenciais armazenadas não podem ser lidas.
+Por padrão (ADR 0013), todo o estado — incluindo as gravações de requisições (`provider_attempt_recordings`, em JSON legível **com os prompts completos**) — fica no volume `thinker_pgdata` e **entra no `pg_dump` do PostgreSQL**. Trate o dump como dado sensível antes de compartilhá-lo. O volume `thinker_request_recordings` só guarda gravações de versões anteriores (movidas automaticamente para o banco no boot) ou quando `THINKER_RECORDING_STORAGE=filesystem` é escolhido explicitamente. Guarde também o `.env`: sem a `THINKER_ENCRYPTION_KEY` as credenciais armazenadas não podem ser lidas.
 
 ```bash
 cd ~/thinker

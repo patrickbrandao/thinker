@@ -90,7 +90,7 @@ Vale para uma rotação e para quem atualiza uma instalação que dependia do an
 3. Suba e espere no log a mensagem `Secret re-encryption complete` e a linha `Nothing left under an older secret`.
 4. Remova `THINKER_ENCRYPTION_KEY_PREVIOUS`.
 
-Chaves de provedores e tokens OAuth são regravados; as gravações de requisições não, e ficam ilegíveis até a retenção apagá-las.
+Chaves de provedores e tokens OAuth são regravados; gravações antigas armazenadas em disco ou S3 não são regravadas e ficam ilegíveis até a retenção apagá-las (no modo padrão `postgres`, ADR 0013, as gravações ficam em JSON legível no banco e não dependem da chave).
 
 ## Backup
 
