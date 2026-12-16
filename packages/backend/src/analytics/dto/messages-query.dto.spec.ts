@@ -22,6 +22,14 @@ describe('MessagesQueryDto', () => {
     expect(errors).toHaveLength(0);
   });
 
+  it('rejects an invalid range value', async () => {
+    const dto = plainToInstance(MessagesQueryDto, { range: '999y' });
+    const errors = await validate(dto);
+    expect(errors.length).toBeGreaterThan(0);
+    const flat = errors.flatMap((e) => Object.values(e.constraints ?? {}));
+    expect(flat.join('\n')).toMatch(/range must be one of/);
+  });
+
   it('accepts valid numeric fields', async () => {
     const dto = plainToInstance(MessagesQueryDto, {
       cost_min: 0,

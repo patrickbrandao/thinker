@@ -43,6 +43,10 @@ const MODELS_CACHE_TTL_MS = 5 * 60_000;
 const DISTINCT_MODELS_DEFAULT_INTERVAL = '90 days';
 const COUNT_CACHE_TTL_MS = 30_000;
 const MAX_CACHE_ENTRIES = 5_000;
+/** Default window applied when filtering by cost without an explicit range or session. */
+export const DEFAULT_COST_FILTER_RANGE = '30d';
+/** Per-transaction statement timeout for analytics reads (PgBouncer transaction-mode safe). */
+export const ANALYTICS_STATEMENT_TIMEOUT = '30s';
 
 // Recursive loose-index-scan ("skip scan") that enumerates a tenant's distinct
 // models without scanning/sorting every row: the base case grabs the smallest
@@ -237,6 +241,13 @@ export class MessagesQueryService {
   ) {}
 
   async getMessages(params: MessageQueryParams) {
+    if (
+      (params.cost_min !== undefined || params.cost_max !== undefined) &&
+      !params.range &&
+      !params.session
+    ) {
+      params = { ...params, range: DEFAULT_COST_FILTER_RANGE };
+    }
     params = await this.withAgentScope(params);
     if (this.requestRepo) return this.getRequests(params);
     const baseQb = await this.buildBaseMessageQuery(params);
@@ -793,6 +804,7 @@ export class MessagesQueryService {
       await runner.startTransaction('REPEATABLE READ');
       try {
         await runner.query('SET TRANSACTION READ ONLY');
+        await runner.query(`SET LOCAL statement_timeout = '${ANALYTICS_STATEMENT_TIMEOUT}'`);
         const result = await read(runner);
         await runner.commitTransaction();
         return result;
