@@ -28,14 +28,16 @@ const UNLOCK_SQL = `SELECT pg_advisory_unlock(${RETENTION_LOCK_KEY}::bigint)`;
 const RETENTION_DAYS_SQL = `COALESCE(a.log_retention_days, t.log_retention_days, $1)`;
 
 const SELECT_EXPIRED_SQL = `
-  SELECT m.id AS attempt_id, m.recording_key AS storage_key
+  SELECT m.id AS attempt_id, m.recording_key AS storage_key, m.timestamp AS attempt_timestamp
   FROM agent_messages m
   LEFT JOIN agents a ON a.id = m.agent_id
   LEFT JOIN tenants t ON t.id = m.tenant_id
   WHERE m.recording_key IS NOT NULL
+    AND m.timestamp < CURRENT_TIMESTAMP - ($2 * INTERVAL '1 day')
     AND m.timestamp < CURRENT_TIMESTAMP - (${RETENTION_DAYS_SQL} * INTERVAL '1 day')
-  ORDER BY m.timestamp ASC
-  LIMIT $2
+    AND ($4::timestamp IS NULL OR (m.timestamp, m.id) > ($4::timestamp, $5::varchar))
+  ORDER BY m.timestamp ASC, m.id ASC
+  LIMIT $3
 `;
 
 const LOG_PURGE_BATCH = 5000;
@@ -199,6 +201,12 @@ const DELETE_METADATA_SQL = `
 interface ExpiredRecording {
   attempt_id: string;
   storage_key: string;
+  attempt_timestamp?: string | Date;
+}
+
+interface PurgeCursor {
+  timestamp: string | Date;
+  id: string;
 }
 
 /** Rows returned by an UPDATE ... RETURNING, whichever shape the driver uses. */
@@ -247,20 +255,27 @@ export class RequestRecordingRetentionService implements OnApplicationBootstrap 
       acquired = lockRows[0]?.acquired === true;
       if (!acquired) return 0;
 
+      const minRetentionDays = await this.resolveMinRetentionDays(queryRunner);
       let deleted = 0;
+      let cursor: PurgeCursor | null = null;
       for (;;) {
-        const recordings = await this.findExpiredBatch(queryRunner, this.retentionDays);
+        const recordings = await this.findExpiredBatch(
+          queryRunner,
+          this.retentionDays,
+          minRetentionDays,
+          cursor,
+        );
         const batchDeleted = await this.deleteRecordings(queryRunner, recordings);
         deleted += batchDeleted;
-        // A failed delete keeps its row, so a batch with no progress means
-        // only failures are left: stop instead of retrying them forever.
-        if (recordings.length < RECORDING_PURGE_BATCH || batchDeleted === 0) break;
+        if (recordings.length < RECORDING_PURGE_BATCH) break;
+        const last = recordings[recordings.length - 1]!;
+        if (!last.attempt_timestamp) break;
+        cursor = { timestamp: last.attempt_timestamp, id: last.attempt_id };
       }
 
       if (deleted > 0) {
         this.logger.log(`Deleted ${deleted} expired Provider Attempt recording(s)`);
       }
-      const minRetentionDays = await this.resolveMinRetentionDays(queryRunner);
       const requests = await this.stripLogs(queryRunner, STRIP_REQUEST_LOGS_SQL, [
         this.retentionDays,
         minRetentionDays,
@@ -352,10 +367,16 @@ export class RequestRecordingRetentionService implements OnApplicationBootstrap 
   private async findExpiredBatch(
     queryRunner: QueryRunner,
     retentionDays: number,
+    minRetentionDays: number,
+    cursor: PurgeCursor | null,
   ): Promise<ExpiredRecording[]> {
-    return queryRunner.query(SELECT_EXPIRED_SQL, [retentionDays, RECORDING_PURGE_BATCH]) as Promise<
-      ExpiredRecording[]
-    >;
+    return queryRunner.query(SELECT_EXPIRED_SQL, [
+      retentionDays,
+      minRetentionDays,
+      RECORDING_PURGE_BATCH,
+      cursor?.timestamp ?? null,
+      cursor?.id ?? null,
+    ]) as Promise<ExpiredRecording[]>;
   }
 
   private async resolveMinRetentionDays(queryRunner: QueryRunner): Promise<number> {

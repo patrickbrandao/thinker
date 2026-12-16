@@ -58,7 +58,9 @@ describe('RequestRecordingRetentionService', () => {
     const select = query.mock.calls.find(([sql]) => String(sql).includes('FROM agent_messages'));
     expect(select).toBeDefined();
     expect(select![0]).toContain('COALESCE(a.log_retention_days, t.log_retention_days, $1)');
-    expect(select![1]).toEqual([30, 1000]);
+    expect(select![0]).toContain("m.timestamp < CURRENT_TIMESTAMP - ($2 * INTERVAL '1 day')");
+    expect(select![0]).toContain('(m.timestamp, m.id) > ($4::timestamp, $5::varchar)');
+    expect(select![1]).toEqual([30, 30, 1000, null, null]);
     expect(storage.delete).toHaveBeenCalledWith(expired.storage_key);
     const deleteCall = query.mock.calls.findIndex(([sql]) =>
       String(sql).includes('UPDATE agent_messages'),
@@ -183,6 +185,45 @@ describe('RequestRecordingRetentionService', () => {
     expect(query.mock.calls.some(([sql]) => String(sql).includes('SET recording_key = NULL'))).toBe(
       false,
     );
+  });
+
+  it('advances the keyset cursor past 1000 failing recordings so newer expired recordings are still deleted (082)', async () => {
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation();
+    const firstBatch = Array.from({ length: 1000 }, (_, i) => ({
+      attempt_id: `fail-${String(i).padStart(4, '0')}`,
+      storage_key: `key-fail-${i}`,
+      attempt_timestamp: '2025-01-01T00:00:00.000Z',
+    }));
+    const secondBatch = [
+      {
+        attempt_id: 'ok-1',
+        storage_key: 'key-ok-1',
+        attempt_timestamp: '2025-01-02T00:00:00.000Z',
+      },
+    ];
+    let selectCalls = 0;
+    query.mockImplementation(async (sql: string) => {
+      if (sql.includes('pg_try_advisory_lock')) return [{ acquired: true }];
+      if (sql.includes('SELECT m.id AS attempt_id')) {
+        selectCalls++;
+        return selectCalls === 1 ? firstBatch : secondBatch;
+      }
+      if (sql.includes('SET recording_key = NULL')) return [[{ id: 'ok-1' }], 1];
+      return [];
+    });
+    storage.delete.mockImplementation(async (key: string) => {
+      if (key.startsWith('key-fail-')) throw new Error('legacy s3 error');
+    });
+
+    await expect(service.deleteExpiredRecordings()).resolves.toBe(1);
+
+    const selectQueries = query.mock.calls.filter(([sql]) =>
+      String(sql).includes('SELECT m.id AS attempt_id'),
+    );
+    expect(selectQueries).toHaveLength(2);
+    expect(selectQueries[0]![1]).toEqual([30, 30, 1000, null, null]);
+    expect(selectQueries[1]![1]).toEqual([30, 30, 1000, '2025-01-01T00:00:00.000Z', 'fail-0999']);
+    expect(warn).toHaveBeenCalledTimes(1000);
   });
 
   it('logs and swallows cleanup failures', async () => {
