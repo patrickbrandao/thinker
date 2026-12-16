@@ -6,9 +6,10 @@ import { WebSocket } from 'ws';
 import { ThinkerError } from '../../common/errors/thinker-error';
 import { AgentKeyAuthGuard } from '../../otlp/guards/agent-key-auth.guard';
 import { ProxyController } from '../proxy/proxy.controller';
-import { ProxyRateLimiter } from '../proxy/proxy-rate-limiter';
+import { isRateLimitChecked, ProxyRateLimiter } from '../proxy/proxy-rate-limiter';
 import {
   BoundedConnectionMemory,
+  keepAlive,
   MAX_WS_CONNECTIONS_PER_TENANT,
   MAX_WS_PENDING_TURNS,
   MAX_WS_REMEMBERED_ENTRIES,
@@ -36,6 +37,7 @@ describe('ResponsesSocketService limits (task 175)', () => {
   let service: ResponsesSocketService;
   let rateLimiter: { checkLimit: jest.Mock; checkIpLimit: jest.Mock };
   let runResponses: jest.Mock;
+  let guard: { authenticate: jest.Mock };
 
   beforeEach(async () => {
     server = createServer();
@@ -46,7 +48,7 @@ describe('ResponsesSocketService limits (task 175)', () => {
       res.status(200).end('data: {"type":"response.completed","response":{"id":"r"}}\n\n');
     });
 
-    const guard = {
+    guard = {
       authenticate: jest.fn(async (req: Record<string, unknown>) => {
         req.ingestionContext = { tenantId: 't1', agentId: 'a1', agentName: 'bot', userId: null };
         return true;
@@ -114,7 +116,7 @@ describe('ResponsesSocketService limits (task 175)', () => {
         expect(completed.type).toBe('response.completed');
         lastId = (completed.response as { id: string }).id;
       }
-      expect(rateLimiter.checkLimit).toHaveBeenCalledTimes(MAX_WS_REMEMBERED_ENTRIES + 4);
+      expect(rateLimiter.checkLimit).toHaveBeenCalledTimes(1 + MAX_WS_REMEMBERED_ENTRIES + 4);
 
       // Rate limit error returns 429 error frame
       rateLimiter.checkLimit.mockImplementationOnce(() => {
@@ -189,5 +191,75 @@ describe('ResponsesSocketService limits (task 175)', () => {
     } finally {
       for (const ws of opened) ws.close();
     }
+  });
+
+  it('re-validates agent key on every turn and closes socket immediately when revoked (task 176)', async () => {
+    const { ws, nextMessage } = await openClient();
+    const closed = new Promise<number>((resolve) => ws.once('close', (code) => resolve(code)));
+    // Revoke key after upgrade
+    guard.authenticate.mockRejectedValueOnce(new ThinkerError('M004', HttpStatus.UNAUTHORIZED));
+
+    ws.send(JSON.stringify({ type: 'response.create', model: 'gpt-4o', input: 'after-revoke' }));
+    const errMsg = await nextMessage();
+    expect(errMsg).toMatchObject({ type: 'error', status: 401 });
+    expect(await closed).toBe(1008);
+    expect(runResponses).not.toHaveBeenCalled();
+  });
+
+  it('does not leak upgrade markRateLimitChecked onto per-turn detachedRequest views (task 176)', async () => {
+    let seenChecked: boolean | null = null;
+    runResponses.mockImplementationOnce(async (view: object, res: { end: () => void }) => {
+      seenChecked = isRateLimitChecked(view);
+      res.end();
+    });
+    const { ws } = await openClient();
+    ws.send(JSON.stringify({ type: 'response.create', model: 'gpt-4o', input: 'turn-1' }));
+    await new Promise((r) => setTimeout(r, 80));
+    expect(seenChecked).toBe(false);
+    ws.close();
+  });
+
+  it('rejects WebSocket upgrade with HTTP 429 when ProxyRateLimiter denies the upgrade (task 176)', async () => {
+    rateLimiter.checkLimit.mockImplementationOnce(() => {
+      throw new ThinkerError('M201', HttpStatus.TOO_MANY_REQUESTS);
+    });
+    const status = await new Promise<number>((resolve, reject) => {
+      const ws = new WebSocket(`ws://127.0.0.1:${port}/v1/responses`, {
+        headers: { authorization: 'Bearer thk_test' },
+      });
+      ws.on('unexpected-response', (_req, res) => resolve(res.statusCode ?? 0));
+      ws.on('open', () => {
+        ws.close();
+        reject(new Error('Expected 429 refusal on upgrade'));
+      });
+    });
+    expect(status).toBe(429);
+  });
+
+  it('terminates half-open WebSockets that miss pong and keeps responsive ones alive (task 176)', async () => {
+    const deadSocket = Object.assign(new EventEmitter(), {
+      readyState: WebSocket.OPEN,
+      ping: jest.fn(),
+      terminate: jest.fn(),
+    });
+    keepAlive(deadSocket as never, 20);
+    await new Promise((r) => setTimeout(r, 70));
+    expect(deadSocket.ping).toHaveBeenCalled();
+    expect(deadSocket.terminate).toHaveBeenCalled();
+    deadSocket.emit('close');
+
+    const liveEmitter = new EventEmitter();
+    const liveSocket = Object.assign(liveEmitter, {
+      readyState: WebSocket.OPEN,
+      ping: jest.fn((): void => {
+        liveEmitter.emit('pong');
+      }),
+      terminate: jest.fn(),
+    });
+    keepAlive(liveSocket as never, 20);
+    await new Promise((r) => setTimeout(r, 70));
+    expect(liveSocket.ping).toHaveBeenCalled();
+    expect(liveSocket.terminate).not.toHaveBeenCalled();
+    liveSocket.emit('close');
   });
 });

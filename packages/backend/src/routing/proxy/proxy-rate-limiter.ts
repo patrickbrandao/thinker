@@ -22,9 +22,12 @@ export function markRateLimitChecked(req: object): void {
   (req as WithRateLimitChecked)[RATE_LIMIT_CHECKED] = true;
 }
 
-/** True when M201/M202 was already enforced on this request. */
+/** True when M201/M202 was already enforced on this exact request object (not inherited via prototype). */
 export function isRateLimitChecked(req: object): boolean {
-  return (req as WithRateLimitChecked)[RATE_LIMIT_CHECKED] === true;
+  return (
+    Object.hasOwn(req, RATE_LIMIT_CHECKED) &&
+    (req as WithRateLimitChecked)[RATE_LIMIT_CHECKED] === true
+  );
 }
 
 @Injectable()

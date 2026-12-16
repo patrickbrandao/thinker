@@ -1,6 +1,8 @@
 import { EventEmitter } from 'node:events';
 import type { AddressInfo } from 'node:net';
+import { HttpStatus } from '@nestjs/common';
 import { WebSocket, WebSocketServer } from 'ws';
+import { ThinkerError } from '../../common/errors/thinker-error';
 import type { Json } from '../responses-state/responses-items';
 import { geminiUsage, openAiRealtime, openAiUsage, realtimeCost } from './realtime-dialects';
 import { RealtimeRelayService } from './realtime-relay.service';
@@ -269,5 +271,172 @@ describe('RealtimeRelayService', () => {
     expect(connErr.error.message).toBe('Provider openai did not answer.');
     expect(connErr.error.message).not.toContain('127.0.0.1');
     expect(connErr.error.message).not.toContain('ECONNREFUSED');
+  });
+
+  it('enforces rate limiter (M201/M203), releases slots, revokes credentials on both sockets, and times out idle Gemini Live setup (task 176)', async () => {
+    const savedRequests: Array<Record<string, unknown>> = [];
+    const rateLimiter = {
+      checkLimit: jest.fn<void, []>(() => {
+        throw new ThinkerError('M201', HttpStatus.TOO_MANY_REQUESTS);
+      }),
+      checkIpLimit: jest.fn(),
+      acquireSlot: jest.fn(),
+      releaseSlot: jest.fn(),
+    };
+    const fakeSockets = { register: jest.fn() };
+    const relay = new RealtimeRelayService(
+      fakeSockets as never,
+      { hops: async () => ({ hops: [], virtualModel: null }) } as never,
+      {
+        create: (x: Record<string, unknown>) => x,
+        save: jest.fn(async (x: Record<string, unknown>) => {
+          savedRequests.push(x);
+        }),
+      } as never,
+      { create: (x: unknown) => x, save: jest.fn() } as never,
+      undefined,
+      rateLimiter as never,
+      undefined,
+    );
+
+    // 1. Rate limit refusal (M201) on openAi records HTTP 429 and closes client with 1008
+    const fakeClient = Object.assign(new EventEmitter(), {
+      readyState: WebSocket.OPEN,
+      send: jest.fn(),
+      close: jest.fn(),
+    });
+    await (relay as unknown as { openAi: (c: WebSocket, r: unknown) => Promise<void> }).openAi(
+      fakeClient as never,
+      {
+        url: '/v1/realtime?model=gpt-realtime',
+        ip: '127.0.0.1',
+        headers: {},
+        ingestionContext: { tenantId: 't1', agentId: 'a1', agentName: 'bot', userId: null },
+      },
+    );
+    expect(fakeClient.send).toHaveBeenCalledWith(expect.stringContaining('M201'));
+    expect(fakeClient.close).toHaveBeenCalledWith(1008);
+    expect(savedRequests[0]?.error_http_status).toBe(429);
+
+    // 2. M203 concurrency refusal records HTTP 429; acquired slot is released when hops fail
+    rateLimiter.checkLimit.mockImplementation(() => undefined);
+    rateLimiter.acquireSlot.mockImplementationOnce(() => {
+      throw new ThinkerError('M203', HttpStatus.TOO_MANY_REQUESTS);
+    });
+    const m203Client = Object.assign(new EventEmitter(), {
+      readyState: WebSocket.OPEN,
+      send: jest.fn(),
+      close: jest.fn(),
+    });
+    await (relay as unknown as { openAi: (c: WebSocket, r: unknown) => Promise<void> }).openAi(
+      m203Client as never,
+      {
+        url: '/v1/realtime?model=gpt-realtime',
+        ip: '127.0.0.1',
+        headers: {},
+        ingestionContext: { tenantId: 't1', agentId: 'a1', agentName: 'bot', userId: null },
+      },
+    );
+    expect(m203Client.send).toHaveBeenCalledWith(expect.stringContaining('M203'));
+    expect(savedRequests[1]?.error_http_status).toBe(429);
+
+    const noHopClient = Object.assign(new EventEmitter(), {
+      readyState: WebSocket.OPEN,
+      send: jest.fn(),
+      close: jest.fn(),
+    });
+    await (relay as unknown as { openAi: (c: WebSocket, r: unknown) => Promise<void> }).openAi(
+      noHopClient as never,
+      {
+        url: '/v1/realtime?model=gpt-realtime',
+        ip: '127.0.0.1',
+        headers: {},
+        ingestionContext: { tenantId: 't1', agentId: 'a1', agentName: 'bot', userId: null },
+      },
+    );
+    expect(rateLimiter.acquireSlot).toHaveBeenCalledWith('t1');
+    expect(rateLimiter.releaseSlot).toHaveBeenCalledWith('t1');
+
+    // 3. Per-turn credential revocation in follow() immediately closes BOTH client and upstream
+    const revokedGuard = {
+      authenticate: jest.fn().mockRejectedValue(new ThinkerError('M004', HttpStatus.UNAUTHORIZED)),
+    };
+    const relayWithGuard = new RealtimeRelayService(
+      fakeSockets as never,
+      { hops: async () => ({ hops: [], virtualModel: null }) } as never,
+      { create: (x: unknown) => x, save: jest.fn() } as never,
+      { create: (x: unknown) => x, save: jest.fn() } as never,
+      undefined,
+      undefined,
+      revokedGuard as never,
+    );
+    const liveClient = Object.assign(new EventEmitter(), {
+      readyState: WebSocket.OPEN,
+      send: jest.fn(),
+      close: jest.fn(),
+    });
+    const liveUpstream = Object.assign(new EventEmitter(), {
+      readyState: WebSocket.OPEN,
+      close: jest.fn(),
+    });
+    const fakeSession = {
+      req: {
+        ip: '127.0.0.1',
+        headers: {},
+        ingestionContext: { tenantId: 't1', agentId: 'a1', agentName: 'bot', userId: null },
+      },
+      client: liveClient,
+      dialect: openAiRealtime,
+      model: 'gpt-realtime',
+      virtualModel: null,
+      startedAt: Date.now(),
+      transcriptionModel: null,
+    };
+    const fakeHop = {
+      route: { provider: 'openai', model: 'gpt-realtime', authType: 'api_key' },
+      target: { endpointKey: 'openai' },
+      credentials: { tenantProviderId: 'tp-1', keyLabel: 'default' },
+    };
+    await (
+      relayWithGuard as unknown as {
+        follow: (s: unknown, h: unknown, d: Buffer, u: WebSocket) => Promise<void>;
+      }
+    ).follow(
+      fakeSession,
+      fakeHop,
+      Buffer.from(
+        JSON.stringify({
+          type: 'response.done',
+          response: {
+            id: 'resp_1',
+            status: 'completed',
+            usage: { input_tokens: 1, output_tokens: 1 },
+          },
+        }),
+      ),
+      liveUpstream as never,
+    );
+    expect(liveUpstream.close).toHaveBeenCalled();
+    expect(liveClient.close).toHaveBeenCalledWith(1008, 'Credential no longer valid');
+
+    // 4. Gemini setup timeout closes idle client
+    const idleClient = Object.assign(new EventEmitter(), {
+      readyState: WebSocket.OPEN,
+      send: jest.fn(),
+      close: jest.fn(),
+    });
+    await (
+      relay as unknown as { gemini: (c: WebSocket, r: unknown, t: number) => Promise<void> }
+    ).gemini(
+      idleClient as never,
+      {
+        url: '/ws/google',
+        ip: '127.0.0.1',
+        headers: {},
+        ingestionContext: { tenantId: 't1', agentId: 'a1', agentName: 'bot', userId: null },
+      },
+      25,
+    );
+    expect(idleClient.close).toHaveBeenCalledWith(1008, expect.stringContaining('Timed out'));
   });
 });

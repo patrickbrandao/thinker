@@ -15,7 +15,7 @@ import { AgentKeyAuthGuard } from '../../otlp/guards/agent-key-auth.guard';
 import { runWithEgressAffinity } from '../../common/outbound/egress-balance';
 import { detectHarnessSession } from '../proxy/harness-session';
 import { ProxyController } from '../proxy/proxy.controller';
-import { ProxyRateLimiter } from '../proxy/proxy-rate-limiter';
+import { markRateLimitChecked, ProxyRateLimiter } from '../proxy/proxy-rate-limiter';
 import { DetachedResponse, detachedRequest } from './detached-response';
 import {
   inputItems,
@@ -183,7 +183,8 @@ export class ResponsesSocketService implements OnApplicationBootstrap, OnApplica
 
   private readonly onUpgrade = (raw: IncomingMessage, socket: Duplex, head: Buffer): void => {
     socket.on('error', () => socket.destroy());
-    const route = this.routes.get((raw.url ?? '').split('?', 1)[0] ?? '');
+    const pathname = (raw.url ?? '').split('?', 1)[0] ?? '';
+    const route = this.routes.get(pathname);
     if (!route) return refuse(socket, 404, 'Not Found', 'No WebSocket route here.');
     const req = raw as unknown as ProxyRequest;
     takeSocketKey(raw);
@@ -195,6 +196,12 @@ export class ResponsesSocketService implements OnApplicationBootstrap, OnApplica
         if (socket.destroyed || !socket.readable || !socket.writable) {
           socket.destroy();
           return;
+        }
+        const rateLimiter = this.getRateLimiter();
+        if (rateLimiter) {
+          rateLimiter.checkLimit(req.ingestionContext.tenantId);
+          rateLimiter.checkIpLimit(req.ip ?? '');
+          markRateLimitChecked(req);
         }
         const releaseSlot = this.tryAcquireConnectionSlot(
           req.ingestionContext.tenantId,
@@ -215,6 +222,18 @@ export class ResponsesSocketService implements OnApplicationBootstrap, OnApplica
             ws.once('close', releaseSlot);
             ws.once('error', releaseSlot);
             keepAlive(ws);
+            // Cap non-/v1/responses WebSocket routes (Realtime / Gemini Live) at MAX_CONNECTION_MS;
+            // /v1/responses schedules its own expiry timer in serve() so it can emit the structured
+            // websocket_connection_limit_reached error frame before closing.
+            if (pathname !== '/v1/responses') {
+              const maxLife = setTimeout(() => {
+                if (ws.readyState === WebSocket.OPEN) {
+                  ws.close(1000, 'WebSocket connection duration limit reached.');
+                }
+              }, MAX_CONNECTION_MS);
+              maxLife.unref?.();
+              ws.once('close', () => clearTimeout(maxLife));
+            }
             route(ws, req);
           });
         } catch (err) {
@@ -228,10 +247,12 @@ export class ResponsesSocketService implements OnApplicationBootstrap, OnApplica
       .catch((err: unknown) => {
         const status = err instanceof HttpException ? err.getStatus() : 500;
         if (status === 500) this.logger.error(`WebSocket upgrade failed: ${String(err)}`);
+        const reason =
+          status === 401 ? 'Unauthorized' : status === 429 ? 'Too Many Requests' : 'Refused';
         refuse(
           socket,
           status,
-          status === 401 ? 'Unauthorized' : 'Refused',
+          reason,
           err instanceof HttpException ? err.message : 'Thinker encountered an internal error.',
         );
       });
@@ -240,6 +261,7 @@ export class ResponsesSocketService implements OnApplicationBootstrap, OnApplica
   private serve(socket: WebSocket, req: ProxyRequest): void {
     const memory: ConnectionMemory = new BoundedConnectionMemory();
     const controller = this.modules.get(ProxyController, { strict: false });
+    const guard = this.modules.get(AgentKeyAuthGuard, { strict: false });
     const rateLimiter = this.getRateLimiter();
     const session = detectHarnessSession(req.headers);
     const affinity = {
@@ -256,6 +278,25 @@ export class ResponsesSocketService implements OnApplicationBootstrap, OnApplica
     };
 
     const create = async (body: Json): Promise<void> => {
+      if (socket.readyState !== WebSocket.OPEN) return;
+      // Re-validate the agent key and organization status on every turn so
+      // key revocation, expiration, IP ACL, or org deactivation takes effect
+      // immediately on already-open WebSocket connections.
+      try {
+        await guard.authenticate(req as Request);
+      } catch (err) {
+        const code = err instanceof HttpException ? err.getStatus() : 401;
+        send({
+          type: 'error',
+          status: code,
+          error: {
+            type: 'authentication_error',
+            message: err instanceof Error ? err.message : 'Credential is no longer valid.',
+          },
+        });
+        socket.close(1008, 'Credential no longer valid');
+        return;
+      }
       if (socket.readyState !== WebSocket.OPEN) return;
       if (body.generate === false) {
         try {
@@ -442,9 +483,25 @@ function errorOf(text: string): Json {
   return { type: 'server_error', message: errorMessageOf(text) ?? 'The request failed.' };
 }
 
-/** Proxies in front of the gateway drop idle sockets. */
-function keepAlive(socket: WebSocket): void {
-  const timer = setInterval(() => socket.ping(), PING_INTERVAL_MS);
+/** Proxies in front of the gateway drop idle sockets; terminate half-open peers that miss pong. */
+export function keepAlive(socket: WebSocket, intervalMs = PING_INTERVAL_MS): void {
+  let alive = true;
+  socket.on('pong', () => {
+    alive = true;
+  });
+  const timer = setInterval(() => {
+    if (socket.readyState !== WebSocket.OPEN) {
+      clearInterval(timer);
+      return;
+    }
+    if (!alive) {
+      clearInterval(timer);
+      socket.terminate();
+      return;
+    }
+    alive = false;
+    socket.ping();
+  }, intervalMs);
   timer.unref?.();
   socket.once('close', () => clearInterval(timer));
   socket.on('error', () => socket.terminate());
