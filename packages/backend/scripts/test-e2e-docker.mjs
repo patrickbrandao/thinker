@@ -16,19 +16,29 @@
  */
 import { spawn, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-// Same digest-pinned image as docker/docker-compose.yml and the CI e2e job.
-const IMAGE =
-  process.env.THINKER_E2E_PG_IMAGE ||
-  'postgres:18-alpine@sha256:10a5c69a83035ab5239f5620d708520e8b28f5aa1f2b20143e6024532edadfb5';
+const BACKEND_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const COMPOSE_FILE = resolve(BACKEND_DIR, '../../docker/docker-compose.yml');
+
+function readComposePostgresImage() {
+  const compose = readFileSync(COMPOSE_FILE, 'utf8');
+  const match = compose.match(/^\s*image:\s*(postgres:[^\s#]+)/m);
+  if (!match) {
+    throw new Error(`Could not find postgres image in ${COMPOSE_FILE}`);
+  }
+  return match[1];
+}
+
+// Derived from docker/docker-compose.yml (single source of truth for Postgres + digest).
+const IMAGE = process.env.THINKER_E2E_PG_IMAGE || readComposePostgresImage();
 const DB_NAME = 'thinker_e2e_test';
 const DB_USER = 'thinker_e2e';
 const DB_PASSWORD = randomBytes(12).toString('hex');
 const READY_TIMEOUT_MS = 90_000;
-const BACKEND_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const RUN_ID = randomBytes(8).toString('hex');
 const CONTAINER = `thinker-e2e-pg-${process.pid}-${RUN_ID.slice(0, 8)}`;
 const LABEL = 'thinker.e2e=disposable';
