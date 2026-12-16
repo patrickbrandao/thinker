@@ -515,11 +515,12 @@ Só o pacote `thinker` (`packages/thinker/`) é versionado; ele guarda a versão
 Toda entrega sai por `scripts/ship.sh "<mensagem no formato Conventional Commits>" [patch|minor|major]` ([ADR 0005](../adr/0005-modo-autonomo.md)). O script:
 
 1. faz commit do que estiver pendente;
-2. sobe a versão de `packages/thinker` e escreve `docs/releases/X.Y.Z.md` a partir dos assuntos dos commits desde a última tag;
-3. integra na `main` (push direto ou, se a proteção recusar, PR com squash imediato);
-4. cria e envia a tag anotada `vX.Y.Z`.
+2. sobe a versão de `packages/thinker`, atualiza os templates de deploy com `pin-deploy-image.sh` e escreve `docs/releases/X.Y.Z.md` a partir dos assuntos dos commits desde a última tag;
+3. **antes de empurrar `main` ou criar a tag**, compila e envia `linux/amd64` e `linux/arm64` em sequência por digest (sem tags) via Docker local (`push-by-digest=true`), usando cache local por arquitetura em `~/.cache/thinker-buildx-<arch>` (com `--pull`, sem `--no-cache`) para evitar OOM em builds multi-arch paralelos e reutilizar `npm ci` quando o lockfile não mudou;
+4. integra na `main` (push direto ou, se a proteção recusar, PR com squash imediato), cria e envia a tag anotada `vX.Y.Z`;
+5. monta o manifesto multi-arquitetura com `docker buildx imagetools create` (tags `X.Y.Z`, `X.Y`, `latest` e `sha-<curto>`) e cria a release no GitHub com as notas.
 
-**Publicação:** depois de enviar a tag, o `ship.sh` constrói amd64 e arm64 pelo Docker local, com a conta do Docker Hub em que ele está logado (`tmsoftbrasil`) e o builder local `desktop-linux`, publica o manifesto multi-arquitetura com as tags `X.Y.Z`, `X.Y`, `latest` e `sha-<curto>` e cria a release no GitHub com as notas. Não existe workflow de publicação na CI. Ninguém roda `docker login` nem manipula credenciais: o mantenedor mantém a sessão local logada. A CLI (`thinker-cli`) pode ser carimbada com `npm run set-version --workspace=packages/cli`. Antes de qualquer push, o `ship.sh` confere `docker`, `jq`, `gh` e o builder do buildx, e falha sem publicar nada se faltar algum (Docker parado, por exemplo). A cada release, `scripts/pin-deploy-image.sh X.Y` aponta os templates de `deploy/` e o `Dockerfile.heroku` para a tag `X.Y` publicada. Se a publicação falhar depois da tag (queda no push da imagem), refaça só ela a partir de uma worktree na tag (`git worktree add <dir> vX.Y.Z`, o mesmo `docker buildx build ... --push` e o `gh release create`), sem rodar o `ship.sh` de novo, que subiria a versão.
+**Publicação:** acontece exclusivamente pelo Docker local com a conta logada (`tmsoftbrasil`) e o builder `desktop-linux` (`THINKER_BUILDER`); não existe workflow de publicação na CI. Como as duas arquiteturas sobem por digest antes do push de `main` e da tag, uma falha de build não deixa versão nem tag publicada sem imagem. Se a montagem do manifesto (`imagetools create`) falhar após a tag, refaça apenas ela com os digests já enviados e rode `gh release create`, sem reexecutar o `ship.sh` (que subiria a versão). A CLI (`thinker-cli`) pode ser carimbada com `npm run set-version --workspace=packages/cli`. Antes de qualquer push, o `ship.sh` confere `docker`, `jq`, `gh` e o builder do buildx.
 
 ### Colocar em produção
 
