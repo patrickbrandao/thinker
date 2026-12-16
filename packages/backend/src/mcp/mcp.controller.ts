@@ -1,4 +1,4 @@
-import { Controller, Delete, Get, Post, Req, Res, Logger } from '@nestjs/common';
+import { Controller, Delete, Get, Optional, Post, Req, Res, Logger } from '@nestjs/common';
 import { createMcpProtectedRequestHandler } from '@better-auth/mcp';
 import { createDpopReplayStore } from 'better-auth/oauth2';
 import { createMcpHandler } from '@modelcontextprotocol/server';
@@ -32,6 +32,10 @@ import { Agent } from '../entities/agent.entity';
 import { resolveMcpOperator, McpOperator, MCP_WRITE_SCOPE } from './mcp-auth';
 import { ApiKeyAuthService, ADMIN_KEY_PREFIX } from '../common/services/api-key-auth.service';
 import { logManagementRequest } from '../common/guards/api-key.guard';
+import { SystemEventsService } from '../common/services/system-events.service';
+import { TriggerSignalService } from '../common/services/trigger-signal.service';
+import { clientIpInfo, clientIpLogFields } from '../common/utils/client-ip';
+import { redactQuery } from '../common/utils/redact-query';
 import { ROOT_TOKEN_PREFIX } from '../common/utils/root-token';
 import { buildMcpServer } from './mcp-server.factory';
 import { McpToolDeps } from './tool-deps';
@@ -84,6 +88,10 @@ export class McpController {
     @InjectRepository(Agent)
     private readonly agentRepo: Repository<Agent>,
     private readonly keyAuth: ApiKeyAuthService,
+    @Optional()
+    private readonly systemEvents?: SystemEventsService,
+    @Optional()
+    private readonly triggerSignals?: TriggerSignalService,
   ) {}
 
   private readonly auditLogger = new Logger('ManagementAudit');
@@ -121,11 +129,17 @@ export class McpController {
       );
       if (!auth || !auth.ctx.tenantId || !auth.ctx.userId) return null;
       logManagementRequest(this.auditLogger, req, res, auth, 'MCP');
+      const ua = req.headers['user-agent'];
       return {
         userId: auth.ctx.userId,
         tenantId: auth.ctx.tenantId,
         scopes: new Set([MCP_READ_SCOPE, MCP_WRITE_SCOPE]),
         role: auth.ctx.role ?? 'viewer',
+        actorIp: clientIpInfo(req).clientIp,
+        actorUserAgent: typeof ua === 'string' ? ua : null,
+        credential: auth.kind,
+        keyId: auth.keyId,
+        keyName: auth.keyName,
       };
     } catch (err) {
       this.logger.warn(`MCP API key rejected: ${err instanceof Error ? err.message : err}`);
@@ -157,6 +171,8 @@ export class McpController {
       tenantProviderRepo: this.tenantProviderRepo,
       agentEnabledProviderRepo: this.agentEnabledProviderRepo,
       agentRepo: this.agentRepo,
+      systemEvents: this.systemEvents,
+      triggerSignals: this.triggerSignals,
     };
   }
 
@@ -232,9 +248,20 @@ export class McpController {
         async (request, claims) => {
           const operator = await resolveMcpOperator(this.tenantCache, claims);
           if (!operator) return unauthorizedResponse(resource);
+          const ua = req.headers['user-agent'];
+          const auditedOperator: McpOperator = {
+            ...operator,
+            actorIp: clientIpInfo(req).clientIp,
+            actorUserAgent: typeof ua === 'string' ? ua : null,
+            credential: 'oauth_mcp',
+          };
+          const url = redactQuery(req.originalUrl ?? req.url ?? '/api/v1/mcp');
+          this.auditLogger.log(
+            `MCP request: ${req.method} ${url} credential=oauth_mcp user=${auditedOperator.userId} tenant=${auditedOperator.tenantId} ${clientIpLogFields(req)}`,
+          );
           // A fresh handler per request keeps the operator closure un-forgeable:
           // no caller-supplied field can change whose tenant a tool acts on.
-          const handler = createMcpHandler(() => buildMcpServer(deps, operator), {
+          const handler = createMcpHandler(() => buildMcpServer(deps, auditedOperator), {
             responseMode: 'json',
           });
           return handler.fetch(request, { parsedBody: req.body });

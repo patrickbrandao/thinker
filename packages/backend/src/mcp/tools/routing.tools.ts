@@ -4,6 +4,7 @@ import { PLATFORM_API_SURFACES, type JsonValue } from 'thinker-shared';
 import { authOrigin } from '../../auth/auth.instance';
 import { canWrite as operatorCanWrite, McpOperator } from '../mcp-auth';
 import { McpToolDeps } from '../tool-deps';
+import { auditMcpMutation } from '../mcp-audit';
 import { result } from '../tool-result';
 import { resolveRoutingStatus } from '../../routing/routing-status';
 import {
@@ -201,6 +202,14 @@ export function registerRoutingTools(
               tier ?? 'default',
               models,
             );
+            auditMcpMutation(deps, operator, {
+              entity: 'routing',
+              action: 'updated',
+              tool: 'thinker_routing_fallbacks_set',
+              entityId: agent.id,
+              entityName: `${agentName} / ${tier ?? 'default'}`,
+              fields: ['models'],
+            });
             return { fallbacks };
           })(),
         ),
@@ -219,6 +228,14 @@ export function registerRoutingTools(
           (async () => {
             const agent = await deps.resolveAgent.resolve(operator.tenantId, agentName);
             await deps.tiers.clearFallbacks(agent.id, tier ?? 'default');
+            auditMcpMutation(deps, operator, {
+              entity: 'routing',
+              action: 'updated',
+              tool: 'thinker_routing_fallbacks_clear',
+              entityId: agent.id,
+              entityName: `${agentName} / ${tier ?? 'default'}`,
+              fields: ['fallbacks'],
+            });
             return { ok: true };
           })(),
         ),
@@ -278,13 +295,22 @@ export function registerRoutingTools(
           (async () => {
             const target = paramsTarget(tier, virtual);
             const agent = await deps.resolveAgent.resolve(operator.tenantId, agentName);
-            return deps.routeModelParams.update(
+            const updated = await deps.routeModelParams.update(
               agent.id,
               target,
               model,
               { set: set as Record<string, JsonValue> | undefined, unset },
               agent.tenant_id,
             );
+            auditMcpMutation(deps, operator, {
+              entity: 'routing_params',
+              action: 'updated',
+              tool: 'thinker_routing_params_set',
+              entityId: agent.id,
+              entityName: `${agentName} / ${virtual ?? tier ?? 'default'}`,
+              fields: [...(set ? ['set'] : []), ...(unset ? ['unset'] : [])],
+            });
+            return updated;
           })(),
         ),
     );
@@ -320,6 +346,14 @@ export function registerRoutingTools(
             const agent = await deps.resolveAgent.resolve(operator.tenantId, agentName);
             await deps.agentRepo.update(agent.id, { record_messages: enabled });
             deps.resolveAgent.invalidate(agent.tenant_id, agentName);
+            auditMcpMutation(deps, operator, {
+              entity: 'harness',
+              action: 'updated',
+              tool: 'thinker_routing_recording_set',
+              entityId: agent.id,
+              entityName: agentName,
+              fields: ['record_messages'],
+            });
             return { enabled };
           })(),
         ),
@@ -543,6 +577,17 @@ export function registerRoutingTools(
               deps.resolveAgent.invalidate(agent.tenant_id, agentName);
               output['recording'] = { enabled: recording };
             }
+            auditMcpMutation(deps, operator, {
+              entity: 'routing',
+              action: 'updated',
+              tool: 'thinker_agent_configure',
+              entityId: agent.id,
+              entityName: agentName,
+              fields: [
+                ...(wantsRoute ? ['models', 'provider'] : []),
+                ...(recording !== undefined ? ['recording'] : []),
+              ],
+            });
             return output;
           })(),
         ),

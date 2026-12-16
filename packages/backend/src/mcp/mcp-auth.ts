@@ -16,6 +16,12 @@ export interface McpOperator {
   scopes: ReadonlySet<string>;
   /** Role in the active organization (ADR 0006); caps what the scopes allow. */
   role: OrganizationRole;
+  /** Request metadata carried for audit events recorded by mutating tools. */
+  actorIp?: string | null;
+  actorUserAgent?: string | null;
+  credential?: string;
+  keyId?: string | null;
+  keyName?: string | null;
 }
 
 /**

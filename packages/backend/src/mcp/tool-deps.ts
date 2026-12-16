@@ -20,6 +20,8 @@ import { GlobalVirtualModelService } from '../routing/virtual-models/global-virt
 import { ModelDiscoveryService } from '../model-discovery/model-discovery.service';
 import { PricingSyncService } from '../database/pricing-sync.service';
 import { ModelPricesService } from '../model-prices/model-prices.service';
+import { SystemEventsService } from '../common/services/system-events.service';
+import { TriggerSignalService } from '../common/services/trigger-signal.service';
 
 /**
  * The Thinker services the MCP tools call. Injected once and closed over by the
@@ -49,4 +51,6 @@ export interface McpToolDeps {
   tenantProviderRepo: Repository<TenantProvider>;
   agentEnabledProviderRepo: Repository<AgentEnabledProvider>;
   agentRepo: Repository<Agent>;
+  systemEvents?: SystemEventsService;
+  triggerSignals?: TriggerSignalService;
 }
