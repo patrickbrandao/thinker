@@ -99,13 +99,12 @@ export function setVirtualModelOverride(
   providerKeyLabel?: string,
 ) {
   const body: Record<string, unknown> = { model, provider };
+  const resolvedKeyLabel = providerKeyLabel || null;
   if (authType) {
     body.authType = authType;
-    body.route = providerKeyLabel
-      ? { provider, authType, model, keyLabel: providerKeyLabel }
-      : { provider, authType, model };
+    body.route = { provider, authType, model, keyLabel: resolvedKeyLabel };
   }
-  if (providerKeyLabel) body.providerKeyLabel = providerKeyLabel;
+  body.providerKeyLabel = resolvedKeyLabel;
   return fetchMutate<VirtualModel>(itemPath(agentName, id, '/override'), {
     method: 'PUT',
     headers: JSON_HEADERS,

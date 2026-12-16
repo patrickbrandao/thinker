@@ -67,7 +67,7 @@ export class TierController {
     const model = body.route?.model ?? body.model;
     const provider = body.route?.provider ?? body.provider;
     const authType = body.route?.authType ?? body.authType;
-    const providerKeyLabel = body.route?.keyLabel ?? body.providerKeyLabel;
+    const providerKeyLabel = body.route?.keyLabel ?? body.providerKeyLabel ?? undefined;
     const row = await this.tierService.setOverride(
       agent.id,
       agent.tenant_id,

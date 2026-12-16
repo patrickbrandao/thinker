@@ -60,12 +60,12 @@ export class ModelRouteDto {
   @IsNotEmpty()
   model!: string;
 
-  @IsOptional()
+  @ValidateIf((_, value) => value !== null && value !== undefined)
   @IsString()
   @IsNotEmpty()
   @MaxLength(MAX_PROVIDER_KEY_LABEL_LENGTH)
   @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
-  keyLabel?: string;
+  keyLabel?: string | null;
 
   /** Echoed back from a read; the stored flag wins for routes already in the chain. */
   @IsOptional()
@@ -242,12 +242,12 @@ export class SetOverrideDto {
   @IsIn(AUTH_TYPES)
   authType?: 'api_key' | 'subscription' | 'local';
 
-  @IsOptional()
+  @ValidateIf((_, value) => value !== null && value !== undefined)
   @IsString()
   @IsNotEmpty()
   @MaxLength(MAX_PROVIDER_KEY_LABEL_LENGTH)
   @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
-  providerKeyLabel?: string;
+  providerKeyLabel?: string | null;
 
   // Optional route field. When clients send this, it takes precedence over
   // the flat (model, provider, authType) above and is the unambiguous shape.
@@ -405,12 +405,12 @@ export class OverrideBody {
   @IsIn(AUTH_TYPES)
   authType?: 'api_key' | 'subscription' | 'local';
 
-  @IsOptional()
+  @ValidateIf((_, value) => value !== null && value !== undefined)
   @IsString()
   @IsNotEmpty()
   @MaxLength(MAX_PROVIDER_KEY_LABEL_LENGTH)
   @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
-  providerKeyLabel?: string;
+  providerKeyLabel?: string | null;
 
   // Validate the nested route shape so a malformed payload can't bypass the
   // legacy field validators above by being smuggled in through `route`.

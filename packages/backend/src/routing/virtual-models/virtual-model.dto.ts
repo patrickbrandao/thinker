@@ -8,6 +8,7 @@ import {
   IsOptional,
   IsString,
   MaxLength,
+  ValidateIf,
   ValidateNested,
 } from 'class-validator';
 import { Transform, Type } from 'class-transformer';
@@ -47,12 +48,12 @@ export class VirtualModelRouteInputDto {
   @IsIn(AUTH_TYPES)
   authType?: AuthType;
 
-  @IsOptional()
+  @ValidateIf((_, value) => value !== null && value !== undefined)
   @IsString()
   @IsNotEmpty()
   @MaxLength(MAX_PROVIDER_KEY_LABEL_LENGTH)
   @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
-  keyLabel?: string;
+  keyLabel?: string | null;
 
   /** Echoed back from a read; the stored flag wins for routes already in the chain. */
   @IsOptional()
