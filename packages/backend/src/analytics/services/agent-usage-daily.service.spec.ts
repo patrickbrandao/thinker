@@ -454,4 +454,40 @@ describe('AgentUsageDailyService', () => {
       jest.useRealTimers();
     }
   });
+
+  it('logs batch count, duration, and oldest pending row age, and alerts when stalled', async () => {
+    const query = jest.fn().mockResolvedValue([{ age_seconds: 1200 }]);
+    const alerts = { record: jest.fn() };
+    const service = new AgentUsageDailyService({ query } as never, alerts as never);
+    jest.spyOn(service, 'refreshAutomaticReads').mockResolvedValue();
+    jest
+      .spyOn(service, 'processBatch')
+      .mockResolvedValueOnce({ acquired: true, processed: 4, rollups: 2 })
+      .mockResolvedValueOnce({ acquired: true, processed: 0, rollups: 0 });
+    const logger = (
+      service as unknown as { logger: { log: (m: string) => void; warn: (m: string) => void } }
+    ).logger;
+    const log = jest.spyOn(logger, 'log').mockImplementation();
+    const warn = jest.spyOn(logger, 'warn').mockImplementation();
+
+    await service.runScheduled();
+    expect(log).toHaveBeenCalledWith(
+      expect.stringMatching(
+        /processed 4 request\(s\), wrote 2 daily row\(s\) in 1 batch\(es\) \(\d+ms, oldest_pending_age=1200s\)/,
+      ),
+    );
+    expect(alerts.record).not.toHaveBeenCalled();
+
+    // Second run makes zero progress while the oldest pending row is 1200s old -> stall alert.
+    await service.runScheduled();
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('made no progress'));
+    expect(alerts.record).toHaveBeenCalledWith(
+      expect.objectContaining({
+        tenantId: null,
+        level: 'warning',
+        type: 'maintenance.stalled',
+        dedupeKey: 'maintenance.stalled:agent-usage-daily',
+      }),
+    );
+  });
 });

@@ -1,6 +1,7 @@
-import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
+import { Injectable, Logger, OnModuleInit, Optional } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { DataSource } from 'typeorm';
+import { SystemEventsService } from '../../common/services/system-events.service';
 import { computeCutoff, toLocalSqlTimestamp } from '../../common/utils/postgres-sql';
 import {
   agentUsageDailyReadsEnabled,
@@ -16,6 +17,9 @@ const DEFAULT_RUN_BUDGET_MS = 5_000;
 const READ_BACKFILL_DAYS = 730;
 // Ignore the live tail that the one-minute worker has not processed yet.
 const READ_LAG_GRACE_MINUTES = 2;
+/** Pending rollup age (seconds) past which a zero-progress run raises a stall alert. */
+const ROLLUP_STALL_LAG_SECONDS = 15 * 60;
+const ROLLUP_STALL_ALERT_WINDOW_MS = 60 * 60_000;
 
 export interface AgentUsageDailyRow {
   agent_id: string;
@@ -64,7 +68,10 @@ export class AgentUsageDailyService implements OnModuleInit {
   // and that load kept the worker from catching up.
   private automaticReadsConfirmed = false;
 
-  constructor(private readonly dataSource: DataSource) {}
+  constructor(
+    private readonly dataSource: DataSource,
+    @Optional() private readonly alerts?: SystemEventsService,
+  ) {}
 
   async onModuleInit(): Promise<void> {
     if (process.env['AGENT_USAGE_DAILY_WORKER'] === 'false') {
@@ -443,6 +450,46 @@ export class AgentUsageDailyService implements OnModuleInit {
     });
   }
 
+  /** Age in seconds of the oldest unrolled request or attempt row, or null when caught up. */
+  async getOldestUnrolledAgeSeconds(): Promise<number | null> {
+    if (typeof this.dataSource?.query !== 'function') return null;
+    try {
+      const rows = (await this.dataSource.query(
+        `WITH oldest_candidates AS (
+           (
+             SELECT r."timestamp"
+             FROM "requests" r
+             WHERE r."agent_usage_rolled_up_at" IS NULL
+               AND (r."status" IS NULL OR r."status" NOT IN ('pending', 'cancelled'))
+               AND r."tenant_id" IS NOT NULL
+               AND r."agent_id" IS NOT NULL
+             ORDER BY r."timestamp" ASC
+             LIMIT 1
+           )
+           UNION ALL
+           (
+             SELECT pa."timestamp"
+             FROM "agent_messages" pa
+             WHERE pa."agent_usage_rolled_up_at" IS NULL
+               AND (pa."status" IS NULL OR pa."status" <> 'pending')
+               AND pa."tenant_id" IS NOT NULL
+               AND pa."agent_id" IS NOT NULL
+             ORDER BY pa."timestamp" ASC
+             LIMIT 1
+           )
+         )
+         SELECT EXTRACT(EPOCH FROM (CURRENT_TIMESTAMP - MIN("timestamp")))::int AS "age_seconds"
+         FROM oldest_candidates`,
+      )) as Array<{ age_seconds?: number | string | null }>;
+      const raw = rows?.[0]?.age_seconds;
+      if (raw == null) return null;
+      const parsed = Number(raw);
+      return Number.isFinite(parsed) ? Math.max(0, Math.floor(parsed)) : null;
+    } catch {
+      return null;
+    }
+  }
+
   @Cron(CronExpression.EVERY_MINUTE)
   async runScheduled(): Promise<void> {
     if (process.env['AGENT_USAGE_DAILY_WORKER'] === 'false') {
@@ -454,6 +501,8 @@ export class AgentUsageDailyService implements OnModuleInit {
     const startedAt = Date.now();
     let processed = 0;
     let rollups = 0;
+    let batches = 0;
+    let acquiredAny = false;
     try {
       const batchSize = positiveInteger(
         process.env['AGENT_USAGE_DAILY_BATCH_SIZE'],
@@ -466,20 +515,75 @@ export class AgentUsageDailyService implements OnModuleInit {
       do {
         const result = await this.processBatch(batchSize);
         if (!result.acquired) break;
+        acquiredAny = true;
+        batches++;
         processed += result.processed;
         rollups += result.rollups;
         if (result.processed < batchSize) break;
       } while (Date.now() - startedAt < budgetMs);
 
+      const durationMs = Date.now() - startedAt;
+      const oldestPendingAgeSeconds = acquiredAny ? await this.getOldestUnrolledAgeSeconds() : null;
       if (processed > 0) {
+        const lagSuffix =
+          oldestPendingAgeSeconds !== null
+            ? `, oldest_pending_age=${oldestPendingAgeSeconds}s`
+            : '';
         this.logger.log(
-          `agent usage rollup: processed ${processed} request(s), wrote ${rollups} daily row(s) in ${Date.now() - startedAt}ms`,
+          `agent usage rollup: processed ${processed} request(s), wrote ${rollups} daily row(s) in ${batches} batch(es) (${durationMs}ms${lagSuffix})`,
         );
+      } else if (
+        acquiredAny &&
+        oldestPendingAgeSeconds !== null &&
+        oldestPendingAgeSeconds >= ROLLUP_STALL_LAG_SECONDS
+      ) {
+        const msg = `agent usage rollup made no progress in ${batches} batch(es) (${durationMs}ms) while oldest unrolled row is ${oldestPendingAgeSeconds}s old`;
+        this.logger.warn(msg);
+        this.alerts?.record({
+          tenantId: null,
+          level: 'warning',
+          type: 'maintenance.stalled',
+          title: 'Agent usage daily rollup stalled',
+          message: msg,
+          entityType: 'maintenance',
+          entityId: 'agent-usage-daily-rollup',
+          entityName: 'Agent usage daily rollup',
+          dedupeKey: 'maintenance.stalled:agent-usage-daily',
+          dedupeWindowMs: ROLLUP_STALL_ALERT_WINDOW_MS,
+          metadata: {
+            batches,
+            processed,
+            rollups,
+            duration_ms: durationMs,
+            oldest_pending_age_s: oldestPendingAgeSeconds,
+          },
+        });
       }
     } catch (error) {
+      const durationMs = Date.now() - startedAt;
+      const detail = error instanceof Error ? error.message : String(error);
       this.logger.error(
-        `agent usage rollup failed after ${processed} request(s): ${error instanceof Error ? error.message : String(error)}`,
+        `agent usage rollup failed after ${processed} request(s) in ${batches} batch(es) (${durationMs}ms): ${detail}`,
       );
+      if (processed === 0) {
+        this.alerts?.record({
+          tenantId: null,
+          level: 'warning',
+          type: 'maintenance.stalled',
+          title: 'Agent usage daily rollup failed without progress',
+          message: detail,
+          entityType: 'maintenance',
+          entityId: 'agent-usage-daily-rollup',
+          entityName: 'Agent usage daily rollup',
+          dedupeKey: 'maintenance.stalled:agent-usage-daily',
+          dedupeWindowMs: ROLLUP_STALL_ALERT_WINDOW_MS,
+          metadata: {
+            batches,
+            processed,
+            duration_ms: durationMs,
+          },
+        });
+      }
     } finally {
       await this.refreshAutomaticReads();
       this.running = false;

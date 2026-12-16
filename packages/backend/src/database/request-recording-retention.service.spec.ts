@@ -223,7 +223,11 @@ describe('RequestRecordingRetentionService', () => {
     expect(selectQueries).toHaveLength(2);
     expect(selectQueries[0]![1]).toEqual([30, 30, 1000, null, null]);
     expect(selectQueries[1]![1]).toEqual([30, 30, 1000, '2025-01-01T00:00:00.000Z', 'fail-0999']);
-    expect(warn).toHaveBeenCalledTimes(1000);
+    const deleteWarnings = warn.mock.calls.filter(([msg]) =>
+      String(msg).includes('Could not delete Provider Attempt recording'),
+    );
+    expect(deleteWarnings).toHaveLength(1000);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('1 stalled batch(es)'));
   });
 
   it('logs and swallows cleanup failures', async () => {
@@ -269,5 +273,45 @@ describe('RequestRecordingRetentionService', () => {
     expect(purge![0]).toContain("$1 * INTERVAL '1 hour'");
     expect(purge![1]).toEqual([6]);
     expect(query.mock.calls.some(([sql]) => String(sql).includes('pg_advisory_unlock'))).toBe(true);
+  });
+
+  it('logs batch counts and duration and raises a maintenance.stalled alert when a batch makes no progress', async () => {
+    const log = jest.spyOn(Logger.prototype, 'log').mockImplementation();
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation();
+    const alerts = { record: jest.fn() };
+    service = new RequestRecordingRetentionService(
+      { createQueryRunner } as never,
+      { get } as never,
+      storage as never,
+      undefined,
+      alerts as never,
+    );
+    query.mockImplementation(async (sql: string) => {
+      if (sql.includes('pg_try_advisory_lock')) return [{ acquired: true }];
+      if (sql.includes('SELECT m.id AS attempt_id')) {
+        return [
+          {
+            attempt_id: 'stuck-1',
+            storage_key: 'key-stuck-1',
+            attempt_timestamp: '2025-01-01T00:00:00.000Z',
+          },
+        ];
+      }
+      return [];
+    });
+    storage.delete.mockRejectedValue(new Error('storage offline'));
+
+    await expect(service.deleteExpiredRecordings()).resolves.toBe(0);
+
+    expect(alerts.record).toHaveBeenCalledWith(
+      expect.objectContaining({
+        tenantId: null,
+        level: 'warning',
+        type: 'maintenance.stalled',
+        dedupeKey: 'maintenance.stalled:recording-retention',
+      }),
+    );
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('stalled batch(es)'));
+    expect(log).toHaveBeenCalledWith(expect.stringMatching(/Retention run finished in \d+ms/));
   });
 });
