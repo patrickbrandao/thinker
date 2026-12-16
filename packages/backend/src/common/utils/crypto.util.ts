@@ -19,6 +19,7 @@ const ALGORITHM = 'aes-256-gcm';
 // use 12 bytes; legacy 16-byte IVs from older versions still decrypt fine.
 const IV_LENGTH = 12;
 const SALT_LENGTH = 16;
+const TAG_LENGTH = 16;
 const KEY_LENGTH = 32;
 // Cheap scrypt fingerprint for cache indexing only — N=2 keeps it ~10µs while
 // remaining the same approved KDF family as the actual derivation below.
@@ -202,9 +203,12 @@ export function decrypt(ciphertext: string, secret: string): string {
   const salt = Buffer.from(saltB64, 'base64');
   const iv = Buffer.from(ivB64, 'base64');
   const tag = Buffer.from(tagB64, 'base64');
+  if (tag.length !== TAG_LENGTH) {
+    throw new Error('Invalid authentication tag length');
+  }
   const encrypted = Buffer.from(encryptedB64, 'base64');
   const key = deriveKey(secret, salt);
-  const decipher = createDecipheriv(ALGORITHM, key, iv);
+  const decipher = createDecipheriv(ALGORITHM, key, iv, { authTagLength: TAG_LENGTH });
   decipher.setAuthTag(tag);
   const decrypted = Buffer.concat([decipher.update(encrypted), decipher.final()]);
   return decrypted.toString('utf8');
@@ -264,7 +268,6 @@ export const BINARY_ENVELOPE_MAGIC = Buffer.from('MRE1', 'ascii');
 // Frozen storage-format constant inherited from upstream: changing it would
 // make every existing recording unreadable, so it keeps its original name.
 const BINARY_KDF_SALT = Buffer.from('manifest-recording-envelope-v1', 'utf8');
-const TAG_LENGTH = 16;
 const BINARY_HEADER_LENGTH = BINARY_ENVELOPE_MAGIC.length + IV_LENGTH + TAG_LENGTH;
 
 export function hasBinaryEnvelope(blob: Buffer): boolean {
@@ -290,7 +293,9 @@ export function decryptBuffer(blob: Buffer, secret: string): Buffer {
   const iv = blob.subarray(offset, (offset += IV_LENGTH));
   const tag = blob.subarray(offset, (offset += TAG_LENGTH));
   const encrypted = blob.subarray(offset);
-  const decipher = createDecipheriv(ALGORITHM, deriveKey(secret, BINARY_KDF_SALT), iv);
+  const decipher = createDecipheriv(ALGORITHM, deriveKey(secret, BINARY_KDF_SALT), iv, {
+    authTagLength: TAG_LENGTH,
+  });
   decipher.setAuthTag(tag);
   return Buffer.concat([decipher.update(encrypted), decipher.final()]);
 }

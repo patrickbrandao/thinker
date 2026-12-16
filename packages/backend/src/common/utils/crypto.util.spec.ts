@@ -1,3 +1,4 @@
+import { createCipheriv, randomBytes, scryptSync } from 'crypto';
 import {
   getEncryptionSecret,
   encrypt,
@@ -244,6 +245,25 @@ describe('encrypt / decrypt', () => {
     const ciphertext = encrypt('payload', secret);
     const wrongSecret = 'different-secret-also-long-enough-for-scrypt';
     expect(() => decrypt(ciphertext, wrongSecret)).toThrow();
+  });
+
+  it('decrypt rejects truncated AES-GCM authentication tags (e.g. 4 bytes)', () => {
+    // Even if an attacker crafts a valid 4-byte GCM tag (which OpenSSL accepts
+    // when authTagLength is omitted), decrypt must require the full 16-byte tag.
+    const salt = randomBytes(16);
+    const iv = randomBytes(12);
+    const key = scryptSync(secret, salt, 32);
+    const cipher = createCipheriv('aes-256-gcm', key, iv, { authTagLength: 4 });
+    const encrypted = Buffer.concat([cipher.update('forged-short-tag', 'utf8'), cipher.final()]);
+    const shortTag = cipher.getAuthTag();
+    expect(shortTag.length).toBe(4);
+    const payload = [
+      salt.toString('base64'),
+      iv.toString('base64'),
+      shortTag.toString('base64'),
+      encrypted.toString('base64'),
+    ].join(':');
+    expect(() => decrypt(payload, secret)).toThrow('Invalid authentication tag length');
   });
 });
 
