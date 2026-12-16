@@ -32,7 +32,7 @@ import { Public } from '../../common/decorators/public.decorator';
 import { AgentKeyAuthGuard } from '../../otlp/guards/agent-key-auth.guard';
 import { IngestionContext } from '../../otlp/interfaces/ingestion-context.interface';
 import { ProxyService, type RoutingMeta } from './proxy.service';
-import { ProxyRateLimiter } from './proxy-rate-limiter';
+import { isRateLimitChecked, ProxyRateLimiter } from './proxy-rate-limiter';
 import { ProviderClient } from './provider-client';
 import { ProxyMessageRecorder, type ThinkerBlockedRequestReason } from './proxy-message-recorder';
 import { ThoughtSignatureCache } from './thought-signature-cache';
@@ -1303,8 +1303,10 @@ export class ProxyController {
       // Each of these throws its own ThinkerError (M201 per-user, M202 per-IP,
       // M203 concurrency), so handleProxyError records which limit actually
       // fired instead of collapsing all three into one reason.
-      this.rateLimiter.checkLimit(tenantId);
-      this.rateLimiter.checkIpLimit(req.ip ?? '');
+      if (!isRateLimitChecked(req)) {
+        this.rateLimiter.checkLimit(tenantId);
+        this.rateLimiter.checkIpLimit(req.ip ?? '');
+      }
       this.rateLimiter.acquireSlot(tenantId);
       slotAcquired = true;
       routingBody = redactInlineImageDataUrls(body);

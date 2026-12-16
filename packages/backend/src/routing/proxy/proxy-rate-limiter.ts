@@ -14,6 +14,19 @@ interface RateEntry {
   windowStart: number;
 }
 
+const RATE_LIMIT_CHECKED = Symbol('thinker.proxyRateLimitChecked');
+type WithRateLimitChecked = { [RATE_LIMIT_CHECKED]?: boolean };
+
+/** Marks a request whose M201/M202 counters were already charged at entry (e.g. background/async). */
+export function markRateLimitChecked(req: object): void {
+  (req as WithRateLimitChecked)[RATE_LIMIT_CHECKED] = true;
+}
+
+/** True when M201/M202 was already enforced on this request. */
+export function isRateLimitChecked(req: object): boolean {
+  return (req as WithRateLimitChecked)[RATE_LIMIT_CHECKED] === true;
+}
+
 @Injectable()
 export class ProxyRateLimiter implements OnModuleDestroy {
   private readonly rates = new Map<string, RateEntry>();

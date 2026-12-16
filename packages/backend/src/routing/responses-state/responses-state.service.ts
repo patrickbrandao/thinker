@@ -3,6 +3,7 @@ import { Interval } from '@nestjs/schedule';
 import type { Request, Response as ExpressResponse } from 'express';
 import { AgentRecordingConfigService } from '../../common/services/agent-recording-config.service';
 import type { IngestionContext } from '../../otlp/interfaces/ingestion-context.interface';
+import { markRateLimitChecked, ProxyRateLimiter } from '../proxy/proxy-rate-limiter';
 import { DetachedResponse, detachedRequest } from './detached-response';
 import { JobWebhookService } from './job-webhook.service';
 import {
@@ -55,17 +56,26 @@ interface WholeAnswer {
 
 interface Job {
   id: string;
-  turn: Turn;
+  owner: StateOwner;
   events: Json[];
+  eventBytes: number;
+  nextSeq: number;
   listeners: Set<(event: Json | null) => void>;
   response: Json;
   done: boolean;
+  evictTimer?: ReturnType<typeof setTimeout>;
   cancel(): void;
 }
 
 /** How long a finished background response can still be streamed by id. */
 const FINISHED_JOB_STREAM_MS = 5 * 60_000;
 const MAX_REMEMBERED = 4;
+export const MAX_BACKGROUND_JOBS_GLOBAL = 200;
+export const MAX_BACKGROUND_JOBS_PER_TENANT = 20;
+export const MAX_JOB_EVENTS = 2_000;
+export const MAX_JOB_EVENT_BYTES = 4 * 1024 * 1024;
+export const MAX_BACKGROUND_PAYLOAD_BYTES = 16 * 1024 * 1024;
+const MAX_ERROR_TEXT_CHARS = 4_096;
 
 export const ownerOf = (req: ProxyRequest): StateOwner => ({
   tenantId: req.ingestionContext.tenantId,
@@ -108,6 +118,7 @@ export class ResponsesStateService {
     private readonly store: ResponsesStoreService,
     private readonly webhooks: JobWebhookService,
     @Optional() private readonly recordingConfig?: AgentRecordingConfigService,
+    @Optional() private readonly rateLimiter?: ProxyRateLimiter,
   ) {}
 
   /** `POST /v1/responses`. `run` is the plain proxy pipeline. */
@@ -400,29 +411,119 @@ export class ResponsesStateService {
 
   // --- Background ----------------------------------------------------------
 
+  private scheduleFinishedJobEviction(id: string): ReturnType<typeof setTimeout> {
+    const timer = setTimeout(() => {
+      const existing = this.jobs.get(id);
+      if (existing) existing.evictTimer = undefined;
+      this.jobs.delete(id);
+    }, FINISHED_JOB_STREAM_MS);
+    timer.unref?.();
+    return timer;
+  }
+
+  private evictFinishedJobsIfNeeded(): void {
+    if (this.jobs.size < MAX_BACKGROUND_JOBS_GLOBAL) return;
+    for (const [jobId, existing] of this.jobs) {
+      if (existing.done) {
+        if (existing.evictTimer) {
+          clearTimeout(existing.evictTimer);
+          existing.evictTimer = undefined;
+        }
+        this.jobs.delete(jobId);
+        if (this.jobs.size < MAX_BACKGROUND_JOBS_GLOBAL) break;
+      }
+    }
+  }
+
   private startBackground(
     req: ProxyRequest,
     res: ExpressResponse,
     run: ProxyRunner,
     turn: Turn,
   ): void {
+    // Enforce per-tenant and per-IP rate limits synchronously BEFORE creating
+    // any job, writing to PostgreSQL, or answering HTTP 200 (which releases the
+    // Express body budget).
+    this.rateLimiter?.checkLimit(turn.owner.tenantId);
+    this.rateLimiter?.checkIpLimit(req.ip ?? '');
+
+    const expandedBodyBytes = Buffer.byteLength(JSON.stringify(req.body ?? {}), 'utf8');
+    const originalBodyBytes = Buffer.byteLength(JSON.stringify(turn.body ?? {}), 'utf8');
+    if (
+      expandedBodyBytes > MAX_BACKGROUND_PAYLOAD_BYTES ||
+      originalBodyBytes > MAX_BACKGROUND_PAYLOAD_BYTES
+    ) {
+      sendError(res, 413, 'Background request payload exceeds the 16 MiB limit.', {
+        code: 'payload_too_large',
+      });
+      return;
+    }
+
+    this.evictFinishedJobsIfNeeded();
+    let tenantActive = 0;
+    let totalActive = 0;
+    for (const existing of this.jobs.values()) {
+      if (existing.done) continue;
+      totalActive += 1;
+      if (existing.owner.tenantId === turn.owner.tenantId) tenantActive += 1;
+    }
+    if (
+      totalActive >= MAX_BACKGROUND_JOBS_GLOBAL ||
+      tenantActive >= MAX_BACKGROUND_JOBS_PER_TENANT
+    ) {
+      sendError(res, 429, 'Too many background responses are currently in progress.', {
+        code: 'rate_limit_exceeded',
+      });
+      return;
+    }
+
     const id = newId('resp');
     const upstream = detachedRequest(req, { ...(req.body as Json), stream: true });
+    if (this.rateLimiter) markRateLimitChecked(upstream);
+    // Copy only the minimal headers needed for webhook delivery so `req` is
+    // never retained across the lifetime of the background job.
+    const webhookReq: Pick<Request, 'headers'> = {
+      headers: {
+        ...(req.headers['x-thinker-webhook']
+          ? { 'x-thinker-webhook': req.headers['x-thinker-webhook'] }
+          : {}),
+        ...(req.headers['authorization'] ? { authorization: req.headers['authorization'] } : {}),
+        ...(req.headers['x-api-key'] ? { 'x-api-key': req.headers['x-api-key'] } : {}),
+        ...(req.headers['api-key'] ? { 'api-key': req.headers['api-key'] } : {}),
+      },
+    };
+    let activeTurn: Turn | null = turn;
+    let activeDetached: DetachedResponse | null = null;
     let errorText = '';
     let status = 200;
     const finish = (response: Json) => {
       if (job.done) return;
       job.done = true;
       job.response = response;
-      this.remember(turn, response);
+      const doneTurn = activeTurn;
+      activeTurn = null;
+      activeDetached = null;
+      job.cancel = () => undefined;
+      if (doneTurn) this.remember(doneTurn, response);
       for (const listener of job.listeners) listener(null);
       job.listeners.clear();
-      setTimeout(() => this.jobs.delete(id), FINISHED_JOB_STREAM_MS).unref?.();
-      this.webhooks.deliver(req, response);
+      const failedOrCancelled = response.status === 'failed' || response.status === 'cancelled';
+      if (failedOrCancelled) {
+        job.events.length = 0;
+        job.eventBytes = 0;
+        this.jobs.delete(id);
+      } else {
+        job.evictTimer = this.scheduleFinishedJobEviction(id);
+      }
+      this.webhooks.deliver(webhookReq, response);
     };
     const emit = (event: Json) => {
-      const numbered = { ...event, sequence_number: job.events.length };
-      job.events.push(numbered);
+      const numbered = { ...event, sequence_number: job.nextSeq++ };
+      const size = Buffer.byteLength(JSON.stringify(numbered), 'utf8');
+      if (job.events.length < MAX_JOB_EVENTS && job.eventBytes + size <= MAX_JOB_EVENT_BYTES) {
+        job.events.push(numbered);
+        job.eventBytes += size;
+      }
       for (const listener of job.listeners) listener(numbered);
     };
     const fail = (message: string, code = 'server_error') => {
@@ -440,7 +541,7 @@ export class ResponsesStateService {
       }
       if (!isRecord(event.response)) return emit(event);
       const response = {
-        ...this.describe(turn, event.response),
+        ...(activeTurn ? this.describe(activeTurn, event.response) : event.response),
         id,
         background: true,
         created_at: job.response.created_at,
@@ -448,31 +549,40 @@ export class ResponsesStateService {
       emit({ ...event, response });
       if (TERMINAL_EVENTS.has(type)) return finish(response);
       job.response = response;
-      void this.store.save(turn.owner, { id, kind: 'response', status: 'in_progress', response });
+      void this.store.save(job.owner, { id, kind: 'response', status: 'in_progress', response });
     });
     const detached = new DetachedResponse(upstream, {
       onHead: (code) => {
         status = code;
       },
       onChunk: (text) => {
-        if (status >= 400) errorText += text;
-        else reader.feed(text);
+        if (status >= 400) {
+          if (errorText.length < MAX_ERROR_TEXT_CHARS) {
+            errorText += text.slice(0, MAX_ERROR_TEXT_CHARS - errorText.length);
+          }
+        } else {
+          reader.feed(text);
+        }
       },
       onEnd: () => {
         if (!job.done) fail(errorMessageOf(errorText) ?? 'The request ended without an answer.');
       },
     });
+    activeDetached = detached;
     const job: Job = {
       id,
-      turn,
+      owner: turn.owner,
       events: [],
+      eventBytes: 0,
+      nextSeq: 0,
       listeners: new Set(),
       done: false,
       response: this.describe(turn, pendingResponse(id, turn.body, 'queued')),
       cancel: () => {
+        const toCancel = activeDetached;
         const response = { ...job.response, status: 'cancelled' };
         finish(response);
-        detached.cancel();
+        toCancel?.cancel();
       },
     };
     this.jobs.set(id, job);
@@ -526,7 +636,7 @@ export class ResponsesStateService {
   /** Streams a background response by id; false when it is no longer in memory. */
   resumeStream(owner: StateOwner, id: string, res: ExpressResponse, after: number | null): boolean {
     const job = this.jobs.get(id);
-    if (!job || job.turn.owner.agentId !== owner.agentId) return false;
+    if (!job || job.owner.agentId !== owner.agentId) return false;
     this.streamJob(job, res, after === null ? 0 : after + 1);
     return true;
   }
@@ -534,7 +644,7 @@ export class ResponsesStateService {
   /** Stops a background response; null when it is not running here. */
   cancel(owner: StateOwner, id: string): Json | null {
     const job = this.jobs.get(id);
-    if (!job || job.turn.owner.agentId !== owner.agentId) return null;
+    if (!job || job.owner.agentId !== owner.agentId) return null;
     if (!job.done) job.cancel();
     return job.response;
   }
