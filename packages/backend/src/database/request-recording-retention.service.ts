@@ -60,11 +60,23 @@ const STRIP_CALLER_ATTRIBUTION_SQL = `
 const HAS_CALLER_NETWORK_FIELDS_SQL = (alias: string) =>
   `(${alias}.caller_attribution IS NOT NULL AND ${alias}.caller_attribution LIKE '{%' AND ${alias}.caller_attribution::jsonb ?| ARRAY['clientIp','clientIpSource','peerIp','peerPort','userAgent'])`;
 
+const MIN_RETENTION_DAYS_SQL = `
+  SELECT LEAST(
+    $1::int,
+    COALESCE((SELECT MIN(log_retention_days) FROM tenants WHERE log_retention_days IS NOT NULL), $1::int),
+    COALESCE((SELECT MIN(log_retention_days) FROM agents WHERE log_retention_days IS NOT NULL), $1::int)
+  )::int AS min_days
+`;
+
 /**
  * Expired logs are stripped, not deleted: the row keeps its status, tokens and
  * cost so dashboards and totals stay whole, and loses the captured headers,
  * parameters, timeline, and client network/user-agent attribution. Batched so a
  * first run over a long history never holds one huge transaction.
+ *
+ * The explicit IS NOT NULL disjunct and `$2` (minimum effective retention)
+ * match `IDX_requests_logs_unstripped` so each batch uses an index scan
+ * instead of sequentially scanning the whole table.
  */
 const STRIP_REQUEST_LOGS_SQL = `
   UPDATE requests SET request_headers = NULL, request_params = NULL, timeline = NULL, caller_attribution = ${STRIP_CALLER_ATTRIBUTION_SQL}
@@ -72,8 +84,11 @@ const STRIP_REQUEST_LOGS_SQL = `
     SELECT r.id FROM requests r
     LEFT JOIN agents a ON a.id = r.agent_id
     LEFT JOIN tenants t ON t.id = r.tenant_id
-    WHERE (r.request_headers IS NOT NULL OR r.request_params IS NOT NULL OR r.timeline IS NOT NULL OR ${HAS_CALLER_NETWORK_FIELDS_SQL('r')})
+    WHERE (r.request_headers IS NOT NULL OR r.request_params IS NOT NULL OR r.timeline IS NOT NULL OR r.caller_attribution IS NOT NULL)
+      AND (r.request_headers IS NOT NULL OR r.request_params IS NOT NULL OR r.timeline IS NOT NULL OR ${HAS_CALLER_NETWORK_FIELDS_SQL('r')})
+      AND r.timestamp < CURRENT_TIMESTAMP - ($2 * INTERVAL '1 day')
       AND r.timestamp < CURRENT_TIMESTAMP - (${RETENTION_DAYS_SQL} * INTERVAL '1 day')
+    ORDER BY r.timestamp ASC
     LIMIT ${LOG_PURGE_BATCH}
   )
   RETURNING id
@@ -85,8 +100,11 @@ const STRIP_ATTEMPT_LOGS_SQL = `
     SELECT m.id FROM agent_messages m
     LEFT JOIN agents a ON a.id = m.agent_id
     LEFT JOIN tenants t ON t.id = m.tenant_id
-    WHERE (m.request_headers IS NOT NULL OR m.request_params IS NOT NULL OR ${HAS_CALLER_NETWORK_FIELDS_SQL('m')})
+    WHERE (m.request_headers IS NOT NULL OR m.request_params IS NOT NULL OR m.caller_attribution IS NOT NULL)
+      AND (m.request_headers IS NOT NULL OR m.request_params IS NOT NULL OR ${HAS_CALLER_NETWORK_FIELDS_SQL('m')})
+      AND m.timestamp < CURRENT_TIMESTAMP - ($2 * INTERVAL '1 day')
       AND m.timestamp < CURRENT_TIMESTAMP - (${RETENTION_DAYS_SQL} * INTERVAL '1 day')
+    ORDER BY m.timestamp ASC
     LIMIT ${LOG_PURGE_BATCH}
   )
   RETURNING id
@@ -242,8 +260,15 @@ export class RequestRecordingRetentionService implements OnApplicationBootstrap 
       if (deleted > 0) {
         this.logger.log(`Deleted ${deleted} expired Provider Attempt recording(s)`);
       }
-      const requests = await this.stripLogs(queryRunner, STRIP_REQUEST_LOGS_SQL);
-      const attempts = await this.stripLogs(queryRunner, STRIP_ATTEMPT_LOGS_SQL);
+      const minRetentionDays = await this.resolveMinRetentionDays(queryRunner);
+      const requests = await this.stripLogs(queryRunner, STRIP_REQUEST_LOGS_SQL, [
+        this.retentionDays,
+        minRetentionDays,
+      ]);
+      const attempts = await this.stripLogs(queryRunner, STRIP_ATTEMPT_LOGS_SQL, [
+        this.retentionDays,
+        minRetentionDays,
+      ]);
       if (requests + attempts > 0) {
         this.logger.log(
           `Cleared expired logs of ${requests} Request(s) and ${attempts} Provider Attempt(s)`,
@@ -333,10 +358,24 @@ export class RequestRecordingRetentionService implements OnApplicationBootstrap 
     >;
   }
 
-  private async stripLogs(queryRunner: QueryRunner, sql: string): Promise<number> {
+  private async resolveMinRetentionDays(queryRunner: QueryRunner): Promise<number> {
+    const rows = (await queryRunner.query(MIN_RETENTION_DAYS_SQL, [this.retentionDays])) as Array<{
+      min_days?: number | string | null;
+    }>;
+    const parsed = Number(rows?.[0]?.min_days);
+    return Number.isFinite(parsed) && parsed > 0
+      ? Math.min(parsed, this.retentionDays)
+      : this.retentionDays;
+  }
+
+  private async stripLogs(
+    queryRunner: QueryRunner,
+    sql: string,
+    params: unknown[] = [this.retentionDays],
+  ): Promise<number> {
     let total = 0;
     for (;;) {
-      const count = affectedRows(await queryRunner.query(sql, [this.retentionDays]));
+      const count = affectedRows(await queryRunner.query(sql, params));
       total += count;
       if (count < LOG_PURGE_BATCH) return total;
     }

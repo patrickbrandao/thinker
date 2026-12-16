@@ -78,7 +78,7 @@ describe('RequestRecordingRetentionService', () => {
 
     await expect(service.deleteExpiredRecordings()).resolves.toBe(0);
 
-    expect(query).toHaveBeenCalledWith(expect.stringContaining('FROM agent_messages'), [7]);
+    expect(query).toHaveBeenCalledWith(expect.stringContaining('FROM agent_messages'), [7, 7]);
   });
 
   it('logs the effective retention and storage backend at boot', () => {
@@ -139,11 +139,15 @@ describe('RequestRecordingRetentionService', () => {
       expect(strip![0]).toContain(`'${key}'`);
     }
     expect(strip![0]).not.toMatch(/DELETE/);
-    expect(strip![1]).toEqual([30]);
+    expect(strip![0]).toContain('ORDER BY r.timestamp ASC');
+    expect(strip![0]).toContain("r.timestamp < CURRENT_TIMESTAMP - ($2 * INTERVAL '1 day')");
+    expect(strip![1]).toEqual([30, 30]);
     const attemptStrip = query.mock.calls.find(([sql]) =>
       String(sql).includes('UPDATE agent_messages SET request_headers = NULL'),
     );
     expect(attemptStrip).toBeDefined();
+    expect(attemptStrip![0]).toContain('ORDER BY m.timestamp ASC');
+    expect(attemptStrip![0]).toContain("m.timestamp < CURRENT_TIMESTAMP - ($2 * INTERVAL '1 day')");
     expect(attemptStrip![0]).toContain('caller_attribution =');
     for (const key of ['clientIp', 'clientIpSource', 'peerIp', 'peerPort', 'userAgent']) {
       expect(attemptStrip![0]).toContain(`'${key}'`);
