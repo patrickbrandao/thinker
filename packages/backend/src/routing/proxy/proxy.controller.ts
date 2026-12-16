@@ -21,7 +21,12 @@ import {
   FileFieldsInterceptor,
   FileInterceptor,
 } from '@nestjs/platform-express';
-import { outboundFetch, runWithOutboundScope } from '../../common/outbound/outbound-proxy';
+import {
+  childScope,
+  outboundFetch,
+  runWithOutboundScope,
+  summarizeEgress,
+} from '../../common/outbound/outbound-proxy';
 import { estimateRequestTokens } from './context-window-fit';
 import { applyParamPolicy } from './param-policy';
 import { countTokensBody, passthroughUrl, resolvePassthroughTarget } from './passthrough';
@@ -945,6 +950,42 @@ export class ProxyController {
       model: target.model,
     });
     const abort = passthroughAbort(res);
+    const requestId = randomUUID();
+    const startedAt = Date.now();
+    const scopedEgress = credentials.egressScope
+      ? childScope(credentials.egressScope, { requestId })
+      : undefined;
+    const recordCall = (
+      status: 'ok' | 'error' | 'cancelled',
+      errorHttpStatus?: number | null,
+      errorMessage?: string | null,
+    ) => {
+      if (!this.recorder?.recordPassthroughCall) return;
+      const hops = scopedEgress?.hops ?? [];
+      void this.recorder
+        .recordPassthroughCall(req.ingestionContext, {
+          requestId,
+          kind,
+          provider: target.provider,
+          model: target.model,
+          authType: credentials.authType,
+          tenantProviderId: credentials.tenantProviderId ?? null,
+          providerKeyLabel: credentials.keyLabel ?? null,
+          status,
+          durationMs: Date.now() - startedAt,
+          errorHttpStatus: errorHttpStatus ?? null,
+          errorMessage: errorMessage ?? null,
+          egress: hops.length > 0 ? summarizeEgress(hops) : null,
+          egressHops: hops.length > 0 ? hops : null,
+        })
+        .catch((recordErr) => {
+          this.logger.warn(
+            `Failed to record ${kind} passthrough call: ${
+              recordErr instanceof Error ? recordErr.message : String(recordErr)
+            }`,
+          );
+        });
+    };
     try {
       const init: RequestInit = {
         method: 'POST',
@@ -959,19 +1000,24 @@ export class ProxyController {
         body: JSON.stringify(upstreamBody),
         signal: abort.signal,
       };
-      const upstream = await runWithOutboundScope(credentials.egressScope, () =>
+      const upstream = await runWithOutboundScope(scopedEgress, () =>
         resolved?.overridden ? fetchProviderUrl(resolved, init, url) : outboundFetch(url, init),
       );
       if (!upstream.ok) {
+        recordCall('error', upstream.status, `Upstream ${kind} returned HTTP ${upstream.status}`);
         // An estimate beats a failed count: clients use it to plan compaction.
         res.json(answer(estimateRequestTokens(body)));
         return;
       }
-      res
-        .status(upstream.status)
-        .type('application/json')
-        .send(await upstream.text());
-    } catch {
+      const responseText = await upstream.text();
+      recordCall('ok');
+      res.status(upstream.status).type('application/json').send(responseText);
+    } catch (err) {
+      recordCall(
+        abort.signal.aborted ? 'cancelled' : 'error',
+        null,
+        err instanceof Error ? err.message : String(err),
+      );
       if (!res.headersSent && !res.writableEnded) {
         res.json(answer(estimateRequestTokens(body)));
       }

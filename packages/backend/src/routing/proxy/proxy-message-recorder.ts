@@ -40,6 +40,7 @@ import {
   type ThinkerBlockedRequestReason,
 } from '../../common/errors/thinker-error';
 import { normalizeProviderErrorForStorage } from './proxy-error-sanitizer';
+import type { EgressHop, EgressSummary } from '../../common/outbound/outbound-proxy';
 
 /** One Copilot AI credit (1e9 nano-AIU) is billed at US$ 0.01 (sub-copilot). */
 const COPILOT_CREDIT_USD = 0.01;
@@ -1455,6 +1456,64 @@ export class ProxyMessageRecorder implements OnModuleDestroy {
     });
     await this.persistRequest(ctx, requestId, requestRow, true, apiMode);
     await this.persistAttempt(requestRow, attempt);
+    this.eventBus.emit(ctx.tenantId, 'message', ctx.userId);
+  }
+
+  /**
+   * Record a lightweight passthrough utility call (`count_tokens` / `input_tokens`)
+   * with provider, model, status and zero billed cost/tokens so it appears in the
+   * request log without inflating prompt token or spend limits.
+   */
+  async recordPassthroughCall(
+    ctx: IngestionContext,
+    opts: {
+      requestId: string;
+      kind: 'count_tokens' | 'input_tokens';
+      provider: string;
+      model: string;
+      authType?: string;
+      tenantProviderId?: string | null;
+      providerKeyLabel?: string | null;
+      status: 'ok' | 'error' | 'cancelled';
+      durationMs: number;
+      errorHttpStatus?: number | null;
+      errorMessage?: string | null;
+      egress?: EgressSummary | null;
+      egressHops?: EgressHop[] | null;
+    },
+  ): Promise<void> {
+    const apiMode: ProxyApiMode = opts.kind === 'input_tokens' ? 'responses' : 'messages';
+    const canonical = await this.customProviders.canonicalizeAgentMessageKeys(
+      ctx.tenantId,
+      opts.provider,
+      opts.model,
+    );
+    const requestRow = buildMessageRow(ctx, {
+      request_id: opts.requestId,
+      attempt_number: 1,
+      timestamp: new Date().toISOString(),
+      status: opts.status,
+      error_message: opts.errorMessage ? scrubSecrets(opts.errorMessage).slice(0, 500) : null,
+      error_http_status: opts.errorHttpStatus ?? null,
+      model: canonical.model,
+      provider: canonical.provider,
+      routing_reason: 'passthrough',
+      service_type: opts.kind,
+      duration_ms: Math.max(0, opts.durationMs),
+      input_tokens: 0,
+      output_tokens: 0,
+      cache_read_tokens: 0,
+      cache_creation_tokens: 0,
+      cost_usd: 0,
+      cost_estimated: false,
+      auth_type: opts.authType ?? null,
+      provider_key_label: opts.providerKeyLabel ?? null,
+      tenant_provider_id: opts.tenantProviderId ?? null,
+      egress: opts.egress ?? null,
+      egress_hops: opts.egressHops ?? null,
+    });
+    await this.persistRequest(ctx, opts.requestId, requestRow, true, apiMode);
+    await this.persistAttempt(requestRow);
     this.eventBus.emit(ctx.tenantId, 'message', ctx.userId);
   }
 

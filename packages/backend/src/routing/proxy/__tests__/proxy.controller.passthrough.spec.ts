@@ -66,10 +66,14 @@ function build() {
       .fn()
       .mockResolvedValue({ apiKey: 'sk-test', authType: 'api_key', egressScope }),
   };
+  const recorder = {
+    recordPassthroughCall: jest.fn().mockResolvedValue(undefined),
+  };
   const controller = Object.create(ProxyController.prototype) as ProxyController;
   Object.assign(controller, {
     proxyService,
     rateLimiter,
+    recorder,
     modelDiscovery: { getModelsForAgent: jest.fn().mockResolvedValue([]) },
     logger: { warn: jest.fn(), log: jest.fn(), debug: jest.fn() },
   });
@@ -78,7 +82,7 @@ function build() {
     ip: '10.0.0.1',
     ingestionContext: { agentId: 'a1', tenantId: 't1' },
   };
-  return { controller, rateLimiter, egressScope, req };
+  return { controller, rateLimiter, recorder, egressScope, req };
 }
 
 describe('ProxyController passthrough routes', () => {
@@ -109,13 +113,22 @@ describe('ProxyController passthrough routes', () => {
     expect(rateLimiter.releaseSlot).toHaveBeenCalledWith('t1');
   });
 
-  it('count_tokens to Anthropic also uses the egress scope', async () => {
-    const { controller, egressScope, req } = build();
+  it('count_tokens to Anthropic also uses the egress scope and records provider/model/status', async () => {
+    const { controller, recorder, egressScope, req } = build();
     req.body = { model: 'anthropic/claude-sonnet-4-5', messages: [] } as never;
     const res = fakeRes();
     await controller.countTokens(req as never, res as never);
-    expect(seenScopes).toEqual([egressScope]);
+    expect(seenScopes).toEqual([expect.objectContaining({ tenantId: egressScope.tenantId })]);
     expect(seenSignals[0]).toBeInstanceOf(AbortSignal);
+    expect(recorder.recordPassthroughCall).toHaveBeenCalledWith(
+      req.ingestionContext,
+      expect.objectContaining({
+        kind: 'count_tokens',
+        provider: 'anthropic',
+        model: 'claude-sonnet-4-5',
+        status: 'ok',
+      }),
+    );
   });
 
   it('count_tokens honours the account URL override via fetchProviderUrl instead of the default host', async () => {
@@ -139,7 +152,7 @@ describe('ProxyController passthrough routes', () => {
         resolved: expect.objectContaining({ overridden: true, allowPrivate: false }),
       },
     ]);
-    expect(seenScopes).toEqual([egressScope]);
+    expect(seenScopes).toEqual([expect.objectContaining({ tenantId: egressScope.tenantId })]);
   });
 
   it('input_tokens never sends an OpenAI subscription token to the API-key host', async () => {
