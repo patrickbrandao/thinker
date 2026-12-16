@@ -6,6 +6,7 @@
  */
 import { markToolError } from './tool-error-marker';
 import { randomUUID } from 'crypto';
+import { extractSseDataPayloads } from './sse-parser';
 import { readCacheTokens, readUsageTotals } from './usage-normalizer';
 import { resolveToolCallIndex } from 'thinker-shared';
 
@@ -1031,10 +1032,7 @@ function closeStream(state: StreamState): string[] {
 }
 
 function extractDataPayloads(chunk: string): string[] {
-  const lines = chunk.split('\n').map((line) => line.trim());
-  const dataLines = lines.filter((line) => line.startsWith('data:'));
-  if (dataLines.length > 0) return dataLines.map((line) => line.slice(5).trim());
-  return [chunk.trim()].filter(Boolean);
+  return extractSseDataPayloads(chunk);
 }
 
 function safeParse(data: string): JsonRecord | null {

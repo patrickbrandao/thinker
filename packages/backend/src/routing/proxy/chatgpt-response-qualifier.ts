@@ -1,6 +1,10 @@
 import { buildResponsesSseError } from './chatgpt-adapter';
 import { isObjectRecord, safeParse } from './chatgpt-helpers';
-import { createSsePayloadParser, DEFAULT_MAX_SSE_BUFFER_SIZE } from './sse-parser';
+import {
+  createSsePayloadParser,
+  DEFAULT_MAX_SSE_BUFFER_SIZE,
+  parseTransformerPayload,
+} from './sse-parser';
 
 type DownstreamFormat = 'chat-completions' | 'responses';
 
@@ -35,12 +39,13 @@ export function parseCodexSemanticOutputTimeoutMs(
 const CODEX_SEMANTIC_OUTPUT_TIMEOUT_MS = parseCodexSemanticOutputTimeoutMs();
 
 function parseEvent(payload: string): ParsedEvent | null {
-  const lines = payload.split('\n');
-  const typeLine = lines.find((line) => line.startsWith('event: '));
-  const dataLines = lines.filter((line) => !line.startsWith('event: ') && !line.startsWith('id: '));
-  const data = safeParse(dataLines.join('\n'));
-  if (!typeLine || !data) return null;
-  return { type: typeLine.slice(7).trim(), data };
+  const frame = parseTransformerPayload(payload);
+  if (!frame) return null;
+  const data = safeParse(frame.data);
+  if (!data) return null;
+  const type = frame.event || (typeof data.type === 'string' ? data.type : '');
+  if (!type) return null;
+  return { type, data };
 }
 
 function terminalOutput(event: ParsedEvent): Record<string, unknown>[] | null {
@@ -84,14 +89,15 @@ function formatEvent(type: string, data: Record<string, unknown>): string {
 }
 
 function normalizePayload(payload: string): string {
-  const lines = payload.split('\n');
-  const metadata: string[] = [];
-  const data: string[] = [];
-  for (const line of lines) {
-    if (line.startsWith('event: ') || line.startsWith('id: ')) metadata.push(line);
-    else data.push(`data: ${line}`);
+  const frame = parseTransformerPayload(payload);
+  if (!frame) return `${payload}\n\n`;
+  const lines: string[] = [];
+  if (frame.event) lines.push(`event: ${frame.event}`);
+  if (frame.id) lines.push(`id: ${frame.id}`);
+  for (const dataLine of frame.data.split('\n')) {
+    lines.push(`data: ${dataLine}`);
   }
-  return `${[...metadata, ...data].join('\n')}\n\n`;
+  return `${lines.join('\n')}\n\n`;
 }
 
 function reasoningText(item: Record<string, unknown>): string {

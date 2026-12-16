@@ -15,6 +15,7 @@ import {
   wantsImageOutput,
 } from './media-parts';
 import { OpenAIMessage, SignatureLookup } from './proxy-types';
+import { parseTransformerPayload } from './sse-parser';
 
 interface GeminiContent {
   role: string;
@@ -729,11 +730,12 @@ export function transformGoogleStreamChunk(
   state: GoogleStreamState = createGoogleStreamState(),
 ): GoogleStreamChunkResult {
   const empty: GoogleStreamChunkResult = { chunk: null, signatures: [] };
-  if (!chunk.trim()) return empty;
+  const frame = parseTransformerPayload(chunk);
+  if (!frame) return empty;
 
   let data: Record<string, unknown>;
   try {
-    data = JSON.parse(chunk);
+    data = JSON.parse(frame.data);
   } catch {
     return empty;
   }

@@ -29,6 +29,7 @@ import {
   type OpenAiReasoningStreamFormat,
 } from './reasoning-format';
 import { hasFunctionTools } from '../function-tools';
+import { parseTransformerPayload } from './sse-parser';
 
 /** Convert a ChatGPT Responses API response to OpenAI format. */
 export function convertChatGptResponse(
@@ -244,9 +245,10 @@ export function createReasoningContentStreamTransformer(
   };
 
   return (chunk: string): string | null => {
-    let outChunk = chunk;
+    const frame = parseTransformerPayload(chunk);
+    let outChunk = frame ? frame.data : chunk;
     try {
-      const parsed = JSON.parse(chunk) as Record<string, unknown>;
+      const parsed = JSON.parse(outChunk) as Record<string, unknown>;
       const choice = (parsed.choices as Array<Record<string, unknown>> | undefined)?.[0];
       const delta = choice?.delta as Record<string, unknown> | undefined;
 
