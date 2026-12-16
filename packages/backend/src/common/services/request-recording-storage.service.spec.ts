@@ -449,4 +449,20 @@ describe('RequestRecordingStorageService PostgreSQL driver', () => {
 
     expect(db.rows.get(key)?.payload).toEqual(newer);
   });
+
+  it('logs a warning instead of throwing when legacy deletion fails after PostgreSQL removal (082)', async () => {
+    const db = fakeDb();
+    const service = new RequestRecordingStorageService(
+      config({ 'app.requestRecordingFilesystemPath': directory }) as never,
+      db.dataSource,
+    );
+    await service.onModuleInit();
+    const key = service.objectKey('tenant-1', 'request-1', 'attempt-1');
+    await service.saveRecording(key, RECORDING, OWNER);
+    const legacy = (service as unknown as { legacy: { delete: jest.Mock } }).legacy;
+    jest.spyOn(legacy, 'delete').mockRejectedValueOnce(new Error('s3 unreachable'));
+
+    await expect(service.delete(key)).resolves.toBeUndefined();
+    expect(db.rows.has(key)).toBe(false);
+  });
 });

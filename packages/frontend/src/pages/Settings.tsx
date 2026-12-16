@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useNavigate, useParams } from 'react-router';
+import { useNavigate } from 'react-router';
 import {
   type AgentCategory,
   type AgentPlatform,
@@ -27,14 +27,14 @@ import { setAgentPlatform } from '../services/agent-platform-store.js';
 import { categoryLabel, platformLabel } from '../services/agent-type-labels.js';
 import { useSignal } from '../lib/signal.js';
 import { useResource } from '../lib/use-resource.js';
+import { useAgentNameParam } from '../lib/route-params.js';
 import { t } from '../i18n/index.js';
 import { ThemedIcon } from '../components/setup-ui.js';
 
 /** Harness Settings tab, rendered inside AgentDetail at /harnesses/:agentName/settings. */
 export default function Settings() {
-  const params = useParams<{ agentName: string }>();
   const navigate = useNavigate();
-  const agentName = decodeURIComponent(params.agentName ?? '');
+  const agentName = useAgentNameParam();
   useSignal(me);
   const displayName = useSignal(agentDisplayNameSignal) ?? agentName;
   const canEdit = roleCan.editHarnesses();

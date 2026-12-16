@@ -10,7 +10,6 @@ import { useParams } from 'react-router';
 import { CircleCheck, ExternalLink, Loader2, RotateCw, Unplug } from 'lucide-react';
 import { platformIcon } from 'thinker-shared';
 import { cx } from '../../components/ui.js';
-import LiveSessionWindow from '../../components/live-session/LiveSessionWindow.js';
 import type { LiveTab, LiveWindowPrefs } from '../../components/live-session/live-windows-store.js';
 import { LiveSessionFeed, useLiveFeed } from '../../services/live-session-feed.js';
 import HexLiveWindow from '../../components/live-session/HexLiveWindow.js';
@@ -176,51 +175,28 @@ function WatchView({
   else if (bridge.status === 'connecting' && !hasData)
     notice = <Notice tone="muted" title="Connecting to the lab tab…" spin />;
 
-  if (theme === 'hex')
-    return (
-      <div className="lab-hex flex h-screen flex-col gap-2 p-2 text-ink">
-        {notice}
-        <div className="min-h-0 flex-1">
-          <HexLiveWindow
-            feed={feed}
-            prefs={prefs}
-            onPrefs={onPrefs}
-            onClose={closeTab}
-            ended={ended}
-            iconSrc={iconSrc}
-          />
-        </div>
-      </div>
-    );
   return (
     <div
       className={cx(
-        'flex h-screen flex-col gap-2 bg-bg p-2 text-ink',
-        HIDE_MAXIMIZE,
-        // The official tile has a fixed height: here it fills the tab.
-        '[&_[role=region]]:!h-full',
+        'lab-hex flex h-screen flex-col gap-2 p-2 text-ink',
+        theme !== 'hex' && HIDE_MAXIMIZE,
       )}
     >
-      <style>{hideMaximizeCss(`.${HIDE_MAXIMIZE}`)}</style>
+      {theme !== 'hex' ? <style>{hideMaximizeCss(`.${HIDE_MAXIMIZE}`)}</style> : null}
       {notice}
       <div className="min-h-0 flex-1">
-        <LiveSessionWindow
-          tile
-          ended={ended}
+        <HexLiveWindow
           feed={feed}
-          slot={0}
-          z={0}
           prefs={prefs}
           onPrefs={onPrefs}
-          onFocus={noop}
           onClose={closeTab}
+          ended={ended}
+          iconSrc={iconSrc}
         />
       </div>
     </div>
   );
 }
-
-const noop = () => undefined;
 
 type Tone = 'ok' | 'warn' | 'danger' | 'muted';
 

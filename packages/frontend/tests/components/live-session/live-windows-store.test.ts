@@ -53,7 +53,7 @@ describe('live windows store', () => {
     expect(closeLiveWindow(next, 'a').open.map((e) => e.sessionId)).toEqual(['b']);
   });
 
-  it('persists open windows and per-session prefs, and restores them', () => {
+  it('persists open windows and per-session prefs, and drops removed compact/maximized prefs', () => {
     const storage = memoryStorage();
     let s = open(['a', 'b']);
     s = patchLiveWindowPrefs(s, 'a', {
@@ -61,10 +61,10 @@ describe('live windows store', () => {
       y: 20,
       w: 500,
       h: 400,
-      mode: 'compact',
+      mode: 'minimized',
       tab: 'inspector',
     });
-    s = patchLiveWindowPrefs(s, 'b', { maximized: true });
+    s = patchLiveWindowPrefs(s, 'b', { tab: 'details' });
     s = closeLiveWindow(s, 'b');
     writeLiveWindows(s, storage);
     const back = readLiveWindows(storage);
@@ -75,11 +75,22 @@ describe('live windows store', () => {
       y: 20,
       w: 500,
       h: 400,
-      mode: 'compact',
+      mode: 'minimized',
       tab: 'inspector',
     });
     // A closed session keeps its prefs for the next time it opens.
-    expect(back.prefs.b).toEqual({ maximized: true });
+    expect(back.prefs.b).toEqual({ tab: 'details' });
+
+    // Legacy saved compact/maximized prefs from older versions are dropped cleanly.
+    storage.setItem(
+      LIVE_WINDOWS_KEY,
+      JSON.stringify({
+        open: [{ sessionId: 'a', live: true, slot: 0 }],
+        stack: ['a'],
+        prefs: { a: { mode: 'compact', maximized: true, tab: 'chat' } },
+      }),
+    );
+    expect(readLiveWindows(storage).prefs.a).toEqual({ tab: 'chat' });
   });
 
   it('drops malformed data and survives blocked storage', () => {

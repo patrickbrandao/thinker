@@ -328,6 +328,10 @@ export class ModelsDevSyncService implements OnModuleInit {
       return 0;
     }
     const totalModels = this.applyRaw(raw, new Date());
+    if (totalModels === 0) {
+      if (this.cache.size === 0) this.loadSnapshot();
+      return 0;
+    }
     this.logger.log(`models.dev cache loaded: ${this.cache.size} providers, ${totalModels} models`);
     return totalModels;
   }
@@ -415,6 +419,17 @@ export class ModelsDevSyncService implements OnModuleInit {
       if (modelMap.size > 0) {
         newCapabilityCache.set(ourId, modelMap);
       }
+    }
+
+    if (totalModels === 0 && this.cache.size > 0) {
+      this.logger.warn(
+        `models.dev response yielded 0 chat-compatible models; keeping existing ${this.cache.size}-provider cache`,
+      );
+      alertCatalogFailure(
+        'models.dev',
+        'models.dev returned 0 usable chat models; previous cache preserved',
+      );
+      return 0;
     }
 
     this.cache = newCache;

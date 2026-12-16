@@ -1,11 +1,11 @@
 import { signal, useSignal } from '../lib/signal.js';
 import en from './locales/en/index.js';
-import ptBR from './locales/pt-BR/index.js';
 
 /**
  * Dashboard i18n (#42). English is the reference catalog and the fallback for
- * any key a translation lacks. Catalogs are bundled: nothing is fetched at
- * runtime.
+ * any key a translation lacks, bundled upfront. Secondary catalogs (such as
+ * `pt-BR`) are loaded on demand via dynamic `import()` so English users never
+ * download or parse them.
  */
 export type Locale = 'en' | 'pt-BR';
 export const LOCALES: readonly Locale[] = ['en', 'pt-BR'];
@@ -50,10 +50,35 @@ function flatten(
 }
 
 const flatEn = flatten(en);
-const dictionaries: Record<Locale, Record<string, unknown>> = {
+const dictionaries: Partial<Record<Locale, Record<string, unknown>>> = {
   en: flatEn,
-  'pt-BR': { ...flatEn, ...flatten(ptBR) },
 };
+const inFlightLoads = new Map<Locale, Promise<void>>();
+
+/** Whether a locale catalog is already loaded in memory. */
+export function isLocaleLoaded(target: Locale): boolean {
+  return Boolean(dictionaries[target]);
+}
+
+/**
+ * Ensures the catalog for `target` is loaded in memory. English is always
+ * available synchronously; secondary locales are fetched once on demand.
+ */
+export async function loadLocale(target: Locale): Promise<void> {
+  if (dictionaries[target]) return;
+  const existing = inFlightLoads.get(target);
+  if (existing) return existing;
+  const pending = (async () => {
+    if (target === 'pt-BR') {
+      const mod = await import('./locales/pt-BR/index.js');
+      dictionaries['pt-BR'] = { ...flatEn, ...flatten(mod.default) };
+    }
+  })().finally(() => {
+    inFlightLoads.delete(target);
+  });
+  inFlightLoads.set(target, pending);
+  return pending;
+}
 
 /** Fills `{{ name }}` placeholders from `args`. */
 function resolveTemplate(template: string, args: Record<string, unknown>): string {
@@ -111,6 +136,7 @@ export function useLocale(): Locale {
 }
 
 let currentUserId: string | null = null;
+let pendingLocale: Locale = locale();
 
 function applyDocumentLang(l: Locale): void {
   if (typeof document !== 'undefined') document.documentElement.lang = l;
@@ -121,13 +147,29 @@ applyDocumentLang(locale());
  * Switch the dashboard language. The choice is saved for the signed-in user
  * (and as this browser's default for the sign-in screens). There is no backend
  * preference API yet, so "per user" means per user on this browser.
+ *
+ * When switching to a catalog that has not been loaded yet, the chunk is
+ * fetched first and the locale signal updates once ready so the UI never
+ * flashes untranslated strings.
  */
 export function setLocale(next: Locale, opts: { persist?: boolean } = {}): void {
-  locale.set(next);
+  pendingLocale = next;
   applyDocumentLang(next);
-  if (opts.persist === false) return;
-  writeStored(STORAGE_KEY, next);
-  if (currentUserId) writeStored(userKey(currentUserId), next);
+  if (opts.persist !== false) {
+    writeStored(STORAGE_KEY, next);
+    if (currentUserId) writeStored(userKey(currentUserId), next);
+  }
+  if (dictionaries[next]) {
+    locale.set(next);
+    return;
+  }
+  void loadLocale(next)
+    .then(() => {
+      if (pendingLocale === next) locale.set(next);
+    })
+    .catch(() => {
+      // Keep English fallback if a lazy locale chunk fails to load.
+    });
 }
 
 /** Called once the signed-in user is known: restores that user's saved language. */
@@ -148,7 +190,13 @@ export function resetLocaleForTests(next: Locale = 'en'): void {
   setLocale(next, { persist: false });
 }
 
-const dict = () => dictionaries[locale()];
+/** Test helper: evict a lazily loaded locale so on-demand loading can be verified. */
+export function unloadLocaleForTests(target: Exclude<Locale, 'en'>): void {
+  delete dictionaries[target];
+  inFlightLoads.delete(target);
+}
+
+const dict = () => dictionaries[locale()] ?? flatEn;
 
 type TArgs<K extends TranslationKey> =
   At<RawDictionary, K> extends (...args: infer A) => string

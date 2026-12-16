@@ -2,7 +2,7 @@
 
 - **Status:** aceito
 - **Data:** 2026-12-07
-- **Relacionado:** [ADR 0003](0003-excecao-catalogos-publicos.md) (lista de destinos fora dos provedores), [ADR 0009](0009-opencode-catalogo-proprio-e-modelos-gratuitos.md), [ADR 0012](0012-urls-por-conexao.md)
+- **Relacionado:** [ADR 0003](0003-excecao-catalogos-publicos.md) (lista de destinos fora dos provedores), [ADR 0009](0009-opencode-catalogo-proprio-e-modelos-gratuitos.md), [ADR 0012](0012-urls-editaveis-por-conta.md)
 
 ## Contexto
 
@@ -17,7 +17,7 @@ Consultar essas rotas é uma chamada que o usuário não pediu de forma direta, 
    - Só rotas de leitura de uso, cota, créditos ou saldo. **Nunca uma sonda de inferência** (por exemplo `max_tokens: 1`) para medir cota.
    - Só o host do provedor da conexão (o de inferência ou o host de conta do mesmo provedor que o cliente oficial usa, como `ollama.com`, `api.github.com` para o Copilot ou `huggingface.co`). Nenhum terceiro.
    - Só a credencial da própria conexão. Rotas que exigem outra credencial (chave de administração, AK/SK, IAM, cookie de sessão web) ficam fora.
-   - Com URL de inferência sobrescrita ([ADR 0012](0012-urls-por-conexao.md)), a credencial pertence àquele destino: a consulta é reescrita para o mesmo host quando a rota mora no host de inferência, e não é feita quando moraria em outro host.
+   - Com URL de inferência sobrescrita ([ADR 0012](0012-urls-editaveis-por-conta.md)), a credencial pertence àquele destino: a consulta é reescrita para o mesmo host quando a rota mora no host de inferência, e não é feita quando moraria em outro host.
    - A consulta sai pela mesma cadeia de Servidores Proxy da conexão e, nas rotas não documentadas lidas dos clientes oficiais, com a mesma identidade de cliente que o Thinker já envia na inferência.
 3. **Quando consulta:** sob demanda (painel **Quota** da conexão e botão Refresh), periodicamente só para conexões que o proxy usou nas últimas 24 h (padrão 10 min, `THINKER_QUOTA_POLL_INTERVAL_MINUTES`, respeitando o intervalo mínimo de cada provedor) e alguns segundos depois de um erro de cota, para saber quando a conta volta. Falha é silenciosa, com backoff exponencial; 401/403 marcam a consulta como indisponível para aquela credencial e ela só é tentada de novo horas depois.
 4. **Chave geral:** `THINKER_QUOTA_POLLING=false` desliga todas as consultas (periódicas, sob demanda e após erro). A leitura passiva de cabeçalhos e corpos das respostas de inferência continua, porque não gera tráfego.

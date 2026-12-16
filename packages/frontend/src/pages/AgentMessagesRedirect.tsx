@@ -1,12 +1,5 @@
-import { Navigate, useLocation, useParams } from 'react-router';
-
-function safeDecode(value: string): string {
-  try {
-    return decodeURIComponent(value);
-  } catch {
-    return value;
-  }
-}
+import { Navigate, useLocation } from 'react-router';
+import { useAgentNameParam } from '../lib/route-params.js';
 
 /**
  * Redirects /harnesses/:agentName/messages → /messages?agent=<name> so the
@@ -15,9 +8,9 @@ function safeDecode(value: string): string {
  * `?request=` drawer deep-link) are carried through.
  */
 export default function AgentMessagesRedirect() {
-  const params = useParams<{ agentName: string }>();
+  const agentName = useAgentNameParam();
   const location = useLocation();
   const search = new URLSearchParams(location.search);
-  search.set('agent', safeDecode(params.agentName ?? ''));
+  search.set('agent', agentName);
   return <Navigate to={`/messages?${search.toString()}`} replace />;
 }

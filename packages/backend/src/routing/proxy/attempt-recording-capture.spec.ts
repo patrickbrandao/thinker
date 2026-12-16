@@ -1,6 +1,8 @@
 import {
   createAttemptRecordingCapture,
+  DEFAULT_RECORDING_MAX_BYTES,
   recordingResponseFromText,
+  resolveRecordingMaxBytes,
 } from './attempt-recording-capture';
 
 describe('Provider Attempt recording capture', () => {
@@ -149,5 +151,76 @@ describe('Provider Attempt recording capture', () => {
     expect(serialized).toContain('[REDACTED]');
     // Original object passed by caller must remain untouched.
     expect(original.error.refresh_token).toBe('rt_opaque_secret_value');
+  });
+
+  it('turns a 5 MB inline PDF request into a small recording with a redaction marker', () => {
+    const pdfBase64 = 'A'.repeat(6_800_000); // ~5.1 MB decoded
+    const requestBody = {
+      model: 'claude-sonnet-4-5',
+      messages: [
+        {
+          role: 'user',
+          content: [
+            { type: 'text', text: 'summarize this PDF' },
+            {
+              type: 'document',
+              source: { type: 'base64', media_type: 'application/pdf', data: pdfBase64 },
+            },
+          ],
+        },
+      ],
+    };
+
+    const capture = createAttemptRecordingCapture(requestBody, 'anthropic_messages');
+    capture.setJson({
+      data: [{ b64_json: 'B'.repeat(4096) }],
+    });
+    const serialized = JSON.stringify(capture.buildRecording());
+    expect(Buffer.byteLength(serialized, 'utf8')).toBeLessThan(2048);
+    expect(serialized).toContain('[inline document: application/pdf,');
+    expect(serialized).toContain('[inline image: b64_json,');
+    expect(serialized).not.toContain('AAAAAAAAAAAA');
+    expect(serialized).not.toContain('BBBBBBBBBBBB');
+  });
+
+  it('truncates oversized SSE streams and JSON responses with an explicit marker', () => {
+    const capture = createAttemptRecordingCapture(
+      { model: 'gpt-5' },
+      'openai_chat_completions',
+      1024,
+    );
+    for (let i = 0; i < 20; i++) {
+      capture.appendRaw(`data: {"chunk":${i},"text":"${'x'.repeat(120)}"}\n\n`);
+    }
+    const streamRec = capture.buildRecording();
+    expect(streamRec.response_body?.type).toBe('stream');
+    const sse =
+      streamRec.response_body?.type === 'stream' ? (streamRec.response_body.raw_sse ?? '') : '';
+    expect(sse).toContain('[recording truncated after 1024 bytes');
+    expect(Buffer.byteLength(sse, 'utf8')).toBeLessThan(1200);
+
+    const jsonCapture = createAttemptRecordingCapture(
+      { model: 'gpt-5' },
+      'openai_chat_completions',
+      1024,
+    );
+    jsonCapture.setJson({ output: 'y'.repeat(5000) });
+    const jsonRec = jsonCapture.buildRecording();
+    expect(jsonRec.response_body).toEqual({
+      type: 'json',
+      body: expect.objectContaining({
+        _truncated: true,
+        max_bytes: 1024,
+        original_bytes: expect.any(Number),
+      }),
+    });
+  });
+
+  it('resolves THINKER_RECORDING_MAX_BYTES with a 2 MiB default', () => {
+    expect(resolveRecordingMaxBytes({})).toBe(DEFAULT_RECORDING_MAX_BYTES);
+    expect(resolveRecordingMaxBytes({ THINKER_RECORDING_MAX_BYTES: 'bad' })).toBe(
+      DEFAULT_RECORDING_MAX_BYTES,
+    );
+    expect(resolveRecordingMaxBytes({ THINKER_RECORDING_MAX_BYTES: '524288' })).toBe(524288);
   });
 });

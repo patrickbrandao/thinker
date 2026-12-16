@@ -103,6 +103,15 @@ describe('SpaFallbackFilter', () => {
       expect(res.status).toHaveBeenCalledWith(404);
     });
 
+    it('returns JSON 404 for GET to /metrics when disabled', () => {
+      for (const url of ['/metrics', '/metrics?format=prom']) {
+        const { host, res } = createMockHost('GET', url);
+        filter.catch(exception, host);
+        expect(res.send).not.toHaveBeenCalled();
+        expect(res.status).toHaveBeenCalledWith(404);
+      }
+    });
+
     it('returns JSON 404 for non-GET requests', () => {
       const { host, res } = createMockHost('POST', '/agents/foo');
       filter.catch(exception, host);

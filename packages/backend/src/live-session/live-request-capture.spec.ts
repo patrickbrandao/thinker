@@ -128,4 +128,74 @@ describe('LiveRequestCapture', () => {
     expect(hub.emit).toHaveBeenCalledTimes(1);
     capture.close();
   });
+
+  it('completes with costUsd=null after the cost timeout when pricing hangs', async () => {
+    jest.useFakeTimers();
+    try {
+      const { capture, emitted } = make(true);
+      const ref = {
+        id: 'att-cost-timeout',
+        attemptNumber: 1,
+        startedAtMs: Date.now(),
+        startedAt: new Date().toISOString(),
+        pendingWrite: Promise.resolve(true),
+      };
+      capture.attemptStarted(ref, { provider: 'openai', model: 'gpt-4o', authType: 'api_key' });
+      const neverResolvingCost = new Promise<number | null>(() => undefined);
+      capture.completed(ref, { prompt_tokens: 10, completion_tokens: 5 }, neverResolvingCost);
+
+      expect(emitted.some((e) => e.type === 'request.completed')).toBe(false);
+
+      await jest.advanceTimersByTimeAsync(2_100);
+
+      const completed = emitted.find((e) => e.type === 'request.completed');
+      expect(completed).toBeDefined();
+      expect(completed?.data).toMatchObject({
+        attemptId: 'req-1.1',
+        costUsd: null,
+      });
+      capture.close();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('clears pending stream/start timers on dispose when capture turns off mid-flight', () => {
+    jest.useFakeTimers();
+    try {
+      const { capture, hub, emitted } = make(true);
+      const ref = {
+        id: 'att-dispose',
+        attemptNumber: 1,
+        startedAtMs: Date.now(),
+        startedAt: new Date().toISOString(),
+        pendingWrite: Promise.resolve(true),
+      };
+      capture.attemptStarted(ref, { provider: 'openai', model: 'gpt-4o', authType: 'api_key' });
+      capture.attemptRequest(ref, {
+        wireFormat: 'openai_chat_completions',
+        requestBody: { messages: [] },
+        url: 'https://api.openai.com/v1/chat/completions',
+        headers: {},
+      });
+      const cap = capture.responseCapture(ref, undefined);
+      cap?.appendRaw('data: {"choices":[{"delta":{"content":"hel"}}]}\n\n');
+
+      // Trigger an internal error during emit so guard() disables the capture and disposes taps.
+      hub.emit.mockImplementationOnce(() => {
+        throw new Error('forced failure');
+      });
+      capture.recordConversation(
+        { messages: [{ role: 'user', content: 'boom' }] },
+        'chat_completions',
+      );
+
+      const countAfterDisable = emitted.length;
+      jest.advanceTimersByTime(5_000);
+      expect(emitted.length).toBe(countAfterDisable);
+      capture.close();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
 });

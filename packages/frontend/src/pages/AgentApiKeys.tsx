@@ -1,12 +1,11 @@
-import { useParams } from 'react-router';
 import AgentKeysPanel from '../components/AgentKeysPanel.js';
+import { useAgentNameParam } from '../lib/route-params.js';
 import { agentDisplayName } from '../services/agent-display-name.js';
 import { t } from '../i18n/index.js';
 
 /** API Keys tab of a harness: one table with every key (the primary one always first). */
 export default function AgentApiKeys() {
-  const params = useParams<{ agentName: string }>();
-  const agentName = decodeURIComponent(params.agentName ?? '');
+  const agentName = useAgentNameParam();
   const name = agentDisplayName() ?? agentName;
 
   return (

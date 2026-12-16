@@ -875,6 +875,50 @@ describe('ProxyFallbackService', () => {
         expect(await result.response.text()).toBe(events.join(''));
       });
 
+      it('throws AbortError instead of synthetic 502 when client aborts during stream warm-up (041)', async () => {
+        const controller = new AbortController();
+        const stalled = new ReadableStream<Uint8Array>({
+          start() {
+            /* holds open until aborted */
+          },
+        });
+        const onStreamFailure = jest.fn();
+        providerClient.forward.mockResolvedValue({
+          response: new Response(stalled, {
+            status: 200,
+            headers: { 'content-type': 'text/event-stream' },
+          }),
+          isGoogle: false,
+          isAnthropic: false,
+          isChatGpt: false,
+          onStreamFailure,
+        });
+        const pending = service.tryForwardToProvider(
+          forwardOpts({ stream: true, warmupMs: 5000, signal: controller.signal }),
+        );
+        setTimeout(() => controller.abort(), 15);
+        await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+        expect(onStreamFailure).toHaveBeenCalledTimes(1);
+      });
+
+      it('stops tryFallbacks before starting another hop when signal is already aborted (041)', async () => {
+        const controller = new AbortController();
+        controller.abort();
+        await expect(
+          service.tryFallbacks(
+            'agent-1',
+            'tenant-1',
+            ['gpt-4o-mini'],
+            body,
+            true,
+            'sess-1',
+            'gpt-4o',
+            controller.signal,
+          ),
+        ).rejects.toMatchObject({ name: 'AbortError' });
+        expect(providerClient.forward).not.toHaveBeenCalled();
+      });
+
       it(
         'retries a 503 once on the last route, superseding the failed attempt',
         withRetry('last-route', async () => {

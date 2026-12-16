@@ -1347,10 +1347,18 @@ describe('ProviderService — symmetric provider↔agent auto-connect', () => {
     const insertChain: any = {
       insert: jest.fn().mockReturnThis(),
       into: jest.fn().mockReturnThis(),
-      values: jest.fn((v: { agent_id: string; tenant_provider_id: string }) => {
-        enabled.push({ agent: v.agent_id, provider: v.tenant_provider_id });
-        return insertChain;
-      }),
+      values: jest.fn(
+        (
+          v:
+            | { agent_id: string; tenant_provider_id: string }
+            | Array<{ agent_id: string; tenant_provider_id: string }>,
+        ) => {
+          for (const row of Array.isArray(v) ? v : [v]) {
+            enabled.push({ agent: row.agent_id, provider: row.tenant_provider_id });
+          }
+          return insertChain;
+        },
+      ),
       orIgnore: jest.fn().mockReturnThis(),
       execute: jest.fn().mockResolvedValue(undefined),
     };
@@ -1937,5 +1945,47 @@ describe('ProviderService — cancelReauth', () => {
     await svc.startReauth('t1', 'c1');
     await svc.cancelReauth('t1', 'c1');
     await expect(svc.nextOAuthLabel('t1', 'openai')).resolves.toBe('openai-1');
+  });
+});
+
+describe('ProviderService — bulk enable (152)', () => {
+  it('executes a single bulk INSERT when enabling a provider for 100 harnesses', async () => {
+    const agentIds = Array.from({ length: 100 }, (_, i) => `agent-${i + 1}`);
+    const values = jest.fn().mockReturnThis();
+    const execute = jest.fn().mockResolvedValue(undefined);
+    const insertQb = {
+      insert: jest.fn().mockReturnThis(),
+      into: jest.fn().mockReturnThis(),
+      values,
+      orIgnore: jest.fn().mockReturnThis(),
+      execute,
+    };
+    const enabledRepo = {
+      createQueryBuilder: jest.fn().mockReturnValue(insertQb),
+    };
+    const routingCache = {
+      getProviders: jest.fn().mockReturnValue(null),
+      setProviders: jest.fn(),
+      invalidateAgent: jest.fn(),
+      invalidateTenant: jest.fn(),
+    };
+    const svc = new ProviderService(
+      makeRepo() as unknown as Repository<TenantProvider>,
+      makeRepo() as unknown as Repository<TierAssignment>,
+      makeRepo(agentIds) as unknown as Repository<Agent>,
+      { getByModel: jest.fn() } as unknown as ModelPricingCacheService,
+      routingCache as unknown as RoutingCacheService,
+      enabledRepo as unknown as Repository<AgentEnabledProvider>,
+    );
+
+    await svc.enableProviderForAllAgents('tenant-1', 'tp-1');
+
+    expect(enabledRepo.createQueryBuilder).toHaveBeenCalledTimes(1);
+    expect(execute).toHaveBeenCalledTimes(1);
+    expect(values).toHaveBeenCalledWith(
+      agentIds.map((agent_id) => ({ agent_id, tenant_provider_id: 'tp-1' })),
+    );
+    expect(routingCache.invalidateAgent).toHaveBeenCalledTimes(100);
+    expect(routingCache.invalidateTenant).toHaveBeenCalledWith('tenant-1');
   });
 });

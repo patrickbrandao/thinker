@@ -347,6 +347,68 @@ describe('SessionDetail', () => {
     });
   });
 
+  it('ignores late responses from a previous session when navigating to a subagent', async () => {
+    let resolveMainMessages!: (v: unknown) => void;
+    const mainMessagesPromise = new Promise((r) => {
+      resolveMainMessages = r;
+    });
+    mockGetSession.mockImplementation(async (id: string) =>
+      id === 'ses_main'
+        ? detail({
+            id: 'ses_main',
+            parts: [
+              {
+                session_id: 'ses_main',
+                is_main: true,
+                started_at: iso(10_000),
+                last_at: iso(5_000),
+                requests: 1,
+                failed: 0,
+                input_tokens: 1,
+                output_tokens: 1,
+                cost: 0,
+              },
+              {
+                session_id: 'ses_sub',
+                is_main: false,
+                started_at: iso(9_000),
+                last_at: iso(4_000),
+                requests: 1,
+                failed: 0,
+                input_tokens: 1,
+                output_tokens: 1,
+                cost: 0,
+              },
+            ],
+          })
+        : detail({ id: 'ses_sub', parent_session_id: 'ses_main', parts: [] }),
+    );
+    mockGetMessages.mockImplementation(({ session }: { session: string }) => {
+      if (session === 'ses_main') return mainMessagesPromise;
+      return Promise.resolve({
+        items: [row('sub-row-1')],
+        next_cursor: null,
+        total_count: 1,
+      });
+    });
+
+    renderPage('ses_main');
+    const subLink = await screen.findByRole('link', { name: 'ses_sub' });
+
+    // Navigate to subagent while ses_main's first-page messages are still in flight.
+    fireEvent.click(subLink);
+    await screen.findByText('row sub-row-1');
+
+    // Now the stale ses_main response resolves late: it MUST NOT overwrite ses_sub's rows.
+    resolveMainMessages({
+      items: [row('stale-main-row')],
+      next_cursor: null,
+      total_count: 1,
+    });
+    await waitFor(() => expect(screen.getByText('row sub-row-1')).toBeTruthy());
+    expect(screen.queryByText('row stale-main-row')).toBeNull();
+  });
+
   it('renders the labels in pt-BR', async () => {
     resetLocaleForTests('pt-BR');
     renderPage();

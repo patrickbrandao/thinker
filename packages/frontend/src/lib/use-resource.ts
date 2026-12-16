@@ -49,9 +49,13 @@ export function useResource<T>(
     }
   }, []);
 
+  const invalidate = useCallback(() => {
+    generation.current++;
+  }, []);
+
   useEffect(() => {
     if (!enabled) {
-      generation.current++;
+      invalidate();
       setLoading(false);
       return;
     }
@@ -60,11 +64,11 @@ export function useResource<T>(
     // flight when the inputs change or the component unmounts, so it never
     // sets state on a component that is gone.
     return () => {
-      generation.current++;
+      invalidate();
     };
     // `deps` are the caller's inputs, like useEffect's.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [enabled, run, ...deps]);
+  }, [enabled, invalidate, run, ...deps]);
 
   return { data, error, loading, reload: run, setData };
 }

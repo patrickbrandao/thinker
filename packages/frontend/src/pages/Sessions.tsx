@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Cctv } from 'lucide-react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { platformIcon } from 'thinker-shared';
@@ -12,6 +12,7 @@ import { LiveDot, WatchLiveButton } from '../components/live-session/WatchLiveBu
 import { t } from '../i18n/index.js';
 import { SortableTh, useTableSort } from '../lib/table-sort.js';
 import { useResource } from '../lib/use-resource.js';
+import { usePolling } from '../lib/use-polling.js';
 import { getAgents } from '../services/api.js';
 import { getSessions, getSessionsTimeline } from '../services/api/sessions.js';
 import { formatDateTime, formatNumber, formatTimeAgo } from '../services/formatters.js';
@@ -89,21 +90,13 @@ export default function Sessions() {
     { enabled: view === 'chart' },
   );
   const reloadView = view === 'chart' ? timeline.reload : sessions.reload;
-  useEffect(() => {
-    if (!running) return;
-    const timer = setInterval(() => void reloadView(), RUNNING_REFRESH_MS);
-    return () => clearInterval(timer);
-  }, [running, reloadView]);
+  usePolling(reloadView, RUNNING_REFRESH_MS, { enabled: running });
   // Whether any session is running now, for the "Live agents" button icon.
   const liveNow = useResource(
     async () => (await getSessions({ running: 'true', range: '24h', limit: '1' })).items.length > 0,
     [],
   );
-  const reloadLiveNow = liveNow.reload;
-  useEffect(() => {
-    const timer = setInterval(() => void reloadLiveNow(), RUNNING_REFRESH_MS);
-    return () => clearInterval(timer);
-  }, [reloadLiveNow]);
+  usePolling(liveNow.reload, RUNNING_REFRESH_MS);
   const chip = (key: string, on: boolean, label: string) => (
     <button
       type="button"

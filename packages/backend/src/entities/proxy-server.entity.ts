@@ -36,6 +36,9 @@ export class ProxyServer {
   @Column('boolean', { default: true })
   enabled!: boolean;
 
+  @Column('boolean', { default: true })
+  allow_private_destination!: boolean;
+
   @Column('integer', { default: 10000 })
   connect_timeout_ms!: number;
 

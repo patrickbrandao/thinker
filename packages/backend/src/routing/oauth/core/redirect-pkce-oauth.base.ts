@@ -22,6 +22,7 @@ import { PendingStore } from './pending-store';
 import { parseOAuthTokenBlob, serializeOAuthTokenBlob, type OAuthTokenBlob } from './oauth-blob';
 import {
   coordinateOAuthRefresh,
+  OAUTH_REFRESH_TIMEOUT_MS,
   oauthRefreshKey,
   subscriptionCredentialLock,
 } from './oauth-refresh-coordinator';
@@ -289,6 +290,7 @@ export abstract class RedirectPkceOauthBaseService {
       method: 'POST',
       headers: this.tokenHeaders(),
       body,
+      signal: AbortSignal.timeout(OAUTH_REFRESH_TIMEOUT_MS),
     });
     if (!response.ok) {
       const text = await response.text();

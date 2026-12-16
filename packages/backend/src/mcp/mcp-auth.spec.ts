@@ -56,6 +56,56 @@ describe('resolveMcpOperator', () => {
     const cache = tenantCacheReturning(null);
     expect(await resolveMcpOperator(cache, { sub: 'user-1' })).toBeNull();
   });
+
+  it('pins the operator to claims.tenant_id regardless of saved active organization', async () => {
+    const cache = tenantCacheReturning('org-pinned', 'admin');
+    const operator = await resolveMcpOperator(cache, {
+      sub: 'user-1',
+      scope: `${MCP_READ_SCOPE} ${MCP_WRITE_SCOPE}`,
+      tenant_id: 'org-pinned',
+    });
+    expect(operator).toEqual({
+      userId: 'user-1',
+      tenantId: 'org-pinned',
+      scopes: new Set([MCP_READ_SCOPE, MCP_WRITE_SCOPE]),
+      role: 'admin',
+    });
+    expect(cache.resolveAccess).toHaveBeenCalledWith('user-1', 'org-pinned');
+  });
+
+  it('rejects a mismatching X-Thinker-Organization header when token is pinned to another tenant', async () => {
+    const cache = tenantCacheReturning('org-pinned');
+    const operator = await resolveMcpOperator(
+      cache,
+      { sub: 'user-1', scope: MCP_READ_SCOPE, tenant_id: 'org-pinned' },
+      'org-other',
+    );
+    expect(operator).toBeNull();
+    expect(cache.resolveAccess).not.toHaveBeenCalled();
+  });
+
+  it('honors X-Thinker-Organization for legacy tokens without tenant_id claim', async () => {
+    const cache = tenantCacheReturning('org-header', 'member');
+    const operator = await resolveMcpOperator(
+      cache,
+      { sub: 'user-1', scope: MCP_READ_SCOPE },
+      'org-header',
+    );
+    expect(operator?.tenantId).toBe('org-header');
+    expect(cache.resolveAccess).toHaveBeenCalledWith('user-1', 'org-header');
+  });
+
+  it('returns null when resolveAccess rejects membership (e.g. removed from pinned org)', async () => {
+    const cache = {
+      resolveAccess: jest.fn().mockRejectedValue(new Error('not_a_member')),
+    } as unknown as TenantCacheService;
+    const operator = await resolveMcpOperator(cache, {
+      sub: 'user-1',
+      scope: MCP_READ_SCOPE,
+      tenant_id: 'org-revoked',
+    });
+    expect(operator).toBeNull();
+  });
 });
 
 describe('canWrite (ADR 0006)', () => {

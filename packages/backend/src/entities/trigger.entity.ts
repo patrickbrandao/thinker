@@ -119,6 +119,9 @@ export class TriggerEvent {
   @Column('varchar', { default: 'pending' })
   status!: string;
 
+  @Column('varchar', { nullable: true })
+  claim_id!: string | null;
+
   @Column('integer', { default: 0 })
   attempts!: number;
 

@@ -1587,6 +1587,169 @@ describe('AgentKeyAuthGuard', () => {
         g.onModuleDestroy();
       }
     });
+    it('caches the verified key on first M008 rejection and does not update last_used_at', async () => {
+      const hashUtil = await import('../../common/utils/hash.util');
+      const verifySpy = jest.spyOn(hashUtil, 'verifyKeyAsync');
+      const { g } = guardWithLists(true, ['198.51.100.0/24']);
+      mockGetMany.mockResolvedValue([keyRow()]);
+      try {
+        for (let i = 0; i < 5; i++) {
+          const { req, ctx } = makeContext({ authorization: `Bearer ${token}` }, '203.0.113.50');
+          await expect(g.canActivate(ctx)).rejects.toThrow(SOURCE_IP_NOT_ALLOWED);
+          expect(
+            (req as { thinkerErrorContext?: { agentId: string } }).thinkerErrorContext?.agentId,
+          ).toBe('agent-r');
+        }
+        // Only the first request ran candidate lookup + verifyKey; repeats used the cache.
+        expect(mockGetMany).toHaveBeenCalledTimes(1);
+        expect(verifySpy).toHaveBeenCalledTimes(1);
+        expect(mockExecute).not.toHaveBeenCalled();
+      } finally {
+        verifySpy.mockRestore();
+        g.onModuleDestroy();
+      }
+    });
+
+    it('ignores forged X-Forwarded-For from a public peer in default TRUSTED_PROXIES mode and trusts loopback', async () => {
+      setTrustedProxies(loadTrustedProxies(undefined));
+      const { g } = guardWithLists(true, ['198.51.100.0/24']);
+      try {
+        mockGetMany.mockResolvedValue([keyRow()]);
+        const makeXffCtx = (remoteAddress: string, xff: string) => {
+          const request: Record<string, unknown> = {
+            headers: {
+              authorization: `Bearer ${token}`,
+              'x-forwarded-for': xff,
+            },
+            headersDistinct: { 'x-forwarded-for': [xff] },
+            socket: { remoteAddress },
+          };
+          request.ip = clientIpInfo(request as never).clientIp;
+          return {
+            switchToHttp: () => ({ getRequest: () => request }),
+          } as unknown as ExecutionContext;
+        };
+
+        // Public peer (outside DEFAULT_TRUSTED_PROXIES, unlike RFC 5737 TEST-NET)
+        // forging an allowed IP in XFF is ignored -> peer IP rejected (M008).
+        await expect(g.canActivate(makeXffCtx('1.2.3.4', '198.51.100.9'))).rejects.toThrow(
+          SOURCE_IP_NOT_ALLOWED,
+        );
+
+        // Loopback proxy forwarding an allowed client IP is accepted in default mode.
+        await expect(g.canActivate(makeXffCtx('127.0.0.1', '198.51.100.9'))).resolves.toBe(true);
+      } finally {
+        setTrustedProxies(loadTrustedProxies(undefined));
+        g.onModuleDestroy();
+      }
+    });
+
+    it('honors TRUSTED_PROXIES CIDR env mode for X-Forwarded-For and rejects untrusted proxies', async () => {
+      setTrustedProxies(loadTrustedProxies('10.0.0.0/8'));
+      const { g } = guardWithLists(true, ['198.51.100.0/24']);
+      try {
+        mockGetMany.mockResolvedValue([keyRow()]);
+        const makeXffCtx = (remoteAddress: string, xff: string) => {
+          const request: Record<string, unknown> = {
+            headers: {
+              authorization: `Bearer ${token}`,
+              'x-forwarded-for': xff,
+            },
+            headersDistinct: { 'x-forwarded-for': [xff] },
+            socket: { remoteAddress },
+          };
+          request.ip = clientIpInfo(request as never).clientIp;
+          return {
+            switchToHttp: () => ({ getRequest: () => request }),
+          } as unknown as ExecutionContext;
+        };
+
+        // Untrusted LAN peer forging XFF -> rejected.
+        await expect(g.canActivate(makeXffCtx('192.168.1.50', '198.51.100.9'))).rejects.toThrow(
+          SOURCE_IP_NOT_ALLOWED,
+        );
+
+        // Trusted proxy forwarding disallowed client -> rejected.
+        await expect(g.canActivate(makeXffCtx('10.0.0.5', '203.0.113.50'))).rejects.toThrow(
+          SOURCE_IP_NOT_ALLOWED,
+        );
+
+        // Trusted proxy forwarding allowed client -> accepted.
+        await expect(g.canActivate(makeXffCtx('10.0.0.5', '198.51.100.9'))).resolves.toBe(true);
+      } finally {
+        setTrustedProxies(loadTrustedProxies(undefined));
+        g.onModuleDestroy();
+      }
+    });
+
+    it('fails closed outside NODE_ENV=test when DataSource is not injected', async () => {
+      const originalNodeEnv = process.env['NODE_ENV'];
+      process.env['NODE_ENV'] = 'production';
+      const prodGuard = createGuard({ 'app.nodeEnv': 'production' });
+      try {
+        await expect(prodGuard.onModuleInit()).rejects.toThrow(/requires DataSource/i);
+
+        mockGetMany.mockResolvedValue([keyRow()]);
+        const { ctx } = makeContext({ authorization: `Bearer ${token}` }, '198.51.100.9');
+        await expect(prodGuard.canActivate(ctx)).rejects.toThrow(SOURCE_IP_NOT_ALLOWED);
+      } finally {
+        if (originalNodeEnv === undefined) delete process.env['NODE_ENV'];
+        else process.env['NODE_ENV'] = originalNodeEnv;
+        prodGuard.onModuleDestroy();
+      }
+    });
+  });
+
+  it('negative-caches expired keys (M004) while preserving thinkerErrorContext on hits', async () => {
+    const token = 'thk_expired-cached-key';
+    mockGetMany.mockResolvedValue([
+      {
+        id: 'key-exp',
+        tenant_id: 'tenant-1',
+        agent_id: 'agent-1',
+        key_hash: hashKey(token),
+        expires_at: new Date(Date.now() - 60_000),
+        is_active: true,
+        is_primary: false,
+        agent: { name: 'exp-agent' },
+        tenant: { owner_user_id: 'user-1' },
+      },
+    ]);
+
+    for (let i = 0; i < 3; i++) {
+      const { req, ctx } = makeContext({ authorization: `Bearer ${token}` });
+      await expect(guard.canActivate(ctx)).rejects.toThrow('API key expired');
+      expect(
+        (req as { thinkerErrorContext?: { agentId: string } }).thinkerErrorContext?.agentId,
+      ).toBe('agent-1');
+    }
+    expect(mockGetMany).toHaveBeenCalledTimes(1);
+  });
+
+  it('preserves thinkerErrorContext on negative-cache hits for disabled keys (M007)', async () => {
+    const token = 'thk_disabled-cached-key';
+    mockGetMany.mockResolvedValue([
+      {
+        id: 'key-dis',
+        tenant_id: 'tenant-1',
+        agent_id: 'agent-1',
+        key_hash: hashKey(token),
+        expires_at: null,
+        is_active: false,
+        is_primary: false,
+        agent: { name: 'dis-agent' },
+        tenant: { owner_user_id: 'user-1' },
+      },
+    ]);
+
+    for (let i = 0; i < 2; i++) {
+      const { req, ctx } = makeContext({ authorization: `Bearer ${token}` });
+      await expect(guard.canActivate(ctx)).rejects.toThrow('API key disabled');
+      expect(
+        (req as { thinkerErrorContext?: { agentId: string } }).thinkerErrorContext?.agentId,
+      ).toBe('agent-1');
+    }
+    expect(mockGetMany).toHaveBeenCalledTimes(1);
   });
 
   it('rechecks key_hash and expires_at on cache hit so in-place rotation takes effect across replicas', async () => {

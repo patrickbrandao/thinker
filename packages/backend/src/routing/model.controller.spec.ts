@@ -86,6 +86,7 @@ describe('ModelController', () => {
       list: jest.fn().mockResolvedValue([]),
     };
     routingCache = new RoutingCacheService();
+    const mockPricingCache = { reload: jest.fn().mockResolvedValue(undefined) };
 
     controller = new ModelController(
       mockDiscoveryService as unknown as ModelDiscoveryService,
@@ -97,7 +98,10 @@ describe('ModelController', () => {
       mockModelsDevSync as unknown as ModelsDevSyncService,
       mockOpencodeCatalog as unknown as OpencodeCatalogService,
       routingCache,
+      mockPricingCache as never,
     );
+    (controller as unknown as { __mockPricingCache: typeof mockPricingCache }).__mockPricingCache =
+      mockPricingCache;
   });
 
   /* ── pricingHealth ── */
@@ -158,6 +162,10 @@ describe('ModelController', () => {
       const result = await controller.refreshPricing();
 
       expect(mockPricingSync.refreshCache).toHaveBeenCalled();
+      expect(
+        (controller as unknown as { __mockPricingCache: { reload: jest.Mock } }).__mockPricingCache
+          .reload,
+      ).toHaveBeenCalledTimes(1);
       expect(result).toEqual({
         ok: true,
         model_count: 150,
@@ -172,6 +180,10 @@ describe('ModelController', () => {
 
       const result = await controller.refreshPricing();
 
+      expect(
+        (controller as unknown as { __mockPricingCache: { reload: jest.Mock } }).__mockPricingCache
+          .reload,
+      ).not.toHaveBeenCalled();
       expect(result).toEqual({
         ok: false,
         model_count: 0,

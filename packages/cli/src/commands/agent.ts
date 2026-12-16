@@ -201,7 +201,17 @@ export async function agentCreate(io: CliIo, argv: string[]): Promise<void> {
 
   // The keystore is the CLI's memory of the key — ALWAYS refresh it, or
   // run/key-show would keep serving a stale credential after this mutation.
-  const keyPath = cacheAgentKey(io.env, target.origin, slugifyAgentName(name), result.apiKey);
+  const createdTenantId =
+    (result.agent && typeof result.agent === 'object'
+      ? (result.agent as { tenant_id?: string }).tenant_id
+      : undefined) ?? target.tenantId;
+  const keyPath = cacheAgentKey(
+    io.env,
+    target.origin,
+    slugifyAgentName(name),
+    result.apiKey,
+    createdTenantId,
+  );
   if (keyFile) {
     writeKeyFile(keyFile, result.apiKey);
     printJson(io, { agent: result.agent, keyPrefix: keyPrefixOf(result.apiKey), keyFile, keyPath });
@@ -257,9 +267,17 @@ export async function agentUpdate(io: CliIo, argv: string[]): Promise<void> {
   if (body['name'] !== undefined) {
     const nextName = slugifyAgentName(body['name']);
     if (nextName !== name) {
-      const cached = readAgentKey(io.env, target.origin, name);
-      if (cached) cacheAgentKey(io.env, target.origin, nextName, cached);
-      deleteAgentKey(io.env, target.origin, name);
+      const updatedTenantId =
+        (result && typeof result === 'object'
+          ? ((result as { agent?: { tenant_id?: string }; tenant_id?: string }).agent?.tenant_id ??
+            (result as { tenant_id?: string }).tenant_id)
+          : undefined) ?? target.tenantId;
+      const cached =
+        readAgentKey(io.env, target.origin, name, updatedTenantId) ??
+        (updatedTenantId ? readAgentKey(io.env, target.origin, name) : null);
+      if (cached) cacheAgentKey(io.env, target.origin, nextName, cached, updatedTenantId);
+      deleteAgentKey(io.env, target.origin, name, updatedTenantId);
+      if (updatedTenantId) deleteAgentKey(io.env, target.origin, name);
     }
   }
   printJson(io, result);
@@ -272,7 +290,8 @@ export async function agentDelete(io: CliIo, argv: string[]): Promise<void> {
   const { client, target } = clientFromFlags(io, args);
   const result = await client.request('DELETE', `/agents/${encodeURIComponent(name)}`);
   // The key died with the agent — drop the local cache entry too.
-  deleteAgentKey(io.env, target.origin, name);
+  deleteAgentKey(io.env, target.origin, name, target.tenantId);
+  if (target.tenantId) deleteAgentKey(io.env, target.origin, name);
   printJson(io, result);
 }
 
@@ -291,8 +310,10 @@ export async function agentRotateKey(io: CliIo, argv: string[]): Promise<void> {
   const result = (await client.request(
     'POST',
     `/agents/${encodeURIComponent(name)}/rotate-key`,
-  )) as { apiKey: string };
-  const keyPath = cacheAgentKey(io.env, target.origin, name, result.apiKey);
+  )) as { apiKey: string; tenantId?: string };
+  const rotateTenantId = result.tenantId ?? target.tenantId;
+  const keyPath = cacheAgentKey(io.env, target.origin, name, result.apiKey, rotateTenantId);
+  if (rotateTenantId) deleteAgentKey(io.env, target.origin, name);
   if (keyFile) {
     writeKeyFile(keyFile, result.apiKey);
     printJson(io, { rotated: true, keyPrefix: keyPrefixOf(result.apiKey), keyFile, keyPath });
@@ -302,8 +323,9 @@ export async function agentRotateKey(io: CliIo, argv: string[]): Promise<void> {
 }
 
 /**
- * Resolve an agent's key: keystore first, else recover the server's copy and
- * re-cache it. Returns the raw key and where it came from.
+ * Resolve an agent's key: validate against the server's current keyPrefix and
+ * tenantId first so a key rotated/revoked in the dashboard or belonging to
+ * another organization on the same origin is never served from cache.
  */
 export async function resolveAgentKey(
   io: CliIo,
@@ -311,27 +333,30 @@ export async function resolveAgentKey(
   name: string,
 ): Promise<{ key: string; path: string | null; origin: string; source: 'keystore' | 'server' }> {
   const { client, target } = clientFromFlags(io, args);
-  const cached = readAgentKey(io.env, target.origin, name);
-  if (cached) {
+  const result = (await client.request('GET', `/agents/${encodeURIComponent(name)}/key`)) as {
+    keyPrefix: string;
+    apiKey?: string;
+    tenantId?: string;
+  };
+  const tenantId = result.tenantId ?? target.tenantId;
+  const cached = readAgentKey(io.env, target.origin, name, tenantId);
+  if (cached && (!result.keyPrefix || keyPrefixOf(cached) === result.keyPrefix)) {
     return {
       key: cached,
-      path: agentKeyPath(io.env, target.origin, name),
+      path: agentKeyPath(io.env, target.origin, name, tenantId),
       origin: target.origin,
       source: 'keystore',
     };
   }
-  const result = (await client.request('GET', `/agents/${encodeURIComponent(name)}/key`)) as {
-    keyPrefix: string;
-    apiKey?: string;
-  };
   if (!result.apiKey) {
+    deleteAgentKey(io.env, target.origin, name, tenantId);
     throw new CliError(
       'key_unrecoverable',
       `The server cannot recover the key for "${name}"`,
       `Run thinker agent rotate-key ${name} --yes to mint a fresh one`,
     );
   }
-  const path = cacheAgentKey(io.env, target.origin, name, result.apiKey);
+  const path = cacheAgentKey(io.env, target.origin, name, result.apiKey, tenantId);
   return { key: result.apiKey, path, origin: target.origin, source: 'server' };
 }
 

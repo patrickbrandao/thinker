@@ -9,7 +9,6 @@ import {
   SUCCESS_STATUS,
   getDecisionProviderEligibility,
   inferProviderFromModel,
-  isDecisionEmulationVetoed,
   type AuthType,
   type DecisionAttemptMetadata,
   type DecisionCapabilities,
@@ -40,10 +39,7 @@ import { CloudCredentialError } from '../cloud-credentials/cloud-credentials';
 import { PROVIDER_PROXY_FAILED_MESSAGE } from '../proxy/proxy-error-sanitizer';
 import { PROVIDER_PROXY_FAILED_CODE } from '../proxy/proxy-transport';
 import { ModelDiscoveryService } from '../../model-discovery/model-discovery.service';
-import {
-  isDecisionOnlyModel,
-  supportsDecisionModality,
-} from '../../model-discovery/model-capabilities';
+import { supportsDecisionModality } from '../../model-discovery/model-capabilities';
 import { ModelPricingCacheService } from '../../model-prices/model-pricing-cache.service';
 import { LimitCheckService } from '../../notifications/services/limit-check.service';
 import {

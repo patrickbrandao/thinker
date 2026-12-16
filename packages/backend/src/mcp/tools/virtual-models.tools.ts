@@ -9,6 +9,7 @@ import {
 } from 'thinker-shared';
 import { canWrite as operatorCanWrite, McpOperator } from '../mcp-auth';
 import { McpToolDeps } from '../tool-deps';
+import { auditMcpMutation } from '../mcp-audit';
 import { result } from '../tool-result';
 import type { VirtualModel } from '../../entities/virtual-model.entity';
 
@@ -163,6 +164,20 @@ export function registerVirtualModelTools(
             ...(continue_on_default !== undefined ? { continue_on_default } : {}),
             ...(response_mode ? { response_mode } : {}),
           });
+          auditMcpMutation(deps, operator, {
+            entity: 'virtual_model',
+            action: 'created',
+            tool: 'thinker_routing_virtual_create',
+            entityId: created.id,
+            entityName: `${agentName} / ${created.name}`,
+            fields: [
+              'name',
+              ...(route.model ? ['model'] : []),
+              ...(fallbacks ? ['fallbacks'] : []),
+              ...(continue_on_default !== undefined ? ['continue_on_default'] : []),
+              ...(response_mode ? ['response_mode'] : []),
+            ],
+          });
           return { virtual_model: created };
         })(),
       ),
@@ -307,6 +322,14 @@ export function registerVirtualModelTools(
             );
           }
           const views = await deps.virtualModels.listViews(agent.id, agent.tenant_id);
+          auditMcpMutation(deps, operator, {
+            entity: 'virtual_model',
+            action: 'updated',
+            tool: 'thinker_routing_virtual_update',
+            entityId: row.id,
+            entityName: `${agentName} / ${name ?? row.name}`,
+            fields: applied,
+          });
           return { virtual_model: views.find((v) => v.id === row.id) ?? null };
         })(),
       ),
@@ -330,6 +353,13 @@ export function registerVirtualModelTools(
           const agent = await deps.resolveAgent.resolve(operator.tenantId, agentName);
           const row = await findVirtualModel(deps, agent.id, agentName, virtual);
           await deps.virtualModels.delete(agent.id, row.id);
+          auditMcpMutation(deps, operator, {
+            entity: 'virtual_model',
+            action: 'deleted',
+            tool: 'thinker_routing_virtual_delete',
+            entityId: row.id,
+            entityName: `${agentName} / ${row.name}`,
+          });
           return { ok: true, deleted: { id: row.id, name: row.name } };
         })(),
       ),

@@ -5,6 +5,7 @@ import { PLAYGROUND_AGENT_SLUG } from '../../common/constants/playground.constan
 import { slugify } from '../../common/utils/slugify';
 import { canWrite as operatorCanWrite, McpOperator } from '../mcp-auth';
 import { McpToolDeps } from '../tool-deps';
+import { auditMcpMutation } from '../mcp-audit';
 import { ok, result } from '../tool-result';
 
 /**
@@ -133,11 +134,34 @@ export function registerAgentTools(
           }
           await invalidate(created.tenantId);
           deps.eventBus.emit(created.tenantId, 'agent', operator.userId);
+          const displayName = name.trim();
+          deps.triggerSignals?.emit({
+            kind: 'harness',
+            tenantId: created.tenantId,
+            action: 'created',
+            agentId: created.agentId,
+            agentName: slug,
+            displayName,
+            userId: operator.userId,
+          });
+          auditMcpMutation(deps, operator, {
+            entity: 'harness',
+            action: 'created',
+            tool: 'thinker_agent_create',
+            entityId: created.agentId,
+            entityName: displayName,
+            fields: [
+              'name',
+              ...(agent_category ? ['agent_category'] : []),
+              ...(agent_platform ? ['agent_platform'] : []),
+              ...(record_messages !== undefined ? ['record_messages'] : []),
+            ],
+          });
           return {
             agent: {
               id: created.agentId,
               name: slug,
-              display_name: name.trim(),
+              display_name: displayName,
               agent_category: agent_category ?? null,
               agent_platform: agent_platform ?? null,
             },
@@ -182,6 +206,18 @@ export function registerAgentTools(
           }
           await invalidate(operator.tenantId);
           deps.eventBus.emit(operator.tenantId, 'agent', operator.userId);
+          auditMcpMutation(deps, operator, {
+            entity: 'harness',
+            action: 'updated',
+            tool: 'thinker_agent_update',
+            entityId: agent,
+            entityName: name?.trim() ?? agent,
+            fields: [
+              ...(name !== undefined ? ['name'] : []),
+              ...(agent_category !== undefined ? ['agent_category'] : []),
+              ...(agent_platform !== undefined ? ['agent_platform'] : []),
+            ],
+          });
           return { updated: agent };
         })(),
       ),
@@ -197,9 +233,27 @@ export function registerAgentTools(
     async ({ agent }) =>
       result(
         (async () => {
-          await deps.lifecycle.deleteAgent(operator.tenantId, agent);
+          const deleted = await deps.lifecycle.deleteAgent(operator.tenantId, agent);
           await invalidate(operator.tenantId);
           deps.eventBus.emit(operator.tenantId, 'agent', operator.userId);
+          if (deleted) {
+            deps.triggerSignals?.emit({
+              kind: 'harness',
+              tenantId: operator.tenantId,
+              action: 'deleted',
+              agentId: deleted.id,
+              agentName: deleted.name,
+              displayName: deleted.displayName,
+              userId: operator.userId,
+            });
+          }
+          auditMcpMutation(deps, operator, {
+            entity: 'harness',
+            action: 'deleted',
+            tool: 'thinker_agent_delete',
+            entityId: deleted?.id ?? agent,
+            entityName: deleted?.displayName ?? deleted?.name ?? agent,
+          });
           return { deleted: true, agent };
         })(),
       ),
@@ -217,7 +271,16 @@ export function registerAgentTools(
         (async () => {
           const info = await deps.lifecycle.findAgentInfo(operator.tenantId, agent);
           if (!info) throw new Error(`Agent "${agent}" not found`);
-          return await deps.apiKeys.rotateKey(operator.tenantId, agent);
+          const rotated = await deps.apiKeys.rotateKey(operator.tenantId, agent);
+          auditMcpMutation(deps, operator, {
+            entity: 'harness',
+            action: 'updated',
+            tool: 'thinker_agent_rotate_key',
+            entityId: agent,
+            entityName: info.display_name || info.agent_name || agent,
+            fields: ['apiKey'],
+          });
+          return rotated;
         })(),
       ),
   );
@@ -277,7 +340,19 @@ export function registerAgentTools(
         (async () => {
           const info = await deps.lifecycle.findAgentInfo(operator.tenantId, agent);
           if (!info) throw new Error(`Agent "${agent}" not found`);
-          return await deps.apiKeys.createKey(operator.tenantId, agent, { name, expiresAt });
+          const created = await deps.apiKeys.createKey(operator.tenantId, agent, {
+            name,
+            expiresAt,
+          });
+          auditMcpMutation(deps, operator, {
+            entity: 'harness_key',
+            action: 'created',
+            tool: 'thinker_agent_key_create',
+            entityId: created.key.id,
+            entityName: `${agent} / ${name}`,
+            fields: ['name', 'expiresAt'],
+          });
+          return created;
         })(),
       ),
   );
@@ -299,9 +374,22 @@ export function registerAgentTools(
         (async () => {
           const info = await deps.lifecycle.findAgentInfo(operator.tenantId, agent);
           if (!info) throw new Error(`Agent "${agent}" not found`);
-          return {
-            key: await deps.apiKeys.updateKey(operator.tenantId, agent, keyId, { name, disabled }),
-          };
+          const updated = await deps.apiKeys.updateKey(operator.tenantId, agent, keyId, {
+            name,
+            disabled,
+          });
+          auditMcpMutation(deps, operator, {
+            entity: 'harness_key',
+            action: 'updated',
+            tool: 'thinker_agent_key_update',
+            entityId: keyId,
+            entityName: `${agent} / ${updated.name ?? keyId}`,
+            fields: [
+              ...(name !== undefined ? ['name'] : []),
+              ...(disabled !== undefined ? ['disabled'] : []),
+            ],
+          });
+          return { key: updated };
         })(),
       ),
   );
@@ -319,7 +407,15 @@ export function registerAgentTools(
         (async () => {
           const info = await deps.lifecycle.findAgentInfo(operator.tenantId, agent);
           if (!info) throw new Error(`Agent "${agent}" not found`);
-          return { key: await deps.apiKeys.revokeKey(operator.tenantId, agent, keyId) };
+          const revoked = await deps.apiKeys.revokeKey(operator.tenantId, agent, keyId);
+          auditMcpMutation(deps, operator, {
+            entity: 'harness_key',
+            action: 'deleted',
+            tool: 'thinker_agent_key_revoke',
+            entityId: keyId,
+            entityName: `${agent} / ${revoked.name ?? keyId}`,
+          });
+          return { key: revoked };
         })(),
       ),
   );

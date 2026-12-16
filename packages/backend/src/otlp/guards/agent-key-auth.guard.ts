@@ -23,7 +23,7 @@ import {
   IngestionContext,
   RequestWithThinkerErrorContext,
 } from '../interfaces/ingestion-context.interface';
-import { verifyKey, keyPrefix as computePrefix } from '../../common/utils/hash.util';
+import { verifyKeyAsync, keyPrefix as computePrefix } from '../../common/utils/hash.util';
 import { API_KEY_PREFIX } from '../../common/constants/api-key.constants';
 import { isLoopbackPeer } from '../../common/utils/local-ip';
 import { scryptFingerprint } from '../../common/utils/crypto.util';
@@ -136,7 +136,10 @@ export class AgentKeyAuthGuard implements CanActivate, OnModuleInit, OnModuleDes
   // this via clearCache()/invalidateCache(), so a created key is never stuck.
   // The rejection message is kept so a disabled key keeps answering M007
   // (not M005) while it is negative-cached.
-  private static negativeCache = new Map<string, { until: number; message: string }>();
+  private static negativeCache = new Map<
+    string,
+    { until: number; message: string; errorContext?: IngestionContext }
+  >();
   private readonly NEGATIVE_CACHE_TTL_MS = 30 * 1000;
   private readonly MAX_NEGATIVE_CACHE_SIZE = 10_000;
   private readonly cleanupTimer: ReturnType<typeof setInterval>;
@@ -165,7 +168,19 @@ export class AgentKeyAuthGuard implements CanActivate, OnModuleInit, OnModuleDes
     }
   }
 
+  private isTestEnvironment(): boolean {
+    return (
+      process.env['NODE_ENV'] === 'test' &&
+      (this.configService.get<string>('app.nodeEnv') ?? 'test') === 'test'
+    );
+  }
+
   async onModuleInit(): Promise<void> {
+    if (!this.ds && !this.isTestEnvironment()) {
+      throw new Error(
+        'AgentKeyAuthGuard requires DataSource outside NODE_ENV=test to enforce source-IP restrictions.',
+      );
+    }
     // Pre-migration API keys were hashed with a static salt
     // ("manifest-api-key-salt"). The verifyKey path still accepts them for
     // backward compatibility, but a leaked DB backup gives an attacker a
@@ -340,6 +355,10 @@ export class AgentKeyAuthGuard implements CanActivate, OnModuleInit, OnModuleDes
       // LRU touch — re-insert to move to tail of insertion order.
       AgentKeyAuthGuard.negativeCache.delete(fingerprint);
       AgentKeyAuthGuard.negativeCache.set(fingerprint, negative);
+      if (negative.errorContext) {
+        (request as Request & RequestWithThinkerErrorContext).thinkerErrorContext =
+          negative.errorContext;
+      }
       throw new UnauthorizedException(negative.message);
     }
     if (negative !== undefined) {
@@ -435,7 +454,13 @@ export class AgentKeyAuthGuard implements CanActivate, OnModuleInit, OnModuleDes
       .andWhere('t.is_active = true')
       .getMany();
 
-    const keyRecord = candidates.find((c) => verifyKey(token, c.key_hash));
+    let keyRecord: AgentApiKey | undefined;
+    for (const candidate of candidates) {
+      if (await verifyKeyAsync(token, candidate.key_hash)) {
+        keyRecord = candidate;
+        break;
+      }
+    }
 
     if (!keyRecord) {
       // Remember the rejection so an identical repeat is served from the
@@ -477,7 +502,7 @@ export class AgentKeyAuthGuard implements CanActivate, OnModuleInit, OnModuleDes
     if (keyRecord.is_active === false) {
       // Like M004, a disabled key still identifies its harness: recordable.
       (request as Request & RequestWithThinkerErrorContext).thinkerErrorContext = errorContext;
-      this.rememberInvalid(fingerprint, DISABLED_API_KEY);
+      this.rememberInvalid(fingerprint, DISABLED_API_KEY, errorContext);
       this.logger.warn(`Rejected disabled agent key (prefix: ${API_KEY_PREFIX}...)`);
       throw new UnauthorizedException(DISABLED_API_KEY);
     }
@@ -487,22 +512,16 @@ export class AgentKeyAuthGuard implements CanActivate, OnModuleInit, OnModuleDes
       // auth failure Thinker can attribute and record (M004). The others
       // (M001–M003, M005, M006) never resolve a tenant and stay unrecorded — see
       // UNRECORDABLE_THINKER_CODES.
-      (request as Request & RequestWithThinkerErrorContext).thinkerErrorContext = {
+      const expiredContext: IngestionContext = {
         tenantId: keyRecord.tenant_id,
         agentId: keyRecord.agent_id,
         agentName: keyRecord.agent.name,
         userId: keyRecord.tenant.owner_user_id,
       };
+      (request as Request & RequestWithThinkerErrorContext).thinkerErrorContext = expiredContext;
+      this.rememberInvalid(fingerprint, 'API key expired', expiredContext);
       throw new UnauthorizedException('API key expired');
     }
-
-    this.keyRepo
-      .createQueryBuilder()
-      .update(AgentApiKey)
-      .set({ last_used_at: () => 'CURRENT_TIMESTAMP' })
-      .where('id = :id', { id: keyRecord.id })
-      .execute()
-      .catch((err: Error) => this.logger.warn(`Failed to update last_used_at: ${err.message}`));
 
     this.evictExpired();
     while (AgentKeyAuthGuard.cache.size >= this.MAX_CACHE_SIZE) {
@@ -511,8 +530,10 @@ export class AgentKeyAuthGuard implements CanActivate, OnModuleInit, OnModuleDes
       AgentKeyAuthGuard.cache.delete(firstKey);
     }
 
-    await this.authorizeSource(request, errorContext);
-
+    // Populate the positive cache before checking source-IP restrictions so
+    // repeated M008 rejections hit the cached hash instead of re-running
+    // scryptSync + candidate lookup on every attempt. Warm cache hits still
+    // run authorizeSource().
     AgentKeyAuthGuard.cache.set(fingerprint, {
       keyId: keyRecord.id,
       keyHash: keyRecord.key_hash,
@@ -526,6 +547,16 @@ export class AgentKeyAuthGuard implements CanActivate, OnModuleInit, OnModuleDes
       keyExpiresAt: keyRecord.expires_at ? new Date(keyRecord.expires_at).getTime() : null,
     });
 
+    await this.authorizeSource(request, errorContext);
+
+    this.keyRepo
+      .createQueryBuilder()
+      .update(AgentApiKey)
+      .set({ last_used_at: () => 'CURRENT_TIMESTAMP' })
+      .where('id = :id', { id: keyRecord.id })
+      .execute()
+      .catch((err: Error) => this.logger.warn(`Failed to update last_used_at: ${err.message}`));
+
     this.setContext(request, errorContext);
 
     return true;
@@ -537,7 +568,14 @@ export class AgentKeyAuthGuard implements CanActivate, OnModuleInit, OnModuleDes
    * The rejection is attributable, so it is recorded like M004.
    */
   private async authorizeSource(request: Request, ctx: IngestionContext): Promise<void> {
-    if (!this.ds || !ctx.keyId) return;
+    if (!ctx.keyId) return;
+    if (!this.ds) {
+      if (this.isTestEnvironment()) return;
+      this.logger.error(
+        'AgentKeyAuthGuard has no DataSource outside NODE_ENV=test; refusing key fail-closed.',
+      );
+      throw new ForbiddenException(SOURCE_IP_NOT_ALLOWED);
+    }
     const matcher = await ipRestrictionFor(this.ds, ctx.keyId);
     if (!matcher) return;
     const { clientIp } = clientIpInfo(request);
@@ -578,7 +616,11 @@ export class AgentKeyAuthGuard implements CanActivate, OnModuleInit, OnModuleDes
     return ctx;
   }
 
-  private rememberInvalid(fingerprint: string, message = 'Invalid API key'): void {
+  private rememberInvalid(
+    fingerprint: string,
+    message = 'Invalid API key',
+    errorContext?: IngestionContext,
+  ): void {
     this.evictExpired();
     while (AgentKeyAuthGuard.negativeCache.size >= this.MAX_NEGATIVE_CACHE_SIZE) {
       const firstKey = AgentKeyAuthGuard.negativeCache.keys().next().value;
@@ -588,6 +630,7 @@ export class AgentKeyAuthGuard implements CanActivate, OnModuleInit, OnModuleDes
     AgentKeyAuthGuard.negativeCache.set(fingerprint, {
       until: Date.now() + this.NEGATIVE_CACHE_TTL_MS,
       message,
+      ...(errorContext ? { errorContext } : {}),
     });
   }
 

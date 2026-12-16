@@ -141,7 +141,11 @@ describe('redactInlineImageDataUrls', () => {
       media_type: 'image/png',
       data: '[inline image: image/png, 3 bytes, 4 base64 chars]',
     });
-    expect(doc.source).toEqual({ type: 'base64', media_type: 'application/pdf', data: 'BBBB' });
+    expect(doc.source).toEqual({
+      type: 'base64',
+      media_type: 'application/pdf',
+      data: '[inline document: application/pdf, 3 bytes, 4 base64 chars]',
+    });
     expect((body.messages[0]!.content[1] as { source: { data: string } }).source.data).toBe('AAAA');
   });
 
@@ -202,6 +206,30 @@ describe('redactInlineImageDataUrls', () => {
         },
         preview: '[inline image: image/png, 3 bytes, 4 base64 chars]',
       },
+    });
+  });
+
+  it('redacts PDF data URLs, audio/*, input_audio.data, file_data, and b64_json', () => {
+    const result = redactInlineImageDataUrls({
+      pdfUrl: 'data:application/pdf;base64,JVBERi0xLjQK',
+      audioUrl: 'data:audio/mpeg;base64,SUQzBAAA',
+      input_audio: { data: 'UklGRg==', format: 'wav' },
+      file: { filename: 'doc.pdf', file_data: 'JVBERi0xLjQK' },
+      data: [{ b64_json: 'iVBORw0KGgo=' }],
+    });
+
+    expect(result).toEqual({
+      pdfUrl: '[inline document: application/pdf, 9 bytes, 12 base64 chars]',
+      audioUrl: '[inline audio: audio/mpeg, 6 bytes, 8 base64 chars]',
+      input_audio: {
+        data: '[inline audio: audio/wav, 4 bytes, 8 base64 chars]',
+        format: 'wav',
+      },
+      file: {
+        filename: 'doc.pdf',
+        file_data: '[inline file: file_data, 9 bytes, 12 base64 chars]',
+      },
+      data: [{ b64_json: '[inline image: b64_json, 8 bytes, 12 base64 chars]' }],
     });
   });
 });

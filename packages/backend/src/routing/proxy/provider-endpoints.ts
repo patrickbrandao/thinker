@@ -328,6 +328,7 @@ export const PROVIDER_ENDPOINTS: Record<string, ProviderEndpoint> = {
     buildHeaders: openaiHeaders,
     buildPath: openaiPath,
     format: 'openai',
+    acceptsPromptCacheKey: true,
     ...openaiStreamUsage,
   },
   'openai-subscription': {
@@ -335,6 +336,7 @@ export const PROVIDER_ENDPOINTS: Record<string, ProviderEndpoint> = {
     buildHeaders: chatgptSubscriptionHeaders,
     buildPath: () => '/codex/responses',
     format: 'chatgpt',
+    acceptsPromptCacheKey: true,
   },
   // Standard OpenAI API key against api.openai.com/v1/responses — used for
   // Codex, -pro, o1-pro, and deep-research models that reject /v1/chat/completions.
@@ -343,6 +345,7 @@ export const PROVIDER_ENDPOINTS: Record<string, ProviderEndpoint> = {
     buildHeaders: openaiHeaders,
     buildPath: () => '/v1/responses',
     format: 'chatgpt',
+    acceptsPromptCacheKey: true,
   },
   anthropic: {
     baseUrl: 'https://api.anthropic.com',
@@ -512,6 +515,7 @@ export const PROVIDER_ENDPOINTS: Record<string, ProviderEndpoint> = {
     buildHeaders: openaiHeaders,
     buildPath: openaiPath,
     format: 'openai',
+    acceptsPromptCacheKey: true,
   },
   groq: {
     baseUrl: 'https://api.groq.com/openai',
@@ -543,6 +547,7 @@ export const PROVIDER_ENDPOINTS: Record<string, ProviderEndpoint> = {
     }),
     buildPath: openaiPath,
     format: 'openai',
+    acceptsPromptCacheKey: true,
     ...openaiStreamUsage,
   },
   atlascloud: {
@@ -592,6 +597,7 @@ export const PROVIDER_ENDPOINTS: Record<string, ProviderEndpoint> = {
     buildHeaders: openaiHeaders,
     buildPath: () => '/v1/responses',
     format: 'chatgpt',
+    acceptsPromptCacheKey: true,
   },
   // Grok subscription (OAuth): the official CLI's proxy, Responses only.
   'xai-subscription': {
@@ -642,6 +648,7 @@ export const PROVIDER_ENDPOINTS: Record<string, ProviderEndpoint> = {
     buildHeaders: openaiHeaders,
     buildPath: openaiPath,
     format: 'openai',
+    acceptsPromptCacheKey: true,
     ...openaiStreamUsage,
   },
   'moonshot-subscription': {

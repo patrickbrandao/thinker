@@ -84,14 +84,38 @@ describe('Consent', () => {
   it('approves and navigates to the server redirect', async () => {
     const { assign, restore } = stubLocation();
     restoreLocation = restore;
-    mockFetch
-      .mockResolvedValueOnce(jsonResponse({ client_id: 'c1', client_name: 'Claude' }))
-      .mockResolvedValueOnce(jsonResponse({ url: 'https://claude.ai/cb?code=1' }));
+    mockFetch.mockImplementation(async (url: string) => {
+      if (String(url).includes('/public-client')) {
+        return jsonResponse({ client_id: 'c1', client_name: 'Claude' });
+      }
+      if (String(url).includes('/api/v1/me')) {
+        return jsonResponse({
+          activeOrganizationId: 'org-1',
+          organizations: [
+            { id: 'org-1', name: 'Org One' },
+            { id: 'org-2', name: 'Org Two' },
+          ],
+        });
+      }
+      if (String(url).includes('/consent')) {
+        return jsonResponse({ url: 'https://claude.ai/cb?code=1' });
+      }
+      return jsonResponse({ ok: true });
+    });
 
     render(<Consent />);
+    const select = await screen.findByLabelText(/organization/i);
+    fireEvent.change(select, { target: { value: 'org-2' } });
     fireEvent.click(screen.getByRole('button', { name: /allow access/i }));
 
     await waitFor(() => expect(assign).toHaveBeenCalledWith('https://claude.ai/cb?code=1'));
+    const switchCall = mockFetch.mock.calls.find((c) =>
+      String(c[0]).includes('/me/active-organization'),
+    );
+    expect(switchCall?.[1]).toMatchObject({
+      method: 'PUT',
+      body: JSON.stringify({ organizationId: 'org-2' }),
+    });
     const consentCall = mockFetch.mock.calls.find((c) => String(c[0]).includes('/consent'));
     expect(consentCall?.[1]).toMatchObject({ method: 'POST' });
   });
@@ -121,18 +145,22 @@ describe('Consent', () => {
   });
 
   it('surfaces the server error on a failed consent', async () => {
-    mockFetch
-      .mockResolvedValueOnce(jsonResponse({ client_id: 'c1' }))
-      .mockResolvedValueOnce(jsonResponse({ error_description: 'stale request' }, false));
+    mockFetch.mockImplementation(async (url: string) => {
+      if (String(url).includes('/consent')) {
+        return jsonResponse({ error_description: 'stale request' }, false);
+      }
+      return jsonResponse({ client_id: 'c1' });
+    });
     render(<Consent />);
     fireEvent.click(screen.getByRole('button', { name: /allow access/i }));
     expect(await screen.findByText(/stale request/i)).toBeTruthy();
   });
 
   it('resets the busy state when the server returns no redirect', async () => {
-    mockFetch
-      .mockResolvedValueOnce(jsonResponse({ client_id: 'c1' }))
-      .mockResolvedValueOnce(jsonResponse({}));
+    mockFetch.mockImplementation(async (url: string) => {
+      if (String(url).includes('/consent')) return jsonResponse({});
+      return jsonResponse({ client_id: 'c1' });
+    });
     render(<Consent />);
     const allow = screen.getByRole('button', { name: /allow access/i }) as HTMLButtonElement;
     fireEvent.click(allow);

@@ -6,7 +6,7 @@ import { join } from 'node:path';
  * to every new migration added after it.
  */
 const CUTOFF_TIMESTAMP = 1807900000000;
-const HOT_TABLES = ['agent_messages', 'requests'] as const;
+const HOT_TABLES = ['agent_messages', 'requests', 'provider_attempt_recordings'] as const;
 
 const CREATE_INDEX_ON_HOT_TABLE = new RegExp(
   String.raw`CREATE\s+(?:UNIQUE\s+)?INDEX\s+(?!CONCURRENTLY\b)[\s\S]*?\bON\s+(?:public\.)?"?(?:${HOT_TABLES.join('|')})"?\b`,
@@ -84,5 +84,16 @@ describe('hot-table migration lock lint', () => {
       }
     `;
     expect(lintMigrationSource('1809900000000-GoodIndex.ts', good)).toEqual([]);
+  });
+
+  it('rejects a non-concurrent index on provider_attempt_recordings without lock_timeout', () => {
+    const bad = `
+      export class BadRecIndex1809900000000 {
+        async up(qr) {
+          await qr.query('CREATE INDEX IF NOT EXISTS "IDX_rec_foo" ON "provider_attempt_recordings" ("created_at")');
+        }
+      }
+    `;
+    expect(lintMigrationSource('1809900000000-BadRecIndex.ts', bad)).toHaveLength(1);
   });
 });

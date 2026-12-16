@@ -25,7 +25,7 @@ import ReliabilityKpiCards, {
   kpiDetailsHref,
   type KpiView,
 } from '../../components/ReliabilityKpiCards.js';
-import { platformIcon } from 'thinker-shared';
+import { platformIcon, type AuthType } from 'thinker-shared';
 import { PROVIDERS } from '../../services/providers.js';
 import { providerIcon } from '../../components/ProviderIcon.jsx';
 import FilterSelect from '../../components/FilterSelect.jsx';
@@ -150,11 +150,27 @@ interface ConnectionInfo {
   last_used_at: string | null;
 }
 
+interface RecentMessage {
+  id?: string;
+  timestamp?: string;
+  model?: string;
+  provider?: string;
+  input_tokens?: number;
+  output_tokens?: number;
+}
+
 interface DetailResponse {
   connection: ConnectionInfo | null;
   agents: AgentRow[];
   model_usage: ModelRow[];
-  recent_messages: any[];
+  recent_messages: RecentMessage[];
+}
+
+function errorMessage(e: unknown, fallback: string): string {
+  if (e && typeof e === 'object' && 'message' in e && typeof e.message === 'string' && e.message) {
+    return e.message;
+  }
+  return fallback;
 }
 
 interface AnalyticsResponse {
@@ -245,8 +261,12 @@ const ConnectionDetail = () => {
   // Only the custom-provider edit form still goes through agent-scoped routes.
   const agents = useResource(async () => {
     try {
-      const res = await getAgents();
-      return ((res as any)?.agents ?? res ?? []) as Array<{ agent_name: string }>;
+      const res = (await getAgents()) as
+        | { agents?: Array<{ agent_name: string }> }
+        | Array<{ agent_name: string }>
+        | null
+        | undefined;
+      return Array.isArray(res) ? res : (res?.agents ?? []);
     } catch {
       return [] as Array<{ agent_name: string }>;
     }
@@ -274,7 +294,7 @@ const ConnectionDetail = () => {
       try {
         const list = await fetchCustomProviders(firstAgentName);
         const providerId = (provider ?? '').replace('custom:', '');
-        return (list as any[])?.find((cp: any) => cp.id === providerId) ?? null;
+        return list?.find((cp) => cp.id === providerId) ?? null;
       } catch {
         return null;
       }
@@ -293,24 +313,34 @@ const ConnectionDetail = () => {
   const backLink = backLinkFor(authType);
   const localType: string | null = customProviderData?.local_type ?? null;
 
+  const connProvider = conn?.provider;
+  const connLabel = conn?.label;
+  const connAuthType = conn?.auth_type;
+  const connIsActive = conn?.is_active;
+
   // Set breadcrumb for the topbar; cleared when the page unmounts.
   useEffect(() => {
-    if (conn) {
+    if (
+      connProvider !== undefined &&
+      connLabel !== undefined &&
+      connAuthType !== undefined &&
+      connIsActive !== undefined
+    ) {
       setConnectionBreadcrumb(
         providerDisplayName,
-        backLinkFor(conn.auth_type),
-        () => backLabelFor(conn.auth_type),
+        backLinkFor(connAuthType),
+        () => backLabelFor(connAuthType),
         // A local server added as a custom provider shows its runtime's icon.
-        localType ?? conn.provider,
-        conn.label,
-        { active: conn.is_active, custom: isCustomProvider },
+        localType ?? connProvider,
+        connLabel,
+        { active: connIsActive, custom: isCustomProvider },
       );
     }
   }, [
-    conn?.provider,
-    conn?.label,
-    conn?.auth_type,
-    conn?.is_active,
+    connProvider,
+    connLabel,
+    connAuthType,
+    connIsActive,
     isCustomProvider,
     providerDisplayName,
     localType,
@@ -539,8 +569,8 @@ const ConnectionDetail = () => {
     !loopGuardUnchanged;
 
   /** Points the window at the tab holding the field a save failed on. */
-  const failOn = (tab: string, set: (m: string) => void, fallback: string) => (e: any) => {
-    set(e?.message ?? fallback);
+  const failOn = (tab: string, set: (m: string) => void, fallback: string) => (e: unknown) => {
+    set(errorMessage(e, fallback));
     setManageTab(tab);
     throw e;
   };
@@ -622,7 +652,7 @@ const ConnectionDetail = () => {
       }
       await saveStreaming(conn.id);
       if (labelChanged) {
-        await renameConnection(conn.provider, conn.label, label, conn.auth_type as any).catch(
+        await renameConnection(conn.provider, conn.label, label, conn.auth_type as AuthType).catch(
           failOn('general', setRenameError, t('providers.renameFailed')),
         );
       }
@@ -683,14 +713,14 @@ const ConnectionDetail = () => {
       await connectProvider(firstAgentName, {
         provider: conn.provider,
         apiKey: newKey.replace(/\s/g, ''),
-        authType: conn.auth_type as any,
+        authType: conn.auth_type as AuthType,
         label: conn.label,
       });
       toast.success(t('providers.detail.keyReplaced'));
       setNewKey('');
       void detail.reload();
-    } catch (e: any) {
-      setNewKeyError(e?.message ?? t('providers.detail.saveFailed'));
+    } catch (e: unknown) {
+      setNewKeyError(errorMessage(e, t('providers.detail.saveFailed')));
     } finally {
       setReplacingKey(false);
     }
@@ -715,8 +745,8 @@ const ConnectionDetail = () => {
       );
       setNewAdminKey('');
       void detail.reload();
-    } catch (e: any) {
-      setAdminKeyError(e?.message ?? t('providers.detail.saveFailed'));
+    } catch (e: unknown) {
+      setAdminKeyError(errorMessage(e, t('providers.detail.saveFailed')));
     } finally {
       setSavingAdminKey(false);
     }
@@ -739,11 +769,11 @@ const ConnectionDetail = () => {
     if (!conn.is_active && !deleteConfirmMatches) return;
     setDeletingConnection(true);
     try {
-      await disconnectConnection(conn.provider, conn.auth_type as any, conn.label);
+      await disconnectConnection(conn.provider, conn.auth_type as AuthType, conn.label);
       toast.success(t('providers.detail.connectionRemoved'));
       navigate(backLink);
-    } catch (e: any) {
-      toast.error(e?.message ?? t('providers.detail.disconnectFailed'));
+    } catch (e: unknown) {
+      toast.error(errorMessage(e, t('providers.detail.disconnectFailed')));
     } finally {
       setDeletingConnection(false);
     }
@@ -1370,7 +1400,7 @@ const ConnectionDetail = () => {
                       </tr>
                     </thead>
                     <tbody>
-                      {data.recent_messages.map((msg: any, i: number) => (
+                      {data.recent_messages.map((msg, i) => (
                         <tr key={msg.id ?? i}>
                           <td className="whitespace-nowrap">
                             {msg.timestamp ? formatTimeAgo(msg.timestamp) : '—'}

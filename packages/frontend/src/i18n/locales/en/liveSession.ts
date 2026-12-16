@@ -11,6 +11,8 @@ export default {
   restoreSize: 'Restore size',
   close: 'Close',
   retry: 'Retry',
+  paused: 'Paused to save connections (open in another tab or HTTP/1.1 limit).',
+  resume: 'Resume',
   connecting: 'Connecting…',
   connectionLost: 'Connection lost. Reconnecting…',
   empty: 'No activity yet. The chat appears as the harness talks to the provider.',

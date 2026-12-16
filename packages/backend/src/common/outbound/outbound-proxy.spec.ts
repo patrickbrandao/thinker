@@ -498,3 +498,17 @@ describe('classifyProxyError', () => {
     ).toBeNull();
   });
 });
+
+describe('allowPrivate proxy enforcement', () => {
+  it('blocks private/loopback proxy hosts when allowPrivate is false', () => {
+    const p = proxy(3128, { host: '127.0.0.1', allowPrivate: false });
+    expect(() => getProxyAgent(p)).toThrow(/blocked|private|loopback/i);
+    const pLan = proxy(3128, { host: '10.0.0.5', allowPrivate: false });
+    expect(() => getProxyAgent(pLan)).toThrow(/blocked|private/i);
+  });
+
+  it('allows private proxy hosts when allowPrivate is true or omitted', () => {
+    const p = proxy(3128, { host: '127.0.0.1', allowPrivate: true });
+    expect(() => getProxyAgent(p)).not.toThrow();
+  });
+});

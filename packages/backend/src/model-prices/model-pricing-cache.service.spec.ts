@@ -936,5 +936,52 @@ describe('ModelPricingCacheService', () => {
       await svc.reload();
       expect(svc.getByModel('custom:cp-uuid-1/gemini-3-flash')).toBeUndefined();
     });
+
+    it('swaps cache atomically so custom entries stay readable while reload awaits DB (040)', async () => {
+      mockGetAll.mockReturnValue(
+        new Map<string, OpenRouterPricingEntry>([['openai/gpt-4o', makeEntry(0.001, 0.002)]]),
+      );
+      let releaseSecondRead!: () => void;
+      let calls = 0;
+      const row = makeCp({
+        models: [
+          {
+            model_name: 'my-model',
+            input_price_per_million_tokens: 3,
+            output_price_per_million_tokens: 9,
+          },
+        ],
+      });
+      const repo = {
+        find: jest.fn().mockImplementation(() => {
+          calls++;
+          if (calls === 1) return Promise.resolve([row]);
+          return new Promise<CustomProvider[]>((resolve) => {
+            releaseSecondRead = () => resolve([row]);
+          });
+        }),
+      } as unknown as Repository<CustomProvider>;
+      const mockSync = { getAll: mockGetAll } as unknown as PricingSyncService;
+      const svc = new ModelPricingCacheService(
+        mockSync,
+        mockModelsDevSync as unknown as ModelsDevSyncService,
+        mockRegistry as unknown as ProviderModelRegistryService,
+        repo,
+      );
+
+      await svc.reload();
+      expect(svc.getByModel('custom:cp-uuid-1/my-model')).toBeDefined();
+
+      // Start second reload and pause while awaiting customProviderRepo.find().
+      const reloading = svc.reload();
+      await Promise.resolve();
+      // Previous custom entry must still be readable mid-reload.
+      expect(svc.getByModel('custom:cp-uuid-1/my-model')).toBeDefined();
+      expect(svc.getByModel('openai/gpt-4o')).toBeDefined();
+
+      releaseSecondRead();
+      await reloading;
+      expect(svc.getByModel('custom:cp-uuid-1/my-model')).toBeDefined();
+    });
   });
 });

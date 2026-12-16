@@ -79,7 +79,7 @@ docker compose pull
 docker compose up -d
 ```
 
-Fixe `THINKER_VERSION=0.1` no `.env` para controlar quando atualizar. Leia as [notas de release](https://github.com/patrickbrandao/thinker/tree/main/docs/releases) antes de subir de versão.
+Fixe `THINKER_VERSION=<X.Y em uso>` (por exemplo, a versão minor atual em vez de `latest`) no `.env` para controlar quando atualizar. **Atenção:** não faça downgrade para uma versão mais antiga sobre um banco já migrado sem restaurar o backup do PostgreSQL antes. Leia as [notas de release](https://github.com/patrickbrandao/thinker/tree/main/docs/releases) antes de subir de versão.
 
 ### Trocar a chave de cifragem (rotação)
 
@@ -90,7 +90,7 @@ Vale para uma rotação e para quem atualiza uma instalação que dependia do an
 3. Suba e espere no log a mensagem `Secret re-encryption complete` e a linha `Nothing left under an older secret`.
 4. Remova `THINKER_ENCRYPTION_KEY_PREVIOUS`.
 
-Chaves de provedores e tokens OAuth são regravados; as gravações de requisições não, e ficam ilegíveis até a retenção apagá-las.
+Chaves de provedores e tokens OAuth são regravados; gravações antigas armazenadas em disco ou S3 não são regravadas e ficam ilegíveis até a retenção apagá-las (no modo padrão `postgres`, ADR 0013, as gravações ficam em JSON legível no banco e não dependem da chave).
 
 ## Backup
 

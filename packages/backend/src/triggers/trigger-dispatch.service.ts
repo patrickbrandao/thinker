@@ -1,14 +1,18 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { randomUUID } from 'node:crypto';
 import { HARNESS_TRIGGER_EVENTS, type TriggerEventType } from 'thinker-shared';
+import { SystemEventsService } from '../common/services/system-events.service';
 import { ThinkerRuntimeService } from '../common/services/thinker-runtime.service';
 import type { TemplateVars } from './trigger-template';
 
 /** Pending deliveries a single trigger may hold before new events are dropped. */
 export const MAX_PENDING_PER_TRIGGER = 1000;
+/** Pending deliveries a single tenant may hold across all triggers before new events are dropped. */
+export const MAX_PENDING_PER_TENANT = 5000;
 const BINDING_TTL_MS = 30_000;
 const DROP_WARN_INTERVAL_MS = 60_000;
+const DROP_ALERT_WINDOW_MS = 15 * 60_000;
 
 interface Binding {
   triggerId: string;
@@ -46,6 +50,7 @@ export class TriggerDispatchService {
   constructor(
     private readonly ds: DataSource,
     private readonly runtime: ThinkerRuntimeService,
+    @Optional() private readonly alerts?: SystemEventsService,
   ) {}
 
   /** The worker registers itself so new rows are delivered without waiting for the poll. */
@@ -130,9 +135,17 @@ export class TriggerDispatchService {
     };
 
     const ids: string[] = [];
+    let tenantPending = targets[0]?.tenant_pending ?? 0;
     for (const target of targets) {
-      if (target.pending >= MAX_PENDING_PER_TRIGGER) {
-        this.noteDrop(target.id, target.name);
+      if (target.pending >= MAX_PENDING_PER_TRIGGER || tenantPending >= MAX_PENDING_PER_TENANT) {
+        this.noteDrop(
+          input.tenantId,
+          target.id,
+          target.name,
+          input.eventType,
+          target.pending,
+          tenantPending,
+        );
         continue;
       }
       const id = randomUUID();
@@ -153,6 +166,7 @@ export class TriggerDispatchService {
         ],
       );
       ids.push(id);
+      tenantPending++;
     }
     // The test button delivers its own row synchronously.
     if (ids.length > 0 && !input.triggerId) this.onQueued?.();
@@ -161,7 +175,9 @@ export class TriggerDispatchService {
 
   private async targets(
     input: EmitInput,
-  ): Promise<Array<{ id: string; name: string; type: string; pending: number }>> {
+  ): Promise<
+    Array<{ id: string; name: string; type: string; pending: number; tenant_pending?: number }>
+  > {
     let triggerIds: string[];
     if (input.triggerId) {
       triggerIds = [input.triggerId];
@@ -184,23 +200,68 @@ export class TriggerDispatchService {
     const rows = (await this.ds.query(
       `SELECT t.id, t.name, t.type,
               (SELECT COUNT(*) FROM trigger_events e
-                WHERE e.trigger_id = t.id AND e.status IN ('pending', 'delivering'))::int AS pending
+                WHERE e.trigger_id = t.id AND e.status IN ('pending', 'delivering'))::int AS pending,
+              (SELECT COUNT(*) FROM trigger_events e
+                WHERE e.tenant_id = t.tenant_id AND e.status IN ('pending', 'delivering'))::int AS tenant_pending
          FROM triggers t
         WHERE t.tenant_id = $1 AND t.id = ANY($2::varchar[])
           ${input.triggerId ? '' : 'AND t.enabled = true'}`,
       [input.tenantId, triggerIds],
-    )) as Array<{ id: string; name: string; type: string; pending: number }>;
+    )) as Array<{
+      id: string;
+      name: string;
+      type: string;
+      pending: number;
+      tenant_pending: number;
+    }>;
     return rows;
   }
 
-  private noteDrop(triggerId: string, name: string): void {
+  private noteDrop(
+    tenantId: string,
+    triggerId: string,
+    name: string,
+    eventType: TriggerEventType,
+    pending: number,
+    tenantPending: number,
+  ): void {
     const now = Date.now();
     const entry = this.dropped.get(triggerId) ?? { count: 0, warnedAt: 0 };
     entry.count++;
     if (now - entry.warnedAt >= DROP_WARN_INTERVAL_MS) {
-      this.logger.warn(
-        `Trigger "${name}" (${triggerId}) has ${MAX_PENDING_PER_TRIGGER} pending deliveries; dropped ${entry.count} new event(s)`,
-      );
+      const dropped = entry.count;
+      const reason =
+        pending >= MAX_PENDING_PER_TRIGGER ? 'trigger_queue_full' : 'tenant_queue_full';
+      const detail =
+        reason === 'trigger_queue_full'
+          ? `Trigger "${name}" (${triggerId}) has ${MAX_PENDING_PER_TRIGGER} pending deliveries; dropped ${dropped} new event(s)`
+          : `Workspace pending trigger queue reached ${MAX_PENDING_PER_TENANT} deliveries; dropped ${dropped} new event(s) for trigger "${name}" (${triggerId})`;
+      this.logger.warn(detail);
+      if (this.alerts && eventType !== 'trigger.failed') {
+        this.alerts.record({
+          tenantId,
+          level: 'warning',
+          type: 'trigger.failed',
+          title: `Trigger "${name}" is dropping events (queue full)`,
+          message: detail,
+          entityType: 'trigger',
+          entityId: triggerId,
+          entityName: name,
+          metadata: {
+            trigger_id: triggerId,
+            event_type: eventType,
+            dropped_count: dropped,
+            reason,
+            pending,
+            tenant_pending: tenantPending,
+          },
+          dedupeKey: `trigger.queue_full:${triggerId}`,
+          dedupeWindowMs: DROP_ALERT_WINDOW_MS,
+          aggregate: true,
+          excludeTriggerId: triggerId,
+          vars: { 'trigger.failed_event': eventType, 'trigger.error': detail },
+        });
+      }
       entry.count = 0;
       entry.warnedAt = now;
     }

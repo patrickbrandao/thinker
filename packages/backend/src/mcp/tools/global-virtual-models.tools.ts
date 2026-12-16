@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { AUTH_TYPES, MAX_VIRTUAL_MODEL_FALLBACKS, RESPONSE_MODES } from 'thinker-shared';
 import { canWrite as operatorCanWrite, McpOperator } from '../mcp-auth';
 import { McpToolDeps } from '../tool-deps';
+import { auditMcpMutation } from '../mcp-audit';
 import { result } from '../tool-result';
 
 async function findGlobal(deps: McpToolDeps, tenantId: string, nameOrId: string) {
@@ -102,12 +103,28 @@ export function registerGlobalVirtualModelTools(
           };
           if (!global) {
             if (!rest.name) throw new Error('name is required to create a global virtual model');
-            return { global_virtual_model: await deps.globalVirtualModels.create(tenantId, input) };
+            const created = await deps.globalVirtualModels.create(tenantId, input);
+            auditMcpMutation(deps, operator, {
+              entity: 'global_virtual_model',
+              action: 'created',
+              tool: 'thinker_routing_global_virtual_save',
+              entityId: created.id,
+              entityName: created.name,
+              fields: Object.keys(input),
+            });
+            return { global_virtual_model: created };
           }
           const row = await findGlobal(deps, tenantId, global);
-          return {
-            global_virtual_model: await deps.globalVirtualModels.update(tenantId, row.id, input),
-          };
+          const updated = await deps.globalVirtualModels.update(tenantId, row.id, input);
+          auditMcpMutation(deps, operator, {
+            entity: 'global_virtual_model',
+            action: 'updated',
+            tool: 'thinker_routing_global_virtual_save',
+            entityId: row.id,
+            entityName: updated.name ?? row.name,
+            fields: Object.keys(input),
+          });
+          return { global_virtual_model: updated };
         })(),
       ),
   );
@@ -131,7 +148,16 @@ export function registerGlobalVirtualModelTools(
         (async () => {
           const agent = await deps.resolveAgent.resolve(tenantId, agentName);
           const row = await findGlobal(deps, tenantId, global);
-          return { virtual_model: await deps.globalVirtualModels.link(agent, row.id, name) };
+          const linked = await deps.globalVirtualModels.link(agent, row.id, name);
+          auditMcpMutation(deps, operator, {
+            entity: 'virtual_model',
+            action: 'created',
+            tool: 'thinker_routing_global_virtual_link',
+            entityId: linked.id,
+            entityName: `${agentName} / ${name ?? row.name}`,
+            fields: ['global', ...(name ? ['name'] : [])],
+          });
+          return { virtual_model: linked };
         })(),
       ),
   );
@@ -151,6 +177,13 @@ export function registerGlobalVirtualModelTools(
         (async () => {
           const row = await findGlobal(deps, tenantId, global);
           await deps.globalVirtualModels.delete(tenantId, row.id);
+          auditMcpMutation(deps, operator, {
+            entity: 'global_virtual_model',
+            action: 'deleted',
+            tool: 'thinker_routing_global_virtual_delete',
+            entityId: row.id,
+            entityName: row.name,
+          });
           return { ok: true, deleted: { id: row.id, name: row.name, links: row.links.length } };
         })(),
       ),

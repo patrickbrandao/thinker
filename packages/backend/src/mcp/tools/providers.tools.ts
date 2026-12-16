@@ -17,6 +17,7 @@ import {
 } from '../../routing/routing-core/agent-provider-impact';
 import { canWrite as operatorCanWrite, McpOperator } from '../mcp-auth';
 import { McpToolDeps } from '../tool-deps';
+import { auditMcpMutation } from '../mcp-audit';
 import { ok, result } from '../tool-result';
 import { providerKeyDisplay } from '../../common/utils/provider-key-mask';
 import {
@@ -190,6 +191,22 @@ export function registerProviderTools(
             modelsDiscovered = false;
             discoveryError = error instanceof Error ? error.message : String(error);
           }
+          auditMcpMutation(deps, operator, {
+            entity: 'provider',
+            action: upserted.isNew ? 'created' : 'updated',
+            tool: 'thinker_provider_connect',
+            entityId: upserted.provider.id,
+            entityName: upserted.provider.label
+              ? `${upserted.provider.provider} (${upserted.provider.label})`
+              : upserted.provider.provider,
+            fields: [
+              'provider',
+              ...(api_key ? ['api_key'] : []),
+              ...(auth_type ? ['auth_type'] : []),
+              ...(region ? ['region'] : []),
+              ...(label ? ['label'] : []),
+            ],
+          });
           return {
             id: upserted.provider.id,
             provider: upserted.provider.provider,
@@ -226,6 +243,13 @@ export function registerProviderTools(
             auth_type,
             label,
           );
+          auditMcpMutation(deps, operator, {
+            entity: 'provider',
+            action: 'deleted',
+            tool: 'thinker_provider_disconnect',
+            entityId: provider,
+            entityName: label ? `${provider} (${label})` : provider,
+          });
           return { ok: true, notifications };
         })(),
       ),
@@ -314,6 +338,21 @@ export function registerProviderTools(
             operator.userId,
             { allowPrivate: canUsePrivateDestinations({ role: operator.role }) },
           );
+          auditMcpMutation(deps, operator, {
+            entity: 'custom_provider',
+            action: 'created',
+            tool: 'thinker_provider_custom_add',
+            entityId: created.id,
+            entityName: created.name,
+            fields: [
+              'name',
+              'base_url',
+              ...(alias !== undefined ? ['alias'] : []),
+              ...(api_kind ? ['api_kind'] : []),
+              ...(api_key ? ['api_key'] : []),
+              ...(models ? ['models'] : []),
+            ],
+          });
           return { id: created.id, name: created.name, alias: created.alias };
         })(),
       ),
@@ -334,6 +373,13 @@ export function registerProviderTools(
           );
           if (!match) throw new Error(`Custom provider "${name}" not found`);
           await deps.customProviders.remove(operator.tenantId, match.id, operator.userId);
+          auditMcpMutation(deps, operator, {
+            entity: 'custom_provider',
+            action: 'deleted',
+            tool: 'thinker_provider_custom_remove',
+            entityId: match.id,
+            entityName: match.name,
+          });
           return { removed: true, name };
         })(),
       ),
@@ -418,6 +464,14 @@ async function setAgentProviderEnabled(
     });
   }
   await deps.providers.recalculateTiers(agent.id, agent.tenant_id);
+  auditMcpMutation(deps, operator, {
+    entity: 'harness_provider',
+    action: 'updated',
+    tool: enabled ? 'thinker_agent_provider_enable' : 'thinker_agent_provider_disable',
+    entityId: connection.id,
+    entityName: `${agent.name} / ${provider}`,
+    fields: ['enabled'],
+  });
   return { ok: true, agent: agent.name, provider, enabled };
 }
 

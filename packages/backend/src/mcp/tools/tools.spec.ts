@@ -83,7 +83,9 @@ function makeDeps(): McpToolDeps {
       }),
       renameAgent: jest.fn().mockResolvedValue(undefined),
       updateAgentType: jest.fn().mockResolvedValue(undefined),
-      deleteAgent: jest.fn().mockResolvedValue(undefined),
+      deleteAgent: jest
+        .fn()
+        .mockResolvedValue({ id: 'agent-1', name: 'demo', displayName: 'Demo' }),
     } as never,
     apiKeys: {
       onboardAgent: jest
@@ -188,6 +190,8 @@ function makeDeps(): McpToolDeps {
       delete: jest.fn().mockResolvedValue(undefined),
     } as never,
     agentRepo: { update: jest.fn().mockResolvedValue(undefined) } as never,
+    systemEvents: { record: jest.fn() } as never,
+    triggerSignals: { emit: jest.fn() } as never,
   };
 }
 
@@ -1411,6 +1415,101 @@ describe('MCP tools', () => {
       (deps2.apiKeys.getKeyForAgent as jest.Mock).mockResolvedValueOnce({ keyPrefix: 'p' });
       expect((await call(registerAll(deps2), 'thinker_agent_env', { agent: 'demo' })).error).toBe(
         true,
+      );
+    });
+  });
+
+  describe('audit events and harness trigger signals (060)', () => {
+    it('records audit.created and emits harness.created on thinker_agent_create', async () => {
+      const deps = makeDeps();
+      const tools = registerAll(deps, {
+        ...OPERATOR,
+        actorIp: '203.0.113.10',
+        actorUserAgent: 'mcp-client/1.0',
+        credential: 'oauth_mcp',
+      });
+      await call(tools, 'thinker_agent_create', { name: 'My Bot', agent_platform: 'codex' });
+      expect(deps.triggerSignals!.emit).toHaveBeenCalledWith({
+        kind: 'harness',
+        tenantId: TENANT,
+        action: 'created',
+        agentId: 'agent-1',
+        agentName: 'my-bot',
+        displayName: 'My Bot',
+        userId: OPERATOR.userId,
+      });
+      expect(deps.systemEvents!.record).toHaveBeenCalledWith(
+        expect.objectContaining({
+          tenantId: TENANT,
+          type: 'audit.created',
+          entityType: 'harness',
+          entityId: 'agent-1',
+          entityName: 'My Bot',
+          actorUserId: OPERATOR.userId,
+          actorIp: '203.0.113.10',
+          metadata: expect.objectContaining({
+            source: 'mcp',
+            tool: 'thinker_agent_create',
+            credential: 'oauth_mcp',
+          }),
+        }),
+      );
+    });
+
+    it('records audit.deleted and emits harness.deleted on thinker_agent_delete', async () => {
+      const deps = makeDeps();
+      const tools = registerAll(deps);
+      await call(tools, 'thinker_agent_delete', { agent: 'demo' });
+      expect(deps.triggerSignals!.emit).toHaveBeenCalledWith({
+        kind: 'harness',
+        tenantId: TENANT,
+        action: 'deleted',
+        agentId: 'agent-1',
+        agentName: 'demo',
+        displayName: 'Demo',
+        userId: OPERATOR.userId,
+      });
+      expect(deps.systemEvents!.record).toHaveBeenCalledWith(
+        expect.objectContaining({
+          tenantId: TENANT,
+          level: 'warning',
+          type: 'audit.deleted',
+          entityType: 'harness',
+          entityId: 'agent-1',
+          entityName: 'Demo',
+          metadata: expect.objectContaining({ source: 'mcp', tool: 'thinker_agent_delete' }),
+        }),
+      );
+    });
+
+    it('records audit events for provider and routing mutations via MCP', async () => {
+      const deps = makeDeps();
+      const tools = registerAll(deps);
+      await call(tools, 'thinker_provider_connect', {
+        provider: 'openai',
+        api_key: 'sk-test-123',
+        agent: 'demo',
+      });
+      await call(tools, 'thinker_routing_fallbacks_set', {
+        agent: 'demo',
+        models: ['gpt-4o-mini'],
+      });
+      expect(deps.systemEvents!.record).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: 'audit.created',
+          entityType: 'provider',
+          metadata: expect.objectContaining({ source: 'mcp', tool: 'thinker_provider_connect' }),
+        }),
+      );
+      expect(deps.systemEvents!.record).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: 'audit.updated',
+          entityType: 'routing',
+          metadata: expect.objectContaining({
+            source: 'mcp',
+            tool: 'thinker_routing_fallbacks_set',
+          }),
+        }),
       );
     });
   });

@@ -41,6 +41,7 @@ import {
   FailedFallback,
   normalizeProviderModel,
 } from './proxy-fallback.service';
+import { proxyMetrics } from '../../metrics/proxy-metrics';
 import {
   ProxyApiMode,
   ProxyRequestOptions,
@@ -596,6 +597,7 @@ export class ProxyService {
       if (fallbackResult) return fallbackResult;
     }
 
+    proxyMetrics.observeRequestHops(1);
     return {
       forward,
       meta: this.buildBaseMeta(resolved, primaryModel, {
@@ -1332,6 +1334,7 @@ export class ProxyService {
     );
 
     if (success) {
+      proxyMetrics.observeRequestHops(1 + failures.length + 1);
       // Re-snapshot for the fallback's actual provider — its model-scoped
       // params row (if any) is what was actually applied. The scope is the
       // winning route's own.
@@ -1379,6 +1382,7 @@ export class ProxyService {
     }
 
     // All fallbacks exhausted — preserve the primary provider's real HTTP status.
+    proxyMetrics.observeRequestHops(1 + failures.length);
     // The gateway uses the X-Thinker-Fallback-Exhausted header (set by the
     // response handler) to detect this case.
     const safeHeaders = new Headers(forward.response.headers);

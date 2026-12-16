@@ -6,5 +6,5 @@ It contains no code. The real backend and frontend live in [`../backend`](../bac
 
 ## What it's for
 
-- **Release version**: `scripts/ship.sh` bumps the `version` field here, and the release workflow (or the local publish fallback) tags the image with it.
+- **Release version**: `scripts/ship.sh` bumps the `version` field here, builds and publishes the multi-arch Docker image (`tmsoftbrasil/thinker`) from local Docker, and creates the GitHub release (there is no CI release workflow).
 - **Changelog**: `CHANGELOG.md` holds the history up to 0.1.2. Later releases are described only in `docs/releases/X.Y.Z.md`.

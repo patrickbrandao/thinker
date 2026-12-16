@@ -1,9 +1,20 @@
-import { Body, Controller, Delete, Get, Param, Put, Query } from '@nestjs/common';
+import {
+  BadRequestException,
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Optional,
+  Param,
+  Put,
+  Query,
+} from '@nestjs/common';
 import { type AuthType, type ProviderParamSpec, type RequestParamDefaults } from 'thinker-shared';
 import { TenantCtx, TenantContext } from '../common/decorators/tenant-context.decorator';
 import { AgentModelParamsService } from './routing-core/agent-model-params.service';
 import { ProviderParamSpecService } from './routing-core/provider-param-spec.service';
 import { ResolveAgentService } from './routing-core/resolve-agent.service';
+import { VirtualModelService } from './virtual-models/virtual-model.service';
 import { AgentNameParamDto } from './dto/routing.dto';
 import {
   DeleteModelParamsBodyDto,
@@ -20,6 +31,7 @@ export class ModelParamsController {
     private readonly modelParamsService: AgentModelParamsService,
     private readonly providerParamSpecs: ProviderParamSpecService,
     private readonly resolveAgentService: ResolveAgentService,
+    @Optional() private readonly virtualModels?: VirtualModelService,
   ) {}
 
   /**
@@ -96,6 +108,7 @@ export class ModelParamsController {
     @Body() body: SetModelParamsBodyDto,
   ) {
     const agent = await this.resolveAgentService.resolve(ctx.tenantId, params.agentName);
+    await this.assertScopeOwnedByAgent(agent.id, body.scope);
     const sanitized = await this.assertCompatibleParams(
       agent.tenant_id,
       body.provider,
@@ -140,6 +153,16 @@ export class ModelParamsController {
       body.model,
     );
     return { ok: true };
+  }
+
+  private async assertScopeOwnedByAgent(agentId: string, scope: string): Promise<void> {
+    if (!scope.startsWith('virtual:')) return;
+    if (!this.virtualModels) return;
+    const virtualId = scope.slice('virtual:'.length);
+    const list = await this.virtualModels.list(agentId);
+    if (!list.some((vm) => vm.id === virtualId)) {
+      throw new BadRequestException(`Virtual model "${virtualId}" does not belong to this harness`);
+    }
   }
 
   private async assertCompatibleParams(

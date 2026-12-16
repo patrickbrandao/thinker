@@ -150,6 +150,14 @@ export class SecretReencryptionService implements OnApplicationBootstrap {
         this.logger.log(
           'Nothing left under an older secret — THINKER_ENCRYPTION_KEY_PREVIOUS can be removed.',
         );
+        const matchesAuthSecret =
+          Boolean(process.env['BETTER_AUTH_SECRET']) &&
+          previous === process.env['BETTER_AUTH_SECRET'];
+        this.logger.warn(
+          matchesAuthSecret
+            ? 'THINKER_ENCRYPTION_KEY_PREVIOUS is still set after re-encryption finished and equals BETTER_AUTH_SECRET. Remove THINKER_ENCRYPTION_KEY_PREVIOUS so the session secret can no longer decrypt stored credentials or sign root tokens.'
+            : 'THINKER_ENCRYPTION_KEY_PREVIOUS is still set after re-encryption finished. Remove it from the environment now that every row uses THINKER_ENCRYPTION_KEY.',
+        );
       }
     } catch (err) {
       this.logger.error(`Secret re-encryption failed: ${describe(err)}`);

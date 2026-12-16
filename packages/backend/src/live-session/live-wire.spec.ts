@@ -29,11 +29,19 @@ describe('live-wire helpers', () => {
     expect(maskHeaders(null)).toEqual({});
   });
 
-  it('masks sensitive query parameters in URLs and handles null', () => {
+  it('masks sensitive query parameters, userinfo credentials, and inline secrets in URLs', () => {
     expect(maskUrl(null)).toBeNull();
     expect(maskUrl('https://api.example.com/v1?key=secret123&foo=bar&token=abc')).toBe(
       'https://api.example.com/v1?key=***&foo=bar&token=***',
     );
+    expect(maskUrl('https://u:p@host/x?sig=abc')).toBe('https://***@host/x?sig=***');
+    expect(maskUrl('https://user:p@ss@host/x?signature=xyz&api-key=secret&keep=1')).toBe(
+      'https://***@host/x?signature=***&api-key=***&keep=1',
+    );
+    expect(maskUrl('https://host/v1/sk-proj-1234567890abcdef?other=sk-ant-1234567890abcdef')).toBe(
+      'https://host/v1/[REDACTED]?other=[REDACTED]',
+    );
+    expect(maskUrl('https://host/path/@handle')).toBe('https://host/path/@handle');
   });
 
   it('detects harness names, provider display names, and strips custom model prefixes', () => {

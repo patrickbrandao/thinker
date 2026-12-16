@@ -1075,6 +1075,7 @@ export class TimeseriesQueriesService {
       await runner.startTransaction('REPEATABLE READ');
       try {
         await runner.query('SET TRANSACTION READ ONLY');
+        await runner.query("SET LOCAL statement_timeout = '30s'");
         const result = await read(runner);
         await runner.commitTransaction();
         return result;

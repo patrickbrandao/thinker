@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router';
+import { Link, useNavigate } from 'react-router';
+import { useAgentNameParam } from '../lib/route-params.js';
 import UnifiedChartCard, { type ChartTab } from '../components/UnifiedChartCard.js';
 import ReliabilityKpiCards, {
   applyKpiFilter,
@@ -104,14 +105,6 @@ type Scoped<T> = { scope: object; data: T };
 
 const SMART_RANGES = ['30d', '7d', '24h'];
 
-function safeDecode(value: string): string {
-  try {
-    return decodeURIComponent(value);
-  } catch {
-    return value;
-  }
-}
-
 function readStorage(key: string): string | null {
   try {
     return localStorage.getItem(key);
@@ -150,8 +143,7 @@ const providerDisplayName = (provId: string): string =>
 
 /** The Overview tab of a harness: reliability KPIs, the chart card, recent requests, model usage. */
 export default function Overview() {
-  const params = useParams<{ agentName: string }>();
-  const agentName = safeDecode(params.agentName ?? '');
+  const agentName = useAgentNameParam();
   const navigate = useNavigate();
   const ping = useSignal(analyticsPing);
   const { columns } = useOverviewColumns();

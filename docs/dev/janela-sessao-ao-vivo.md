@@ -139,12 +139,14 @@ No rodapé da janela, em todas as abas:
 - Primeira linha `retry: 3000`. Heartbeat: comentário `: hb` a cada 15 s.
 - Sem `Last-Event-ID`: o primeiro evento é `snapshot`. Com `Last-Event-ID` ainda no buffer: só os eventos depois dele. Com um id que saiu do buffer: `snapshot`.
 - Limite de 20 conexões ao vivo por organização (a 21ª recebe 429 com mensagem clara). Cliente lento: se o buffer de saída de uma conexão passar de 1 MB, o servidor fecha a conexão e o navegador reconecta com `Last-Event-ID`.
+- **HTTP/1.1 e múltiplas abas**: em HTTP/1.1 (navegadores limitam a 6 conexões por host entre todas as abas), o `LiveSessionWindowsProvider` limita a restauração automática a no máximo 2 janelas ao vivo somadas entre abas (coordenadas via `localStorage`), restaura janelas minimizadas ou já conectadas em outra aba em modo pausado (botão *Retomar*), e o mural embutido desconta o SSE do shell e as janelas flutuantes do orçamento. Em produção, recomenda-se terminar TLS com HTTP/2 no proxy reverso.
 
 ### Histórico (replay)
 
-`GET /api/v1/sessions/:id/events?after=<id>&until=<id>&limit=<n>`
+`GET /api/v1/sessions/:id/events?after=<id>&until=<id>&limit=<n>&snapshot=<id>`
 
-- JSON `{ events: WireEvent[], next_after: number | null }`, mesmo escopo do endpoint ao vivo.
+- JSON `{ session, events: WireEvent[], next_after: number | null, snapshot: string }`, mesmo escopo do endpoint ao vivo, sujeito ao `ThrottlerGuard` padrão (somente `/live` e `/glance` usam `@SkipThrottle()`).
+- A primeira página retorna um token `snapshot` (cache em memória por 5 min, teto de 32 snapshots, isolado por organização/sessão/nível de cabeçalhos) que o cliente reenvia nas páginas seguintes para evitar ressíntese enquanto a sessão segue ativa; os corpos (`withBodies`) são carregados em sequência e interrompidos assim que o orçamento de 8 MB da página se esgota.
 - Do buffer em memória quando a sessão está nele; senão, sintetizado a partir de `requests` (mais `requests.timeline`) e das gravações das tentativas, com o mesmo normalizador do ao vivo (ver [Replay de sessões terminadas](#replay-de-sessões-terminadas)).
 
 ### Formato do evento

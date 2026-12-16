@@ -1,4 +1,6 @@
 import { randomUUID } from 'crypto';
+import { extractSseDataPayloads, parseSseFrames } from './sse-parser';
+import { readCacheTokens, readUsageTotals } from './usage-normalizer';
 import { resolveToolCallIndex } from 'thinker-shared';
 
 import { DEFAULT_INSTRUCTIONS } from './chatgpt-helpers';
@@ -58,8 +60,16 @@ function textFromRefusal(refusal: unknown): string {
  * `finish_reason`.
  */
 function incompleteReason(finishReason: unknown): 'max_output_tokens' | 'content_filter' | null {
-  if (finishReason === 'length') return 'max_output_tokens';
-  if (finishReason === 'content_filter') return 'content_filter';
+  if (
+    finishReason === 'length' ||
+    finishReason === 'model_context_window_exceeded' ||
+    finishReason === 'repetition_truncation'
+  ) {
+    return 'max_output_tokens';
+  }
+  if (finishReason === 'content_filter' || finishReason === 'sensitive') {
+    return 'content_filter';
+  }
   return null;
 }
 
@@ -661,50 +671,22 @@ function linkedImagesText(urls: string[]): string {
 
 function toResponsesUsage(usage: unknown): JsonRecord | null {
   if (!isRecord(usage)) return null;
-  const promptTokens = typeof usage.prompt_tokens === 'number' ? usage.prompt_tokens : 0;
-  const completionTokens =
-    typeof usage.completion_tokens === 'number' ? usage.completion_tokens : 0;
-  const totalTokens =
-    typeof usage.total_tokens === 'number' ? usage.total_tokens : promptTokens + completionTokens;
-  const promptDetails = isRecord(usage.prompt_tokens_details)
-    ? usage.prompt_tokens_details
-    : undefined;
-  const completionDetails = isRecord(usage.completion_tokens_details)
-    ? usage.completion_tokens_details
-    : undefined;
-  // Raw OpenAI-compatible upstreams report cached input under provider-specific
-  // keys rather than the converted `cache_read_tokens` — same fallbacks as
-  // toAnthropicUsage and parseUsageObject.
-  const cachedTokens =
-    typeof usage.cache_read_tokens === 'number'
-      ? usage.cache_read_tokens
-      : typeof usage.prompt_cache_hit_tokens === 'number'
-        ? usage.prompt_cache_hit_tokens
-        : typeof usage.cached_tokens === 'number'
-          ? usage.cached_tokens
-          : typeof promptDetails?.cached_tokens === 'number'
-            ? promptDetails.cached_tokens
-            : 0;
-  const cacheWriteTokens =
-    typeof usage.cache_creation_tokens === 'number'
-      ? usage.cache_creation_tokens
-      : typeof usage.cache_creation_input_tokens === 'number'
-        ? usage.cache_creation_input_tokens
-        : typeof promptDetails?.cache_write_tokens === 'number'
-          ? promptDetails.cache_write_tokens
-          : typeof promptDetails?.cache_creation_input_tokens === 'number'
-            ? promptDetails.cache_creation_input_tokens
-            : 0;
-  const reasoningTokens =
-    typeof completionDetails?.reasoning_tokens === 'number'
-      ? completionDetails.reasoning_tokens
-      : 0;
+  const totals = readUsageTotals(usage);
+  const cache = readCacheTokens(usage);
+  const promptTokens = totals?.promptTokens ?? 0;
+  const completionTokens = totals?.completionTokens ?? 0;
+  const totalTokens = totals?.totalTokens ?? promptTokens + completionTokens;
+  const cachedTokens = totals?.cacheRead ?? cache.cacheRead ?? 0;
+  const cacheWriteTokens = totals?.cacheCreation ?? cache.cacheCreation ?? 0;
+  const cacheCreation1h = totals?.cacheCreation1h ?? cache.cacheCreation1h;
+  const reasoningTokens = totals?.reasoningTokens ?? 0;
 
   return {
     input_tokens: promptTokens,
     input_tokens_details: {
       cached_tokens: cachedTokens,
       cache_write_tokens: cacheWriteTokens,
+      ...(cacheCreation1h > 0 ? { cache_creation_1h_tokens: cacheCreation1h } : {}),
     },
     output_tokens: completionTokens,
     output_tokens_details: { reasoning_tokens: reasoningTokens },
@@ -730,14 +712,13 @@ export function collectResponsesSseResponse(sseText: string): JsonRecord {
   // so dropping these events causes the SDK to see no tool call at all.
   const functionCalls = new Map<number, JsonRecord>();
 
-  for (const event of sseText.split('\n\n')) {
-    const parsed = parseSseEvent(event);
-    if (!parsed) continue;
-    if (parsed.event === 'response.output_text.delta') {
-      const data = safeParse(parsed.data);
+  for (const frame of parseSseFrames(sseText)) {
+    const data = safeParse(frame.data);
+    const eventName = frame.event || (typeof data?.type === 'string' ? data.type : '');
+    if (!eventName) continue;
+    if (eventName === 'response.output_text.delta') {
       if (typeof data?.delta === 'string') text += data.delta;
-    } else if (parsed.event === 'response.output_item.added') {
-      const data = safeParse(parsed.data);
+    } else if (eventName === 'response.output_item.added') {
       const item = isRecord(data?.item) ? (data.item as JsonRecord) : null;
       if (item && item.type === 'function_call') {
         const idx = typeof data?.output_index === 'number' ? data.output_index : functionCalls.size;
@@ -750,8 +731,7 @@ export function collectResponsesSseResponse(sseText: string): JsonRecord {
           ...(typeof item.status === 'string' ? { status: item.status } : {}),
         });
       }
-    } else if (parsed.event === 'response.function_call_arguments.delta') {
-      const data = safeParse(parsed.data);
+    } else if (eventName === 'response.function_call_arguments.delta') {
       if (!data) continue;
       const idx = typeof data.output_index === 'number' ? data.output_index : 0;
       const fc = functionCalls.get(idx);
@@ -759,12 +739,11 @@ export function collectResponsesSseResponse(sseText: string): JsonRecord {
         const prev = typeof fc.arguments === 'string' ? fc.arguments : '';
         fc.arguments = prev + data.delta;
       }
-    } else if (parsed.event === 'response.function_call_arguments.done') {
+    } else if (eventName === 'response.function_call_arguments.done') {
       // Some streams (e.g. no-argument calls) skip deltas and only ship the
       // final argument string here. Two shapes are documented: top-level
       // `arguments` and a nested `item.arguments`. Treat either as
       // authoritative.
-      const data = safeParse(parsed.data);
       if (!data) continue;
       const idx = typeof data.output_index === 'number' ? data.output_index : 0;
       const fc = functionCalls.get(idx);
@@ -778,8 +757,7 @@ export function collectResponsesSseResponse(sseText: string): JsonRecord {
       if (fc && finalArgs !== null) {
         fc.arguments = finalArgs;
       }
-    } else if (parsed.event === 'response.output_item.done') {
-      const data = safeParse(parsed.data);
+    } else if (eventName === 'response.output_item.done') {
       const item = isRecord(data?.item) ? (data.item as JsonRecord) : null;
       if (item && item.type === 'function_call') {
         const idx = typeof data?.output_index === 'number' ? data.output_index : functionCalls.size;
@@ -787,8 +765,7 @@ export function collectResponsesSseResponse(sseText: string): JsonRecord {
         // partial state we accumulated from `added` + delta events.
         functionCalls.set(idx, item);
       }
-    } else if (RESPONSES_TERMINAL_EVENTS.has(parsed.event)) {
-      const data = safeParse(parsed.data);
+    } else if (RESPONSES_TERMINAL_EVENTS.has(eventName)) {
       terminal = isRecord(data?.response) ? data.response : null;
     }
   }
@@ -860,16 +837,6 @@ function withCollectedTextOutput(response: JsonRecord, text: string): JsonRecord
       },
     ],
   };
-}
-
-function parseSseEvent(raw: string): { event: string; data: string } | null {
-  let event = '';
-  let data = '';
-  for (const line of raw.split('\n')) {
-    if (line.startsWith('event: ')) event = line.slice(7).trim();
-    if (line.startsWith('data: ')) data += line.slice(6);
-  }
-  return event || data ? { event, data } : null;
 }
 
 function safeParse(data: string): JsonRecord | null {
@@ -1387,10 +1354,7 @@ function finalizeResponsesStream(state: ResponsesStreamState): string | null {
 }
 
 function extractDataPayloads(chunk: string): string[] {
-  const lines = chunk.split('\n').map((line) => line.trim());
-  const dataLines = lines.filter((line) => line.startsWith('data:'));
-  if (dataLines.length > 0) return dataLines.map((line) => line.slice(5).trim());
-  return [chunk.trim()].filter(Boolean);
+  return extractSseDataPayloads(chunk);
 }
 
 function formatResponsesEvent(event: string, data: JsonRecord): string {

@@ -8,7 +8,7 @@
 import { getActiveOrganizationId } from '../../services/org-context.js';
 
 export type LiveTab = 'chat' | 'details' | 'inspector';
-export type LiveMode = 'normal' | 'compact' | 'minimized';
+export type LiveMode = 'normal' | 'minimized';
 
 export interface LiveWindowPrefs {
   x?: number;
@@ -17,7 +17,6 @@ export interface LiveWindowPrefs {
   h?: number;
   mode?: LiveMode;
   tab?: LiveTab;
-  maximized?: boolean;
 }
 
 export interface LiveWindowEntry {
@@ -51,7 +50,7 @@ const CASCADE_SLOTS = 6;
 export const emptyLiveWindows = (): LiveWindowsSnapshot => ({ open: [], stack: [], prefs: {} });
 
 const TABS = new Set<LiveTab>(['chat', 'details', 'inspector']);
-const MODES = new Set<LiveMode>(['normal', 'compact', 'minimized']);
+const MODES = new Set<LiveMode>(['normal', 'minimized']);
 const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
 
 function cleanPrefs(raw: unknown): LiveWindowPrefs {
@@ -63,7 +62,6 @@ function cleanPrefs(raw: unknown): LiveWindowPrefs {
   }
   if (MODES.has(p.mode as LiveMode)) out.mode = p.mode as LiveMode;
   if (TABS.has(p.tab as LiveTab)) out.tab = p.tab as LiveTab;
-  if (typeof p.maximized === 'boolean') out.maximized = p.maximized;
   return out;
 }
 

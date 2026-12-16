@@ -17,6 +17,7 @@ import {
   type ErrorClass,
   type MessageTier,
 } from 'thinker-shared';
+import { RANGE_VALUES } from '../../common/utils/range.util';
 
 // `success` / `failed` are the canonical filter values; `ok` and the specific
 // legacy error values (`error` / `rate_limited` / `fallback_error`) plus `errors`
@@ -50,6 +51,9 @@ export type MessageOriginFilter = (typeof MESSAGE_ORIGIN_FILTER_VALUES)[number];
 export class MessagesQueryDto {
   @IsOptional()
   @IsString()
+  @IsIn(RANGE_VALUES, {
+    message: `range must be one of: ${RANGE_VALUES.join(', ')}`,
+  })
   range?: string;
 
   /** Harness session id: its requests and those of its subagent sessions. */

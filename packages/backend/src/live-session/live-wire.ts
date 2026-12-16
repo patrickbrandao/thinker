@@ -13,8 +13,9 @@ const MASK = '••••••••';
 const SECRET_HEADER_RE =
   /(auth|token|secret|cookie|api[-_]?key|password|signature|credential|session)/i;
 const SAFE_HEADERS = new Set(['anthropic-version', 'anthropic-beta', 'content-type', 'accept']);
-const SECRET_QUERY_RE =
-  /([?&](?:key|api_key|apikey|api-key|token|access_token|secret|password)=)[^&#]*/gi;
+const USERINFO_URL_RE = /^([a-z][a-z0-9+.-]*:\/\/)[^/?#\s]+@/i;
+const SECRET_QUERY_KEY_RE =
+  /^(?:key|api_key|apikey|api-key|token|access_token|secret|password|sig|signature)$/i;
 
 /** Provider-facing headers with every credential masked (the scheme is kept). */
 export function maskHeaders(
@@ -36,7 +37,27 @@ export function maskHeaders(
 
 export function maskUrl(url: string | null | undefined): string | null {
   if (!url) return null;
-  return url.replace(SECRET_QUERY_RE, `$1***`);
+  const maskedAuthority = url.replace(USERINFO_URL_RE, '$1***@');
+  const hashIdx = maskedAuthority.indexOf('#');
+  const withoutHash = hashIdx >= 0 ? maskedAuthority.slice(0, hashIdx) : maskedAuthority;
+  const hashPart = hashIdx >= 0 ? `#${scrubSecrets(maskedAuthority.slice(hashIdx + 1))}` : '';
+  const queryIdx = withoutHash.indexOf('?');
+  if (queryIdx < 0) {
+    return `${scrubSecrets(withoutHash)}${hashPart}`;
+  }
+  const base = scrubSecrets(withoutHash.slice(0, queryIdx));
+  const query = withoutHash
+    .slice(queryIdx + 1)
+    .split('&')
+    .map((param) => {
+      const eqIdx = param.indexOf('=');
+      if (eqIdx < 0) return scrubSecrets(param);
+      const rawKey = param.slice(0, eqIdx);
+      if (SECRET_QUERY_KEY_RE.test(rawKey)) return `${rawKey}=***`;
+      return scrubSecrets(param);
+    })
+    .join('&');
+  return `${base}?${query}${hashPart}`;
 }
 
 /** The harness (client application) a session's headers name. */

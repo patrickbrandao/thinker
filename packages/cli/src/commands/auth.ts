@@ -3,6 +3,7 @@ import { loadConfig, normalizeOrigin, saveConfig, DEFAULT_URL } from '../config'
 import { CliIo, clientFromFlags, getConfigPath, printJson, resolveFromFlags } from '../context';
 import { parseArgs } from '../args';
 import { readCredential } from '../secrets';
+import { clearOriginKeys } from '../keystore';
 import { browserLogin } from '../oauth-login';
 import { CliError } from '../errors';
 import { SKILL_NUDGE } from './skill';
@@ -49,9 +50,12 @@ export async function login(io: CliIo, argv: string[]): Promise<void> {
   }
 
   const configPath = getConfigPath(io);
-  const store = (): void => {
+  const store = (tenantId?: string): void => {
     const config = loadConfig(configPath);
-    config.hosts = { ...config.hosts, [origin]: { apiKey: token } };
+    config.hosts = {
+      ...config.hosts,
+      [origin]: { apiKey: token, ...(tenantId ? { tenantId } : {}) },
+    };
     config.activeHost = origin;
     saveConfig(configPath, config);
   };
@@ -75,7 +79,7 @@ export async function login(io: CliIo, argv: string[]): Promise<void> {
       `Credential stored for ${origin} — run thinker auth status to retry, or thinker logout to revoke`,
     );
   }
-  if (!viaBrowser) store();
+  store(me.tenantId ?? undefined);
 
   printJson(io, {
     authenticated: true,
@@ -118,6 +122,7 @@ export async function logout(io: CliIo, argv: string[]): Promise<void> {
   if (config.hosts) delete config.hosts[origin];
   if (config.activeHost === origin) delete config.activeHost;
   saveConfig(configPath, config);
+  clearOriginKeys(io.env, origin);
 
   printJson(io, { loggedOut: existed, revoked, url: origin });
 }

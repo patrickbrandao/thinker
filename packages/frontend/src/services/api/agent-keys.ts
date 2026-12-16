@@ -71,5 +71,7 @@ export function rotateOneAgentKey(agentName: string, keyId: string) {
 export function getAgentKeySecret(agentName: string, keyId: string) {
   return fetchJson<{ keyPrefix: string; apiKey?: string }>(
     `${base(agentName)}/${encodeURIComponent(keyId)}/secret`,
+    undefined,
+    { cache: false, httpCache: 'no-store' },
   );
 }

@@ -508,6 +508,17 @@ describe('AggregationService', () => {
       });
       expect(query.mock.calls[0][1]).toHaveLength(3);
     });
+
+    it('bounds attempt_stats scans by tenant_id and the 1-day attempt window', async () => {
+      const query = jest.fn().mockResolvedValue([]);
+      const requestAware = new AggregationService({ query } as never, {} as never);
+
+      await requestAware.getRequestReliability('30d', 'tenant-1');
+
+      const sql = query.mock.calls[0][0] as string;
+      expect(sql).toContain('WHERE pa.tenant_id = $1');
+      expect(sql).toContain("pa.timestamp >= CAST($2 AS timestamp) - interval '1 day'");
+    });
   });
 
   describe('buildSummary', () => {

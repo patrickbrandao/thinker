@@ -1,7 +1,14 @@
-import { afterEach, beforeEach } from 'vitest';
+import { afterEach, beforeAll, beforeEach } from 'vitest';
 import { cleanup } from '@testing-library/react';
 import { invalidateAll } from '../src/services/api/cache';
-import { resetLocaleForTests } from '../src/i18n';
+import { loadLocale, resetLocaleForTests } from '../src/i18n';
+
+// Preload pt-BR once per test file so synchronous `resetLocaleForTests('pt-BR')`
+// calls in component tests work without awaiting. Dedicated lazy-loading tests
+// use `unloadLocaleForTests('pt-BR')` to exercise the cold path.
+beforeAll(async () => {
+  await loadLocale('pt-BR');
+});
 
 // Unmount whatever a test rendered, so DOM queries never see a previous test.
 afterEach(() => {

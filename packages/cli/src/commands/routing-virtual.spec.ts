@@ -413,6 +413,7 @@ describe('routing params --virtual', () => {
 describe('routing test with a virtual model', () => {
   it('sends the virtual name as model and reports the virtual model and reason', async () => {
     const { io, calls } = authedIo([
+      { status: 200, body: { keyPrefix: 'k' } },
       {
         status: 200,
         body: { model: 'deepseek-chat', choices: [{ message: { content: 'OK' } }] },
@@ -426,7 +427,7 @@ describe('routing test with a virtual model', () => {
     expect(
       await run(io, ['routing', 'test', 'john', '--as', 'openclaw', '--model', 'deepseek/flash']),
     ).toBe(0);
-    expect(JSON.parse(calls[0].body!).model).toBe('deepseek/flash');
+    expect(JSON.parse(calls[1].body!).model).toBe('deepseek/flash');
     expect(io.lastJson()).toMatchObject({
       ok: true,
       requested_model: 'deepseek/flash',
@@ -438,6 +439,7 @@ describe('routing test with a virtual model', () => {
 
   it('omits the virtual model when the request did not match one', async () => {
     const { io } = authedIo([
+      { status: 200, body: { keyPrefix: 'k' } },
       {
         status: 200,
         body: { model: 'gpt-4o', choices: [{ message: { content: 'OK' } }] },

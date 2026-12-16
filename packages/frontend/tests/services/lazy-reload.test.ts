@@ -7,7 +7,11 @@ vi.mock('react', async (importOriginal) => ({
   lazy: (factory: () => Promise<unknown>) => factory,
 }));
 
-import { lazyReload, clearReloadFlag } from '../../src/services/lazy-reload.js';
+import {
+  lazyReload,
+  clearReloadFlag,
+  RELOAD_COOLDOWN_MS,
+} from '../../src/services/lazy-reload.js';
 
 const RELOAD_KEY = 'thinker:chunk-reload';
 
@@ -25,37 +29,44 @@ describe('lazyReload', () => {
     reloadMock.mockReset();
   });
 
-  it('passes through on successful import', async () => {
+  it('passes through on successful import and clears any prior reload guard', async () => {
+    sessionStorage.setItem(RELOAD_KEY, String(Date.now()));
     const mod = { default: (() => null) as unknown as import('react').ComponentType };
     const factory = lazyReload(() => Promise.resolve(mod));
     const result = await (factory as unknown as () => Promise<typeof mod>)();
     expect(result).toBe(mod);
     expect(reloadMock).not.toHaveBeenCalled();
+    expect(sessionStorage.getItem(RELOAD_KEY)).toBeNull();
   });
 
-  it('reloads on first import failure', async () => {
-    const factory = lazyReload(() => Promise.reject(new Error('chunk fail')));
-    const promise = (factory as unknown as () => Promise<unknown>)();
+  it('reloads once on first import failure and propagates error on repeated failures within cooldown', async () => {
+    const failing = lazyReload(() => Promise.reject(new Error('chunk fail')));
+    const first = (failing as unknown as () => Promise<unknown>)();
 
-    // The promise should never resolve (page is "reloading")
+    // First failure triggers reload and leaves the promise pending.
     const settled = await Promise.race([
-      promise.then(() => 'resolved').catch(() => 'rejected'),
+      first.then(() => 'resolved').catch(() => 'rejected'),
       new Promise<string>((r) => setTimeout(() => r('pending'), 50)),
     ]);
 
     expect(settled).toBe('pending');
     expect(reloadMock).toHaveBeenCalledOnce();
-    expect(sessionStorage.getItem(RELOAD_KEY)).toBe('1');
+    expect(Number(sessionStorage.getItem(RELOAD_KEY))).toBeGreaterThan(0);
+
+    // Simulated next boot still sees the persisted timestamp and surfaces the error instead of looping.
+    const secondBoot = lazyReload(() => Promise.reject(new Error('still broken')));
+    await expect((secondBoot as unknown as () => Promise<unknown>)()).rejects.toThrow(
+      'still broken',
+    );
+    expect(reloadMock).toHaveBeenCalledOnce();
   });
 
-  it('propagates error on second failure and clears flag', async () => {
-    sessionStorage.setItem(RELOAD_KEY, '1');
-    const factory = lazyReload(() => Promise.reject(new Error('still broken')));
-
-    await expect((factory as unknown as () => Promise<unknown>)()).rejects.toThrow('still broken');
-
-    expect(reloadMock).not.toHaveBeenCalled();
-    expect(sessionStorage.getItem(RELOAD_KEY)).toBeNull();
+  it('allows a fresh reload once the cooldown window has elapsed', async () => {
+    sessionStorage.setItem(RELOAD_KEY, String(Date.now() - RELOAD_COOLDOWN_MS - 1));
+    const factory = lazyReload(() => Promise.reject(new Error('new deploy chunk fail')));
+    void (factory as unknown as () => Promise<unknown>)();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(reloadMock).toHaveBeenCalledOnce();
   });
 });
 

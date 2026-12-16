@@ -33,6 +33,7 @@ import { ZeroCost, requestZeroCost } from './ZeroCost.js';
 import { EgressHops, EgressName } from './proxy/ProxyParts.js';
 import type { Egress, EgressHop } from '../services/api/proxies.js';
 import { useResource } from '../lib/use-resource.js';
+import { usePolling } from '../lib/use-polling.js';
 import { intlLocale, t } from '../i18n/index.js';
 import { formatDuration, formatTokensPerSecond, usd } from '../services/formatters.js';
 import { IconButton, Tabs, cx } from './ui.js';
@@ -619,12 +620,8 @@ export default function RequestDrawer({
   const requestPending = m?.status === 'pending';
 
   // A pending request keeps changing (attempts, recordings, outcome): refetch
-  // until it settles.
-  useEffect(() => {
-    if (!requestPending) return;
-    const timer = setInterval(() => void reload(), PENDING_POLL_MS);
-    return () => clearInterval(timer);
-  }, [requestPending, reload]);
+  // sequentially until it settles.
+  usePolling(reload, PENDING_POLL_MS, { enabled: requestPending });
 
   const visibleTabs: Array<{ key: AttemptTab; label: string }> = [
     { key: 'details', label: t('messages.drawer.tabs.details') },

@@ -5,6 +5,7 @@ import { scrubSecrets } from '../../../common/utils/secret-scrub';
 import {
   coordinateOAuthRefresh,
   generatePkce,
+  OAUTH_REFRESH_TIMEOUT_MS,
   oauthRefreshKey,
   OAuthPendingFlowStore,
   parseOAuthTokenBlob,
@@ -240,6 +241,7 @@ export class AnthropicOauthService {
         refresh_token: refreshToken,
         client_id: ANTHROPIC_OAUTH.CLIENT_ID,
       }),
+      signal: AbortSignal.timeout(OAUTH_REFRESH_TIMEOUT_MS),
     });
     if (!response.ok) {
       const text = await response.text();

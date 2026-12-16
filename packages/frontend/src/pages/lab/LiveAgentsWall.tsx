@@ -17,12 +17,10 @@ import {
   type PointerEvent as ReactPointerEvent,
   type RefObject,
 } from 'react';
-import { ExternalLink, Pin, PinOff } from 'lucide-react';
 import { platformIcon } from 'thinker-shared';
 import Select, { type SelectOption } from '../../components/Select.js';
 import { ThemedIcon } from '../../components/setup-ui.js';
 import { cx } from '../../components/ui.js';
-import LiveSessionWindow from '../../components/live-session/LiveSessionWindow.js';
 import { LiveDot } from '../../components/live-session/WatchLiveButton.js';
 import type { LiveTab, LiveWindowPrefs } from '../../components/live-session/live-windows-store.js';
 import { t } from '../../i18n/index.js';
@@ -629,7 +627,9 @@ const CASCADE_GAP = 12;
  * Drops `maximized` and `mode` from a prefs patch: the lab has no maximize
  * and no short (compact) view, every window stays in the full view.
  */
-export function withoutMaximize(patch: LiveWindowPrefs): LiveWindowPrefs {
+export function withoutMaximize(
+  patch: LiveWindowPrefs & { mode?: string; maximized?: boolean },
+): LiveWindowPrefs {
   if (!('maximized' in patch) && !('mode' in patch)) return patch;
   const out = { ...patch };
   delete out.maximized;
@@ -825,8 +825,6 @@ function WallWindow({
       </div>
     ) : null;
 
-  const popoutLabel = 'Open in a new tab';
-
   return (
     <div
       className={cx(
@@ -851,66 +849,18 @@ function WallWindow({
       onKeyDownCapture={onTouch}
       onTouchMoveCapture={onTouch}
     >
-      {theme === 'hex' ? (
-        <HexLiveWindow
-          feed={feed}
-          prefs={tile.prefs}
-          onPrefs={onPrefs}
-          onClose={onClose}
-          pinned={tile.pinned}
-          onPin={onPin}
-          onPopout={onPopout}
-          ended={ended}
-          iconSrc={iconSrc}
-          closesInSec={closesInSec}
-        />
-      ) : (
-        <LiveSessionWindow
-          tile
-          ended={ended}
-          feed={feed}
-          slot={0}
-          z={0}
-          prefs={tile.prefs}
-          onPrefs={onPrefs}
-          onFocus={noop}
-          onClose={onClose}
-          titleExtra={
-            <>
-              {closesInSec != null ? (
-                <span className="font-mono text-[11px] text-faint">{closesInSec}s</span>
-              ) : null}
-              {ended ? (
-                <span className="rounded bg-s3 px-1.5 py-0.5 text-[11px] font-medium text-muted">
-                  {t('sessions.wall.finished')}
-                </span>
-              ) : null}
-              <button
-                type="button"
-                title={tile.pinned ? t('sessions.wall.unpin') : t('sessions.wall.pin')}
-                aria-label={tile.pinned ? t('sessions.wall.unpin') : t('sessions.wall.pin')}
-                aria-pressed={tile.pinned}
-                onClick={onPin}
-                className={cx(
-                  'rounded p-1 hover:bg-s3 hover:text-ink',
-                  tile.pinned ? 'bg-s3 text-ink' : 'text-muted',
-                )}
-              >
-                {tile.pinned ? <PinOff size={14} /> : <Pin size={14} />}
-              </button>
-              <button
-                type="button"
-                title={popoutLabel}
-                aria-label={popoutLabel}
-                onClick={onPopout}
-                className="rounded p-1 text-muted hover:bg-s3 hover:text-ink"
-              >
-                <ExternalLink size={14} />
-              </button>
-            </>
-          }
-        />
-      )}
+      <HexLiveWindow
+        feed={feed}
+        prefs={tile.prefs}
+        onPrefs={onPrefs}
+        onClose={onClose}
+        pinned={tile.pinned}
+        onPin={onPin}
+        onPopout={onPopout}
+        ended={ended}
+        iconSrc={iconSrc}
+        closesInSec={closesInSec}
+      />
       {countdown}
       <div
         className="lab-resize lab-resize--e"
@@ -931,5 +881,3 @@ function WallWindow({
     </div>
   );
 }
-
-const noop = () => undefined;

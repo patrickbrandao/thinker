@@ -5,6 +5,8 @@ import type { Cache } from 'cache-manager';
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import { QueryFailedError } from 'typeorm';
 import { AgentsController } from './agents.controller';
+import { HEADERS_METADATA } from '@nestjs/common/constants';
+import { Logger } from '@nestjs/common';
 import { MIN_ROLE_KEY } from '../../common/decorators/roles.decorator';
 import { TimeseriesQueriesService } from '../services/timeseries-queries.service';
 import { AgentLifecycleService } from '../services/agent-lifecycle.service';
@@ -226,7 +228,7 @@ describe('AgentsController', () => {
   it('rotates agent key and returns new raw key', async () => {
     const result = await controller.rotateAgentKey(ctx as never, 'bot-1');
 
-    expect(result).toEqual({ apiKey: 'thk_new_key_123' });
+    expect(result).toEqual({ apiKey: 'thk_new_key_123', tenantId: 'tenant-123' });
     expect(mockRotateKey).toHaveBeenCalledWith('tenant-123', 'bot-1');
   });
 
@@ -764,5 +766,50 @@ describe('AgentsController roles', () => {
       role: 'member',
       includeReads: true,
     });
+  });
+
+  it('sets Cache-Control: no-store on both harness key reveal endpoints', () => {
+    expect(Reflect.getMetadata(HEADERS_METADATA, AgentsController.prototype.getAgentKey)).toEqual([
+      { name: 'Cache-Control', value: 'no-store' },
+    ]);
+    expect(
+      Reflect.getMetadata(HEADERS_METADATA, AgentsController.prototype.getAgentKeySecret),
+    ).toEqual([{ name: 'Cache-Control', value: 'no-store' }]);
+  });
+
+  it('logs an audit line without the secret when revealing a harness key', async () => {
+    const secret = 'thk_super_secret_do_not_log';
+    const logSpy = jest.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
+    try {
+      const ctrl = new AgentsController(
+        {} as never,
+        { findAgentInfo: jest.fn().mockResolvedValue({ name: 'bot-1' }) } as never,
+        {} as never,
+        {
+          getKeyForAgent: jest.fn().mockResolvedValue({ keyPrefix: 'thk_sup', fullKey: secret }),
+          getKeySecret: jest.fn().mockResolvedValue({ keyPrefix: 'thk_sup', apiKey: secret }),
+        } as never,
+        {} as never,
+        {} as never,
+        {} as never,
+      );
+      const userCtx = { tenantId: 'tenant-1', userId: 'user-42' } as never;
+
+      await ctrl.getAgentKey(userCtx, 'bot-1');
+      await ctrl.getAgentKeySecret(userCtx, 'bot-1', 'key-9');
+
+      const lines = logSpy.mock.calls.map((args) => String(args[0]));
+      expect(lines).toContainEqual(
+        expect.stringContaining('user=user-42 tenant=tenant-1 agent=bot-1 key=primary'),
+      );
+      expect(lines).toContainEqual(
+        expect.stringContaining('user=user-42 tenant=tenant-1 agent=bot-1 key=key-9'),
+      );
+      for (const line of lines) {
+        expect(line).not.toContain(secret);
+      }
+    } finally {
+      logSpy.mockRestore();
+    }
   });
 });

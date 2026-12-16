@@ -29,6 +29,7 @@ import {
 
 import {
   AUTH_TYPES,
+  MAX_KEYS_PER_PROVIDER,
   MAX_VIRTUAL_MODEL_FALLBACKS,
   RESPONSE_MODES,
   TIER_SLOTS,
@@ -218,7 +219,7 @@ export class RenameProviderKeyDto {
 export class ReorderProviderKeysDto {
   @IsArray()
   @ArrayMinSize(1)
-  @ArrayMaxSize(5)
+  @ArrayMaxSize(MAX_KEYS_PER_PROVIDER)
   @IsString({ each: true })
   @IsNotEmpty({ each: true })
   labels!: string[];

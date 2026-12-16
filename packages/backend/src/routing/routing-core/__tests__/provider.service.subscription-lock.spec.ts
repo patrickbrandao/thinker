@@ -49,7 +49,9 @@ function makeHarness(row: LockRow | null) {
     transaction: jest.fn((cb: (m: typeof subManager) => Promise<unknown>) => cb(subManager)),
   };
 
+  const repoUpdate = jest.fn().mockResolvedValue(undefined);
   const providerRepo = {
+    update: repoUpdate,
     manager: {
       transaction: jest.fn((cb: (m: typeof outerManager) => Promise<unknown>) => cb(outerManager)),
     },
@@ -72,7 +74,7 @@ function makeHarness(row: LockRow | null) {
     makeRepo() as unknown as Repository<AgentEnabledProvider>,
   );
 
-  return { svc, outerManager, subUpdate, andWhereCalls, routingCache };
+  return { svc, outerManager, subUpdate, repoUpdate, providerRepo, andWhereCalls, routingCache };
 }
 
 describe('ProviderService.withSubscriptionCredentialLock', () => {
@@ -103,9 +105,9 @@ describe('ProviderService.withSubscriptionCredentialLock', () => {
 
     const statements = outerManager.query.mock.calls.map((c) => String(c[0]));
     expect(statements.some((s) => /SET LOCAL lock_timeout/.test(s))).toBe(true);
-    expect(statements.some((s) => /SET LOCAL idle_in_transaction_session_timeout/.test(s))).toBe(
-      true,
-    );
+    expect(
+      statements.some((s) => /SET LOCAL idle_in_transaction_session_timeout = '60s'/.test(s)),
+    ).toBe(true);
     const labelClause = andWhereCalls.find(([clause]) => clause.includes('LOWER(tp.label)'));
     expect(labelClause?.[1]).toEqual({ label: 'work' });
   });
@@ -179,6 +181,45 @@ describe('ProviderService.withSubscriptionCredentialLock', () => {
       }),
     ).rejects.toThrow(/No subscription credential row/);
     expect(routingCache.invalidateTenant).not.toHaveBeenCalled();
+  });
+
+  it('persists rotated blob out-of-transaction when outer session was killed (25P03)', async () => {
+    const { svc, outerManager, repoUpdate, providerRepo, routingCache } = makeHarness({
+      id: 'tp-1',
+      api_key_encrypted: null,
+    });
+    const killedErr = Object.assign(
+      new Error('terminating connection due to idle-in-transaction timeout'),
+      { code: '25P03' },
+    );
+    outerManager.transaction.mockRejectedValueOnce(killedErr);
+    // Outer COMMIT also fails because the PG session is already dead.
+    providerRepo.manager.transaction.mockImplementationOnce(
+      async (cb: (m: typeof outerManager) => Promise<unknown>) => {
+        await cb(outerManager);
+        throw killedErr;
+      },
+    );
+
+    const result = await svc.withSubscriptionCredentialLock(
+      'tenant-1',
+      'anthropic',
+      'Default',
+      async (ops) => {
+        await ops.writeRaw('rotated-token-blob');
+        return 'ok-token';
+      },
+    );
+
+    expect(result).toBe('ok-token');
+    expect(repoUpdate).toHaveBeenCalledTimes(1);
+    const [where, patch] = repoUpdate.mock.calls[0] as [
+      { id: string },
+      { api_key_encrypted: string; key_prefix: string },
+    ];
+    expect(where).toEqual({ id: 'tp-1' });
+    expect(decrypt(patch.api_key_encrypted, getEncryptionSecret())).toBe('rotated-token-blob');
+    expect(routingCache.invalidateTenant).toHaveBeenCalledWith('tenant-1');
   });
 });
 

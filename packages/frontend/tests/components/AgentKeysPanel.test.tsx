@@ -320,4 +320,40 @@ describe('AgentKeysPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Actions for Legacy' }));
     expect(screen.queryByRole('button', { name: 'Copy key' })).toBeNull();
   });
+
+  it('resets the revealed secret when switching edit targets or rotating the edited key (043)', async () => {
+    api.getAgentKeySecret.mockImplementation(async (_agent: string, keyId: string) => ({
+      keyPrefix: keyId === 'p' ? 'thk_prim' : 'thk_abcd',
+      apiKey: keyId === 'p' ? 'thk_prim_SECRET_A' : 'thk_abcd_SECRET_B',
+    }));
+    render(<AgentKeysPanel agentName="demo" />);
+    await screen.findByText('CI runner');
+
+    // Open edit window for Primary key and reveal its secret.
+    fireEvent.click(screen.getByRole('button', { name: 'Actions for Primary key' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    const edit = screen.getByRole('dialog', { name: 'Edit key' });
+    fireEvent.click(within(edit).getByRole('button', { name: 'Reveal API key' }));
+    expect(await within(edit).findByText('thk_prim_SECRET_A')).toBeTruthy();
+
+    // Without closing the floating edit window, switch target to CI runner.
+    fireEvent.click(screen.getByRole('button', { name: 'Actions for CI runner' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    expect(within(edit).queryByText('thk_prim_SECRET_A')).toBeNull();
+    expect(within(edit).getByText('thk_abcd…')).toBeTruthy();
+
+    // Revealing now fetches and shows CI runner's secret, never Primary's.
+    fireEvent.click(within(edit).getByRole('button', { name: 'Reveal API key' }));
+    expect(await within(edit).findByText('thk_abcd_SECRET_B')).toBeTruthy();
+
+    // Rotating CI runner while its edit modal is open updates the prefix and clears the old secret.
+    const rotatedCi = { ...ci, keyPrefix: 'thk_rot1' };
+    api.rotateOneAgentKey.mockResolvedValue({ key: rotatedCi, apiKey: 'thk_rot1_NEW' });
+    fireEvent.click(screen.getByRole('button', { name: 'Actions for CI runner' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Rotate' }));
+    const confirmDialog = screen.getByRole('dialog', { name: /rotate/i });
+    fireEvent.click(within(confirmDialog).getByRole('button', { name: /rotate/i }));
+    await waitFor(() => expect(within(edit).getByText('thk_rot1…')).toBeTruthy());
+    expect(within(edit).queryByText('thk_abcd_SECRET_B')).toBeNull();
+  });
 });

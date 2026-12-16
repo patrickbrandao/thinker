@@ -59,6 +59,12 @@ export class LiveEventsQueryDto {
   @IsOptional()
   @Matches(/^\d{1,5}$/)
   limit?: string;
+
+  /** Pinned snapshot id returned by page 1 so pagination does not re-synthesize. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  snapshot?: string;
 }
 
 /**
@@ -71,7 +77,6 @@ function viewerAccess(ctx: TenantContext): LiveViewerAccess {
   return { bodies: true, headers: canViewRequestHeaders(ctx) };
 }
 
-@SkipThrottle()
 @Controller('api/v1')
 export class LiveSessionController {
   private readonly logger = new Logger(LiveSessionController.name);
@@ -92,11 +97,13 @@ export class LiveSessionController {
   }
 
   /** What each in-memory session of the organization ends with (the wall's session chips). */
+  @SkipThrottle()
   @Get('live-sessions/glance')
   glance(@TenantCtx() ctx: TenantContext) {
     return { items: ctx.tenantId ? this.hub.glance(ctx.tenantId) : [] };
   }
 
+  @SkipThrottle()
   @Get('sessions/:id/live')
   async live(
     @Param('id') id: string,
@@ -219,6 +226,7 @@ export class LiveSessionController {
       after: query.after ? Number(query.after) : 0,
       until: query.until ? Number(query.until) : null,
       limit,
+      snapshot: query.snapshot,
     });
   }
 }

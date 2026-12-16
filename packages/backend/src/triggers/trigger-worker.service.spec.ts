@@ -160,11 +160,11 @@ describe('TriggerWorkerService', () => {
       worker.kick();
       worker.kick();
       await jest.advanceTimersByTimeAsync(249);
-      expect(find('FOR UPDATE SKIP LOCKED')).toHaveLength(0);
+      expect(find('SKIP LOCKED')).toHaveLength(0);
       await jest.advanceTimersByTimeAsync(1);
-      expect(find('FOR UPDATE SKIP LOCKED')).toHaveLength(1);
+      expect(find('SKIP LOCKED')).toHaveLength(1);
       await jest.advanceTimersByTimeAsync(1000);
-      expect(find('FOR UPDATE SKIP LOCKED')).toHaveLength(1);
+      expect(find('SKIP LOCKED')).toHaveLength(1);
     });
 
     it('a destroyed worker never runs a pending kick', async () => {
@@ -173,7 +173,7 @@ describe('TriggerWorkerService', () => {
       worker.kick();
       worker.onModuleDestroy();
       await jest.advanceTimersByTimeAsync(1000);
-      expect(find('FOR UPDATE SKIP LOCKED')).toHaveLength(0);
+      expect(find('SKIP LOCKED')).toHaveLength(0);
     });
 
     it('uses the configured sender address, then the notification address, as the e-mail default', async () => {
@@ -188,16 +188,22 @@ describe('TriggerWorkerService', () => {
   });
 
   describe('run (queue claiming)', () => {
-    it('claims due pending rows and stale deliveries with SKIP LOCKED, in batches of 50', async () => {
+    it('claims due pending rows and stale deliveries fairly with SKIP LOCKED, capped at concurrency (10)', async () => {
       const { worker, find } = setup({ claimed: [] });
       await worker.run();
-      const claim = find('FOR UPDATE SKIP LOCKED')[0].sql;
+      const claimCall = find('SKIP LOCKED')[0];
+      const claim = claimCall.sql;
       expect(claim).toContain("status = 'pending' AND next_attempt_at <= NOW()");
       expect(claim).toContain(
         "status = 'delivering' AND updated_at < NOW() - INTERVAL '5 minutes'",
       );
-      expect(claim).toContain('LIMIT 50');
-      expect(claim).toContain("SET status = 'delivering'");
+      expect(claim).toContain('PARTITION BY tenant_id, COALESCE(trigger_id');
+      expect(claim).toContain('PARTITION BY tenant_id');
+      expect(claim).toContain('ORDER BY ranked.tenant_rank ASC, ranked.next_attempt_at ASC');
+      expect(claim).toContain('LIMIT 10');
+      expect(claim).toContain("SET status = 'delivering', claim_id = $1");
+      expect(claimCall.params).toHaveLength(1);
+      expect(typeof claimCall.params[0]).toBe('string');
     });
 
     it('delivers every claimed row and accepts the [rows, count] driver result shape', async () => {
@@ -230,7 +236,7 @@ describe('TriggerWorkerService', () => {
     });
 
     it('keeps claiming while a batch comes back full', async () => {
-      const full = Array.from({ length: 50 }, (_, i) => queueRow({ id: `r${i}` }));
+      const full = Array.from({ length: 10 }, (_, i) => queueRow({ id: `r${i}` }));
       const { worker, query } = setup();
       let claims = 0;
       const original = query.getMockImplementation()!;
@@ -240,7 +246,7 @@ describe('TriggerWorkerService', () => {
       });
       await worker.run();
       expect(claims).toBe(2);
-      expect(deliverMock).toHaveBeenCalledTimes(50);
+      expect(deliverMock).toHaveBeenCalledTimes(10);
     });
 
     it('a run requested while one is active is coalesced into one extra pass', async () => {
@@ -318,9 +324,33 @@ describe('TriggerWorkerService', () => {
       expect(log[9]).toBe('ok');
 
       const update = find("SET status = 'delivered'")[0];
-      expect(update.params).toEqual(['ev-1', 1]);
+      expect(update.sql).toContain("status = 'delivering' AND claim_id IS NOT DISTINCT FROM $3");
+      expect(update.params).toEqual(['ev-1', 1, null]);
       expect(find("SET status = 'pending'")).toHaveLength(0);
       expect(find("SET status = 'failed'")).toHaveLength(0);
+    });
+
+    it('gates final status updates with the row claim_id so stale workers cannot overwrite reclaimed rows', async () => {
+      const { worker, find } = setup();
+      await worker.process(queueRow({ claim_id: 'claim-abc' }) as never);
+      const delivered = find("SET status = 'delivered'")[0];
+      expect(delivered.sql).toContain('claim_id = NULL');
+      expect(delivered.sql).toContain("status = 'delivering' AND claim_id IS NOT DISTINCT FROM $3");
+      expect(delivered.params).toEqual(['ev-1', 1, 'claim-abc']);
+
+      deliverMock.mockResolvedValueOnce(FAIL);
+      const retryRun = setup({ trigger: trigger({ max_retries: 2, retry_delay_seconds: 15 }) });
+      await retryRun.worker.process(queueRow({ claim_id: 'claim-def' }) as never);
+      const retried = retryRun.find("SET status = 'pending'")[0];
+      expect(retried.sql).toContain("status = 'delivering' AND claim_id IS NOT DISTINCT FROM $5");
+      expect(retried.params).toEqual(['ev-1', 1, 'HTTP 500', 15, 'claim-def']);
+
+      deliverMock.mockResolvedValueOnce(FAIL);
+      const failRun = setup({ trigger: trigger({ max_retries: 0 }) });
+      await failRun.worker.process(queueRow({ claim_id: 'claim-ghi' }) as never);
+      const failed = failRun.find("SET status = 'failed'")[0];
+      expect(failed.sql).toContain("status = 'delivering' AND claim_id IS NOT DISTINCT FROM $4");
+      expect(failed.params).toEqual(['ev-1', 1, 'HTTP 500', 'claim-ghi']);
     });
 
     it('looks the trigger up inside the event tenant', async () => {
@@ -359,7 +389,7 @@ describe('TriggerWorkerService', () => {
         await worker.process(queueRow({ attempts: 0 }) as never);
         const update = find("SET status = 'pending'")[0];
         expect(update.sql).toContain("next_attempt_at = NOW() + ($4::int * INTERVAL '1 second')");
-        expect(update.params).toEqual(['ev-1', 1, 'HTTP 500', 45]);
+        expect(update.params).toEqual(['ev-1', 1, 'HTTP 500', 45, null]);
         expect(find("SET status = 'failed'")).toHaveLength(0);
       });
 
@@ -382,7 +412,7 @@ describe('TriggerWorkerService', () => {
         const { worker, find } = setup({ trigger: trigger({ max_retries: 0 }) });
         await worker.process(queueRow() as never);
         const update = find("SET status = 'failed'")[0];
-        expect(update.params).toEqual(['ev-1', 1, 'HTTP 500']);
+        expect(update.params).toEqual(['ev-1', 1, 'HTTP 500', null]);
         expect(update.sql).toContain('next_attempt_at = NULL');
       });
 
@@ -412,7 +442,7 @@ describe('TriggerWorkerService', () => {
       it('a retry that finally succeeds is marked delivered with the cumulative attempt count', async () => {
         const { worker, find } = setup();
         await worker.process(queueRow({ attempts: 2 }) as never);
-        expect(find("SET status = 'delivered'")[0].params).toEqual(['ev-1', 3]);
+        expect(find("SET status = 'delivered'")[0].params).toEqual(['ev-1', 3, null]);
         expect(find('INSERT INTO trigger_event_logs')[0].params[3]).toBe(3);
       });
 
@@ -468,7 +498,12 @@ describe('TriggerWorkerService', () => {
         const result = await worker.process(queueRow() as never);
         expect(result.error).toBe('Trigger was deleted');
         expect(deliverMock).not.toHaveBeenCalled();
-        expect(find("SET status = 'failed'")[0].params).toEqual(['ev-1', 1, 'Trigger was deleted']);
+        expect(find("SET status = 'failed'")[0].params).toEqual([
+          'ev-1',
+          1,
+          'Trigger was deleted',
+          null,
+        ]);
         expect(find("SET status = 'pending'")).toHaveLength(0);
       });
 
@@ -593,7 +628,8 @@ describe('TriggerWorkerService', () => {
       expect(result).toEqual(OK);
       const claim = find('RETURNING id, tenant_id')[0];
       expect(claim.sql).toContain("id = $1 AND tenant_id = $2 AND status = 'pending'");
-      expect(claim.params).toEqual(['ev-1', 'tenant-1']);
+      expect(claim.params.slice(0, 2)).toEqual(['ev-1', 'tenant-1']);
+      expect(typeof claim.params[2]).toBe('string');
     });
 
     it('returns null when there is nothing to claim (foreign tenant or already taken)', async () => {

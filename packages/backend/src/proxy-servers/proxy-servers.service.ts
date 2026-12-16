@@ -13,6 +13,8 @@ import {
   assertConnectableHost,
   resolveConnectableAddresses,
 } from '../common/utils/ssrf-safe-fetch';
+import type { TenantContext } from '../common/decorators/tenant-context.decorator';
+import { canUsePrivateDestinations } from '../common/utils/private-url-policy';
 import {
   buildProxyAgent,
   classifyProxyError,
@@ -109,8 +111,12 @@ function bad(message: string): never {
 const HOSTNAME_RE =
   /^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$/i;
 
-/** Proxy host: a hostname or IP literal; cloud metadata endpoints are refused. */
-export async function validateProxyHost(value: unknown): Promise<string> {
+/**
+ * Proxy host: a hostname or IP literal. Cloud metadata endpoints are always
+ * refused; private, LAN, and loopback hosts are refused when `allowPrivate`
+ * is false (THINKER_PROVIDER_PRIVATE_URLS, ADR 0006 item 7).
+ */
+export async function validateProxyHost(value: unknown, allowPrivate = true): Promise<string> {
   if (typeof value !== 'string') bad('host is required');
   const host = value.trim().replace(/^\[|\]$/g, '');
   if (!host) bad('host is required');
@@ -118,15 +124,27 @@ export async function validateProxyHost(value: unknown): Promise<string> {
     bad('host must be a hostname or an IP address, without scheme, port or path');
   }
   try {
-    assertConnectableHost(host);
-  } catch {
+    assertConnectableHost(host, { allowPrivate });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : '';
+    if (!allowPrivate && !/metadata/i.test(msg)) {
+      bad(
+        'Private, LAN, and loopback proxy hosts are not allowed by THINKER_PROVIDER_PRIVATE_URLS',
+      );
+    }
     bad('Cloud metadata addresses cannot be used as a proxy');
   }
   if (isIP(host) === 0) {
     try {
-      await resolveConnectableAddresses(host);
+      await resolveConnectableAddresses(host, { allowPrivate });
     } catch (err) {
       if ((err as { code?: string }).code === 'ESSRFBLOCKED') {
+        const msg = err instanceof Error ? err.message : '';
+        if (!allowPrivate && !/metadata/i.test(msg)) {
+          bad(
+            'This host resolves to a private or internal address, which is not allowed by THINKER_PROVIDER_PRIVATE_URLS',
+          );
+        }
         bad('This host resolves to a cloud metadata address');
       }
       // Unresolvable now: allowed (the proxy may live on a network that only
@@ -307,7 +325,7 @@ export class ProxyServersService {
     if (rows.some((r) => r.id !== exceptId)) bad(`A proxy server named "${name}" already exists`);
   }
 
-  private async normalize(input: ProxyServerInput, current?: ProxyServerRow) {
+  private async normalize(input: ProxyServerInput, current?: ProxyServerRow, allowPrivate = true) {
     const out: Partial<ProxyServerRow> & { password?: string | null } = {};
     if (input.name !== undefined || !current) {
       const name = typeof input.name === 'string' ? input.name.trim() : '';
@@ -319,7 +337,10 @@ export class ProxyServersService {
       if (scheme !== 'http' && scheme !== 'https') bad('scheme must be http or https');
       out.scheme = scheme;
     }
-    if (input.host !== undefined || !current) out.host = await validateProxyHost(input.host);
+    if (input.host !== undefined || !current) {
+      out.host = await validateProxyHost(input.host, allowPrivate);
+      out.allow_private_destination = allowPrivate;
+    }
     if (input.port !== undefined || !current) {
       const port = Number(input.port);
       if (!Number.isInteger(port) || port < 1 || port > 65535) bad('port must be 1-65535');
@@ -383,15 +404,22 @@ export class ProxyServersService {
     return out;
   }
 
-  async create(tenantId: string, userId: string | null, input: ProxyServerInput) {
-    const data = await this.normalize(input);
+  async create(
+    tenantId: string,
+    userId: string | null,
+    input: ProxyServerInput,
+    callerCtx?: Pick<TenantContext, 'role' | 'isInstanceAdmin'>,
+  ) {
+    const allowPrivate = callerCtx ? canUsePrivateDestinations(callerCtx) : true;
+    const data = await this.normalize(input, undefined, allowPrivate);
     await this.assertUniqueName(tenantId, data.name!);
     const id = randomUUID();
     await this.ds.query(
       `INSERT INTO proxy_servers
          (id, tenant_id, name, scheme, host, port, username, password_encrypted, enabled,
-          connect_timeout_ms, debug_enabled, debug_until, log_retention_days, created_by_user_id)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
+          connect_timeout_ms, debug_enabled, debug_until, log_retention_days, created_by_user_id,
+          allow_private_destination)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
       [
         id,
         tenantId,
@@ -407,15 +435,22 @@ export class ProxyServersService {
         data.debug_until ?? null,
         data.log_retention_days ?? null,
         userId,
+        data.allow_private_destination ?? allowPrivate,
       ],
     );
     this.egress.invalidate(tenantId);
     return this.get(tenantId, id);
   }
 
-  async update(tenantId: string | null, id: string, input: ProxyServerInput) {
+  async update(
+    tenantId: string | null,
+    id: string,
+    input: ProxyServerInput,
+    callerCtx?: Pick<TenantContext, 'role' | 'isInstanceAdmin'>,
+  ) {
     const current = await this.row(tenantId, id);
-    const data = await this.normalize(input, current);
+    const allowPrivate = callerCtx ? canUsePrivateDestinations(callerCtx) : true;
+    const data = await this.normalize(input, current, allowPrivate);
     if (data.name) await this.assertUniqueName(current.tenant_id, data.name, id);
     const sets: string[] = [];
     const params: unknown[] = [id, current.tenant_id];
@@ -434,6 +469,7 @@ export class ProxyServersService {
       'debug_enabled',
       'debug_until',
       'log_retention_days',
+      'allow_private_destination',
     ] as const) {
       if (data[column] !== undefined) set(column, data[column]);
     }
@@ -1170,7 +1206,12 @@ export class ProxyServersService {
    * GET through this proxy (even disabled) with a fresh tunnel, so the tunnel
    * latency is measured. No periodic health check exists (no phone-home).
    */
-  async test(tenantId: string | null, id: string, body: { url?: unknown } | undefined) {
+  async test(
+    tenantId: string | null,
+    id: string,
+    body: { url?: unknown } | undefined,
+    callerCtx?: Pick<TenantContext, 'role' | 'isInstanceAdmin'>,
+  ) {
     const row = await this.row(tenantId, id);
     const url = typeof body?.url === 'string' ? body.url.trim() : '';
     let parsed: URL;
@@ -1182,13 +1223,30 @@ export class ProxyServersService {
     if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
       bad('url must be an absolute http:// or https:// URL');
     }
+    const allowPrivateTestUrl = callerCtx ? canUsePrivateDestinations(callerCtx) : true;
+    if (!allowPrivateTestUrl) {
+      const targetHost = parsed.hostname.replace(/^\[|\]$/g, '');
+      try {
+        assertConnectableHost(targetHost, { allowPrivate: false });
+        if (isIP(targetHost) === 0) {
+          await resolveConnectableAddresses(targetHost, { allowPrivate: false });
+        }
+      } catch (err) {
+        if ((err as { code?: string }).code === 'ESSRFBLOCKED') {
+          bad(
+            'Private, LAN, and loopback test URLs are not allowed by THINKER_PROVIDER_PRIVATE_URLS',
+          );
+        }
+      }
+    }
     const proxy = { ...toOutboundProxy(row), enabled: true, version: `test-${randomUUID()}` };
-    const dispatcher = buildProxyAgent(proxy);
     const startedAt = new Date();
     const started = performance.now();
     const destination = `${parsed.hostname}:${parsed.port || (parsed.protocol === 'https:' ? '443' : '80')}`;
+    let dispatcher: ReturnType<typeof buildProxyAgent> | null = null;
     let hop: EgressHop;
     try {
+      dispatcher = buildProxyAgent(proxy);
       const { response, tunnelMs } = await fetchViaProxy(
         proxy,
         parsed.href,
@@ -1231,7 +1289,7 @@ export class ProxyServersService {
         error: message.slice(0, 300),
       };
     } finally {
-      void dispatcher.close().catch(() => undefined);
+      if (dispatcher) void dispatcher.close().catch(() => undefined);
     }
     await this.egress
       .record({

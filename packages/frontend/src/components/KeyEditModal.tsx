@@ -196,6 +196,7 @@ export default function KeyEditModal({
           <div>
             <span className="label">{t('harnessKeys.edit.secret')}</span>
             <KeySecret
+              key={`${target.id}:${target.keyPrefix}`}
               agentName={agentName}
               keyId={target.id}
               keyPrefix={target.keyPrefix}

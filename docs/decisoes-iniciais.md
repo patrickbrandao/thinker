@@ -46,7 +46,7 @@ Mudanças de rumo posteriores entram como ADRs em [`docs/adr/`](adr/).
   PostgreSQL 16 → **18**; NestJS 11 → 12; TypeORM 0.3 → 1.x; Vite 6 → 8; TypeScript 5 → 7; Changesets 2 → 3; demais dependências nas versões atuais.
 - Ordem: limpeza/rebrand → CI e Docker verdes → **um PR por major**, PG 18 primeiro, cada um validado pelo QA Docker. Major sem suporte do ecossistema (ex.: TS 7 + decorators do Nest) é registrado e adiado.
 - Testes locais no **Docker Desktop** (contexto `desktop-linux`), um projeto Compose isolado por execução.
-- Imagem **multi-arch amd64 + arm64**, construída no GitHub Actions e publicada em **Docker Hub `tmsoftbrasil/thinker`**. O CI precisa dos secrets `DOCKERHUB_USERNAME` e `DOCKERHUB_TOKEN`, cadastrados por você.
+- Imagem **multi-arch amd64 + arm64**, construída e publicada em **Docker Hub `tmsoftbrasil/thinker`** pelo Docker local via `scripts/ship.sh` (o antigo workflow `release.yml` com secrets na CI foi removido na v0.2.2; veja `docs/dev/guia.md`).
 - Porta padrão **2099**.
 - Segurança: `THINKER_ENCRYPTION_KEY` é **obrigatória e separada** de `BETTER_AUTH_SECRET`; sem ela o boot falha, e o compose/instalador gera as duas.
 - Gravação de corpos de requisição: **ligada** por padrão para harnesses novos, **retenção de 30 dias**, cifrada em repouso.

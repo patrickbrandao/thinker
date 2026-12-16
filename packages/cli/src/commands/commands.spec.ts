@@ -53,7 +53,7 @@ describe('auth commands', () => {
     const configFile = path.join(io.configDir, 'thinker', 'config.json');
     expect(JSON.parse(fs.readFileSync(configFile, 'utf8'))).toEqual({
       activeHost: HOST,
-      hosts: { [HOST]: { apiKey: 'tok-123' } },
+      hosts: { [HOST]: { apiKey: 'tok-123', tenantId: 't1' } },
     });
     expect(fs.statSync(configFile).mode & 0o777).toBe(0o600);
   });
@@ -147,7 +147,7 @@ describe('auth commands', () => {
     );
     expect(config).toEqual({
       activeHost: HOST,
-      hosts: { [HOST]: { apiKey: 'thk_pat_browser' } },
+      hosts: { [HOST]: { apiKey: 'thk_pat_browser', tenantId: 't1' } },
     });
   });
 
@@ -312,19 +312,23 @@ describe('auth commands', () => {
     expect(config).toEqual({ hosts: {} });
   });
 
-  it('logout removes only the target host credential', async () => {
+  it('logout removes only the target host credential and clears its cached agent keys', async () => {
     const stub = fetchStub([{ status: 200, body: { revoked: false } }]);
     const io = makeIo({ fetchImpl: stub.impl });
     writeConfig(io, {
       activeHost: HOST,
       hosts: { [HOST]: { apiKey: 'a' }, 'http://other:1': { apiKey: 'b' } },
     });
+    const hostKey = saveAgentKey(io.env, HOST, 'bot', 'thk_host_key', 't1');
+    const otherKey = saveAgentKey(io.env, 'http://other:1', 'bot', 'thk_other_key', 't1');
     expect(await run(io, ['logout', '--url', HOST])).toBe(0);
     expect(io.lastJson()).toEqual({ loggedOut: true, revoked: false, url: HOST });
     const config = JSON.parse(
       fs.readFileSync(path.join(io.configDir, 'thinker', 'config.json'), 'utf8'),
     );
     expect(config).toEqual({ hosts: { 'http://other:1': { apiKey: 'b' } } });
+    expect(fs.existsSync(hostKey)).toBe(false);
+    expect(fs.existsSync(otherKey)).toBe(true);
   });
 
   it('auth status reports unauthenticated with exit 1 and no fetch', async () => {
@@ -739,8 +743,8 @@ describe('agent commands', () => {
     expect(io.lastJson()).toEqual({ rotated: true, keyPrefix: 'thk_fresh_', keyPath: expected });
   });
 
-  it('agent key path serves the cached keystore entry without the network', async () => {
-    const { io, calls } = authedIo([]);
+  it('agent key path serves the cached keystore entry when keyPrefix matches the server', async () => {
+    const { io, calls } = authedIo([{ status: 200, body: { keyPrefix: 'thk_cached' } }]);
     saveAgentKey(io.env, HOST, 'my-bot', 'thk_cached');
     expect(await run(io, ['agent', 'key', 'path', 'my-bot'])).toBe(0);
     expect(io.lastJson()).toEqual({
@@ -748,7 +752,22 @@ describe('agent commands', () => {
       path: agentKeyPath(io.env, HOST, 'my-bot'),
       source: 'keystore',
     });
-    expect(calls).toHaveLength(0);
+    expect(calls).toHaveLength(1);
+    expect(calls[0].url).toBe(`${HOST}/api/v1/agents/my-bot/key`);
+  });
+
+  it('agent key path refreshes a stale keystore entry when server keyPrefix changed', async () => {
+    const { io } = authedIo([
+      {
+        status: 200,
+        body: { keyPrefix: 'thk_rotate', apiKey: 'thk_rotated_server_key', tenantId: 't-1' },
+      },
+    ]);
+    saveAgentKey(io.env, HOST, 'my-bot', 'thk_old_key_value', 't-1');
+    expect(await run(io, ['agent', 'key', 'path', 'my-bot'])).toBe(0);
+    const expected = agentKeyPath(io.env, HOST, 'my-bot', 't-1');
+    expect(fs.readFileSync(expected, 'utf8')).toBe('thk_rotated_server_key');
+    expect(io.lastJson()).toEqual({ agent: 'my-bot', path: expected, source: 'server' });
   });
 
   it('agent key path self-heals from the server when the cache is missing', async () => {
@@ -787,6 +806,7 @@ describe('agent commands', () => {
 
     const { io: io2 } = authedIo([
       { status: 200, body: { agent: { agent_name: 'bot', agent_platform: 'openclaw' } } },
+      { status: 200, body: { keyPrefix: 'thk_real_k' } },
     ]);
     saveAgentKey(io2.env, HOST, 'bot', 'thk_real_key');
     expect(await run(io2, ['agent', 'setup', 'bot', '--reveal'])).toBe(0);
@@ -810,31 +830,31 @@ describe('agent commands', () => {
   });
 
   it('agent env emits dotenv lines, and --export shell lines', async () => {
-    const { io, calls } = authedIo([]);
+    const { io, calls } = authedIo([{ status: 200, body: { keyPrefix: 'thk_env_se' } }]);
     saveAgentKey(io.env, HOST, 'my-bot', 'thk_env_secret');
     expect(await run(io, ['agent', 'env', 'My Bot'])).toBe(0);
     expect(io.lines.slice(-2)).toEqual([
       'THINKER_AGENT_KEY=thk_env_secret',
       `THINKER_AGENT_URL=${HOST}/v1`,
     ]);
-    expect(calls).toHaveLength(0);
+    expect(calls).toHaveLength(1);
 
-    const { io: io2 } = authedIo([]);
+    const { io: io2 } = authedIo([{ status: 200, body: { keyPrefix: 'k2' } }]);
     saveAgentKey(io2.env, HOST, 'my-bot', 'k2');
     expect(await run(io2, ['agent', 'env', 'my-bot', '--export'])).toBe(0);
     expect(io2.lines.slice(-2)[0]).toBe('export THINKER_AGENT_KEY=k2');
   });
 
   it('agent key show prints the raw key as a deliberate act', async () => {
-    const { io, calls } = authedIo([]);
+    const { io, calls } = authedIo([{ status: 200, body: { keyPrefix: 'thk_cached' } }]);
     saveAgentKey(io.env, HOST, 'my-bot', 'thk_cached_secret');
     expect(await run(io, ['agent', 'key', 'show', 'my-bot'])).toBe(0);
     expect(io.lastJson()).toEqual({ agent: 'my-bot', apiKey: 'thk_cached_secret' });
-    expect(calls).toHaveLength(0);
+    expect(calls).toHaveLength(1);
   });
 
   it('agent key show --raw prints the bare key with no JSON envelope', async () => {
-    const { io } = authedIo([]);
+    const { io } = authedIo([{ status: 200, body: { keyPrefix: 'thk_cached' } }]);
     saveAgentKey(io.env, HOST, 'my-bot', 'thk_cached_secret');
     expect(await run(io, ['agent', 'key', 'show', 'my-bot', '--raw'])).toBe(0);
     // exactly the key — substitutable into a config file, pipeable
@@ -856,7 +876,7 @@ describe('agent commands', () => {
     expect(await run(io, ['routing', 'status', 'John'])).toBe(0);
     expect(calls[0].url).toContain('/routing/john/');
 
-    const { io: io2 } = authedIo([]);
+    const { io: io2 } = authedIo([{ status: 200, body: { keyPrefix: 'k' } }]);
     saveAgentKey(io2.env, HOST, 'john', 'k');
     io2.spawnImpl = async () => 0;
     expect(await run(io2, ['run', '--agent', 'John', '--', 'tool'])).toBe(0);
@@ -1787,12 +1807,15 @@ describe('routing test', () => {
   });
 
   it('sends one canned request through the route and reports facts', async () => {
-    const { io, calls } = authedIo([completion('OK')]);
+    const { io, calls } = authedIo([
+      { status: 200, body: { keyPrefix: 'thk_test_k' } },
+      completion('OK'),
+    ]);
     saveAgentKey(io.env, HOST, 'john', 'thk_test_key');
     expect(await run(io, ['routing', 'test', 'John', '--as', 'openclaw'])).toBe(0);
-    expect(calls[0].url).toBe(`${HOST}/v1/chat/completions`);
-    expect(calls[0].headers['Authorization']).toBe('Bearer thk_test_key');
-    const body = JSON.parse(calls[0].body!);
+    expect(calls[1].url).toBe(`${HOST}/v1/chat/completions`);
+    expect(calls[1].headers['Authorization']).toBe('Bearer thk_test_key');
+    const body = JSON.parse(calls[1].body!);
     expect(body.model).toBe('auto');
     expect(body.messages[0].content).toContain('Reply with exactly: OK');
     expect(io.lastJson()).toMatchObject({
@@ -1808,7 +1831,10 @@ describe('routing test', () => {
   });
 
   it('proves explicit models, with a custom prompt', async () => {
-    const { io, calls } = authedIo([completion('pong', 'grok-4.5')]);
+    const { io, calls } = authedIo([
+      { status: 200, body: { keyPrefix: 'k' } },
+      completion('pong', 'grok-4.5'),
+    ]);
     saveAgentKey(io.env, HOST, 'john', 'k');
     expect(
       await run(io, [
@@ -1823,7 +1849,7 @@ describe('routing test', () => {
         'grok-4.5',
       ]),
     ).toBe(0);
-    const body = JSON.parse(calls[0].body!);
+    const body = JSON.parse(calls[1].body!);
     expect(body.model).toBe('grok-4.5');
     expect(body.messages[0].content).toBe('custom ping');
     expect(io.lastJson()).toMatchObject({ served_model: 'grok-4.5' });
@@ -1832,6 +1858,7 @@ describe('routing test', () => {
 
   it('tests anthropic-family agents through /v1/messages with an Anthropic body', async () => {
     const { io, calls } = authedIo([
+      { status: 200, body: { keyPrefix: 'k' } },
       { status: 200, body: { agent: { agent_name: 'john', agent_platform: 'claude-code' } } },
       {
         status: 200,
@@ -1844,12 +1871,13 @@ describe('routing test', () => {
     ]);
     saveAgentKey(io.env, HOST, 'john', 'k');
     expect(await run(io, ['routing', 'test', 'john'])).toBe(0);
-    // platform discovered from the agent record, then the messages surface used
-    expect(calls[0].url).toBe(`${HOST}/api/v1/agents/john`);
-    expect(calls[1].url).toBe(`${HOST}/v1/messages`);
-    expect(calls[1].headers['anthropic-version']).toBe('2023-06-01');
-    expect(calls[1].headers['User-Agent']).toMatch(/^thinker-cli\/\d+\.\d+\.\d+/);
-    const body = JSON.parse(calls[1].body!);
+    // key validated, platform discovered from the agent record, then the messages surface used
+    expect(calls[0].url).toBe(`${HOST}/api/v1/agents/john/key`);
+    expect(calls[1].url).toBe(`${HOST}/api/v1/agents/john`);
+    expect(calls[2].url).toBe(`${HOST}/v1/messages`);
+    expect(calls[2].headers['anthropic-version']).toBe('2023-06-01');
+    expect(calls[2].headers['User-Agent']).toMatch(/^thinker-cli\/\d+\.\d+\.\d+/);
+    const body = JSON.parse(calls[2].body!);
     expect(body.max_tokens).toBe(64);
     // "auto" routes on /v1/messages exactly like the completions surface —
     // only a concrete model is an explicit route override there.
@@ -1866,6 +1894,7 @@ describe('routing test', () => {
 
   it('--model overrides the route on the messages surface too', async () => {
     const { io, calls } = authedIo([
+      { status: 200, body: { keyPrefix: 'k' } },
       {
         status: 200,
         body: { model: 'claude-opus-5', content: [{ type: 'text', text: 'OK' }] },
@@ -1875,13 +1904,14 @@ describe('routing test', () => {
     expect(
       await run(io, ['routing', 'test', 'john', '--as', 'claude-code', '--model', 'claude-opus-5']),
     ).toBe(0);
-    expect(calls[0].url).toBe(`${HOST}/v1/messages`);
-    expect(JSON.parse(calls[0].body!).model).toBe('claude-opus-5');
+    expect(calls[1].url).toBe(`${HOST}/v1/messages`);
+    expect(JSON.parse(calls[1].body!).model).toBe('claude-opus-5');
     expect(io.lastJson()).toMatchObject({ requested_model: 'claude-opus-5' });
   });
 
   it('tests Codex through /v1/responses with a Responses body', async () => {
     const { io, calls } = authedIo([
+      { status: 200, body: { keyPrefix: 'thk_test_k' } },
       {
         status: 200,
         body: {
@@ -1893,8 +1923,8 @@ describe('routing test', () => {
     ]);
     saveAgentKey(io.env, HOST, 'john', 'thk_test_key');
     expect(await run(io, ['routing', 'test', 'john', '--as', 'codex'])).toBe(0);
-    expect(calls[0].url).toBe(`${HOST}/v1/responses`);
-    const body = JSON.parse(calls[0].body!);
+    expect(calls[1].url).toBe(`${HOST}/v1/responses`);
+    const body = JSON.parse(calls[1].body!);
     expect(body.model).toBe('auto');
     expect(body.input).toContain('Reply with exactly: OK');
     expect(io.lastJson()).toMatchObject({
@@ -1920,7 +1950,10 @@ describe('routing test', () => {
   });
 
   it('unmasks fake-200 Thinker errors as loud failures', async () => {
-    const { io } = authedIo([completion('[🦚 Thinker M101] No providers configured. docs')]);
+    const { io } = authedIo([
+      { status: 200, body: { keyPrefix: 'k' } },
+      completion('[🦚 Thinker M101] No providers configured. docs'),
+    ]);
     saveAgentKey(io.env, HOST, 'john', 'k');
     expect(await run(io, ['routing', 'test', 'john', '--as', 'openclaw'])).toBe(1);
     expect(io.lastJson()).toMatchObject({
@@ -1931,7 +1964,10 @@ describe('routing test', () => {
   });
 
   it('rejects a 2xx whose surface payload is empty', async () => {
-    const { io } = authedIo([{ status: 200, body: { choices: [] } }]);
+    const { io } = authedIo([
+      { status: 200, body: { keyPrefix: 'k' } },
+      { status: 200, body: { choices: [] } },
+    ]);
     saveAgentKey(io.env, HOST, 'john', 'k');
     expect(await run(io, ['routing', 'test', 'john', '--as', 'openclaw'])).toBe(1);
     expect(io.lastJson()).toMatchObject({
@@ -1941,7 +1977,10 @@ describe('routing test', () => {
   });
 
   it('surfaces real HTTP errors and transport failures', async () => {
-    const { io } = authedIo([{ status: 429, body: { error: { message: 'rate limited' } } }]);
+    const { io } = authedIo([
+      { status: 200, body: { keyPrefix: 'k' } },
+      { status: 429, body: { error: { message: 'rate limited' } } },
+    ]);
     saveAgentKey(io.env, HOST, 'john', 'k');
     expect(await run(io, ['routing', 'test', 'john', '--as', 'openclaw'])).toBe(1);
     expect(io.lastJson()).toMatchObject({ error: 'route_test_failed', status: 429 });
@@ -1958,7 +1997,10 @@ describe('routing test', () => {
   });
 
   it('tolerates a non-JSON success body as a loud failure', async () => {
-    const { io } = authedIo([{ status: 502, body: null }]);
+    const { io } = authedIo([
+      { status: 200, body: { keyPrefix: 'k' } },
+      { status: 502, body: null },
+    ]);
     saveAgentKey(io.env, HOST, 'john', 'k');
     expect(await run(io, ['routing', 'test', 'john', '--as', 'openclaw'])).toBe(1);
     expect(io.lastJson()).toMatchObject({ error: 'route_test_failed', status: 502 });
