@@ -1,13 +1,20 @@
 import { randomUUID } from 'node:crypto';
-import type { IncomingMessage } from 'node:http';
+import type { ClientRequestArgs, IncomingMessage } from 'node:http';
 import { Injectable, Logger, OnModuleInit, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { CANCELLED_STATUS, FAILED_STATUS, SUCCESS_STATUS } from 'thinker-shared';
 import type { Repository } from 'typeorm';
-import { type RawData, WebSocket } from 'ws';
+import { type ClientOptions, type RawData, WebSocket } from 'ws';
 import { formatThinkerError } from '../../common/errors/error-codes';
 import { getGlobalProxyConfig } from '../../common/outbound/outbound-proxy';
 import { toSqlTimestamp } from '../../common/utils/postgres-sql';
+import { allowsPrivateDestination } from '../../common/utils/private-url-policy';
+import {
+  assertConnectableHost,
+  publicOnlyLookup,
+  ssrfSafeLookup,
+} from '../../common/utils/ssrf-safe-fetch';
+import { validatePublicUrl } from '../../common/utils/url-validation';
 import { AgentMessage } from '../../entities/agent-message.entity';
 import { ThinkerRequest } from '../../entities/request.entity';
 import { LimitCheckService } from '../../notifications/services/limit-check.service';
@@ -168,7 +175,7 @@ export class RealtimeRelayService implements OnModuleInit {
   }
 
   /** The provider's socket once it accepted the session, or why it did not. */
-  private connect(
+  private async connect(
     session: Session,
     hop: ServiceHop,
     query: URLSearchParams,
@@ -181,11 +188,31 @@ export class RealtimeRelayService implements OnModuleInit {
     }
     const beta = req.headers['openai-beta'];
     if (typeof beta === 'string') headers['OpenAI-Beta'] = beta;
-    const socket = new WebSocket(dialect.url(hop.target, query), {
+    const upstreamUrl = dialect.url(hop.target, query);
+    const wsOptions: ClientOptions & ClientRequestArgs = {
       headers,
       handshakeTimeout: OPEN_TIMEOUT_MS,
       followRedirects: false,
-    });
+    };
+    if (hop.urlSecurity?.overridden) {
+      const allowPrivate = allowsPrivateDestination(hop.urlSecurity.allowPrivate);
+      try {
+        const parsed = new URL(upstreamUrl);
+        if (parsed.protocol !== 'ws:' && parsed.protocol !== 'wss:') {
+          throw new Error(`Unsupported WebSocket protocol: ${parsed.protocol}`);
+        }
+        assertConnectableHost(parsed.hostname, { allowPrivate });
+        const httpEquivalent = `${parsed.protocol === 'wss:' ? 'https:' : 'http:'}//${parsed.host}${parsed.pathname}${parsed.search}`;
+        await validatePublicUrl(httpEquivalent, { allowPrivate });
+      } catch (err) {
+        this.logger.warn(
+          `Blocked realtime upstream URL for ${hop.route.provider}: ${err instanceof Error ? err.message : String(err)}`,
+        );
+        return `Provider ${hop.route.provider} URL is not allowed.`;
+      }
+      wsOptions.lookup = allowPrivate ? ssrfSafeLookup : publicOnlyLookup;
+    }
+    const socket = new WebSocket(upstreamUrl, wsOptions);
     const first: Held[] = [];
     return new Promise((resolve) => {
       let reason = `Provider ${hop.route.provider} did not accept the session.`;
@@ -212,7 +239,8 @@ export class RealtimeRelayService implements OnModuleInit {
       socket.on('close', onClose);
       session.client.once('close', onGone);
       socket.on('error', (err) => {
-        reason = `Provider ${hop.route.provider} did not answer: ${err.message}`;
+        this.logger.warn(`Realtime upstream error for ${hop.route.provider}: ${err.message}`);
+        reason = `Provider ${hop.route.provider} did not answer.`;
       });
       socket.once('unexpected-response', (_req: unknown, res: IncomingMessage) => {
         let text = '';

@@ -67,6 +67,9 @@ describe('RealtimeRelayService', () => {
   let limit: Json | null;
   let refuseModel: string | null;
 
+  let urlSecurityOverride: { overridden: boolean; allowPrivate: boolean } | undefined;
+  let apiRootOverride: string | undefined;
+
   const address = (server: WebSocketServer) =>
     `ws://127.0.0.1:${(server.address() as AddressInfo).port}`;
 
@@ -78,10 +81,11 @@ describe('RealtimeRelayService', () => {
       endpointKey: 'openai',
       authType: 'api_key',
       model,
-      apiRoot: `${address(provider).replace('ws', 'http')}/v1`,
+      apiRoot: apiRootOverride ?? `${address(provider).replace('ws', 'http')}/v1`,
     },
     authHeaders: { Authorization: 'Bearer provider-key', 'Content-Type': 'application/json' },
     egress: null,
+    urlSecurity: urlSecurityOverride,
   });
 
   beforeEach(async () => {
@@ -90,6 +94,8 @@ describe('RealtimeRelayService', () => {
     attempts = [];
     limit = null;
     refuseModel = null;
+    urlSecurityOverride = undefined;
+    apiRootOverride = undefined;
     provider = new WebSocketServer({ port: 0, host: '127.0.0.1' });
     provider.on('connection', (socket, req) => {
       const call = { url: req.url!, auth: req.headers.authorization, messages: [] as Json[] };
@@ -232,5 +238,36 @@ describe('RealtimeRelayService', () => {
     limit = { metricType: 'cost', actual: 2, threshold: 1, period: 'day' };
     expect(await connect('gpt-realtime').wait('error')).toMatchObject({ error: { code: 'M200' } });
     expect(received).toHaveLength(0);
+  });
+
+  it('blocks private and metadata overridden URLs and sanitizes upstream socket errors (task 171)', async () => {
+    // 1. Overridden URL pointing to loopback with allowPrivate: false is blocked before connecting.
+    urlSecurityOverride = { overridden: true, allowPrivate: false };
+    const privateErr = (await connect('gpt-realtime').wait('error')) as {
+      error: { message: string };
+    };
+    expect(privateErr.error.message).toContain('URL is not allowed');
+    expect(privateErr.error.message).not.toContain('127.0.0.1');
+    expect(received).toHaveLength(0);
+
+    // 2. Cloud metadata address is blocked even when allowPrivate: true.
+    urlSecurityOverride = { overridden: true, allowPrivate: true };
+    apiRootOverride = 'http://169.254.169.254/v1';
+    const metaErr = (await connect('gpt-realtime').wait('error')) as {
+      error: { message: string };
+    };
+    expect(metaErr.error.message).toContain('URL is not allowed');
+    expect(metaErr.error.message).not.toContain('169.254.169.254');
+    expect(received).toHaveLength(0);
+
+    // 3. Socket connection error does not leak internal IP/port or ECONNREFUSED details.
+    urlSecurityOverride = undefined;
+    apiRootOverride = 'http://127.0.0.1:1/v1';
+    const connErr = (await connect('gpt-realtime').wait('error')) as {
+      error: { message: string };
+    };
+    expect(connErr.error.message).toBe('Provider openai did not answer.');
+    expect(connErr.error.message).not.toContain('127.0.0.1');
+    expect(connErr.error.message).not.toContain('ECONNREFUSED');
   });
 });

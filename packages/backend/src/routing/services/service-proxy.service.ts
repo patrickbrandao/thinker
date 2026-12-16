@@ -101,6 +101,8 @@ export interface ServiceHop {
   authHeaders: Record<string, string>;
   /** Outbound profile of the connection; null or empty leaves directly. */
   egress: readonly EgressItem[] | null;
+  /** Whether the upstream URL was user-overridden and whether private IPs are allowed. */
+  urlSecurity?: { overridden: boolean; allowPrivate: boolean };
 }
 
 function errorBody(message: string, status: number, code: string | null = null) {
@@ -346,6 +348,10 @@ export class ServiceProxyService {
         target: resolved.target,
         authHeaders: resolved.authHeaders,
         egress: credentials.egressScope?.chain ?? null,
+        urlSecurity: {
+          overridden: resolved.resolved.overridden,
+          allowPrivate: resolved.resolved.allowPrivate,
+        },
       });
     }
     return { hops, virtualModel };
