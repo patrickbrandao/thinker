@@ -168,7 +168,19 @@ export class AgentKeyAuthGuard implements CanActivate, OnModuleInit, OnModuleDes
     }
   }
 
+  private isTestEnvironment(): boolean {
+    return (
+      process.env['NODE_ENV'] === 'test' &&
+      (this.configService.get<string>('app.nodeEnv') ?? 'test') === 'test'
+    );
+  }
+
   async onModuleInit(): Promise<void> {
+    if (!this.ds && !this.isTestEnvironment()) {
+      throw new Error(
+        'AgentKeyAuthGuard requires DataSource outside NODE_ENV=test to enforce source-IP restrictions.',
+      );
+    }
     // Pre-migration API keys were hashed with a static salt
     // ("manifest-api-key-salt"). The verifyKey path still accepts them for
     // backward compatibility, but a leaked DB backup gives an attacker a
@@ -550,7 +562,14 @@ export class AgentKeyAuthGuard implements CanActivate, OnModuleInit, OnModuleDes
    * The rejection is attributable, so it is recorded like M004.
    */
   private async authorizeSource(request: Request, ctx: IngestionContext): Promise<void> {
-    if (!this.ds || !ctx.keyId) return;
+    if (!ctx.keyId) return;
+    if (!this.ds) {
+      if (this.isTestEnvironment()) return;
+      this.logger.error(
+        'AgentKeyAuthGuard has no DataSource outside NODE_ENV=test; refusing key fail-closed.',
+      );
+      throw new ForbiddenException(SOURCE_IP_NOT_ALLOWED);
+    }
     const matcher = await ipRestrictionFor(this.ds, ctx.keyId);
     if (!matcher) return;
     const { clientIp } = clientIpInfo(request);
