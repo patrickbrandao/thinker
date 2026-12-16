@@ -399,6 +399,11 @@ export class ProxyFallbackService {
       Array.isArray(fallbackRoutes) && fallbackRoutes.length === fallbackModels.length;
 
     for (let i = 0; i < fallbackModels.length; i++) {
+      if (signal?.aborted) {
+        throw signal.reason instanceof Error
+          ? signal.reason
+          : new DOMException('Client disconnected', 'AbortError');
+      }
       const requestedModel = fallbackModels[i];
       const route = useStructuredRoutes ? fallbackRoutes![i] : null;
       let provider: string | undefined;
@@ -935,6 +940,12 @@ export class ProxyFallbackService {
       };
     }
     if (attempt) attempt.completedAtMs = Date.now();
+    if (peek.reason === 'aborted') {
+      forward.onStreamFailure?.();
+      throw opts.signal?.reason instanceof Error
+        ? opts.signal.reason
+        : new DOMException(peek.message || 'Client disconnected', 'AbortError');
+    }
     if (peek.reason === 'upstream_error') {
       noteServedFromBody(attempt, peek.body);
       this.logger.warn(
