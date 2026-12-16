@@ -322,6 +322,7 @@ export class QuotaPollerService implements OnModuleInit, OnModuleDestroy {
   private releaseQuotaCooldowns(row: TenantProvider): void {
     try {
       const cleared = this.fallback()?.clearConnectionCooldowns({
+        tenantId: row.tenant_id,
         provider: row.provider,
         authType: row.auth_type ?? 'api_key',
         providerKeyLabel: row.label,

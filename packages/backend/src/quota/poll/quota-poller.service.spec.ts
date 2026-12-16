@@ -184,6 +184,7 @@ describe('QuotaPollerService', () => {
     expect(snapshot?.poll).toMatchObject({ ok: true, status: 'ok' });
     // Authoritative and shows balance: quota cooldowns of the connection go.
     expect(fallback.clearConnectionCooldowns).toHaveBeenCalledWith({
+      tenantId: 'tenant-1',
       provider: 'deepseek',
       authType: 'api_key',
       providerKeyLabel: 'Default',

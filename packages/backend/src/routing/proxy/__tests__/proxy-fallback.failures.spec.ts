@@ -314,6 +314,7 @@ describe('ProxyFallbackService.tryFallbacks — failure chain by status code', (
       body,
       stream: false,
       sessionKey: 'sess-1',
+      tenantId: 'tenant-1',
       agentId: 'agent-1',
       providerKeyLabel: 'Key A',
       authType,
@@ -401,11 +402,29 @@ describe('ProxyFallbackService.tryFallbacks — failure chain by status code', (
       expect(ttl).toBeGreaterThanOrEqual(90_000_000);
     });
 
-    it('clears every cooldown of a connection on demand', async () => {
+    it('clears every cooldown of a connection on demand and isolates tenants (task 184)', async () => {
       upstream(402, '{"error":{"message":"Insufficient Balance"}}');
       await service.tryForwardToProvider(hop('deepseek', 'deepseek-chat', 'api_key'));
+      upstream(402, '{"error":{"message":"Insufficient Balance"}}');
+      await service.tryForwardToProvider({
+        ...hop('deepseek', 'deepseek-chat', 'api_key'),
+        tenantId: 'tenant-other',
+        agentId: 'agent-other',
+      });
+
+      // Without tenantId or agentId, clearConnectionCooldowns is a safe no-op
       expect(
         service.clearConnectionCooldowns({
+          provider: 'deepseek',
+          authType: 'api_key',
+          providerKeyLabel: 'Key A',
+        }),
+      ).toBe(0);
+
+      // Clearing tenant-1 only clears tenant-1, leaving tenant-other in cooldown
+      expect(
+        service.clearConnectionCooldowns({
+          tenantId: 'tenant-1',
           provider: 'deepseek',
           authType: 'api_key',
           providerKeyLabel: 'Key A',
@@ -416,6 +435,13 @@ describe('ProxyFallbackService.tryFallbacks — failure chain by status code', (
         hop('deepseek', 'deepseek-reasoner', 'api_key'),
       );
       expect(again.providerCallStarted).toBe(true);
+
+      const otherStillCooling = await service.tryForwardToProvider({
+        ...hop('deepseek', 'deepseek-reasoner', 'api_key'),
+        tenantId: 'tenant-other',
+        agentId: 'agent-other',
+      });
+      expect(otherStillCooling.providerCallStarted).toBe(false);
     });
   });
 
@@ -522,7 +548,7 @@ describe('ProxyFallbackService.tryFallbacks — failure chain by status code', (
     );
     expect(
       cooldowns.has(
-        'agent-1\u0000anthropic\u0000subscription\u0000Claude Code\u0000claude-sonnet-4-6',
+        '\u0000agent-1\u0000anthropic\u0000subscription\u0000Claude Code\u0000claude-sonnet-4-6',
       ),
     ).toBe(true);
   });

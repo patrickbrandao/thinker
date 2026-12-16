@@ -1147,6 +1147,7 @@ export class ProxyFallbackService {
    * scopes), for example after a quota poll shows it is usable again.
    */
   clearConnectionCooldowns(ref: {
+    tenantId?: string;
     agentId?: string;
     provider: string;
     authType?: string;
@@ -1154,11 +1155,14 @@ export class ProxyFallbackService {
     /** Keep per-model cooldowns: drop only the family and connection ones. */
     quotaScopesOnly?: boolean;
   }): number {
+    // Require a tenant or agent scope so a call can never clear cooldowns across tenants.
+    if (!ref.tenantId && !ref.agentId) return 0;
     let cleared = 0;
     const provider = ref.provider.toLowerCase();
     for (const key of [...this.rateLimitCooldowns.keys()]) {
-      const [agentId, keyProvider, authType, label] = key.split('\u0000');
+      const [tenantId, agentId, keyProvider, authType, label] = key.split('\u0000');
       if (keyProvider !== provider) continue;
+      if (ref.tenantId && tenantId !== ref.tenantId) continue;
       if (ref.agentId && agentId !== ref.agentId) continue;
       if (ref.authType && authType !== ref.authType) continue;
       if (ref.providerKeyLabel !== undefined && label !== ref.providerKeyLabel) continue;
@@ -1355,6 +1359,7 @@ export class ProxyFallbackService {
   }
 
   private rateLimitCooldownPrefix(opts: {
+    tenantId?: string;
     agentId?: string;
     authType?: string;
     provider: string;
@@ -1362,6 +1367,7 @@ export class ProxyFallbackService {
   }): string | null {
     if (!opts.agentId || !opts.authType) return null;
     return [
+      opts.tenantId ?? '',
       opts.agentId,
       opts.provider.toLowerCase(),
       opts.authType,
@@ -1376,6 +1382,7 @@ export class ProxyFallbackService {
    */
   private rateLimitCooldownKey(
     opts: {
+      tenantId?: string;
       agentId?: string;
       authType?: string;
       provider: string;
