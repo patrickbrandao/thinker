@@ -4,6 +4,7 @@ import { ModelParamsController } from '../model-params.controller';
 import { AgentModelParamsService } from '../routing-core/agent-model-params.service';
 import { ProviderParamSpecService } from '../routing-core/provider-param-spec.service';
 import { ResolveAgentService } from '../routing-core/resolve-agent.service';
+import { VirtualModelService } from '../virtual-models/virtual-model.service';
 import { TenantContext } from '../../common/decorators/tenant-context.decorator';
 import { getProviderParamSpecs, type ProviderParamSpecCatalog } from 'thinker-shared';
 
@@ -43,6 +44,7 @@ describe('ModelParamsController', () => {
     listModelIds: jest.Mock;
   }>;
   let resolveAgent: jest.Mocked<{ resolve: jest.Mock }>;
+  let virtualModels: jest.Mocked<{ list: jest.Mock }>;
 
   beforeEach(async () => {
     service = {
@@ -61,6 +63,9 @@ describe('ModelParamsController', () => {
     resolveAgent = {
       resolve: jest.fn().mockResolvedValue(mockAgent),
     };
+    virtualModels = {
+      list: jest.fn().mockResolvedValue([{ id: 'vm-owned' }]),
+    };
 
     const module: TestingModule = await Test.createTestingModule({
       controllers: [ModelParamsController],
@@ -68,6 +73,7 @@ describe('ModelParamsController', () => {
         { provide: AgentModelParamsService, useValue: service },
         { provide: ProviderParamSpecService, useValue: providerParamSpecs },
         { provide: ResolveAgentService, useValue: resolveAgent },
+        { provide: VirtualModelService, useValue: virtualModels },
       ],
     }).compile();
 
@@ -243,6 +249,48 @@ describe('ModelParamsController', () => {
           },
         ),
       ).rejects.toThrow('Invalid value for param "thinking.type"');
+      expect(service.set).not.toHaveBeenCalled();
+    });
+
+    it('accepts virtual:<id> when the virtual model belongs to the harness', async () => {
+      service.set.mockResolvedValueOnce({
+        provider: 'deepseek',
+        auth_type: 'api_key',
+        model_name: 'deepseek-v4',
+        scope_key: 'virtual:vm-owned',
+        params: { thinking: { type: 'enabled' } },
+      });
+
+      const out = await controller.set(
+        ctx,
+        { agentName: 'demo' },
+        {
+          scope: 'virtual:vm-owned',
+          provider: 'deepseek',
+          authType: 'api_key',
+          model: 'deepseek-v4',
+          params: { thinking: { type: 'enabled' } },
+        },
+      );
+
+      expect(virtualModels.list).toHaveBeenCalledWith('agent-1');
+      expect(out.scope).toBe('virtual:vm-owned');
+    });
+
+    it('rejects virtual:<id> when the virtual model does not belong to the harness', async () => {
+      await expect(
+        controller.set(
+          ctx,
+          { agentName: 'demo' },
+          {
+            scope: 'virtual:vm-foreign',
+            provider: 'deepseek',
+            authType: 'api_key',
+            model: 'deepseek-v4',
+            params: { thinking: { type: 'enabled' } },
+          },
+        ),
+      ).rejects.toBeInstanceOf(BadRequestException);
       expect(service.set).not.toHaveBeenCalled();
     });
   });
