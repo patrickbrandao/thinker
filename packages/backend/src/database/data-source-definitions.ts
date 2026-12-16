@@ -131,6 +131,7 @@ import { AgentHostedToolsPolicy1807500000000 } from './migrations/1807500000000-
 import { HarnessLogin1807700000000 } from './migrations/1807700000000-HarnessLogin';
 import { ProxyAssignmentServer1807800000000 } from './migrations/1807800000000-ProxyAssignmentServer';
 import { TenantProviderUrlOverridesPrivate1807900000000 } from './migrations/1807900000000-TenantProviderUrlOverridesPrivate';
+import { IncludeCancelledInAgentUsageDailyIndex1808000000000 } from './migrations/1808000000000-IncludeCancelledInAgentUsageDailyIndex';
 import { InitialSchema1771464895790 } from './migrations/1771464895790-InitialSchema';
 import { HashApiKeys1771500000000 } from './migrations/1771500000000-HashApiKeys';
 import { ModelPricingImprovements1771600000000 } from './migrations/1771600000000-ModelPricingImprovements';
@@ -508,4 +509,5 @@ export const migrations = [
   HarnessLogin1807700000000,
   ProxyAssignmentServer1807800000000,
   TenantProviderUrlOverridesPrivate1807900000000,
+  IncludeCancelledInAgentUsageDailyIndex1808000000000,
 ];

@@ -354,6 +354,11 @@ describe('AgentUsageDailyService', () => {
     expect(sql).toContain('ON CONFLICT ("tenant_id", "agent_id", "day") DO UPDATE');
     expect(sql).toContain('FROM "agent_messages" pa');
     expect(sql).toContain('pa."agent_usage_rolled_up_at" IS NULL');
+    // Cancelled attempts carry partial tokens/cost and must be rolled up
+    // without inflating request_count or failed_request_count (063).
+    expect(sql).toContain(`pa."status" <> 'pending'`);
+    expect(sql).toContain(`pa."status" <> 'cancelled'`);
+    expect(sql).toContain(`pa."status" NOT IN ('ok', 'success', 'cancelled')`);
     expect(sql).toContain('pa."request_id" IS NULL');
     expect(sql).toContain('EXISTS (SELECT 1 FROM "agents"');
     // The harness check gates the increments, not the selection: rows whose

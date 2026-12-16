@@ -360,10 +360,11 @@ export class ProviderAnalyticsController {
       .addSelect(sqlCountMessages(), 'messages')
       .addSelect('MAX(at.timestamp)', 'last_used')
       .addSelect('MAX(a.agent_platform)', 'agent_platform')
-      // Attempt-world reliability columns: every provider call this
-      // connection served for the harness counts, by its own outcome.
-      // Recovery is a request concept and does not belong here.
-      .addSelect('COUNT(*)', 'attempts')
+      // Attempt-world reliability columns: every completed provider call this
+      // connection served for the harness counts toward reliability, while
+      // tokens/cost include cancelled attempts too so the per-agent sum stays
+      // aligned with the per-model sum below.
+      .addSelect(`COUNT(*) FILTER (WHERE ${sqlIsCompletedStatus('at.status')})`, 'attempts')
       .addSelect(`COUNT(*) FILTER (WHERE ${sqlIsSuccessStatus('at.status')})`, 'succeeded')
       // Join on agent identity, not name: a soft-deleted agent sharing a slug
       // with a live one would otherwise match twice and double this breakdown's
@@ -374,7 +375,6 @@ export class ProviderAnalyticsController {
       .leftJoin('agents', 'a', 'a.id = at.agent_id')
       .where('at.tenant_id = :tid', { tid: tenantId })
       .andWhere('at.timestamp >= :cutoff', { cutoff: cutoff30d })
-      .andWhere(sqlIsCompletedStatus('at.status'))
       .andWhere('at.agent_name IS NOT NULL');
     // Exclude the reserved Playground (is_playground) agent from the breakdown.
     excludePlaygroundAgents(agentQb);
