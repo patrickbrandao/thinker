@@ -290,12 +290,34 @@ describe('snapshot cache', () => {
     expect(kinds(await egress.chainFor(T1, 'trigger', 'hook'))).toEqual(['proxy:p1']);
   });
 
-  it('does not cache a failed first load: the next call retries', async () => {
+  it('negatively caches a failed first load for 5 s, then retries after expiry or invalidate', async () => {
+    const fake = fakeDs({ [T1]: tables });
+    fake.state.failing = true;
+    const now = jest.spyOn(Date, 'now').mockReturnValue(10_000);
+    try {
+      const egress = new ProxyEgressService(fake.ds);
+      await expect(egress.chainFor(T1, 'trigger', 'x')).rejects.toThrow('connection terminated');
+      // Within 5 s, reuses the cached failure without querying the DB again.
+      fake.state.failing = false;
+      now.mockReturnValue(14_999);
+      await expect(egress.chainFor(T1, 'trigger', 'x')).rejects.toThrow('connection terminated');
+      expect(fake.loads).toHaveLength(1);
+      // Once 5 s elapse, retries and succeeds.
+      now.mockReturnValue(15_001);
+      await expect(egress.chainFor(T1, 'trigger', 'x')).resolves.toBeNull();
+      expect(fake.loads).toHaveLength(2);
+    } finally {
+      now.mockRestore();
+    }
+  });
+
+  it('invalidate clears a negatively cached failed first load immediately', async () => {
     const fake = fakeDs({ [T1]: tables });
     fake.state.failing = true;
     const egress = new ProxyEgressService(fake.ds);
     await expect(egress.chainFor(T1, 'trigger', 'x')).rejects.toThrow('connection terminated');
     fake.state.failing = false;
+    egress.invalidate(T1);
     await expect(egress.chainFor(T1, 'trigger', 'x')).resolves.toBeNull();
     expect(fake.loads).toHaveLength(2);
   });
