@@ -438,4 +438,28 @@ describe('SessionsService keyset pagination and tie-breaker (095)', () => {
     expect(secondArgs).toContain('sess-b');
     expect(secondArgs).toContain('a1');
   });
+
+  it('bounds agent_messages joins by tenant_id (and 1-day window in timeline)', async () => {
+    const { service, query } = build(() => []);
+
+    await service.timeline({ tenantId: TENANT, range: '30d' });
+    const timelineSql = String(query.mock.calls[0][0]);
+    expect(timelineSql).toContain('m.tenant_id = $1');
+    expect(timelineSql).toContain("m.timestamp >= CAST($2 AS timestamp) - interval '1 day'");
+
+    await service.list({ tenantId: TENANT, range: '30d', limit: 5, offset: 0 });
+    const listSql = String(query.mock.calls[1][0]);
+    expect(listSql).toContain('ON m.request_id = q.id AND m.tenant_id = $1');
+
+    const { service: detailSvc, query: detailQuery } = build((sql: string) =>
+      sql.includes('GROUP BY q.root') ? [summaryRow()] : [],
+    );
+    await detailSvc.get(TENANT, 'sess-1', false);
+    expect(String(detailQuery.mock.calls[0][0])).toContain(
+      'ON m.request_id = q.id AND m.tenant_id = $1',
+    );
+    expect(String(detailQuery.mock.calls[1][0])).toContain(
+      'ON m.request_id = q.id AND m.tenant_id = $1',
+    );
+  });
 });

@@ -280,7 +280,10 @@ export class SessionsService {
                 COALESCE(SUM(${safeCost}), 0)::float AS cost
            FROM s
            JOIN shown sh ON sh.root = s.root AND sh.agent_id IS NOT DISTINCT FROM s.agent_id
-           LEFT JOIN agent_messages m ON m.request_id = s.id
+           LEFT JOIN agent_messages m
+             ON m.request_id = s.id
+            AND m.tenant_id = $1
+            AND m.timestamp >= CAST($2 AS timestamp) - interval '1 day'
           GROUP BY s.root, s.agent_id, s.bucket
        )
        SELECT per.*, (SELECT COUNT(*) FROM matching)::int AS total
@@ -352,7 +355,7 @@ export class SessionsService {
                           AND (r.session_id = a.root OR r.parent_session_id = a.root)
        )
        SELECT ${SUMMARY_COLUMNS}, MAX(q.seen) AS seen
-         FROM q LEFT JOIN agent_messages m ON m.request_id = q.id
+         FROM q LEFT JOIN agent_messages m ON m.request_id = q.id AND m.tenant_id = $1
         GROUP BY q.root, q.agent_id
         ORDER BY seen DESC, q.root DESC, COALESCE(q.agent_id, '') DESC`,
       args,
@@ -388,7 +391,7 @@ export class SessionsService {
       this.ds.query(
         `WITH q AS (SELECT r.*, $2::varchar AS root ${scope})
          SELECT ${SUMMARY_COLUMNS}
-           FROM q LEFT JOIN agent_messages m ON m.request_id = q.id
+           FROM q LEFT JOIN agent_messages m ON m.request_id = q.id AND m.tenant_id = $1
           GROUP BY q.root, q.agent_id
           ORDER BY requests DESC`,
         [tenantId, sessionId],
@@ -396,7 +399,7 @@ export class SessionsService {
       this.ds.query(
         `WITH q AS (SELECT r.* ${scope})
          SELECT q.session_id, ${AGGREGATES}
-           FROM q LEFT JOIN agent_messages m ON m.request_id = q.id
+           FROM q LEFT JOIN agent_messages m ON m.request_id = q.id AND m.tenant_id = $1
           GROUP BY q.session_id
           ORDER BY started_at`,
         [tenantId, sessionId],

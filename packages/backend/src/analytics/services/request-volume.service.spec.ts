@@ -208,4 +208,12 @@ describe('RequestVolumeService (#2511 request-level volume)', () => {
     await expect(service.getVolumeByDimension('model', { tenantId: null })).resolves.toEqual([]);
     expect(messageRepo.query).not.toHaveBeenCalled();
   });
+
+  it('bounds the agent_messages join by tenant_id and 1-day attempt window', async () => {
+    messageRepo.query.mockResolvedValue([]);
+    await service.getDispositionTimeseries({ tenantId: 't1', range: '30d', hourly: false });
+    const sql = lastSql();
+    expect(sql).toContain('pa.tenant_id = $1');
+    expect(sql).toContain("pa.timestamp >= CAST($2 AS timestamp) - interval '1 day'");
+  });
 });

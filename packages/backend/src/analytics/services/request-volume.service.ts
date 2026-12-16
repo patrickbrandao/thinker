@@ -132,7 +132,10 @@ export class RequestVolumeService {
           pa.provider_key_label,
           pa.tenant_provider_id
         FROM requests r
-        LEFT JOIN agent_messages pa ON pa.request_id = r.id
+        LEFT JOIN agent_messages pa
+          ON pa.request_id = r.id
+         AND pa.tenant_id = $1
+         AND pa.timestamp >= CAST($2 AS timestamp) - interval '1 day'
         WHERE r.tenant_id = $1
           AND r.timestamp >= $2
           ${toR}
