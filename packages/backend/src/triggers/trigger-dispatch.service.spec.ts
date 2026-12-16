@@ -1,5 +1,6 @@
 import { Logger } from '@nestjs/common';
 import type { DataSource } from 'typeorm';
+import type { SystemEventsService } from '../common/services/system-events.service';
 import type { ThinkerRuntimeService } from '../common/services/thinker-runtime.service';
 import {
   MAX_PENDING_PER_TENANT,
@@ -32,9 +33,14 @@ function setup(fixture: Fixture = {}) {
   const runtime = {
     getAuthBaseUrl: () => 'https://thinker.example.com',
   } as unknown as ThinkerRuntimeService;
-  const service = new TriggerDispatchService({ query } as unknown as DataSource, runtime);
+  const alerts = { record: jest.fn() };
+  const service = new TriggerDispatchService(
+    { query } as unknown as DataSource,
+    runtime,
+    alerts as unknown as SystemEventsService,
+  );
   const sqlCalls = (needle: string) => calls.filter((c) => c.sql.includes(needle));
-  return { service, query, calls, sqlCalls };
+  return { service, query, calls, sqlCalls, alerts };
 }
 
 const target = (id: string, pending = 0, tenant_pending = 0) => ({
@@ -378,6 +384,37 @@ describe('TriggerDispatchService', () => {
       expect(sqlCalls('INSERT INTO trigger_events')[0].params[2]).toBe('t1');
       expect(warn).toHaveBeenCalledTimes(1);
       expect(warn.mock.calls[0][0]).toContain('trigger t2');
+    });
+
+    it('records a deduplicated trigger.failed warning alert when dropping events and avoids recursion', async () => {
+      jest.useFakeTimers({ now: new Date('2026-01-01T00:00:00Z') });
+      jest.spyOn(Logger.prototype, 'warn').mockImplementation();
+      const { service, alerts } = setup({
+        bindings: [{ trigger_id: 't1', events: ['limit.alert'] }],
+        workspaceTriggers: [{ id: 't1' }],
+        targets: [target('t1', MAX_PENDING_PER_TRIGGER)],
+      });
+
+      await service.emit({ ...base, eventType: 'limit.alert' });
+      await service.emit({ ...base, eventType: 'limit.alert' });
+      expect(alerts.record).toHaveBeenCalledTimes(1);
+      expect(alerts.record).toHaveBeenCalledWith(
+        expect.objectContaining({
+          tenantId: 'tenant-1',
+          level: 'warning',
+          type: 'trigger.failed',
+          entityType: 'trigger',
+          entityId: 't1',
+          dedupeKey: 'trigger.queue_full:t1',
+          aggregate: true,
+          excludeTriggerId: 't1',
+        }),
+      );
+
+      // Never recursively raise an alert when a trigger.failed event itself is dropped.
+      jest.advanceTimersByTime(60_000);
+      await service.emit({ ...base, eventType: 'trigger.failed' });
+      expect(alerts.record).toHaveBeenCalledTimes(1);
     });
 
     it('stops at the first failed insert and surfaces the error', async () => {
