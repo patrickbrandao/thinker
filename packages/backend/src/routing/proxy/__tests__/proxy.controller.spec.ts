@@ -2306,6 +2306,25 @@ describe('ProxyController', () => {
       );
     });
 
+    it('skips pending Request and timeline writes and dampens repeated M201 bursts', async () => {
+      rateLimiter.checkLimit.mockImplementation(() => {
+        throw new ThinkerError('M201', 429);
+      });
+      const pendingSpy = jest.spyOn(recorder, 'recordPendingRequest');
+      const timelineSpy = jest.spyOn(recorder, 'recordRequestTimeline');
+
+      for (let i = 0; i < 5; i += 1) {
+        const req = mockRequest({ messages: [{ role: 'user', content: 'burst' }] });
+        const { res } = mockResponse();
+        await controller.chatCompletions(req as never, res as never);
+      }
+      await flushRecorderMicrotasks();
+
+      expect(pendingSpy).not.toHaveBeenCalled();
+      expect(timelineSpy).not.toHaveBeenCalled();
+      expect(mockMessageRepo.insert).toHaveBeenCalledTimes(1);
+    });
+
     it('names which limit fired: per-IP is M202, not the per-user reason', async () => {
       rateLimiter.checkIpLimit.mockImplementation(() => {
         throw new ThinkerError('M202', 429);

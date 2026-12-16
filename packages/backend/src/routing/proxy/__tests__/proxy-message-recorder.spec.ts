@@ -1024,6 +1024,18 @@ describe('ProxyMessageRecorder', () => {
       ]);
     });
 
+    it('dampens repeated M201/M202/M203 blocks within the cooldown window', async () => {
+      for (let i = 0; i < 10; i += 1) {
+        await recorder.recordThinkerBlockedRequest(ctx, {
+          httpStatus: 429,
+          errorMessage: 'Too many requests',
+          errorCode: 'M201',
+          reason: 'thinker_rate_limited',
+        });
+      }
+      expect(insertMock).toHaveBeenCalledTimes(1);
+    });
+
     it('records local proxy rate limits as Thinker policy rate-limit rows', async () => {
       await recorder.recordThinkerBlockedRequest(ctx, {
         httpStatus: 429,
@@ -1043,7 +1055,7 @@ describe('ProxyMessageRecorder', () => {
       });
     });
 
-    it('records each rate-limited Thinker Request independently', async () => {
+    it('dampens repeated rate-limited Thinker requests within the cooldown window', async () => {
       await recorder.recordThinkerBlockedRequest(ctx, {
         httpStatus: 429,
         errorMessage: 'Too many requests',
@@ -1058,8 +1070,8 @@ describe('ProxyMessageRecorder', () => {
         reason: 'thinker_rate_limited',
       });
 
-      expect(insertMock).toHaveBeenCalledTimes(1);
-      expect(emitMock).toHaveBeenCalledTimes(1);
+      expect(insertMock).not.toHaveBeenCalled();
+      expect(emitMock).not.toHaveBeenCalled();
     });
   });
 

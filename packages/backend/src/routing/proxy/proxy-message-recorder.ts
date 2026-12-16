@@ -1073,6 +1073,18 @@ export class ProxyMessageRecorder implements OnModuleDestroy {
       routing,
     } = opts;
 
+    const isThinkerRateLimit =
+      httpStatus === 429 ||
+      errorCode === 'M201' ||
+      errorCode === 'M202' ||
+      errorCode === 'M203' ||
+      reason === 'thinker_rate_limited' ||
+      reason === 'thinker_ip_rate_limited' ||
+      reason === 'thinker_concurrency_limited';
+    if (isThinkerRateLimit && this.shouldSkipRateLimitRecord(ctx, errorCode ?? reason)) {
+      return;
+    }
+
     const canonical = await this.customProviders.canonicalizeAgentMessageKeys(
       ctx.tenantId,
       null,
