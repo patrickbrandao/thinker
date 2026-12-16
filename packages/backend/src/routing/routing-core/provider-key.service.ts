@@ -1,5 +1,5 @@
 import { linkedGlobalRoutes, routesUseProvider } from './global-virtual-grants';
-import { Injectable, Logger, Optional } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import type { AuthType, ModelRoute } from 'thinker-shared';
@@ -52,6 +52,52 @@ function forLog(label: string): string {
  */
 function defaultKey(keys: CachedProviderKey[]): CachedProviderKey {
   return keys.find((k) => !k.reconnectRequired) ?? keys[0];
+}
+
+/**
+ * Write-time key label check shared by virtual models and tiers. A label the
+ * caller sent must name one of the agent's keys for the route's
+ * (provider, authType), or the write is a 400; it is stored with the key's own
+ * spelling. Without one the route is stored with no label so the default key
+ * is picked per request.
+ */
+export async function validateRouteKeyLabel(
+  providerKeyService: Pick<ProviderKeyService, 'getProviderKeys'>,
+  agentId: string | undefined,
+  tenantId: string,
+  route: ModelRoute,
+  requested: string | null | undefined,
+): Promise<ModelRoute> {
+  const base: ModelRoute = {
+    provider: route.provider,
+    authType: route.authType,
+    model: route.model,
+  };
+  const wanted = typeof requested === 'string' ? requested.trim() : '';
+  if (!wanted) return base;
+  const keys = await providerKeyService.getProviderKeys(
+    tenantId,
+    base.provider,
+    base.authType,
+    agentId,
+  );
+  // Exact label first. A case-insensitive match is accepted only when it is
+  // the single one, so "Work" and "work" on one connection never resolve
+  // to an arbitrary key.
+  const exact = keys.find((k) => k.label === wanted);
+  const folded = keys.filter((k) => k.label.toLowerCase() === wanted.toLowerCase());
+  const match = exact ?? (folded.length === 1 ? folded[0] : undefined);
+  if (!match && folded.length > 1) {
+    throw new BadRequestException(
+      `Provider key "${wanted}" matches several keys for ${base.provider} (${base.authType}); use the exact label`,
+    );
+  }
+  if (!match) {
+    throw new BadRequestException(
+      `Provider key "${wanted}" is not connected for ${base.provider} (${base.authType}) on this agent`,
+    );
+  }
+  return { ...base, keyLabel: match.label };
 }
 
 @Injectable()
@@ -115,6 +161,19 @@ export class ProviderKeyService {
   ): Promise<string | undefined> {
     const keys = await this.getProviderKeys(tenantId, provider, authType, agentId);
     return keys.length > 0 ? defaultKey(keys).label : undefined;
+  }
+
+  /**
+   * Validates a caller-supplied key label against the agent's connected keys
+   * for the route's (provider, authType) and canonicalizes its spelling.
+   */
+  async validateKeyLabel(
+    agentId: string | undefined,
+    tenantId: string,
+    route: ModelRoute,
+    requested: string | null | undefined,
+  ): Promise<ModelRoute> {
+    return validateRouteKeyLabel(this, agentId, tenantId, route, requested);
   }
 
   /**

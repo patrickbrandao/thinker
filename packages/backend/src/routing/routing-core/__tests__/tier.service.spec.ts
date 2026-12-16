@@ -7,6 +7,7 @@ import { TierAssignment } from '../../../entities/tier-assignment.entity';
 import type { DiscoveredModel } from '../../../model-discovery/model-fetcher';
 import type { RoutingCacheService } from '../routing-cache.service';
 import type { ProviderService } from '../provider.service';
+import type { ProviderKeyService } from '../provider-key.service';
 import type { ModelDiscoveryService } from '../../../model-discovery/model-discovery.service';
 
 const route = (provider: string, authType: ModelRoute['authType'], model: string): ModelRoute => ({
@@ -57,6 +58,7 @@ describe('TierService', () => {
     invalidateAgent: jest.Mock;
   };
   let providerService: jest.Mocked<Pick<ProviderService, 'getProviders'>>;
+  let providerKeyService: jest.Mocked<Pick<ProviderKeyService, 'getProviderKeys'>>;
   let discoveryService: jest.Mocked<Pick<ModelDiscoveryService, 'getModelsForAgent'>>;
   let svc: TierService;
 
@@ -68,6 +70,7 @@ describe('TierService', () => {
       invalidateAgent: jest.fn(),
     };
     providerService = { getProviders: jest.fn().mockResolvedValue([]) };
+    providerKeyService = { getProviderKeys: jest.fn().mockResolvedValue([]) };
     discoveryService = { getModelsForAgent: jest.fn().mockResolvedValue([]) };
 
     svc = new TierService(
@@ -75,6 +78,7 @@ describe('TierService', () => {
       routingCache as unknown as RoutingCacheService,
       providerService as unknown as ProviderService,
       discoveryService as unknown as ModelDiscoveryService,
+      providerKeyService as unknown as ProviderKeyService,
     );
   });
 
@@ -795,6 +799,138 @@ describe('TierService', () => {
 
       expect(result).toEqual([route('openai', 'api_key', 'gpt-image-1')]);
       expect(tierRepo.save).toHaveBeenCalledWith(existing);
+    });
+  });
+
+  describe('keyLabel validation on write', () => {
+    it('rejects setOverride with a nonexistent keyLabel', async () => {
+      discoveryService.getModelsForAgent.mockResolvedValue([
+        discovered('gpt-4o', 'openai', 'api_key'),
+      ]);
+      providerKeyService.getProviderKeys.mockResolvedValue([
+        { id: 'k1', label: 'Work', priority: 0, apiKey: 'sk-1', region: null },
+      ]);
+
+      await expect(
+        svc.setOverride('agent-1', 'tenant-1', 'default', 'gpt-4o', 'openai', 'api_key', 'Typo'),
+      ).rejects.toThrow(BadRequestException);
+      expect(tierRepo.save).not.toHaveBeenCalled();
+      expect(tierRepo.insert).not.toHaveBeenCalled();
+    });
+
+    it('canonicalizes keyLabel casing when setOverride matches a connected key', async () => {
+      discoveryService.getModelsForAgent.mockResolvedValue([
+        discovered('gpt-4o', 'openai', 'api_key'),
+      ]);
+      providerKeyService.getProviderKeys.mockResolvedValue([
+        { id: 'k1', label: 'Work', priority: 0, apiKey: 'sk-1', region: null },
+      ]);
+
+      const out = await svc.setOverride(
+        'agent-1',
+        'tenant-1',
+        'default',
+        'gpt-4o',
+        'openai',
+        'api_key',
+        'work',
+      );
+      expect(out.override_route).toEqual({
+        provider: 'openai',
+        authType: 'api_key',
+        model: 'gpt-4o',
+        keyLabel: 'Work',
+      });
+    });
+
+    it('keeps an already-stored override route without re-validating its keyLabel', async () => {
+      const stored: ModelRoute = {
+        provider: 'openai',
+        authType: 'api_key',
+        model: 'gpt-4o',
+        keyLabel: 'RemovedKey',
+      };
+      tierRepo.findOne.mockResolvedValue({
+        tier: 'default',
+        override_route: stored,
+        fallback_routes: null,
+        response_mode: 'buffered',
+      } as TierAssignment);
+      providerKeyService.getProviderKeys.mockResolvedValue([]);
+
+      const out = await svc.setOverride(
+        'agent-1',
+        'tenant-1',
+        'default',
+        'gpt-4o',
+        'openai',
+        'api_key',
+        'RemovedKey',
+      );
+      expect(out.override_route).toEqual(stored);
+      expect(providerKeyService.getProviderKeys).not.toHaveBeenCalled();
+    });
+
+    it('rejects a newly added fallback with a nonexistent keyLabel', async () => {
+      tierRepo.findOne.mockResolvedValue({
+        tier: 'default',
+        override_route: route('openai', 'api_key', 'gpt-4o'),
+        fallback_routes: null,
+        response_mode: 'buffered',
+      } as TierAssignment);
+      discoveryService.getModelsForAgent.mockResolvedValue([
+        discovered('claude-3-5-sonnet', 'anthropic', 'api_key'),
+      ]);
+      providerKeyService.getProviderKeys.mockResolvedValue([
+        { id: 'k1', label: 'Prod', priority: 0, apiKey: 'sk-1', region: null },
+      ]);
+
+      await expect(
+        svc.setFallbacks(
+          'agent-1',
+          'tenant-1',
+          'default',
+          ['claude-3-5-sonnet'],
+          [
+            {
+              provider: 'anthropic',
+              authType: 'api_key',
+              model: 'claude-3-5-sonnet',
+              keyLabel: 'Missing',
+            },
+          ],
+        ),
+      ).rejects.toThrow(BadRequestException);
+      expect(tierRepo.save).not.toHaveBeenCalled();
+    });
+
+    it('preserves an already-stored fallback even if its keyLabel is no longer connected', async () => {
+      const keptFallback: ModelRoute = {
+        provider: 'anthropic',
+        authType: 'api_key',
+        model: 'claude-3-5-sonnet',
+        keyLabel: 'OldKey',
+      };
+      tierRepo.findOne.mockResolvedValue({
+        tier: 'default',
+        override_route: route('openai', 'api_key', 'gpt-4o'),
+        fallback_routes: [keptFallback],
+        response_mode: 'buffered',
+      } as TierAssignment);
+      discoveryService.getModelsForAgent.mockResolvedValue([
+        discovered('claude-3-5-sonnet', 'anthropic', 'api_key'),
+      ]);
+      providerKeyService.getProviderKeys.mockResolvedValue([]);
+
+      const result = await svc.setFallbacks(
+        'agent-1',
+        'tenant-1',
+        'default',
+        ['claude-3-5-sonnet'],
+        [keptFallback],
+      );
+      expect(result).toEqual([keptFallback]);
+      expect(providerKeyService.getProviderKeys).not.toHaveBeenCalled();
     });
   });
 });

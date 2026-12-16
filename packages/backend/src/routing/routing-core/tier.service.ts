@@ -4,6 +4,7 @@ import { Repository } from 'typeorm';
 import { TierAssignment } from '../../entities/tier-assignment.entity';
 import { RoutingCacheService } from './routing-cache.service';
 import { ProviderService } from './provider.service';
+import { ProviderKeyService, validateRouteKeyLabel } from './provider-key.service';
 import { ModelDiscoveryService } from '../../model-discovery/model-discovery.service';
 import { randomUUID } from 'crypto';
 import type { AuthType, ModelRoute, ResponseMode } from 'thinker-shared';
@@ -39,6 +40,7 @@ export class TierService {
     private readonly routingCache: RoutingCacheService,
     private readonly providerService: ProviderService,
     private readonly discoveryService: ModelDiscoveryService,
+    private readonly providerKeyService: ProviderKeyService,
   ) {}
 
   async hasRoutableTier(agentId: string): Promise<boolean> {
@@ -135,7 +137,13 @@ export class TierService {
           describeUnresolvedModel(model, resolution.reason, available, { provider, authType }),
         );
       }
-      route = resolution.route;
+      route = await validateRouteKeyLabel(
+        this.providerKeyService,
+        agentId,
+        tenantId,
+        resolution.route,
+        providerKeyLabel,
+      );
     }
 
     if (existing) {
@@ -348,6 +356,28 @@ export class TierService {
     if (!resolution.ok) {
       throw new BadRequestException(describeUnresolvedFallback(resolution.model));
     }
-    return resolution.routes;
+    // Validate keyLabel only for newly added routes; entries carried over from
+    // storedRoutes stay untouched so removing other entries or working around a
+    // disconnected key remains possible.
+    const storedPool = [...(storedRoutes ?? [])];
+    const validated: ModelRoute[] = [];
+    for (const candidate of resolution.routes) {
+      const keptIdx = storedPool.findIndex((s) => routeMatches(s, candidate));
+      if (keptIdx >= 0) {
+        storedPool.splice(keptIdx, 1);
+        validated.push(candidate);
+      } else {
+        validated.push(
+          await validateRouteKeyLabel(
+            this.providerKeyService,
+            agentId,
+            tenantId,
+            candidate,
+            candidate.keyLabel,
+          ),
+        );
+      }
+    }
+    return validated;
   }
 }
