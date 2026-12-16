@@ -5,6 +5,7 @@ import {
   markPasswordChangeRequired,
   withOrganizationHeader,
 } from '../org-context.js';
+import { buildLoginRedirect } from '../auth-redirects.js';
 import { t } from '../../i18n/index.js';
 
 export const BASE_URL = '/api/v1';
@@ -81,7 +82,10 @@ async function doFetchJson<T>(
     const looksLikeSessionExpiry = isSessionExpiryBody(body);
     if (looksLikeSessionExpiry) {
       if (loginRedirect && window.location.pathname !== '/login') {
-        window.location.href = '/login';
+        window.location.href = buildLoginRedirect(
+          window.location.pathname,
+          window.location.search ?? '',
+        );
       }
       throw new ApiError(t('ui.errors.sessionExpired'), 401);
     }
@@ -200,7 +204,12 @@ export async function fetchMutate<T = void>(
         .text()
         .catch(() => '');
       if (isSessionExpiryBody(body)) {
-        if (window.location.pathname !== '/login') window.location.href = '/login';
+        if (window.location.pathname !== '/login') {
+          window.location.href = buildLoginRedirect(
+            window.location.pathname,
+            window.location.search ?? '',
+          );
+        }
         throw new ApiError(t('ui.errors.sessionExpired'), 401, 'unauthenticated');
       }
     }
