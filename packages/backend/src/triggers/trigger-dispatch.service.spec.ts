@@ -1,7 +1,11 @@
 import { Logger } from '@nestjs/common';
 import type { DataSource } from 'typeorm';
 import type { ThinkerRuntimeService } from '../common/services/thinker-runtime.service';
-import { MAX_PENDING_PER_TRIGGER, TriggerDispatchService } from './trigger-dispatch.service';
+import {
+  MAX_PENDING_PER_TENANT,
+  MAX_PENDING_PER_TRIGGER,
+  TriggerDispatchService,
+} from './trigger-dispatch.service';
 
 type Row = Record<string, unknown>;
 
@@ -33,11 +37,12 @@ function setup(fixture: Fixture = {}) {
   return { service, query, calls, sqlCalls };
 }
 
-const target = (id: string, pending = 0) => ({
+const target = (id: string, pending = 0, tenant_pending = 0) => ({
   id,
   name: `trigger ${id}`,
   type: 'webhook',
   pending,
+  tenant_pending,
 });
 
 describe('TriggerDispatchService', () => {
@@ -354,6 +359,25 @@ describe('TriggerDispatchService', () => {
       await service.emit({ ...base, eventType: 'limit.alert' });
       expect(warn).toHaveBeenCalledTimes(2);
       expect(warn.mock.calls[1][0]).toContain('dropped 3 new event(s)');
+    });
+
+    it('drops events once the organization pending cap is reached across triggers', async () => {
+      const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation();
+      const { service, sqlCalls } = setup({
+        bindings: [
+          { trigger_id: 't1', events: ['limit.alert'] },
+          { trigger_id: 't2', events: ['limit.alert'] },
+        ],
+        targets: [
+          target('t1', 10, MAX_PENDING_PER_TENANT - 1),
+          target('t2', 10, MAX_PENDING_PER_TENANT - 1),
+        ],
+      });
+      const ids = await service.emit({ ...base, eventType: 'limit.alert' });
+      expect(ids).toHaveLength(1);
+      expect(sqlCalls('INSERT INTO trigger_events')[0].params[2]).toBe('t1');
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn.mock.calls[0][0]).toContain('trigger t2');
     });
 
     it('stops at the first failed insert and surfaces the error', async () => {

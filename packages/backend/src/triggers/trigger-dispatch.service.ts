@@ -7,6 +7,8 @@ import type { TemplateVars } from './trigger-template';
 
 /** Pending deliveries a single trigger may hold before new events are dropped. */
 export const MAX_PENDING_PER_TRIGGER = 1000;
+/** Pending deliveries a single tenant may hold across all triggers before new events are dropped. */
+export const MAX_PENDING_PER_TENANT = 5000;
 const BINDING_TTL_MS = 30_000;
 const DROP_WARN_INTERVAL_MS = 60_000;
 
@@ -130,8 +132,9 @@ export class TriggerDispatchService {
     };
 
     const ids: string[] = [];
+    let tenantPending = targets[0]?.tenant_pending ?? 0;
     for (const target of targets) {
-      if (target.pending >= MAX_PENDING_PER_TRIGGER) {
+      if (target.pending >= MAX_PENDING_PER_TRIGGER || tenantPending >= MAX_PENDING_PER_TENANT) {
         this.noteDrop(target.id, target.name);
         continue;
       }
@@ -153,6 +156,7 @@ export class TriggerDispatchService {
         ],
       );
       ids.push(id);
+      tenantPending++;
     }
     // The test button delivers its own row synchronously.
     if (ids.length > 0 && !input.triggerId) this.onQueued?.();
@@ -161,7 +165,9 @@ export class TriggerDispatchService {
 
   private async targets(
     input: EmitInput,
-  ): Promise<Array<{ id: string; name: string; type: string; pending: number }>> {
+  ): Promise<
+    Array<{ id: string; name: string; type: string; pending: number; tenant_pending?: number }>
+  > {
     let triggerIds: string[];
     if (input.triggerId) {
       triggerIds = [input.triggerId];
@@ -184,12 +190,20 @@ export class TriggerDispatchService {
     const rows = (await this.ds.query(
       `SELECT t.id, t.name, t.type,
               (SELECT COUNT(*) FROM trigger_events e
-                WHERE e.trigger_id = t.id AND e.status IN ('pending', 'delivering'))::int AS pending
+                WHERE e.trigger_id = t.id AND e.status IN ('pending', 'delivering'))::int AS pending,
+              (SELECT COUNT(*) FROM trigger_events e
+                WHERE e.tenant_id = t.tenant_id AND e.status IN ('pending', 'delivering'))::int AS tenant_pending
          FROM triggers t
         WHERE t.tenant_id = $1 AND t.id = ANY($2::varchar[])
           ${input.triggerId ? '' : 'AND t.enabled = true'}`,
       [input.tenantId, triggerIds],
-    )) as Array<{ id: string; name: string; type: string; pending: number }>;
+    )) as Array<{
+      id: string;
+      name: string;
+      type: string;
+      pending: number;
+      tenant_pending: number;
+    }>;
     return rows;
   }
 
