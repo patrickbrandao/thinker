@@ -207,11 +207,12 @@ export default function LiveSessionWindow({
   const firstId = history[0]?.id ?? (live ? 1 : 0);
   const liveId = feed.state.lastEventId;
   const v = feed.version;
+  const liveVersion = replay == null ? v : -1;
   const view = useMemo(
     () => (replay == null || !historyReady ? feed.state : feed.stateAt(replay)),
-    // feed.state is mutated in place; the version tells it changed.
+    // feed.state is mutated in place; the version tells it changed while live.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [replay, feed, historyReady, v],
+    [replay, feed, historyReady, liveVersion],
   );
   const markers = useMemo(
     () =>

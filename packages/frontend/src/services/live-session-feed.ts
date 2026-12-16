@@ -82,6 +82,12 @@ export class LiveSessionFeed {
   private raf = 0;
   private retry: ReturnType<typeof setTimeout> | null = null;
   private historyPromise: Promise<void> | null = null;
+  private replayCursor: {
+    history: LiveEvent[];
+    index: number;
+    id: number;
+    state: LiveState;
+  } | null = null;
   private opened = false;
   private readonly ES: typeof EventSource | undefined;
   private readonly fetchImpl: typeof fetch | undefined;
@@ -254,6 +260,7 @@ export class LiveSessionFeed {
       this.liveLog = [];
       if (this.historyStatus === 'ready') {
         this.history = null;
+        this.replayCursor = null;
         this.historyStatus = 'idle';
         this.historyPromise = null;
       }
@@ -308,6 +315,7 @@ export class LiveSessionFeed {
         const lastLoaded = events.at(-1)?.id ?? 0;
         const merged = [...events, ...this.liveLog.filter((e) => e.id > lastLoaded)];
         this.history = merged;
+        this.replayCursor = null;
         this.liveLog = [];
         this.historyStatus = 'ready';
         if (!this.live) {
@@ -351,10 +359,24 @@ export class LiveSessionFeed {
     return this.history ?? this.liveLog;
   }
 
-  /** The state at event `id` (a replay position), rebuilt from history. */
+  /**
+   * The state at event `id` (a replay position), rebuilt incrementally from
+   * history so forward playback stays O(delta) instead of O(n^2).
+   */
   stateAt(id: number): LiveState {
     if (!this.history) return this.state;
-    return reduceLiveEvents(this.history.filter((e) => e.id <= id));
+    const h = this.history;
+    let cursor = this.replayCursor;
+    if (!cursor || cursor.history !== h || id < cursor.id) {
+      cursor = { history: h, index: -1, id: -Infinity, state: emptyLiveState() };
+      this.replayCursor = cursor;
+    }
+    while (cursor.index + 1 < h.length && h[cursor.index + 1]!.id <= id) {
+      cursor.index += 1;
+      applyLiveEvent(cursor.state, h[cursor.index]!);
+    }
+    cursor.id = id;
+    return { ...cursor.state };
   }
 
   /** Id of the last event of a request (its final attempt's outcome), for "Open session". */
