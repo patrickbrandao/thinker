@@ -1,3 +1,5 @@
+import { ForbiddenException } from '@nestjs/common';
+import { INSTANCE_ADMIN_KEY } from '../common/decorators/roles.decorator';
 import { ModelController } from './model.controller';
 import { ResolveAgentService } from './routing-core/resolve-agent.service';
 import { CustomProviderService } from './custom-provider/custom-provider.service';
@@ -177,15 +179,32 @@ describe('ModelController', () => {
         sync_enabled: true,
       });
     });
+    it('requires instance admin metadata on refreshPricing (086)', () => {
+      expect(
+        Reflect.getMetadata(INSTANCE_ADMIN_KEY, ModelController.prototype.refreshPricing),
+      ).toBe(true);
+    });
   });
 
   /* ── syncOllama ── */
 
   describe('syncOllama', () => {
-    it('should delegate to ollamaSync service', async () => {
-      const result = await controller.syncOllama();
-      expect(mockOllamaSync.sync).toHaveBeenCalled();
+    it('delegates to ollamaSync scoped to tenantId for an org owner', async () => {
+      const ownerCtx = { tenantId: 'tenant-1', userId: 'user-1', role: 'owner' } as never;
+      const result = await controller.syncOllama(ownerCtx);
+      expect(mockOllamaSync.sync).toHaveBeenCalledWith('tenant-1');
       expect(result).toEqual({ count: 0 });
+    });
+
+    it('rejects syncOllama for an ordinary org admin under default admin-only policy (086)', async () => {
+      const adminCtx = {
+        tenantId: 'tenant-1',
+        userId: 'user-1',
+        role: 'admin',
+        isInstanceAdmin: false,
+      } as never;
+      await expect(controller.syncOllama(adminCtx)).rejects.toBeInstanceOf(ForbiddenException);
+      expect(mockOllamaSync.sync).not.toHaveBeenCalled();
     });
   });
 

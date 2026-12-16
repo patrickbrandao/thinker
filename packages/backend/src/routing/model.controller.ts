@@ -24,7 +24,8 @@ import {
   AgentProviderParamDto,
   RemoveProviderQueryDto,
 } from './dto/routing.dto';
-import { MinRole } from '../common/decorators/roles.decorator';
+import { InstanceAdminOnly, MinRole } from '../common/decorators/roles.decorator';
+import { assertCanUseLocalRunners } from '../common/utils/private-url-policy';
 import { serviceOutputOf } from '../model-discovery/service-models';
 
 function formatModelSlug(slug: string): string {
@@ -80,6 +81,7 @@ export class ModelController {
     };
   }
 
+  @InstanceAdminOnly()
   @Post('pricing/refresh')
   async refreshPricing() {
     // With THINKER_CATALOG_SYNC=false this reaches nothing and reports ok: false.
@@ -120,8 +122,9 @@ export class ModelController {
   }
 
   @Post('ollama/sync')
-  async syncOllama() {
-    return this.ollamaSync.sync();
+  async syncOllama(@TenantCtx() ctx: TenantContext) {
+    assertCanUseLocalRunners(ctx);
+    return this.ollamaSync.sync(ctx.tenantId);
   }
 
   @Get(':agentName/available-models')

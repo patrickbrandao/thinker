@@ -480,6 +480,35 @@ describe('PricingSyncService', () => {
       await service.refreshCache();
       expect(service.getLastFetchedAt()).toBeNull();
     });
+
+    it('deduplicates concurrent refreshCache calls into a single outbound fetch (086)', async () => {
+      let resolveFetch!: (value: unknown) => void;
+      fetchSpy.mockReturnValue(
+        new Promise((resolve) => {
+          resolveFetch = resolve;
+        }),
+      );
+
+      const first = service.refreshCache();
+      const second = service.refreshCache();
+      resolveFetch({
+        ok: true,
+        json: async () => ({
+          data: [
+            {
+              id: 'openai/gpt-4o',
+              name: 'OpenAI: GPT-4o',
+              pricing: { prompt: '0.0000025', completion: '0.00001' },
+            },
+          ],
+        }),
+      });
+
+      const [c1, c2] = await Promise.all([first, second]);
+      expect(c1).toBe(1);
+      expect(c2).toBe(1);
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+    });
   });
 
   describe('extractDisplayName', () => {
