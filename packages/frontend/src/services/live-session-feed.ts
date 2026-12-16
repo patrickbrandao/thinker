@@ -300,9 +300,16 @@ export class LiveSessionFeed {
   private async loadAll(until?: number): Promise<LiveEvent[]> {
     const out: LiveEvent[] = [];
     let after: number | undefined = 0;
+    let snapshot: string | undefined;
     // Guard against a server that never ends the pagination.
     for (let page = 0; page < 1000 && after != null; page++) {
-      const res = await this.loadPage(this.sessionId, { after, until, limit: HISTORY_PAGE });
+      const res = await this.loadPage(this.sessionId, {
+        after,
+        until,
+        limit: HISTORY_PAGE,
+        snapshot,
+      });
+      if (res.snapshot) snapshot = res.snapshot;
       if (res.session && !this.session) this.session = res.session;
       for (const ev of res.events ?? []) if (ev.id > (out.at(-1)?.id ?? 0)) out.push(ev);
       const next: number | null = res.next_after ?? null;

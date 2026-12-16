@@ -142,9 +142,10 @@ No rodapé da janela, em todas as abas:
 
 ### Histórico (replay)
 
-`GET /api/v1/sessions/:id/events?after=<id>&until=<id>&limit=<n>`
+`GET /api/v1/sessions/:id/events?after=<id>&until=<id>&limit=<n>&snapshot=<id>`
 
-- JSON `{ events: WireEvent[], next_after: number | null }`, mesmo escopo do endpoint ao vivo.
+- JSON `{ session, events: WireEvent[], next_after: number | null, snapshot: string }`, mesmo escopo do endpoint ao vivo, sujeito ao `ThrottlerGuard` padrão (somente `/live` e `/glance` usam `@SkipThrottle()`).
+- A primeira página retorna um token `snapshot` (cache em memória por 5 min, teto de 32 snapshots, isolado por organização/sessão/nível de cabeçalhos) que o cliente reenvia nas páginas seguintes para evitar ressíntese enquanto a sessão segue ativa; os corpos (`withBodies`) são carregados em sequência e interrompidos assim que o orçamento de 8 MB da página se esgota.
 - Do buffer em memória quando a sessão está nele; senão, sintetizado a partir de `requests` (mais `requests.timeline`) e das gravações das tentativas, com o mesmo normalizador do ao vivo (ver [Replay de sessões terminadas](#replay-de-sessões-terminadas)).
 
 ### Formato do evento

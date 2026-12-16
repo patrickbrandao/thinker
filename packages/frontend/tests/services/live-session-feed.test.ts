@@ -164,17 +164,20 @@ describe('LiveSessionFeed', () => {
 
   it('loads history lazily in pages and merges the live events after it', async () => {
     const events = session();
-    const loadPage = vi.fn(async (_id: string, p: { after?: number; until?: number }) => {
-      const page = events
-        .filter((e) => e.id > (p.after ?? 0) && e.id <= (p.until ?? 99))
-        .slice(0, 2);
-      const last = page.at(-1)?.id ?? null;
-      return {
-        session: { sessionId: 's1', agentName: null, harness: null },
-        events: page,
-        next_after: last != null && last < (p.until ?? 99) ? last : null,
-      };
-    });
+    const loadPage = vi.fn(
+      async (_id: string, p: { after?: number; until?: number; snapshot?: string }) => {
+        const page = events
+          .filter((e) => e.id > (p.after ?? 0) && e.id <= (p.until ?? 99))
+          .slice(0, 2);
+        const last = page.at(-1)?.id ?? null;
+        return {
+          session: { sessionId: 's1', agentName: null, harness: null },
+          events: page,
+          next_after: last != null && last < (p.until ?? 99) ? last : null,
+          snapshot: 'snap-1',
+        };
+      },
+    );
     const feed = new LiveSessionFeed('s1', { live: true, EventSource: ES, loadPage });
     feed.open();
     const es = lastES();
@@ -189,6 +192,7 @@ describe('LiveSessionFeed', () => {
     es.emit(events[6]!); // arrives while history loads
     await p;
     expect(loadPage.mock.calls.map((c) => c[1].after)).toEqual([0, 2, 4]);
+    expect(loadPage.mock.calls.map((c) => c[1].snapshot)).toEqual([undefined, 'snap-1', 'snap-1']);
     expect(loadPage.mock.calls[0]![1].until).toBe(6);
     expect(feed.history!.map((e) => e.id)).toEqual([1, 2, 3, 4, 5, 6, 7]);
     expect(feed.historyStatus).toBe('ready');
