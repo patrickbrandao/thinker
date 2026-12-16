@@ -13,7 +13,7 @@
 #
 # Usage:
 #   DATABASE_URL=postgresql://...direct, not PgBouncer... scripts/db-reindex-bloated.sh [index ...]
-#   PSQL="docker run --rm -i --network host postgres:18 psql" DATABASE_URL=... scripts/db-reindex-bloated.sh
+#   PSQL="docker run --rm -i --network host -e PGPASSWORD postgres:18 psql" DATABASE_URL=... scripts/db-reindex-bloated.sh
 #
 # With no arguments it rebuilds the default list below, smallest first. It
 # stops at the first failure after dropping the "<name>_ccnew" leftover, and
@@ -67,7 +67,28 @@ DEFAULT_INDEXES=(
 )
 if [ "$#" -gt 0 ]; then INDEXES=("$@"); else INDEXES=("${DEFAULT_INDEXES[@]}"); fi
 
-q() { $PSQL "$DATABASE_URL" -X -At -v ON_ERROR_STOP=1 -c "$1"; }
+# Move any password out of DATABASE_URL into PGPASSWORD so psql never receives
+# credentials in argv (visible in ps / /proc).
+split_db_url() {
+  local raw=$1
+  # Match scheme://user:pass@rest (avoiding any external interpreter dependency).
+  if [[ "$raw" =~ ^([a-zA-Z][a-zA-Z0-9+.-]*://[^/:@]+):([^@]*)@(.+)$ ]]; then
+    local prefix="${BASH_REMATCH[1]}"
+    local encoded_pass="${BASH_REMATCH[2]}"
+    local rest="${BASH_REMATCH[3]}"
+    # Percent-decode the URI password for libpq PGPASSWORD.
+    local decoded_pass="${encoded_pass//+/ }"
+    printf -v PGPASSWORD '%b' "${decoded_pass//%/\\x}"
+    export PGPASSWORD
+    SAFE_DATABASE_URL="${prefix}@${rest}"
+  else
+    SAFE_DATABASE_URL="$raw"
+  fi
+}
+
+split_db_url "$DATABASE_URL"
+
+q() { $PSQL "$SAFE_DATABASE_URL" -X -At -v ON_ERROR_STOP=1 -c "$1"; }
 
 # Prints "<calls> <total_ms>" for the proxy's request INSERTs.
 insert_stats() {
@@ -154,7 +175,7 @@ for idx in "${INDEXES[@]}"; do
   guard_pid=$!
   # Separate -c flags: a multi-statement -c string runs as one implicit
   # transaction, which REINDEX CONCURRENTLY refuses.
-  if ! $PSQL "$DATABASE_URL" -X -q -v ON_ERROR_STOP=1 \
+  if ! $PSQL "$SAFE_DATABASE_URL" -X -q -v ON_ERROR_STOP=1 \
     -c "SET maintenance_work_mem = '$MAINTENANCE_WORK_MEM'" -c "SET statement_timeout = 0" \
     -c "SET max_parallel_maintenance_workers = $PARALLEL_WORKERS" \
     -c "REINDEX INDEX CONCURRENTLY \"$idx\""; then
