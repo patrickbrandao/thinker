@@ -508,10 +508,13 @@ export function messagesToChatCompletionsRequest(body: JsonRecord): JsonRecord {
 const STOP_REASON_MAP: Record<string, string> = {
   stop: 'end_turn',
   length: 'max_tokens',
+  model_context_window_exceeded: 'max_tokens',
+  repetition_truncation: 'max_tokens',
   tool_calls: 'tool_use',
   // A provider safety filter cut the reply short; Anthropic reports its own
   // policy stops as `refusal`, so clients don't treat it as a finished turn.
   content_filter: 'refusal',
+  sensitive: 'refusal',
 };
 
 function toAnthropicStopReason(finishReason: unknown): string {
@@ -652,7 +655,12 @@ export function chatCompletionsResponseToMessages(
     }
   }
 
-  const stopReason = toAnthropicStopReason(firstChoice.finish_reason);
+  const hasToolCalls = content.some((b) => b.type === 'tool_use');
+  const mappedStop = toAnthropicStopReason(firstChoice.finish_reason);
+  // Some OpenAI-compat providers (e.g. Xiaomi/Z.ai) emit finish_reason="stop"
+  // alongside tool_calls; Anthropic clients require stop_reason="tool_use" to
+  // execute the tool calls instead of ending the turn.
+  const stopReason = hasToolCalls && mappedStop === 'end_turn' ? 'tool_use' : mappedStop;
 
   return {
     id: typeof body.id === 'string' ? body.id : `msg_${randomUUID().replace(/-/g, '')}`,
@@ -1016,9 +1024,13 @@ function closeStream(state: StreamState): string[] {
     formatMessagesEvent('message_delta', {
       type: 'message_delta',
       delta: {
-        // Some upstreams end the stream without a finish_reason even after emitting
-        // tool calls; reporting end_turn would make the harness skip the tools.
-        stop_reason: state.stopReason ?? (state.toolCalls.size > 0 ? 'tool_use' : 'end_turn'),
+        // Some upstreams omit finish_reason or send finish_reason="stop" even
+        // after emitting tool calls; reporting end_turn would make the harness
+        // skip the tools.
+        stop_reason:
+          state.toolCalls.size > 0 && (!state.stopReason || state.stopReason === 'end_turn')
+            ? 'tool_use'
+            : (state.stopReason ?? 'end_turn'),
         stop_sequence: null,
       },
       usage: state.finalUsage ?? toAnthropicUsage({}),

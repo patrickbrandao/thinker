@@ -877,7 +877,7 @@ export function finishGoogleStream(state: GoogleStreamState, model: string): str
  * Finish reasons that mean the model failed rather than finished (api-gemini
  * G4): the turn is unusable, so another route should get the request.
  */
-const GOOGLE_FAILURE_FINISH_REASONS = new Set([
+export const GOOGLE_FAILURE_FINISH_REASONS = new Set([
   'MALFORMED_FUNCTION_CALL',
   'MISSING_THOUGHT_SIGNATURE',
   'UNEXPECTED_TOOL_CALL',
@@ -886,15 +886,21 @@ const GOOGLE_FAILURE_FINISH_REASONS = new Set([
 ]);
 
 /**
- * An OpenAI-shaped error for a non-streaming Gemini body that carries no
- * usable answer: a blocked prompt (400) or a failed generation (502, eligible
- * for fallback). Null when the body is a normal answer.
+ * An OpenAI-shaped error for a Gemini (or CodeAssist-wrapped) body/chunk that
+ * carries no usable answer: a blocked prompt (400) or a failed generation
+ * (502, eligible for fallback). Null when the payload is a normal answer.
  */
 export function googleResponseFailure(
   googleResp: Record<string, unknown>,
 ): { status: number; body: Record<string, unknown> } | null {
-  const candidates = Array.isArray(googleResp.candidates) ? googleResp.candidates : [];
-  const feedback = googleResp.promptFeedback as { blockReason?: unknown } | undefined;
+  const unwrapped =
+    !Array.isArray(googleResp.candidates) &&
+    typeof googleResp.response === 'object' &&
+    googleResp.response !== null
+      ? (googleResp.response as Record<string, unknown>)
+      : googleResp;
+  const candidates = Array.isArray(unwrapped.candidates) ? unwrapped.candidates : [];
+  const feedback = unwrapped.promptFeedback as { blockReason?: unknown } | undefined;
   if (candidates.length === 0 && typeof feedback?.blockReason === 'string') {
     return {
       status: 400,

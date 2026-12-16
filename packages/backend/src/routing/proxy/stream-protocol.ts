@@ -1,4 +1,5 @@
 import type { EventSourceMessage } from 'eventsource-parser';
+import { googleResponseFailure } from './google-adapter';
 import { TRANSPORT_NETWORK_HTTP_STATUS, TRANSPORT_TIMEOUT_HTTP_STATUS } from 'thinker-shared';
 import type { ProviderWireFormat } from './proxy-types';
 
@@ -93,6 +94,19 @@ function providerError(event: ParsedEvent): StreamFailure {
   );
 }
 
+const CHAT_COMPLETION_FAILURE_FINISH_REASONS = new Set(['network_error']);
+
+function chatCompletionFailureReason(data: Record<string, unknown> | null): string | null {
+  if (!Array.isArray(data?.choices)) return null;
+  for (const choice of data.choices) {
+    const reason = nestedRecord(choice)?.finish_reason;
+    if (typeof reason === 'string' && CHAT_COMPLETION_FAILURE_FINISH_REASONS.has(reason)) {
+      return reason;
+    }
+  }
+  return null;
+}
+
 function chatCompletionFinished(data: Record<string, unknown> | null): boolean {
   if (!Array.isArray(data?.choices)) return false;
   return data.choices.some((choice) => {
@@ -137,8 +151,33 @@ export class StreamProtocolObserver {
     }
 
     if (this.protocol === 'openai_chat_completions') {
+      const failureReason = chatCompletionFailureReason(parsed.data);
+      if (failureReason) {
+        throw new StreamFailure(
+          'upstream_error',
+          502,
+          `Upstream provider reported finish_reason: ${failureReason}.`,
+        );
+      }
       if (chatCompletionFinished(parsed.data)) this.completed = true;
       return;
+    }
+
+    if (
+      (this.protocol === 'google_generate_content' || this.protocol === 'google_code_assist') &&
+      parsed.data
+    ) {
+      const failure = googleResponseFailure(parsed.data);
+      if (failure) {
+        const message =
+          nestedRecord(failure.body.error)?.message ??
+          'Upstream provider reported a streaming error.';
+        throw new StreamFailure(
+          'upstream_error',
+          failure.status,
+          typeof message === 'string' ? message : 'Upstream provider reported a streaming error.',
+        );
+      }
     }
 
     // Google streams have no portable terminal event; clean EOF is terminal.

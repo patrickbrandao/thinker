@@ -113,6 +113,32 @@ describe('StreamProtocolObserver', () => {
     );
   });
 
+  it('rejects OpenAI finish_reason network_error as a 502 stream failure (077)', () => {
+    const observer = new StreamProtocolObserver('openai_chat_completions');
+    expect(() =>
+      observer.observe(event({ choices: [{ delta: {}, finish_reason: 'network_error' }] })),
+    ).toThrow(
+      expect.objectContaining({
+        reason: 'upstream_error',
+        status: 502,
+      }),
+    );
+  });
+
+  it('rejects Gemini and CodeAssist failure finishReason chunks in streams (077)', () => {
+    const direct = new StreamProtocolObserver('google_generate_content');
+    expect(() =>
+      direct.observe(event({ candidates: [{ finishReason: 'MALFORMED_FUNCTION_CALL' }] })),
+    ).toThrow(expect.objectContaining({ reason: 'upstream_error', status: 502 }));
+
+    const codeAssist = new StreamProtocolObserver('google_code_assist');
+    expect(() =>
+      codeAssist.observe(
+        event({ response: { candidates: [{ finishReason: 'MISSING_THOUGHT_SIGNATURE' }] } }),
+      ),
+    ).toThrow(expect.objectContaining({ reason: 'upstream_error', status: 502 }));
+  });
+
   it('rejects clean EOF without a protocol completion event', () => {
     const observer = new StreamProtocolObserver('openai_responses');
     observer.observe(event('not-json'));

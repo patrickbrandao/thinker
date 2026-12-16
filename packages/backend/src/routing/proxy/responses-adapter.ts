@@ -58,8 +58,16 @@ function textFromRefusal(refusal: unknown): string {
  * `finish_reason`.
  */
 function incompleteReason(finishReason: unknown): 'max_output_tokens' | 'content_filter' | null {
-  if (finishReason === 'length') return 'max_output_tokens';
-  if (finishReason === 'content_filter') return 'content_filter';
+  if (
+    finishReason === 'length' ||
+    finishReason === 'model_context_window_exceeded' ||
+    finishReason === 'repetition_truncation'
+  ) {
+    return 'max_output_tokens';
+  }
+  if (finishReason === 'content_filter' || finishReason === 'sensitive') {
+    return 'content_filter';
+  }
   return null;
 }
 
