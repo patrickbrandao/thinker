@@ -49,10 +49,24 @@ export class PlaygroundHistoryService {
   ) {}
 
   async saveColumn(input: SaveColumnInput): Promise<string | null> {
-    const runId = input.runId ?? randomUUID();
+    let runId = input.runId ?? randomUUID();
     const columnId = randomUUID();
 
-    const insertedRun = await this.ensureRun(runId, input);
+    let ensureOutcome = await this.ensureRun(runId, input);
+    if (input.runId && ensureOutcome !== 'inserted') {
+      // A client-supplied runId already existed (or failed to insert): confirm
+      // it belongs to this tenant & harness so a caller cannot attach columns
+      // to another organization's (or harness's) run.
+      const owned = await this.isOwnedRun(runId, input.agent.tenant_id, input.agent.id);
+      if (!owned) {
+        this.logger.warn(
+          `Playground runId "${runId}" is not owned by tenant ${input.agent.tenant_id} / agent ${input.agent.id}; creating an isolated run`,
+        );
+        runId = randomUUID();
+        ensureOutcome = await this.ensureRun(runId, input);
+      }
+    }
+    const insertedRun = ensureOutcome === 'inserted';
 
     try {
       await this.columnRepo.insert({
@@ -95,14 +109,32 @@ export class PlaygroundHistoryService {
     return columnId;
   }
 
+  private async isOwnedRun(runId: string, tenantId: string, agentId: string): Promise<boolean> {
+    try {
+      const existing = await this.runRepo.findOne({
+        where: { id: runId, tenant_id: tenantId, agent_id: agentId },
+        select: { id: true },
+      });
+      return existing !== null;
+    } catch (err) {
+      this.logger.warn(
+        `Failed to verify playground run ownership: ${err instanceof Error ? err.message : err}`,
+      );
+      return false;
+    }
+  }
+
   /**
    * Idempotent run-row creation. Multiple columns of the same UI submit fan
    * out concurrently and share `runId`; without `ON CONFLICT DO NOTHING` the
    * losers race-fail with a primary-key violation and we silently drop their
-   * column inserts. Returns whether *this* call inserted the row, so the
-   * caller knows when it owns the prune.
+   * column inserts. Returns `'inserted'` when *this* call created the row,
+   * `'conflict'` when a row with the same id already existed, or `'error'`.
    */
-  private async ensureRun(runId: string, input: SaveColumnInput): Promise<boolean> {
+  private async ensureRun(
+    runId: string,
+    input: SaveColumnInput,
+  ): Promise<'inserted' | 'conflict' | 'error'> {
     try {
       const result = await this.runRepo
         .createQueryBuilder()
@@ -119,12 +151,12 @@ export class PlaygroundHistoryService {
         })
         .orIgnore()
         .execute();
-      return (result.identifiers ?? []).length > 0;
+      return (result.identifiers ?? []).length > 0 ? 'inserted' : 'conflict';
     } catch (err) {
       this.logger.warn(
         `Failed to ensure playground run row: ${err instanceof Error ? err.message : err}`,
       );
-      return false;
+      return 'error';
     }
   }
 
