@@ -55,21 +55,18 @@ describe('SseController', () => {
     });
   });
 
-  it('fans each bus event into a typed event and a legacy ping', (done) => {
+  it('emits only the typed event for each bus event without legacy ping fan-out', (done) => {
     const stream$ = controller.events({ tenantId: 'tenant-1', userId: 'user-1' });
     const received: unknown[] = [];
 
     stream$.subscribe({
       next: (event) => {
         received.push(event);
-        if (received.length === 6) {
+        if (received.length === 3) {
           expect(received).toEqual([
             { type: 'message', data: 'message' },
-            { type: 'ping', data: 'ping' },
             { type: 'agent', data: 'agent' },
-            { type: 'ping', data: 'ping' },
             { type: 'routing', data: 'routing' },
-            { type: 'ping', data: 'ping' },
           ]);
           done();
         }

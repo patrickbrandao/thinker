@@ -49,21 +49,10 @@ describe('sse', { timeout: 20000 }, () => {
     expect(mockEventSource.close).toHaveBeenCalled();
   });
 
-  it("bumps pingCount immediately but debounces messagePing on legacy 'ping'", async () => {
-    vi.useFakeTimers();
-    const { connectSse, pingCount, messagePing } = await import('../../src/services/sse');
+  it("does not register a legacy 'ping' listener", async () => {
+    const { connectSse } = await import('../../src/services/sse');
     connectSse();
-    const pingHandler = getHandler('ping');
-    expect(pingHandler).toBeDefined();
-    const beforePing = pingCount();
-    const beforeMessage = messagePing();
-    pingHandler();
-    // pingCount is the legacy counter — bumped synchronously.
-    expect(pingCount()).toBe(beforePing + 1);
-    // messagePing is coalesced — nothing until the 500ms window elapses.
-    expect(messagePing()).toBe(beforeMessage);
-    vi.advanceTimersByTime(500);
-    expect(messagePing()).toBe(beforeMessage + 1);
+    expect(getHandler('ping')).toBeUndefined();
   });
 
   it('refreshes messages after 500ms and analytics after the 30s cache TTL', async () => {
@@ -145,16 +134,23 @@ describe('sse', { timeout: 20000 }, () => {
     expect(analyticsPing()).toBe(beforeAnalytics);
   });
 
-  it("increments routingPing AND pingCount on 'routing' event", async () => {
-    const { connectSse, pingCount, routingPing } = await import('../../src/services/sse');
+  it("increments routingPing AND pingCount on 'routing' event without invalidating message/analytics", async () => {
+    vi.useFakeTimers();
+    const { connectSse, pingCount, routingPing, messagePing, analyticsPing } =
+      await import('../../src/services/sse');
     connectSse();
     const handler = getHandler('routing');
     expect(handler).toBeDefined();
     const beforePing = pingCount();
     const beforeRouting = routingPing();
+    const beforeMessage = messagePing();
+    const beforeAnalytics = analyticsPing();
     handler();
     expect(routingPing()).toBe(beforeRouting + 1);
     expect(pingCount()).toBe(beforePing + 1);
+    vi.advanceTimersByTime(30_000);
+    expect(messagePing()).toBe(beforeMessage);
+    expect(analyticsPing()).toBe(beforeAnalytics);
   });
 });
 

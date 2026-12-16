@@ -57,15 +57,6 @@ export function connectSse(orgId?: string | null): () => void {
     }, 500);
   };
 
-  // Legacy generic 'ping' from older deployments — keep listening so a partial
-  // upgrade (old backend, new frontend) still triggers refetches. The safe
-  // default is to treat unknown 'ping' as a message-class change since that's
-  // the kind the bus emitted before typed events landed.
-  es.addEventListener('ping', () => {
-    bumpMessagePing();
-    bumpPing();
-  });
-
   es.addEventListener('message', () => {
     bumpMessagePing();
     bumpPing();
