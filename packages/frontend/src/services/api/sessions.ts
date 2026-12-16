@@ -75,10 +75,16 @@ export type SessionFilters = {
   has_subagents?: string;
 };
 
-export function getSessions(params: SessionFilters & { limit?: string; offset?: string }) {
-  return fetchJson<{ items: SessionSummary[]; has_more: boolean }>('/sessions', params, {
-    cache: false,
-  });
+export function getSessions(
+  params: SessionFilters & { limit?: string; offset?: string; cursor?: string },
+) {
+  return fetchJson<{ items: SessionSummary[]; has_more: boolean; next_cursor?: string | null }>(
+    '/sessions',
+    params,
+    {
+      cache: false,
+    },
+  );
 }
 
 /** One session of the glance: main sessions and their subagent sessions. */

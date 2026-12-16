@@ -21,6 +21,11 @@ export class SessionsQueryDto {
   @Matches(/^\d{1,6}$/)
   offset?: string;
 
+  /** Opaque keyset pagination cursor returned as `next_cursor` by the previous page. */
+  @IsOptional()
+  @IsString()
+  cursor?: string;
+
   /** `true` keeps only sessions with at least one failed request. */
   @IsOptional()
   @IsIn(['true', 'false'])
@@ -43,7 +48,7 @@ export class SessionsController {
 
   @Get('sessions')
   list(@Query() query: SessionsQueryDto, @TenantCtx() ctx: TenantContext) {
-    if (!ctx.tenantId) return { items: [], has_more: false };
+    if (!ctx.tenantId) return { items: [], has_more: false, next_cursor: null };
     return this.sessions.list({
       tenantId: ctx.tenantId,
       range: query.range,
@@ -53,6 +58,7 @@ export class SessionsController {
       running: query.running === 'true',
       limit: Math.min(Math.max(Number(query.limit ?? 50), 1), 200),
       offset: Number(query.offset ?? 0),
+      cursor: query.cursor || undefined,
     });
   }
 

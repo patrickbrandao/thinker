@@ -46,9 +46,12 @@ export default function Sessions() {
     has_subagents: withSubagents ? 'true' : undefined,
   };
   const [page, setPage] = useState(0);
+  const [cursors, setCursors] = useState<Array<string | undefined>>([undefined]);
+  const activeCursor = cursors[page];
 
   const setParam = (key: string, value: string) => {
     setPage(0);
+    setCursors([undefined]);
     setSearchParams(
       (prev) => {
         const next = new URLSearchParams(prev);
@@ -75,9 +78,9 @@ export default function Sessions() {
       getSessions({
         ...filters,
         limit: String(PAGE_SIZE),
-        offset: String(page * PAGE_SIZE),
+        ...(activeCursor ? { cursor: activeCursor } : { offset: String(page * PAGE_SIZE) }),
       }),
-    [range, agent, running, withErrors, withSubagents, page],
+    [range, agent, running, withErrors, withSubagents, page, activeCursor],
     { enabled: view === 'list' },
   );
   const timeline = useResource(
@@ -370,7 +373,15 @@ export default function Sessions() {
                 variant="ghost"
                 size="sm"
                 disabled={!sessions.data?.has_more || sessions.loading}
-                onClick={() => setPage((p) => p + 1)}
+                onClick={() => {
+                  const nextCursor = sessions.data?.next_cursor ?? undefined;
+                  setCursors((prev) => {
+                    const next = prev.slice(0, page + 1);
+                    next[page + 1] = nextCursor;
+                    return next;
+                  });
+                  setPage((p) => p + 1);
+                }}
               >
                 {t('sessions.next')}
               </Button>
