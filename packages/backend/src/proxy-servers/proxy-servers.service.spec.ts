@@ -84,6 +84,7 @@ function createFakeDb() {
         debug_until: params[11],
         log_retention_days: params[12],
         created_by_user_id: params[13],
+        allow_private_destination: params[14] ?? true,
         created_at: now,
         updated_at: now,
       });
@@ -496,6 +497,22 @@ describe('validateProxyHost', () => {
   it('allows a name that does not resolve now (checked again at connect time)', async () => {
     resolveMock.mockRejectedValue(Object.assign(new Error('nx'), { code: 'ENOTFOUND' }));
     await expect(validateProxyHost('later.internal')).resolves.toBe('later.internal');
+  });
+
+  it.each(['10.0.0.5', '127.0.0.1', '[::1]', 'localhost', '192.168.1.10'])(
+    'refuses private/loopback host %s when allowPrivate is false',
+    async (host) => {
+      const err = await httpError(validateProxyHost(host, false));
+      expect(err).toBeInstanceOf(BadRequestException);
+      expect(messageOf(err)).toMatch(/private|internal|loopback/i);
+    },
+  );
+
+  it('refuses a hostname resolving to a private IP when allowPrivate is false', async () => {
+    resolveMock.mockRejectedValue(Object.assign(new Error('blocked'), { code: 'ESSRFBLOCKED' }));
+    const err = await httpError(validateProxyHost('corp-proxy.example', false));
+    expect(err).toBeInstanceOf(BadRequestException);
+    expect(messageOf(err)).toMatch(/private or internal/i);
   });
 });
 
@@ -2246,6 +2263,77 @@ describe('ProxyServersService.test', () => {
       await expect(
         service.test(T1, row.id, { url: `http://127.0.0.1:${targetPort}/` }),
       ).resolves.toMatchObject({ ok: true });
+    });
+
+    it('enforces THINKER_PROVIDER_PRIVATE_URLS on proxy creation, update, and test', async () => {
+      const savedPolicy = process.env.THINKER_PROVIDER_PRIVATE_URLS;
+      delete process.env.THINKER_PROVIDER_PRIVATE_URLS; // default: admin-only
+      try {
+        const { service, db, addServer } = build();
+        const orgAdmin = { role: 'admin' as const, isInstanceAdmin: false };
+        const owner = { role: 'owner' as const, isInstanceAdmin: false };
+
+        // Non-owner admin cannot register a private/loopback proxy host
+        const createErr = await httpError(
+          service.create(T1, 'u1', { name: 'LanProxy', host: '10.0.0.5', port: 3128 }, orgAdmin),
+        );
+        expect(createErr).toBeInstanceOf(BadRequestException);
+
+        // Non-owner admin can register a public host; row records allow_private_destination = false
+        const created = await service.create(
+          T1,
+          'u1',
+          { name: 'PubProxy', host: 'proxy.example.com', port: 3128 },
+          orgAdmin,
+        );
+        expect(db.servers[0]!.allow_private_destination).toBe(false);
+
+        // Non-owner admin cannot update that proxy to a loopback host
+        const updateErr = await httpError(
+          service.update(T1, created.id, { host: '127.0.0.1' }, orgAdmin),
+        );
+        expect(updateErr).toBeInstanceOf(BadRequestException);
+
+        // Owner is allowed under admin-only; row records allow_private_destination = true
+        const ownerCreated = await service.create(
+          T1,
+          'u2',
+          { name: 'OwnerLan', host: '127.0.0.1', port: proxyPort },
+          owner,
+        );
+        expect(db.servers[1]!.allow_private_destination).toBe(true);
+
+        // Non-owner admin cannot pass a private test target URL
+        const testUrlErr = await httpError(
+          service.test(T1, ownerCreated.id, { url: `http://127.0.0.1:${targetPort}/` }, orgAdmin),
+        );
+        expect(testUrlErr).toBeInstanceOf(BadRequestException);
+
+        // Proxy row marked allow_private_destination = false is blocked at connect time if host is private
+        const restrictedRow = addServer({
+          host: '127.0.0.1',
+          port: proxyPort,
+          allow_private_destination: false,
+        });
+        const blockedOut = await service.test(
+          T1,
+          restrictedRow.id,
+          { url: `http://127.0.0.1:${targetPort}/` },
+          owner,
+        );
+        expect(blockedOut).toMatchObject({ ok: false, result: 'error' });
+        expect(blockedOut.error).toMatch(/private|blocked|loopback|local/i);
+
+        // Under THINKER_PROVIDER_PRIVATE_URLS=deny, even owner is refused
+        process.env.THINKER_PROVIDER_PRIVATE_URLS = 'deny';
+        const denyErr = await httpError(
+          service.create(T1, 'u2', { name: 'DeniedLan', host: '10.0.0.9', port: 3128 }, owner),
+        );
+        expect(denyErr).toBeInstanceOf(BadRequestException);
+      } finally {
+        if (savedPolicy === undefined) delete process.env.THINKER_PROVIDER_PRIVATE_URLS;
+        else process.env.THINKER_PROVIDER_PRIVATE_URLS = savedPolicy;
+      }
     });
   });
 });

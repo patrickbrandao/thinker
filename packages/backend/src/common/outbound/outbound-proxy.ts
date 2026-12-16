@@ -10,6 +10,7 @@ import {
 import {
   assertConnectableHost,
   pinnedDirectFetch,
+  publicOnlyLookup,
   resolveConnectableAddresses,
   ssrfSafeLookup,
 } from '../utils/ssrf-safe-fetch';
@@ -73,6 +74,8 @@ export interface OutboundProxy {
   debug: boolean;
   /** Changes whenever the settings change, so a cached agent is never stale. */
   version: string;
+  /** False: refuse connecting to private/LAN/loopback proxy host addresses (ADR 0006). Default true. */
+  allowPrivate?: boolean;
 }
 
 /** One line of a chain: a proxy, Direct, or proxies balanced by affinity or per request. */
@@ -415,12 +418,14 @@ function agentKey(proxy: OutboundProxy): string {
     proxy.username ?? '',
     proxy.password ?? '',
     proxy.connectTimeoutMs,
+    proxy.allowPrivate === false ? 'pub' : 'priv',
   ].join('\u0000');
 }
 
 /** New ProxyAgent for `proxy`: CONNECT tunnel, pinned lookup, Basic auth. */
 export function buildProxyAgent(proxy: OutboundProxy): ProxyAgent {
-  assertConnectableHost(proxy.host);
+  const allowPrivate = proxy.allowPrivate !== false;
+  assertConnectableHost(proxy.host, { allowPrivate });
   const timeout = proxy.connectTimeoutMs;
   const hostPart = isIP(proxy.host) === 6 ? `[${proxy.host}]` : proxy.host;
   return new ProxyAgent({
@@ -432,7 +437,7 @@ export function buildProxyAgent(proxy: OutboundProxy): ProxyAgent {
       : {}),
     proxyTunnel: true,
     connectTimeout: timeout,
-    proxyTls: { lookup: ssrfSafeLookup } as never,
+    proxyTls: { lookup: allowPrivate ? ssrfSafeLookup : publicOnlyLookup } as never,
     clientFactory: (origin, opts) =>
       new TunnelPool(origin, { ...opts, headersTimeout: timeout, bodyTimeout: timeout }),
   });

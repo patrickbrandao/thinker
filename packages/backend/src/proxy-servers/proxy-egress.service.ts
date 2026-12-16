@@ -13,6 +13,7 @@ import {
   type OutboundScope,
 } from '../common/outbound/outbound-proxy';
 import { LOCAL_SERVER_TYPES } from '../common/constants/local-servers';
+import { allowsPrivateDestination } from '../common/utils/private-url-policy';
 import { groupLines, type ProfileLine } from './profile-lines';
 
 export const PROXY_TARGET_TYPES = ['provider', 'connection', 'trigger', 'email_config'] as const;
@@ -55,6 +56,7 @@ export interface ProxyServerRow {
   username: string | null;
   password_encrypted: string | null;
   enabled: boolean;
+  allow_private_destination?: boolean;
   connect_timeout_ms: number;
   debug_enabled: boolean;
   debug_until: string | Date | null;
@@ -119,6 +121,7 @@ export function toOutboundProxy(row: ProxyServerRow): OutboundProxy {
     connectTimeoutMs: Number(row.connect_timeout_ms),
     debug: isDebugActive(row),
     version: new Date(row.updated_at).toISOString(),
+    allowPrivate: allowsPrivateDestination(row.allow_private_destination),
   };
 }
 
