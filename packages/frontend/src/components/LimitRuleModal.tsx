@@ -30,7 +30,7 @@ const SUGGESTED_WARNINGS = '50, 80, 100';
 interface Props {
   open: boolean;
   onClose: () => void;
-  onSave: (data: LimitRuleData) => Promise<void> | void;
+  onSave: (data: LimitRuleData) => Promise<boolean | void> | boolean | void;
   editData?: LimitRuleData | null;
   hasProvider?: boolean;
 }
@@ -78,14 +78,14 @@ export default function LimitRuleModal({ open, onClose, onSave, editData }: Prop
     if (!parsedWarnings) return;
     setSaving(true);
     try {
-      await onSave({
+      const ok = await onSave({
         metric_type: metricType,
         threshold: val,
         period,
         action: blockEnabled ? 'both' : 'notify',
         warning_thresholds: parsedWarnings,
       });
-      reset();
+      if (ok !== false) reset();
     } catch {
       // Error toast is emitted by the caller; keep the user's input intact so they can fix and retry.
     } finally {

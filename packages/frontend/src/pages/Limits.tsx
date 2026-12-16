@@ -98,17 +98,23 @@ export default function Limits() {
     setShowModal(true);
   };
 
-  const handleSave = async (data: LimitRuleData) => {
-    if (editRule) {
-      await updateNotificationRule(editRule.id, { ...data });
-      toast.success(t('limits.toast.ruleUpdated'));
-    } else {
-      await createNotificationRule({ agent_name: agentName, ...data });
-      toast.success(t('limits.toast.ruleCreated'));
+  const handleSave = async (data: LimitRuleData): Promise<boolean> => {
+    try {
+      if (editRule) {
+        await updateNotificationRule(editRule.id, { ...data });
+        toast.success(t('limits.toast.ruleUpdated'));
+      } else {
+        await createNotificationRule({ agent_name: agentName, ...data });
+        toast.success(t('limits.toast.ruleCreated'));
+      }
+      await rules.reload();
+      setShowModal(false);
+      setEditRule(null);
+      return true;
+    } catch {
+      // error toast from fetchMutate; return false so LimitRuleModal keeps user inputs
+      return false;
     }
-    await rules.reload();
-    setShowModal(false);
-    setEditRule(null);
   };
 
   const openDeleteConfirm = (rule: NotificationRule) => {
