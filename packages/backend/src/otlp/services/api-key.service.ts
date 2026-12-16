@@ -6,7 +6,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { IsNull, Like, Repository } from 'typeorm';
+import { EntityManager, IsNull, Like, Repository } from 'typeorm';
 import { randomBytes, randomUUID } from 'crypto';
 import { Tenant } from '../../entities/tenant.entity';
 import { Agent } from '../../entities/agent.entity';
@@ -130,6 +130,46 @@ export class ApiKeyGeneratorService {
     return { keyPrefix: keyRecord.key_prefix };
   }
 
+  private async runWithKeyRepo<T>(fn: (repo: Repository<AgentApiKey>) => Promise<T>): Promise<T> {
+    const manager = this.keyRepo.manager as EntityManager | undefined;
+    if (manager && typeof manager.transaction === 'function') {
+      return manager.transaction((tx) => fn(tx.getRepository(AgentApiKey)));
+    }
+    return fn(this.keyRepo);
+  }
+
+  private async readPrimaryIpRestriction(
+    repo: Repository<AgentApiKey>,
+    agentId: string,
+  ): Promise<{
+    enabled: boolean;
+    links: Array<{ list_id: string; tenant_id: string }>;
+  }> {
+    const primary = await repo.findOneBy({ agent_id: agentId, is_primary: true });
+    if (!primary) return { enabled: false, links: [] };
+    const links = (await repo.query(
+      `SELECT list_id, tenant_id FROM agent_api_key_ip_prefix_lists WHERE key_id = $1`,
+      [primary.id],
+    )) as Array<{ list_id: string; tenant_id: string }>;
+    return {
+      enabled: primary.ip_restriction_enabled ?? false,
+      links,
+    };
+  }
+
+  private async copyIpRestrictionLinks(
+    repo: Repository<AgentApiKey>,
+    keyId: string,
+    links: Array<{ list_id: string; tenant_id: string }>,
+  ): Promise<void> {
+    for (const l of links) {
+      await repo.query(
+        `INSERT INTO agent_api_key_ip_prefix_lists (key_id, list_id, tenant_id) VALUES ($1, $2, $3)`,
+        [keyId, l.list_id, l.tenant_id],
+      );
+    }
+  }
+
   /**
    * Replaces the harness's primary key; its other keys are untouched. The new
    * primary key keeps the old one's source-IP restriction.
@@ -139,13 +179,7 @@ export class ApiKeyGeneratorService {
     const rawKey = this.generateKey();
     const keyId = randomUUID();
 
-    const old = await this.keyRepo.findOneBy({ agent_id: agent.id, is_primary: true });
-    const links = old
-      ? ((await this.keyRepo.query(
-          `SELECT list_id, tenant_id FROM agent_api_key_ip_prefix_lists WHERE key_id = $1`,
-          [old.id],
-        )) as Array<{ list_id: string; tenant_id: string }>)
-      : [];
+    const { enabled, links } = await this.readPrimaryIpRestriction(this.keyRepo, agent.id);
     await this.keyRepo.delete({ agent_id: agent.id, is_primary: true });
     this.otlpAuthGuard.clearCache();
     await this.keyRepo.insert({
@@ -158,14 +192,9 @@ export class ApiKeyGeneratorService {
       agent_id: agent.id,
       is_active: true,
       is_primary: true,
-      ip_restriction_enabled: old?.ip_restriction_enabled ?? false,
+      ip_restriction_enabled: enabled,
     });
-    for (const l of links) {
-      await this.keyRepo.query(
-        `INSERT INTO agent_api_key_ip_prefix_lists (key_id, list_id, tenant_id) VALUES ($1, $2, $3)`,
-        [keyId, l.list_id, l.tenant_id],
-      );
-    }
+    await this.copyIpRestrictionLinks(this.keyRepo, keyId, links);
     clearIpRestrictionCache();
 
     return { apiKey: rawKey };
@@ -221,22 +250,32 @@ export class ApiKeyGeneratorService {
     }
 
     const rawKey = this.generateKey();
-    const row: Partial<AgentApiKey> = {
-      id: randomUUID(),
-      key: encrypt(rawKey, getEncryptionSecret()),
-      key_hash: hashKey(rawKey),
-      key_prefix: keyPrefix(rawKey),
-      label: name,
-      name,
-      tenant_id: agent.tenant_id,
-      agent_id: agent.id,
-      is_active: true,
-      is_primary: false,
-      expires_at: expiresAt ? toLocalSqlTimestamp(expiresAt) : null,
-    };
-    await this.keyRepo.insert(row);
+    const keyId = randomUUID();
+    const inherited = await this.runWithKeyRepo(async (repo) => {
+      const restriction = await this.readPrimaryIpRestriction(repo, agent.id);
+      const row: Partial<AgentApiKey> = {
+        id: keyId,
+        key: encrypt(rawKey, getEncryptionSecret()),
+        key_hash: hashKey(rawKey),
+        key_prefix: keyPrefix(rawKey),
+        label: name,
+        name,
+        tenant_id: agent.tenant_id,
+        agent_id: agent.id,
+        is_active: true,
+        is_primary: false,
+        ip_restriction_enabled: restriction.enabled,
+        expires_at: expiresAt ? toLocalSqlTimestamp(expiresAt) : null,
+      };
+      await repo.insert(row);
+      await this.copyIpRestrictionLinks(repo, keyId, restriction.links);
+      return restriction;
+    });
     this.otlpAuthGuard.clearCache();
-    return { key: await this.viewOf(row.id!), apiKey: rawKey };
+    if (inherited.enabled || inherited.links.length > 0) {
+      clearIpRestrictionCache();
+    }
+    return { key: await this.viewOf(keyId), apiKey: rawKey };
   }
 
   /**
