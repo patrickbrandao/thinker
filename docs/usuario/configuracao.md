@@ -146,7 +146,7 @@ Sem provedor de e-mail, a verificação de cadastro é dispensada e a redefiniç
 | `DB_POOL_MAX` / `AUTH_DB_POOL_MAX` | `10` / `5` | Tamanho dos pools de conexão (aplicação e Better Auth). |
 | `RUN_MIGRATIONS_ON_BOOT` | `true` | `false` em réplicas que não devem migrar. |
 | `SHUTDOWN_DRAIN_MS` | `10000` | Prazo, em ms, para terminar requisições em andamento ao receber SIGTERM. |
-| `THINKER_VERSION` | `latest` | Tag da imagem usada pelo compose (por exemplo `0.1`). |
+| `THINKER_VERSION` | `latest` | Tag da imagem usada pelo compose (por exemplo `<X.Y em uso>`; voltar de versão exige restaurar backup do banco). |
 | `AGENT_USAGE_DAILY_WORKER`, `_READS`, `_READ_TENANTS`, `_BATCH_SIZE`, `_RUN_BUDGET_MS` | automático | Agregação diária de uso por harness. Os padrões servem; veja o `.env.example`. |
 
 `NODE_ENV=production` e `SEED_DATA=false` são fixos no compose. A imagem é um artefato de produção e o gerador de dados de demonstração se recusa a rodar nela.

@@ -11,7 +11,15 @@ test('pins every deploy template to the release minor tag', () => {
   const root = mkdtempSync(join(tmpdir(), 'pin-deploy-'));
   try {
     mkdirSync(join(root, 'deploy', 'koyeb'), { recursive: true });
+    mkdirSync(join(root, '.do'), { recursive: true });
+    mkdirSync(join(root, 'docker'), { recursive: true });
     writeFileSync(join(root, 'Dockerfile.heroku'), 'FROM docker.io/tmsoftbrasil/thinker:0.1\n');
+    writeFileSync(join(root, 'render.yaml'), '    image:\n      url: docker.io/tmsoftbrasil/thinker:0.1\n');
+    writeFileSync(
+      join(root, '.do', 'deploy.template.yaml'),
+      '        repository: thinker\n        tag: "0.1"\n',
+    );
+    writeFileSync(join(root, 'docker', '.env.example'), '# THINKER_VERSION=0.1\n');
     writeFileSync(
       join(root, 'deploy', 'koyeb', 'TUTORIAL.md'),
       'image=docker.io%2Ftmsoftbrasil%2Fthinker%3A0.1&name=thinker\n' +
@@ -21,6 +29,18 @@ test('pins every deploy template to the release minor tag', () => {
     assert.equal(
       readFileSync(join(root, 'Dockerfile.heroku'), 'utf8'),
       'FROM docker.io/tmsoftbrasil/thinker:0.32\n',
+    );
+    assert.equal(
+      readFileSync(join(root, 'render.yaml'), 'utf8'),
+      '    image:\n      url: docker.io/tmsoftbrasil/thinker:0.32\n',
+    );
+    assert.equal(
+      readFileSync(join(root, '.do', 'deploy.template.yaml'), 'utf8'),
+      '        repository: thinker\n        tag: "0.32"\n',
+    );
+    assert.equal(
+      readFileSync(join(root, 'docker', '.env.example'), 'utf8'),
+      '# THINKER_VERSION=0.32\n',
     );
     const koyeb = readFileSync(join(root, 'deploy', 'koyeb', 'TUTORIAL.md'), 'utf8');
     assert.match(koyeb, /thinker%3A0\.32&name/);

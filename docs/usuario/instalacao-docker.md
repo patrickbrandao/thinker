@@ -110,7 +110,7 @@ docker compose pull
 docker compose up -d
 ```
 
-Ou, para também substituir o compose gerenciado com backup: `bash install.sh --upgrade` (com `--dir` se não for `~/thinker`). Para controlar quando atualizar, fixe `THINKER_VERSION=0.1` no `.env`. Tags publicadas: `X.Y.Z`, `X.Y`, `latest` e `sha-<curto>`; versões `-rc.N` nunca movem `X.Y` nem `latest`.
+Ou, para também substituir o compose gerenciado com backup (incluindo `pg_dump` automático; use `--no-backup` para pular) e rollback da imagem em caso de falha: `bash install.sh --upgrade` (com `--dir` se não for `~/thinker`). Para controlar quando atualizar, fixe `THINKER_VERSION=<X.Y em uso>` no `.env` (nunca volte para uma versão anterior sobre um banco já migrado sem restaurar o backup). Tags publicadas: `X.Y.Z`, `X.Y`, `latest` e `sha-<curto>`; versões `-rc.N` nunca movem `X.Y` nem `latest`.
 
 Veja as notas de cada versão para mudanças que pedem ação, em especial [0.1.0](../releases/0.1.0.md).
 

@@ -14,9 +14,22 @@ root=${2:-$(git rev-parse --show-toplevel)}
 
 files=()
 while IFS= read -r f; do files+=("$f"); done < <(
-  grep -rlE 'tmsoftbrasil(/|%2F)thinker(:|%3A)[0-9]+\.[0-9]+' "$root/deploy" "$root/Dockerfile.heroku" 2>/dev/null || true
+  grep -rlE 'tmsoftbrasil(/|%2F)thinker(:|%3A)[0-9]+\.[0-9]+' "$root/deploy" "$root/Dockerfile.heroku" "$root/render.yaml" 2>/dev/null || true
 )
-[ ${#files[@]} -eq 0 ] && exit 0
-MINOR="$minor" perl -pi -e '
-  s{(tmsoftbrasil(?:/|%2F)thinker)(:|%3A)\d+\.\d+(?![\d.])}{$1$2$ENV{MINOR}}g
-' "${files[@]}"
+if [ ${#files[@]} -gt 0 ]; then
+  MINOR="$minor" perl -pi -e '
+    s{(tmsoftbrasil(?:/|%2F)thinker)(:|%3A)\d+\.\d+(?![\d.])}{$1$2$ENV{MINOR}}g
+  ' "${files[@]}"
+fi
+
+if [ -f "$root/.do/deploy.template.yaml" ]; then
+  MINOR="$minor" perl -0777 -pi -e '
+    s{(repository:\s*thinker\s*\n\s*tag:\s*")\d+\.\d+(")}{$1$ENV{MINOR}$2}g
+  ' "$root/.do/deploy.template.yaml"
+fi
+
+if [ -f "$root/docker/.env.example" ]; then
+  MINOR="$minor" perl -pi -e '
+    s{(^#\s*THINKER_VERSION=)\d+\.\d+(?![\d.])}{$1$ENV{MINOR}}g
+  ' "$root/docker/.env.example"
+fi
