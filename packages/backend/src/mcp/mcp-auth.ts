@@ -7,6 +7,8 @@ import { hasRole } from '../common/guards/roles.guard';
 export interface McpAccessTokenClaims {
   sub?: string;
   scope?: unknown;
+  /** Organization pinned when the OAuth grant was authorized (issue 059). */
+  tenant_id?: unknown;
 }
 
 /** The operator and capabilities carried by one verified OAuth access token. */
@@ -45,19 +47,45 @@ export { MCP_READ_SCOPE, MCP_WRITE_SCOPE };
  * acting operator.
  *
  * Signature, issuer, audience, expiry, and baseline scope checks happen before
- * this function — `createMcpProtectedRequestHandler` owns them. Here we only map `sub` (a Better
- * Auth user id) to that user's tenant through the same cache the session guard
- * uses, so every tool is scoped exactly like the dashboard and CLI are.
+ * this function — `createMcpProtectedRequestHandler` owns them.
  *
- * Returns null when the user has no tenant yet; the MCP route answers 401 so a
- * deleted or tenant-less account can never act.
+ * Organization resolution:
+ * - When the token carries a pinned `tenant_id` claim, the operator is bound
+ *   strictly to that organization (switching the active organization in the
+ *   dashboard never redirects an existing MCP client; a mismatching
+ *   `X-Thinker-Organization` header is rejected).
+ * - Legacy tokens issued before `tenant_id` pinning honor an explicit
+ *   `X-Thinker-Organization` header when provided, or fall back to the user's
+ *   saved active organization.
+ *
+ * Returns null when the user has no tenant or is no longer a member of the
+ * pinned/requested organization; the MCP route answers 401.
  */
 export async function resolveMcpOperator(
   tenantCache: TenantCacheService,
   claims: McpAccessTokenClaims,
+  requestedTenantId?: string | null,
 ): Promise<McpOperator | null> {
   if (typeof claims.sub !== 'string' || !claims.sub) return null;
-  const access = await tenantCache.resolveAccess(claims.sub);
+  const pinnedTenantId =
+    typeof claims.tenant_id === 'string' && claims.tenant_id.trim()
+      ? claims.tenant_id.trim()
+      : null;
+  const requested = requestedTenantId?.trim() || null;
+
+  if (pinnedTenantId && requested && requested !== pinnedTenantId) {
+    return null;
+  }
+
+  const targetTenantId = pinnedTenantId ?? requested ?? undefined;
+  let access: Awaited<ReturnType<TenantCacheService['resolveAccess']>>;
+  try {
+    access = targetTenantId
+      ? await tenantCache.resolveAccess(claims.sub, targetTenantId)
+      : await tenantCache.resolveAccess(claims.sub);
+  } catch {
+    return null;
+  }
   if (!access.tenantId || access.mustChangePassword) return null;
   return {
     userId: claims.sub,

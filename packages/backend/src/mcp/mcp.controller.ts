@@ -246,7 +246,10 @@ export class McpController {
           dpop: { replayStore: createDpopReplayStore(internalAdapter) },
         },
         async (request, claims) => {
-          const operator = await resolveMcpOperator(this.tenantCache, claims);
+          const orgHeader = req.headers['x-thinker-organization'];
+          const requestedOrg =
+            typeof orgHeader === 'string' && orgHeader.trim() ? orgHeader.trim() : null;
+          const operator = await resolveMcpOperator(this.tenantCache, claims, requestedOrg);
           if (!operator) return unauthorizedResponse(resource);
           const ua = req.headers['user-agent'];
           const auditedOperator: McpOperator = {

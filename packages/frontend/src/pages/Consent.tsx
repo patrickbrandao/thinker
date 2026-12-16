@@ -11,6 +11,11 @@ interface ClientSummary {
   client_uri?: string;
 }
 
+interface OrgOption {
+  id: string;
+  name: string;
+}
+
 const SCOPE_KEYS: Record<string, string> = {
   'mcp:read': 'read',
   'mcp:write': 'write',
@@ -49,6 +54,9 @@ function signedOAuthQuery(): string | undefined {
 export default function Consent() {
   const [params] = useSearchParams();
   const [client, setClient] = useState<ClientSummary | null>(null);
+  const [orgs, setOrgs] = useState<OrgOption[]>([]);
+  const [initialOrgId, setInitialOrgId] = useState<string>('');
+  const [selectedOrgId, setSelectedOrgId] = useState<string>('');
   const [loadError, setLoadError] = useState('');
   const [busy, setBusy] = useState<'approve' | 'deny' | null>(null);
   const [submitError, setSubmitError] = useState('');
@@ -75,6 +83,20 @@ export default function Consent() {
       .catch(() => {
         if (alive) setLoadError(t('auth.consent.loadFailed'));
       });
+    void fetch('/api/v1/me', { headers: { Accept: 'application/json' } })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((me: { organizations?: OrgOption[]; activeOrganizationId?: string } | null) => {
+        if (!alive || !me || !Array.isArray(me.organizations) || me.organizations.length === 0) {
+          return;
+        }
+        setOrgs(me.organizations);
+        const active = me.activeOrganizationId ?? me.organizations[0]?.id ?? '';
+        setInitialOrgId(active);
+        setSelectedOrgId(active);
+      })
+      .catch(() => {
+        /* best-effort: consent still works with the server's active org */
+      });
     return () => {
       alive = false;
     };
@@ -89,6 +111,16 @@ export default function Consent() {
     setBusy(accept ? 'approve' : 'deny');
     setSubmitError('');
     try {
+      if (accept && selectedOrgId && selectedOrgId !== initialOrgId) {
+        const switchRes = await fetch('/api/v1/me/active-organization', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+          body: JSON.stringify({ organizationId: selectedOrgId }),
+        });
+        if (!switchRes.ok) {
+          throw new Error(t('auth.consent.failed'));
+        }
+      }
       const response = await fetch('/api/auth/oauth2/consent', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
@@ -143,6 +175,33 @@ export default function Consent() {
               <li key={scope}>{scopeCopy(scope)}</li>
             ))}
           </ul>
+          {orgs.length > 0 ? (
+            <div className="mb-4">
+              <label htmlFor="consent-org" className="mb-1 block text-xs font-medium text-dim">
+                {t('auth.consent.organizationLabel')}
+              </label>
+              {orgs.length > 1 ? (
+                <select
+                  id="consent-org"
+                  className="input w-full"
+                  value={selectedOrgId}
+                  disabled={busy !== null}
+                  onChange={(e) => setSelectedOrgId(e.target.value)}
+                >
+                  {orgs.map((o) => (
+                    <option key={o.id} value={o.id}>
+                      {o.name}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <div id="consent-org" className="text-sm font-medium text-ink">
+                  {orgs[0].name}
+                </div>
+              )}
+              <p className="mt-1 text-xs text-faint">{t('auth.consent.organizationHint')}</p>
+            </div>
+          ) : null}
           {submitError ? (
             <div className="form-error mb-3" role="alert">
               {submitError}

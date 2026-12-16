@@ -195,6 +195,26 @@ function buildPlugins() {
   return [jwt(), ...(mcpEnabled ? buildMcpPlugins() : [])];
 }
 
+async function resolveActiveTenantIdForUser(userId: string): Promise<string | undefined> {
+  try {
+    const result = (await database.query(
+      `SELECT COALESCE(
+         (SELECT up.active_tenant_id FROM user_profiles up
+            JOIN tenants t ON t.id = up.active_tenant_id AND t.is_active = true
+           WHERE up.user_id = $1 AND up.active_tenant_id IS NOT NULL),
+         (SELECT om.tenant_id FROM organization_members om
+            JOIN tenants t ON t.id = om.tenant_id AND t.is_active = true
+           WHERE om.user_id = $1
+           ORDER BY om.created_at ASC LIMIT 1)
+       ) AS tenant_id`,
+      [userId],
+    )) as { rows: Array<{ tenant_id: string | null }> };
+    return result.rows[0]?.tenant_id ?? undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 function buildMcpPlugins() {
   return [
     mcp({
@@ -210,6 +230,20 @@ function buildMcpPlugins() {
         accessTokenTtl: 15 * 60,
         allowedScopes: [...MCP_SCOPES, 'offline_access'],
       })),
+      // Pin the organization chosen at consent onto the OAuth grant/refresh
+      // token (`referenceId`) and embed it as `tenant_id` in every minted
+      // access token so switching active organizations in the dashboard never
+      // redirects an already-authorized MCP client to another organization.
+      postLogin: {
+        page: '/consent',
+        shouldRedirect: async () => false,
+        consentReferenceId: async ({ user }) => resolveActiveTenantIdForUser(user.id),
+      },
+      customAccessTokenClaims: async ({ user, referenceId }) => {
+        const tenantId =
+          referenceId || (user?.id ? await resolveActiveTenantIdForUser(user.id) : undefined);
+        return tenantId ? { tenant_id: tenantId } : {};
+      },
       clientRegistrationDefaultResources: [mcpResource],
       resourceSeedMode: 'overwrite',
       clientRegistrationDefaultScopes: [MCP_READ_SCOPE],
