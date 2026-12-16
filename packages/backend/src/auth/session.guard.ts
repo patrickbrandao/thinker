@@ -33,6 +33,119 @@ const ORGANIZATION_QUERY_ROUTES = [
  * change-password screen.
  */
 const PASSWORD_CHANGE_ALLOWED = [/^\/api\/v1\/me\/?$/, /^\/api\/v1\/me\/password\/?$/];
+const SAFE_HTTP_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
+
+function normalizeHttpOrigin(raw: string | undefined): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.toLowerCase() === 'null') return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+    return parsed.origin.toLowerCase();
+  } catch {
+    return null;
+  }
+}
+
+function buildSessionTrustedOrigins(env: NodeJS.ProcessEnv): {
+  origins: Set<string>;
+  hasPublicUrl: boolean;
+} {
+  const origins = new Set<string>();
+  const add = (value: string | undefined) => {
+    const normalized = normalizeHttpOrigin(value);
+    if (normalized) origins.add(normalized);
+  };
+
+  const publicOrigin = normalizeHttpOrigin(env['BETTER_AUTH_URL']);
+  if (publicOrigin) origins.add(publicOrigin);
+  add(env['CORS_ORIGIN']);
+
+  const extra = env['THINKER_CORS_ORIGINS'];
+  if (extra) {
+    for (const entry of extra.split(',')) add(entry);
+  }
+
+  if (env['NODE_ENV'] !== 'production') {
+    const port = env['PORT'] || '2099';
+    add('http://localhost:3000');
+    add('http://127.0.0.1:3000');
+    add(`http://localhost:${port}`);
+    add(`http://127.0.0.1:${port}`);
+    if (env['FRONTEND_PORT']) {
+      add(`http://localhost:${env['FRONTEND_PORT']}`);
+      add(`http://127.0.0.1:${env['FRONTEND_PORT']}`);
+    }
+  }
+
+  return { origins, hasPublicUrl: publicOrigin !== null };
+}
+
+/**
+ * Defense-in-depth CSRF check for cookie-authenticated mutations: SameSite=Lax
+ * does not block sibling-subdomain POSTs, so verify Origin (and Sec-Fetch-Site
+ * / Referer when Origin is absent) against the instance's trusted origins.
+ */
+export function assertTrustedSessionOrigin(
+  request: Request,
+  env: NodeJS.ProcessEnv = process.env,
+): void {
+  const method = (request.method ?? 'GET').toUpperCase();
+  if (SAFE_HTTP_METHODS.has(method)) return;
+
+  const { origins, hasPublicUrl } = buildSessionTrustedOrigins(env);
+  const hostHeader =
+    typeof request.headers['host'] === 'string'
+      ? request.headers['host'].trim().toLowerCase()
+      : null;
+
+  const isTrusted = (candidate: string): boolean => {
+    const normalized = normalizeHttpOrigin(candidate);
+    if (!normalized) return false;
+    if (origins.has(normalized)) return true;
+    if (!hasPublicUrl && hostHeader) {
+      try {
+        return new URL(normalized).host.toLowerCase() === hostHeader;
+      } catch {
+        return false;
+      }
+    }
+    return false;
+  };
+
+  const originHeader = request.headers['origin'];
+  if (typeof originHeader === 'string' && originHeader.trim().length > 0) {
+    if (!isTrusted(originHeader)) {
+      throw new ForbiddenException({
+        message: 'Cross-origin session mutation rejected.',
+        code: 'csrf_origin_mismatch',
+      });
+    }
+    return;
+  }
+
+  const secFetchSite = request.headers['sec-fetch-site'];
+  if (typeof secFetchSite === 'string' && secFetchSite.trim().length > 0) {
+    const site = secFetchSite.trim().toLowerCase();
+    if (site !== 'same-origin' && site !== 'none') {
+      throw new ForbiddenException({
+        message: 'Cross-origin session mutation rejected.',
+        code: 'csrf_origin_mismatch',
+      });
+    }
+  }
+
+  const refererHeader = request.headers['referer'];
+  if (typeof refererHeader === 'string' && refererHeader.trim().length > 0) {
+    if (!isTrusted(refererHeader)) {
+      throw new ForbiddenException({
+        message: 'Cross-origin session mutation rejected.',
+        code: 'csrf_origin_mismatch',
+      });
+    }
+  }
+}
 
 interface CachedSession {
   user: unknown;
@@ -92,26 +205,29 @@ export class SessionGuard implements CanActivate, OnModuleDestroy {
         (request as Request & { user: unknown }).user = cached.user;
         (request as Request & { session: unknown }).session = cached.session;
         (request as Request & { authMethod: string }).authMethod = 'session';
+        assertTrustedSessionOrigin(request);
         await this.attachTenantContext(request, cached.user);
         return true;
       }
     }
 
+    let session: { user: unknown; session: unknown } | null = null;
     try {
-      const session = await auth.api.getSession({
+      session = await auth.api.getSession({
         headers: fromNodeHeaders(request.headers),
       });
-
-      if (session) {
-        (request as Request & { user: unknown }).user = session.user;
-        (request as Request & { session: unknown }).session = session.session;
-        (request as Request & { authMethod: string }).authMethod = 'session';
-        if (cacheKey) this.storeInCache(cacheKey, session.user, session.session);
-        await this.attachTenantContext(request, session.user);
-        return true;
-      }
     } catch (err) {
       this.logger.warn(`Session lookup failed: ${(err as Error).message}`);
+    }
+
+    if (session) {
+      (request as Request & { user: unknown }).user = session.user;
+      (request as Request & { session: unknown }).session = session.session;
+      (request as Request & { authMethod: string }).authMethod = 'session';
+      if (cacheKey) this.storeInCache(cacheKey, session.user, session.session);
+      assertTrustedSessionOrigin(request);
+      await this.attachTenantContext(request, session.user);
+      return true;
     }
 
     // Always pass — let ApiKeyGuard handle unauthenticated requests

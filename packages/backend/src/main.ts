@@ -309,11 +309,9 @@ export async function bootstrap() {
   expressApp.use(
     skipPassthroughBodies(skipRefusedProxyBodies(express.json({ limit: API_BODY_LIMIT }))),
   );
-  expressApp.use(
-    skipPassthroughBodies(
-      skipRefusedProxyBodies(express.urlencoded({ extended: true, limit: API_BODY_LIMIT })),
-    ),
-  );
+  // Only OAuth device/token endpoints accept form-urlencoded bodies outside
+  // `/v1`; dashboard `/api/v1/*` routes take JSON only (CSRF hardening).
+  expressApp.use('/connect/oauth', express.urlencoded({ extended: true, limit: API_BODY_LIMIT }));
   expressApp.use(bodyParserErrorHandler);
 
   // Both the OAuth discovery documents and the MCP module go together: with the
