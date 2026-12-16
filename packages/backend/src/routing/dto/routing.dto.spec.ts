@@ -6,6 +6,7 @@ import {
   ConnectProviderDto,
   CopilotPollDto,
   ModelRouteDto,
+  ReorderProviderKeysDto,
   SetOverrideDto,
   SetResponseModeDto,
   SetFallbacksDto,
@@ -299,5 +300,19 @@ describe('SetStreamWarmupDto (#244)', () => {
     expect(await check({ stream_warmup_ms: 1_500.5 })).not.toHaveLength(0);
     expect(await check({ stream_warmup_ms: '30000' })).not.toHaveLength(0);
     expect(await check({})).not.toHaveLength(0);
+  });
+});
+
+describe('ReorderProviderKeysDto (049)', () => {
+  it('accepts up to 50 key labels and rejects 51', async () => {
+    const okDto = plainToInstance(ReorderProviderKeysDto, {
+      labels: Array.from({ length: 50 }, (_, i) => `key-${i + 1}`),
+    });
+    expect(await validate(okDto)).toHaveLength(0);
+
+    const tooMany = plainToInstance(ReorderProviderKeysDto, {
+      labels: Array.from({ length: 51 }, (_, i) => `key-${i + 1}`),
+    });
+    expect((await validate(tooMany)).length).toBeGreaterThan(0);
   });
 });
