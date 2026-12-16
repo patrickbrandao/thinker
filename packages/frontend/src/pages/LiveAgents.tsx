@@ -39,6 +39,7 @@ import HexLiveWindow from '../components/live-session/HexLiveWindow.js';
 import { useLiveSessions } from '../components/live-session/LiveSessionWindows.js';
 import '../components/live-session/hex-live.css';
 import { isHttp2OrHigher } from '../lib/http-protocol.js';
+import { usePolling } from '../lib/use-polling.js';
 import {
   AutoCloser,
   cascadePosition,
@@ -571,17 +572,21 @@ export default function LiveAgents({
     [budget],
   );
 
-  // Poll the running sessions; each answer reconciles the wall.
+  // Poll the running sessions sequentially and pause while the tab is hidden.
+  const wallMountedRef = useRef(true);
   useEffect(() => {
-    let alive = true;
-    let busy = false;
-    const poll = async () => {
-      if (busy) return;
+    wallMountedRef.current = true;
+    return () => {
+      wallMountedRef.current = false;
+    };
+  }, []);
+
+  usePolling(
+    async () => {
       const storedOrg = getActiveOrganizationId();
       if (storedOrg && storedOrg !== wallOrgRef.current) {
         resetWallForOrgChange(storedOrg);
       }
-      busy = true;
       try {
         const res = await getSessions({
           running: 'true',
@@ -589,7 +594,7 @@ export default function LiveAgents({
           agent_name: agent || undefined,
           limit: WALL_LIMIT,
         });
-        if (!alive) return;
+        if (!wallMountedRef.current) return;
         const all = res.items ?? [];
         for (const s of all) providerOf.current.set(s.id, s.providers ?? []);
         setProviders((prev) => {
@@ -634,18 +639,12 @@ export default function LiveAgents({
         setLoaded(true);
         setFailed(false);
       } catch {
-        if (alive) setFailed(true);
-      } finally {
-        busy = false;
+        if (wallMountedRef.current) setFailed(true);
       }
-    };
-    void poll();
-    const timer = setInterval(() => void poll(), WALL_POLL_MS);
-    return () => {
-      alive = false;
-      clearInterval(timer);
-    };
-  }, [agent, provider, budget, applyItems, resetWallForOrgChange]);
+    },
+    WALL_POLL_MS,
+    { immediate: true, deps: [agent, provider, budget, applyItems, resetWallForOrgChange] },
+  );
 
   // Turning "show automatically" on opens the windows right away.
   useEffect(() => {
@@ -653,21 +652,16 @@ export default function LiveAgents({
   }, [prefs.autoShow, applyItems]);
 
   // What each session ends with, for the chips.
-  useEffect(() => {
-    let alive = true;
-    const load = () =>
+  usePolling(
+    () =>
       getLiveGlance()
         .then((res) => {
-          if (alive) setGlance(new Map((res.items ?? []).map((g) => [g.id, g])));
+          if (wallMountedRef.current) setGlance(new Map((res.items ?? []).map((g) => [g.id, g])));
         })
-        .catch(() => undefined);
-    void load();
-    const timer = setInterval(() => void load(), WALL_GLANCE_MS);
-    return () => {
-      alive = false;
-      clearInterval(timer);
-    };
-  }, []);
+        .catch(() => undefined),
+    WALL_GLANCE_MS,
+    { immediate: true },
+  );
 
   // One feed per tile: opened when the tile appears, closed when it goes.
   const [, setFeedsVersion] = useState(0);
