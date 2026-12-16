@@ -76,7 +76,7 @@ aws cloudformation describe-stacks \
   --output table
 ```
 
-Open `ServiceUrl` and create the first account. The first account becomes the admin.
+Open `ServiceUrl` (which redirects to `/setup`) and create the first admin account. The setup wizard requires the one-time setup token printed in the App Runner service logs — or set `THINKER_SETUP_TOKEN` (16+ characters) in the service environment variables beforehand (see [Primeiro acesso](../../docs/usuario/instalacao-docker.md#primeiro-acesso)).
 
 To verify the deployment:
 

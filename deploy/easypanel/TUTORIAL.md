@@ -77,7 +77,7 @@ Add an app volume named `recordings`, mount it at `/data/request-recordings`, th
 
 ## Open Thinker
 
-Open the Easypanel domain and create the first admin account. Fresh installs redirect to `/setup`; the first account you create becomes the admin.
+Open the Easypanel domain and create the first admin account. Fresh installs redirect to `/setup`, which requires the one-time setup token printed in the service logs — or set `THINKER_SETUP_TOKEN` (16+ characters) in the environment variables beforehand (see [Primeiro acesso](../../docs/usuario/instalacao-docker.md#primeiro-acesso)).
 
 Verify the deployment:
 
@@ -91,7 +91,7 @@ Before publishing a template, smoke test the full first-run flow:
 2. Confirm PostgreSQL migrations complete.
 3. Confirm `/api/v1/health` returns OK.
 4. Open `/setup` on the Easypanel domain.
-5. Create the first admin account.
+5. Create the first admin account using the one-time setup token from the service logs (or `THINKER_SETUP_TOKEN`).
 6. Log out and log back in on the same domain.
 7. Restart the app and confirm the account still exists.
 
