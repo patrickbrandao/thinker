@@ -388,4 +388,48 @@ describe('LiveRequestCapture (proxy tap)', () => {
     expect(recording.setJson).toHaveBeenCalledWith({ ok: 1 });
     live.close();
   });
+
+  it('runs zero JSON.stringify calls without subscribers and preserves message.appended before request.started', () => {
+    const stringifySpy = jest.spyOn(JSON, 'stringify');
+    try {
+      const live = open(true);
+      const entry = hub.find('t1', 'sess-1')!;
+      // Conversation normalization is deferred off openRequest's synchronous hot path.
+      expect(entry.events).toHaveLength(0);
+      expect(stringifySpy).not.toHaveBeenCalled();
+
+      const r = ref(1);
+      live.attemptStarted(r, { provider: 'openai', model: 'gpt-4o' });
+      live.attemptRequest(r, {
+        requestBody: { model: 'gpt-4o', messages: [{ role: 'user', content: 'hello' }] },
+        wireFormat: 'openai_chat_completions',
+        url: 'https://api.openai.com/v1/chat/completions',
+        headers: { authorization: 'Bearer sk-secret' },
+      });
+      // Still zero JSON.stringify on the synchronous hot path before setImmediate runs.
+      expect(stringifySpy).not.toHaveBeenCalled();
+
+      jest.advanceTimersByTime(0);
+      // Even after setImmediate runs, with zero subscribers, neither liveBody, trimState, nor emit()
+      // serializes the request body or any LiveEvent with JSON.stringify.
+      for (const [arg] of stringifySpy.mock.calls) {
+        expect(arg).not.toMatchObject({ model: 'gpt-4o' });
+        expect(arg).not.toHaveProperty('type', 'request.started');
+        expect(arg).not.toHaveProperty('type', 'conversation.reset');
+      }
+      expect(entry.events.map((e) => e.event.type)).toEqual([
+        'message.appended',
+        'request.started',
+      ]);
+      expect(entry.events[0]!.fullJson).toBeNull();
+
+      // Reading a frame on demand lazily serializes fullJson.
+      const sse = hub.frame(entry.events[1]!, { bodies: true, headers: true });
+      expect(entry.events[1]!.fullJson).toEqual(expect.any(String));
+      expect(sse).toContain('event: request.started');
+      live.close();
+    } finally {
+      stringifySpy.mockRestore();
+    }
+  });
 });

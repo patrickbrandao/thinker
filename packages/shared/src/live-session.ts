@@ -184,14 +184,23 @@ export interface TrimLiveStateOptions {
   maxBytes?: number;
 }
 
-function estimateJsonBytes(value: unknown): number {
+function estimateJsonBytes(value: unknown, depth = 0): number {
   if (value === undefined || value === null) return 0;
-  if (typeof value === 'string') return value.length;
-  try {
-    return JSON.stringify(value).length;
-  } catch {
-    return 0;
+  const t = typeof value;
+  if (t === 'string') return (value as string).length + 2;
+  if (t === 'number' || t === 'boolean') return 8;
+  if (depth >= 12 || t !== 'object') return 16;
+  let total = 2;
+  if (Array.isArray(value)) {
+    for (let i = 0; i < value.length; i++) {
+      total += estimateJsonBytes(value[i], depth + 1) + 1;
+    }
+    return total;
   }
+  for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+    total += k.length + 4 + estimateJsonBytes(v, depth + 1);
+  }
+  return total;
 }
 
 function estimateItemBytes(item: LiveItem): number {

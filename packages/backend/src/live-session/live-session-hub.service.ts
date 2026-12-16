@@ -47,8 +47,34 @@ const CUSTOM_NAMES_TTL_MS = 60 * 1000;
 export interface StoredLiveEvent {
   event: LiveEvent;
   size: number;
-  /** Serialized full event (admin view); restricted viewer variants are rendered on demand. */
-  fullJson: string;
+  /** Lazily serialized full event (admin view); populated only when a subscriber reads it. */
+  fullJson: string | null;
+}
+
+const ESTIMATE_DEPTH_LIMIT = 12;
+
+function estimateValueBytes(value: unknown, budget: number, depth = 0): number {
+  if (budget <= 0 || value === null || value === undefined) return 4;
+  const t = typeof value;
+  if (t === 'string') return (value as string).length + 2;
+  if (t === 'number' || t === 'boolean') return 8;
+  if (depth >= ESTIMATE_DEPTH_LIMIT || t !== 'object') return 16;
+  let total = 2;
+  if (Array.isArray(value)) {
+    for (let i = 0; i < value.length && total < budget; i++) {
+      total += estimateValueBytes(value[i], budget - total, depth + 1) + 1;
+    }
+    return total;
+  }
+  for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+    total += k.length + 4 + estimateValueBytes(v, budget - total, depth + 1);
+    if (total >= budget) break;
+  }
+  return total;
+}
+
+function estimateEventBytes(event: LiveEvent): number {
+  return 96 + estimateValueBytes(event.data, LIVE_BUFFER_MAX_BYTES * 2);
 }
 
 export interface LiveSubscriber {
@@ -179,7 +205,7 @@ export class LiveSessionHubService implements OnModuleDestroy {
       entry.lastActivityMs = Date.now();
       this.refreshCustomNames(input.tenantId);
       const capture = new LiveRequestCapture(this, entry, input, this.logger);
-      capture.recordConversation(input.body, input.apiMode);
+      capture.scheduleConversation(input.body, input.apiMode);
       return capture;
     } catch (error) {
       this.logger.warn(
@@ -218,8 +244,8 @@ export class LiveSessionHubService implements OnModuleDestroy {
     if (this.entries.get(entry.key) !== entry) {
       return event;
     }
-    const full = JSON.stringify(event);
-    const stored: StoredLiveEvent = { event, size: full.length, fullJson: full };
+    const size = estimateEventBytes(event);
+    const stored: StoredLiveEvent = { event, size, fullJson: null };
     entry.events.push(stored);
     entry.bytes += stored.size;
     this.totalBytes += stored.size;
@@ -277,7 +303,7 @@ export class LiveSessionHubService implements OnModuleDestroy {
   frame(stored: StoredLiveEvent, access: LiveViewerAccess): string {
     const json =
       accessKey(access) === 'full'
-        ? stored.fullJson
+        ? (stored.fullJson ??= JSON.stringify(stored.event))
         : JSON.stringify(eventForViewer(stored.event, access));
     return sseFrame(stored.event, json);
   }
