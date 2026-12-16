@@ -25,7 +25,7 @@ import { RightSidebarProvider } from './services/right-sidebar.jsx';
 import { cleanUpStoredHeaders } from './services/playground-request-headers.js';
 import { removeLegacyStorageKeys } from './services/legacy-storage.js';
 import { watchSystemTheme } from './lib/theme.js';
-import { useLocale } from './i18n/index.js';
+import { loadLocale, locale, useLocale } from './i18n/index.js';
 import './styles/index.css';
 
 // Wipe Playground header values saved in plain text by older builds, even if
@@ -630,11 +630,15 @@ document.head.querySelector('title')?.remove();
 const root = document.getElementById('root');
 if (!root) throw new Error('Root element not found');
 
-createRoot(root).render(
-  <StrictMode>
-    <Root />
-  </StrictMode>,
-);
+// Wait for the active locale catalog before mounting so pt-BR users never see
+// an initial flash of English while English users mount without loading pt-BR.
+void loadLocale(locale()).finally(() => {
+  createRoot(root).render(
+    <StrictMode>
+      <Root />
+    </StrictMode>,
+  );
+});
 
 /** Old IP ACL page links (/ip-prefix-lists/:listId) open the editor window instead. */
 function IpAclEditRedirect() {
