@@ -4,7 +4,10 @@ import type { DataSource } from 'typeorm';
 import {
   applyLiveEvent,
   emptyLiveState,
+  LIVE_STATE_BODIES_KEPT,
+  LIVE_STATE_MAX_ITEMS,
   liveGlance,
+  trimLiveState,
   type LiveGlance,
   type LiveAttempt,
   type LiveEvent,
@@ -33,9 +36,9 @@ export const LIVE_MAX_CONNECTIONS_PER_TENANT = 20;
 export const LIVE_MAX_ENTRIES = 1000;
 export const LIVE_MAX_TOTAL_BYTES = 256 * 1024 * 1024;
 /** Attempts whose headers/body stay in the snapshot state (older ones drop them). */
-const STATE_BODIES_KEPT = 10;
+const STATE_BODIES_KEPT = LIVE_STATE_BODIES_KEPT;
 /** Items kept in the snapshot state; older ones fall out first. */
-const STATE_MAX_ITEMS = 3000;
+const STATE_MAX_ITEMS = LIVE_STATE_MAX_ITEMS;
 /** Max estimated bytes kept in a single entry's reducer state. */
 export const STATE_MAX_BYTES = 4 * 1024 * 1024;
 const SWEEP_INTERVAL_MS = 60 * 1000;
@@ -422,72 +425,13 @@ export class LiveSessionHubService implements OnModuleDestroy {
   }
 }
 
-function estimateJsonBytes(value: unknown): number {
-  if (value === undefined || value === null) return 0;
-  if (typeof value === 'string') return value.length;
-  try {
-    return JSON.stringify(value).length;
-  } catch {
-    return 0;
-  }
-}
-
-function estimateItemBytes(item: LiveState['items'][number]): number {
-  if (item.kind === 'message') {
-    return (item.text?.length ?? 0) + (item.name?.length ?? 0) + 128;
-  }
-  let size = 256;
-  if (item.body !== undefined) size += estimateJsonBytes(item.body);
-  if (item.headers !== undefined) size += estimateJsonBytes(item.headers);
-  for (const b of item.blocks) {
-    if (!b) continue;
-    size += (b.text?.length ?? 0) + 64;
-    for (const c of b.chunks) size += c.length;
-  }
-  return size;
-}
-
 /** Keeps the snapshot state bounded by item count, body count, and estimated bytes. */
 function trimState(state: LiveState, maxBytes = STATE_MAX_BYTES): number {
-  if (state.items.length > STATE_MAX_ITEMS) {
-    state.items.splice(0, state.items.length - STATE_MAX_ITEMS);
-  }
-  let kept = 0;
-  for (let i = state.items.length - 1; i >= 0; i--) {
-    const item = state.items[i]!;
-    if (item.kind !== 'attempt' || (item.body === undefined && item.headers === undefined))
-      continue;
-    if (++kept > STATE_BODIES_KEPT) {
-      delete item.body;
-      delete item.headers;
-    }
-  }
-  let total = 0;
-  const sizes = state.items.map((item) => {
-    const sz = estimateItemBytes(item);
-    total += sz;
-    return sz;
+  return trimLiveState(state, {
+    maxItems: STATE_MAX_ITEMS,
+    bodiesKept: STATE_BODIES_KEPT,
+    maxBytes,
   });
-  // First drop oldest attempt bodies/headers when over the per-session byte budget.
-  if (total > maxBytes) {
-    for (let i = 0; i < state.items.length && total > maxBytes; i++) {
-      const item = state.items[i]!;
-      if (item.kind !== 'attempt' || (item.body === undefined && item.headers === undefined))
-        continue;
-      const before = sizes[i]!;
-      delete item.body;
-      delete item.headers;
-      const after = estimateItemBytes(item);
-      sizes[i] = after;
-      total -= before - after;
-    }
-  }
-  // If still over budget (e.g. huge message/block text), drop oldest items first.
-  while (total > maxBytes && state.items.length > 1) {
-    state.items.shift();
-    total -= sizes.shift()!;
-  }
-  return total;
 }
 
 function stripStateForViewer(state: LiveState, access: LiveViewerAccess): void {

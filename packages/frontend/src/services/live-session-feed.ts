@@ -10,7 +10,9 @@ import { useSyncExternalStore } from 'react';
 import {
   applyLiveEvent,
   emptyLiveState,
+  LIVE_STATE_MAX_ITEMS,
   reduceLiveEvents,
+  trimLiveState,
   type LiveEvent,
   type LiveEventType,
   type LiveSessionMeta,
@@ -38,6 +40,8 @@ export const LIVE_EVENT_TYPES: readonly LiveEventType[] = [
 
 const HISTORY_PAGE = 1000;
 const RETRY_MS = 3000;
+/** Max live events retained in memory per feed (matches server buffer cap). */
+export const LIVE_FEED_MAX_LOG_EVENTS = 5000;
 
 export interface LiveFeedOptions {
   /** false: a finished session, rebuilt from history only (no SSE). */
@@ -257,8 +261,32 @@ export class LiveSessionFeed {
       // Replayed events after a reconnect may overlap what we already have.
       if (ev.id <= this.state.lastEventId) return;
       applyLiveEvent(this.state, ev);
-      if (this.history) this.history.push(ev);
-      else this.liveLog.push(ev);
+      if (
+        ev.type === 'request.started' ||
+        ev.type === 'conversation.reset' ||
+        this.state.items.length > LIVE_STATE_MAX_ITEMS
+      ) {
+        trimLiveState(this.state);
+      }
+      if (this.history) {
+        this.history.push(ev);
+        if (this.live && this.history.length > LIVE_FEED_MAX_LOG_EVENTS) {
+          // Drop the stale full history so replay reloads cleanly from the server on demand.
+          this.liveLog = this.history.slice(-LIVE_FEED_MAX_LOG_EVENTS);
+          this.history = null;
+          this.historyStatus = 'idle';
+          this.historyPromise = null;
+        }
+      } else {
+        this.liveLog.push(ev);
+        if (this.liveLog.length > LIVE_FEED_MAX_LOG_EVENTS) {
+          this.liveLog.splice(0, this.liveLog.length - LIVE_FEED_MAX_LOG_EVENTS);
+          if (this.historyStatus === 'ready') {
+            this.historyStatus = 'idle';
+            this.historyPromise = null;
+          }
+        }
+      }
     }
     this.conn = 'open';
     this.error = null;

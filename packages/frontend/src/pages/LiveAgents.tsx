@@ -600,8 +600,14 @@ export default function LiveAgents({
         const ids = new Set(items.map((s) => s.id));
         // A closed session that stopped may open again when it restarts.
         const known = new Set([...ids, ...allKids().map((k) => k.id)]);
+        const retained = new Set([...known, ...feeds.current.keys()]);
         for (const id of dismissed.current) if (!known.has(id)) dismissed.current.delete(id);
         for (const id of manual.current) if (!known.has(id)) manual.current.delete(id);
+        for (const id of providerOf.current.keys())
+          if (!retained.has(id)) providerOf.current.delete(id);
+        for (const id of shownAt.current.keys()) if (!retained.has(id)) shownAt.current.delete(id);
+        for (const id of touchedAt.current.keys())
+          if (!retained.has(id)) touchedAt.current.delete(id);
         // A dragged chip outlives its session's stay in the running set.
         const gone = itemsRef.current.filter((s) => !ids.has(s.id) && chipPosRef.current.has(s.id));
         const nowMs = Date.now();

@@ -326,11 +326,16 @@ export {
   emptyLiveState,
   applyLiveEvent,
   reduceLiveEvents,
+  trimLiveState,
+  LIVE_STATE_MAX_ITEMS,
+  LIVE_STATE_BODIES_KEPT,
+  LIVE_STATE_CHUNKS_KEPT,
   liveProviderFrames,
   liveSessionStatus,
   liveGlance,
 } from './live-session';
 export type {
+  TrimLiveStateOptions,
   LiveWireFormat,
   LiveEventType,
   LiveEvent,

@@ -168,8 +168,109 @@ function nextSeq(s: LiveState): number {
 
 const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
 
-// State is plain JSON (it travels in the snapshot), so a JSON round trip is a full copy.
-const deepClone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
+const deepClone = <T>(v: T): T => {
+  const clone = (globalThis as { structuredClone?: <U>(val: U) => U }).structuredClone;
+  return clone ? clone(v) : (JSON.parse(JSON.stringify(v)) as T);
+};
+
+export const LIVE_STATE_MAX_ITEMS = 3000;
+export const LIVE_STATE_BODIES_KEPT = 10;
+export const LIVE_STATE_CHUNKS_KEPT = 10;
+
+export interface TrimLiveStateOptions {
+  maxItems?: number;
+  bodiesKept?: number;
+  chunksKept?: number;
+  maxBytes?: number;
+}
+
+function estimateJsonBytes(value: unknown): number {
+  if (value === undefined || value === null) return 0;
+  if (typeof value === 'string') return value.length;
+  try {
+    return JSON.stringify(value).length;
+  } catch {
+    return 0;
+  }
+}
+
+function estimateItemBytes(item: LiveItem): number {
+  if (item.kind === 'message') {
+    return (item.text?.length ?? 0) + (item.name?.length ?? 0) + 128;
+  }
+  let size = 256;
+  if (item.body !== undefined) size += estimateJsonBytes(item.body);
+  if (item.headers !== undefined) size += estimateJsonBytes(item.headers);
+  for (const b of item.blocks) {
+    if (!b) continue;
+    size += (b.text?.length ?? 0) + 64;
+    for (const c of b.chunks) size += c.length;
+  }
+  return size;
+}
+
+/**
+ * Keeps a `LiveState` bounded in both server hub and browser feed: caps item
+ * count, drops older attempt bodies/headers and raw delta chunks, and
+ * optionally trims to an estimated byte budget (returning the final estimate
+ * when `maxBytes` is finite, or 0 otherwise).
+ */
+export function trimLiveState(state: LiveState, opts: TrimLiveStateOptions = {}): number {
+  const maxItems = opts.maxItems ?? LIVE_STATE_MAX_ITEMS;
+  const bodiesKept = opts.bodiesKept ?? LIVE_STATE_BODIES_KEPT;
+  const chunksKept = opts.chunksKept ?? LIVE_STATE_CHUNKS_KEPT;
+  const maxBytes = opts.maxBytes;
+
+  if (state.items.length > maxItems) {
+    state.items.splice(0, state.items.length - maxItems);
+  }
+  let keptBodies = 0;
+  let keptChunks = 0;
+  for (let i = state.items.length - 1; i >= 0; i--) {
+    const item = state.items[i]!;
+    if (item.kind !== 'attempt') continue;
+    if (item.body !== undefined || item.headers !== undefined) {
+      if (++keptBodies > bodiesKept) {
+        delete item.body;
+        delete item.headers;
+      }
+    }
+    if (item.blocks.some((b) => b && b.chunks.length > 0)) {
+      if (++keptChunks > chunksKept) {
+        for (const b of item.blocks) {
+          if (b && b.chunks.length > 0) b.chunks = [];
+        }
+      }
+    }
+  }
+
+  if (maxBytes === undefined || !Number.isFinite(maxBytes)) return 0;
+
+  let total = 0;
+  const sizes = state.items.map((item) => {
+    const sz = estimateItemBytes(item);
+    total += sz;
+    return sz;
+  });
+  if (total > maxBytes) {
+    for (let i = 0; i < state.items.length && total > maxBytes; i++) {
+      const item = state.items[i]!;
+      if (item.kind !== 'attempt' || (item.body === undefined && item.headers === undefined))
+        continue;
+      const before = sizes[i]!;
+      delete item.body;
+      delete item.headers;
+      const after = estimateItemBytes(item);
+      sizes[i] = after;
+      total -= before - after;
+    }
+  }
+  while (total > maxBytes && state.items.length > 1) {
+    state.items.shift();
+    total -= sizes.shift()!;
+  }
+  return total;
+}
 
 /**
  * Applies one event to the state, mutating it in place (callers batch their
