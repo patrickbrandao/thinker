@@ -12,8 +12,8 @@ import {
 import { AgentMessage } from '../../entities/agent-message.entity';
 import { CustomProvider } from '../../entities/custom-provider.entity';
 import { ThinkerRequest } from '../../entities/request.entity';
-import { VirtualModel } from '../../entities/virtual-model.entity';
 import { ProviderKeyService } from '../routing-core/provider-key.service';
+import { VirtualModelService } from '../virtual-models/virtual-model.service';
 import { toSqlTimestamp } from '../../common/utils/postgres-sql';
 import { outboundFetch, runWithOutboundScope } from '../../common/outbound/outbound-proxy';
 import { allowsPrivateDestination } from '../../common/utils/private-url-policy';
@@ -133,8 +133,7 @@ export class RerankProxyService {
     private readonly messageRepo: Repository<AgentMessage>,
     @InjectRepository(CustomProvider)
     private readonly customProviderRepo: Repository<CustomProvider>,
-    @InjectRepository(VirtualModel)
-    private readonly virtualModelRepo: Repository<VirtualModel>,
+    private readonly virtualModelService: VirtualModelService,
     private readonly providerKeyService: ProviderKeyService,
     private readonly proxyService: ProxyService,
     private readonly pricingCache: ModelPricingCacheService,
@@ -306,9 +305,9 @@ export class RerankProxyService {
     model: string,
   ): Promise<{ routes: ModelRoute[]; virtualModel: { id: string; name: string } | null }> {
     const wanted = model.toLowerCase();
-    const virtuals = await this.virtualModelRepo.find({
-      where: { tenant_id: input.tenantId, agent_id: input.agentId, enabled: true },
-    });
+    const virtuals = (await this.virtualModelService.list(input.agentId)).filter(
+      (v) => v.enabled && v.tenant_id === input.tenantId,
+    );
     const vm = virtuals.find((v) => v.name.toLowerCase() === wanted);
     if (vm) {
       const chain = [

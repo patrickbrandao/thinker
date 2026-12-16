@@ -20,7 +20,8 @@ import {
 import { AgentMessage } from '../../entities/agent-message.entity';
 import { CustomProvider } from '../../entities/custom-provider.entity';
 import { ThinkerRequest } from '../../entities/request.entity';
-import { VirtualModel } from '../../entities/virtual-model.entity';
+import type { VirtualModel } from '../../entities/virtual-model.entity';
+import { VirtualModelService } from '../virtual-models/virtual-model.service';
 import { toSqlTimestamp } from '../../common/utils/postgres-sql';
 import { allowsPrivateDestination } from '../../common/utils/private-url-policy';
 import { validatePublicUrl } from '../../common/utils/url-validation';
@@ -164,8 +165,7 @@ export class DecisionProxyService {
     private readonly requestRepo: Repository<ThinkerRequest>,
     @InjectRepository(AgentMessage)
     private readonly messageRepo: Repository<AgentMessage>,
-    @InjectRepository(VirtualModel)
-    private readonly virtualModelRepo: Repository<VirtualModel>,
+    private readonly virtualModelService: VirtualModelService,
     @InjectRepository(CustomProvider)
     private readonly customProviderRepo: Repository<CustomProvider>,
     private readonly providerKeyService: ProviderKeyService,
@@ -449,9 +449,9 @@ export class DecisionProxyService {
     agentId: string,
   ): Promise<{ models: Array<{ name: string; description: string; release_date: string }> }> {
     const models = await this.modelDiscovery.getModelsForAgent(tenantId, agentId);
-    const virtualModels = await this.virtualModelRepo.find({
-      where: { tenant_id: tenantId, agent_id: agentId, enabled: true },
-    });
+    const virtualModels = (await this.virtualModelService.list(agentId)).filter(
+      (v) => v.enabled && v.tenant_id === tenantId,
+    );
 
     const entries = new Map<string, { name: string; description: string; release_date: string }>();
     const defaultDate = '2026-10-14';
@@ -499,10 +499,10 @@ export class DecisionProxyService {
     const requested = input.ir.requestedModel;
     const emulationFromHeader = input.ir.emulationOptIn === true;
 
-    // 1. Check virtual models for this agent
-    const virtualModels = await this.virtualModelRepo.find({
-      where: { tenant_id: input.tenantId, agent_id: input.agentId, enabled: true },
-    });
+    // 1. Check virtual models for this agent (including overlaid global virtual models)
+    const virtualModels = (await this.virtualModelService.list(input.agentId)).filter(
+      (v) => v.enabled && v.tenant_id === input.tenantId,
+    );
     const vm = virtualModels.find((v) => v.name.toLowerCase() === requested.toLowerCase()) ?? null;
     if (vm) {
       const chain: ModelRoute[] = [];

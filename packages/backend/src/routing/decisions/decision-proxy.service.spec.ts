@@ -1,5 +1,7 @@
 import { DecisionProxyService, type DecisionExecutionInput } from './decision-proxy.service';
 import type { CustomProvider } from '../../entities/custom-provider.entity';
+import { VirtualModel } from '../../entities/virtual-model.entity';
+import { VirtualModelService } from '../virtual-models/virtual-model.service';
 
 jest.mock('../../common/outbound/outbound-proxy', () => ({
   outboundFetch: jest.fn(),
@@ -63,8 +65,13 @@ function makeService(overrides: {
     save: jest.fn(async (x: unknown) => x),
     update: jest.fn(async () => undefined),
   };
-  const virtualModelRepo = {
-    find: jest.fn(async () => overrides.virtualModels ?? []),
+  const virtualModelService = {
+    list: jest.fn(async () =>
+      (overrides.virtualModels ?? []).map((vm) => ({
+        tenant_id: 'tenant-1',
+        ...(vm as Record<string, unknown>),
+      })),
+    ),
   };
   const customProviderRepo = {
     findOne: jest.fn(async () => overrides.customProvider ?? null),
@@ -83,14 +90,14 @@ function makeService(overrides: {
   const service = new DecisionProxyService(
     requestRepo as never,
     messageRepo as never,
-    virtualModelRepo as never,
+    virtualModelService as never,
     customProviderRepo as never,
     providerKeyService as never,
     modelDiscovery as never,
     pricingCache as never,
     null,
   );
-  return { service, requestRepo, messageRepo, providerKeyService };
+  return { service, requestRepo, messageRepo, providerKeyService, virtualModelService };
 }
 
 describe('DecisionProxyService', () => {
@@ -386,6 +393,135 @@ describe('DecisionProxyService', () => {
           provider_key_label: 'Official',
         }),
       );
+    });
+  });
+
+  describe('global virtual models via VirtualModelService (task 181)', () => {
+    it('overlays raw ADR 0019 link rows from global_virtual_models for listing and execution and respects disabled globals', async () => {
+      outboundFetch.mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            id: 'dec_global',
+            model: 'jev-1.14.0',
+            answers: { approve: { type: 'noul', noul: 0.91 } },
+            usage: { prompt_tokens: 10, completion_tokens: 0 },
+          }),
+          {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          },
+        ),
+      );
+      const repo = {
+        find: jest.fn(async () => [
+          Object.assign(new VirtualModel(), {
+            id: 'link-1',
+            tenant_id: 'tenant-1',
+            agent_id: 'agent-1',
+            global_id: 'global-1',
+            name: 'global-guard',
+            enabled: true,
+            output_modality: 'text', // raw link row defaults to 'text' & null routes per ADR 0019
+            override_route: null,
+            fallback_routes: null,
+            decision_emulation_enabled: false,
+            decision_escalation_policy: null,
+            sort_order: 0,
+          }),
+          Object.assign(new VirtualModel(), {
+            id: 'link-2',
+            tenant_id: 'tenant-1',
+            agent_id: 'agent-1',
+            global_id: 'global-2',
+            name: 'disabled-global',
+            enabled: true, // link enabled, backing global disabled
+            output_modality: 'text',
+            override_route: null,
+            fallback_routes: null,
+            decision_emulation_enabled: false,
+            decision_escalation_policy: null,
+            sort_order: 1,
+          }),
+        ]),
+        manager: { query: jest.fn(async () => []) },
+      };
+      const globalRepo = {
+        find: jest.fn(async () => [
+          {
+            id: 'global-1',
+            name: 'global-guard',
+            enabled: true,
+            output_modality: 'decisions',
+            override_route: { provider: 'typesafe', authType: 'api_key', model: 'jev-1.14.0' },
+            fallback_routes: [],
+            continue_on_default: false,
+            response_mode: 'default',
+            capability_mode: 'auto',
+            effort_fit: 'down',
+            decision_emulation_enabled: false,
+            decision_escalation_policy: null,
+          },
+          {
+            id: 'global-2',
+            name: 'disabled-global',
+            enabled: false,
+            output_modality: 'decisions',
+            override_route: { provider: 'typesafe', authType: 'api_key', model: 'jev-1.14.0' },
+            fallback_routes: [],
+            continue_on_default: false,
+            response_mode: 'default',
+            capability_mode: 'auto',
+            effort_fit: 'down',
+            decision_emulation_enabled: false,
+            decision_escalation_policy: null,
+          },
+        ]),
+      };
+      const routingCache = {
+        getVirtualModels: jest.fn(() => undefined),
+        setVirtualModels: jest.fn(),
+      };
+      const realVmService = new VirtualModelService(
+        repo as never,
+        routingCache as never,
+        undefined as never,
+        undefined as never,
+        undefined as never,
+        globalRepo as never,
+      );
+      const service = new DecisionProxyService(
+        {
+          create: (x: unknown) => x,
+          save: jest.fn(async (x: unknown) => x),
+          update: jest.fn(),
+        } as never,
+        {
+          create: (x: unknown) => x,
+          save: jest.fn(async (x: unknown) => x),
+          update: jest.fn(),
+        } as never,
+        realVmService,
+        { findOne: jest.fn(async () => null) } as never,
+        {
+          getProviderKeys: jest.fn(async () => [
+            { id: 'tp-1', label: 'Official', apiKey: 'sk-ts' },
+          ]),
+          hasActiveProvider: jest.fn(async () => false),
+        } as never,
+        { getModelsForAgent: jest.fn(async () => []) } as never,
+        { getByModel: jest.fn(() => null) } as never,
+        null,
+      );
+
+      const catalog = await service.listTypeSafeModels('tenant-1', 'agent-1');
+      expect(catalog.models.map((m) => m.name)).toContain('global-guard');
+      expect(catalog.models.map((m) => m.name)).not.toContain('disabled-global');
+
+      const out = await service.execute(makeInput('global-guard'));
+      expect(out.status).toBe(200);
+
+      const disabledOut = await service.execute(makeInput('disabled-global'));
+      expect(disabledOut.status).toBe(404);
     });
   });
 });
