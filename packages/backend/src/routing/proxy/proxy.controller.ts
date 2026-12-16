@@ -937,6 +937,7 @@ export class ProxyController {
         authType: credentials.authType,
         region: credentials.providerRegion ?? null,
         urlOverrides: credentials.providerUrlOverrides ?? null,
+        urlOverridesPrivate: credentials.providerUrlOverridesPrivate ?? null,
         baseUrl: credentials.providerBaseUrl ?? null,
         allowPrivate: credentials.providerBaseUrlAllowsPrivate,
       },

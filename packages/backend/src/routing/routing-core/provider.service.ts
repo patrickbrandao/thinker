@@ -933,11 +933,21 @@ export class ProviderService {
       );
     }
     const overrides = { ...effectiveUrlOverrides(connectionUrls(row)) };
+    const slotPrivate: Record<string, boolean> = {};
+    for (const slot of Object.keys(overrides)) {
+      slotPrivate[slot] =
+        row.url_overrides_private?.[slot] ?? row.allow_private_destination !== false;
+    }
     for (const slot of Object.keys(legacyBaseUrlOverrides(row.provider, 'api_key', 'x'))) {
       delete overrides[slot];
+      delete slotPrivate[slot];
     }
-    Object.assign(overrides, legacyBaseUrlOverrides(row.provider, row.auth_type, baseUrl));
-    return this.saveUrlOverrides(row, overrides, allowPrivate);
+    const nextLegacy = legacyBaseUrlOverrides(row.provider, row.auth_type, baseUrl);
+    Object.assign(overrides, nextLegacy);
+    for (const slot of Object.keys(nextLegacy)) {
+      slotPrivate[slot] = allowPrivate;
+    }
+    return this.saveUrlOverrides(row, overrides, allowPrivate, slotPrivate);
   }
 
   /**
@@ -950,23 +960,36 @@ export class ProviderService {
     connectionId: string,
     overrides: Record<string, string>,
     allowPrivate: boolean,
+    slotPrivate?: Record<string, boolean>,
   ): Promise<TenantProvider> {
     const row = await this.providerRepo.findOne({
       where: { id: connectionId, tenant_id: tenantId },
     });
     if (!row) throw new NotFoundException('Provider connection not found');
-    return this.saveUrlOverrides(row, overrides, allowPrivate);
+    return this.saveUrlOverrides(row, overrides, allowPrivate, slotPrivate);
   }
 
   private async saveUrlOverrides(
     row: TenantProvider,
     overrides: Record<string, string>,
     allowPrivate: boolean,
+    slotPrivate?: Record<string, boolean>,
   ): Promise<TenantProvider> {
     row.url_overrides = { ...overrides };
+    const resolvedSlotPrivate: Record<string, boolean> = {};
+    for (const slot of Object.keys(overrides)) {
+      resolvedSlotPrivate[slot] = slotPrivate?.[slot] ?? allowPrivate;
+    }
+    row.url_overrides_private =
+      Object.keys(resolvedSlotPrivate).length > 0 ? resolvedSlotPrivate : null;
     row.base_url =
       (row.auth_type ?? 'api_key') === 'api_key' ? legacyBaseUrlFor(row.provider, overrides) : null;
-    row.allow_private_destination = Object.keys(overrides).length === 0 ? true : allowPrivate;
+    // Keep the legacy row-level boolean conservative: true only when every
+    // active override permits private destinations (or no overrides remain).
+    row.allow_private_destination =
+      Object.keys(overrides).length === 0
+        ? true
+        : Object.values(resolvedSlotPrivate).every(Boolean);
     row.updated_at = new Date().toISOString();
     await this.providerRepo.save(row);
     this.routingCache.invalidateTenant(row.tenant_id);

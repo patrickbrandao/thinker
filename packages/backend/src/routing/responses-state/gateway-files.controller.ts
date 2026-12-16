@@ -400,6 +400,7 @@ export class GatewayFilesController {
         authType: 'api_key',
         region: credentials.providerRegion ?? null,
         urlOverrides: credentials.providerUrlOverrides ?? null,
+        urlOverridesPrivate: credentials.providerUrlOverridesPrivate ?? null,
         baseUrl: credentials.providerBaseUrl ?? null,
         allowPrivate: credentials.providerBaseUrlAllowsPrivate,
       },
