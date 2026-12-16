@@ -132,8 +132,8 @@ export default function AzureProviderForm({ agentName, takenNames, onCreated, on
         <input
           id="azure-key"
           className="field provider-detail__input--masked font-mono"
-          type="text"
-          autoComplete="off"
+          type="password"
+          autoComplete="new-password"
           value={apiKey}
           onChange={(e) => setApiKey(e.currentTarget.value)}
         />

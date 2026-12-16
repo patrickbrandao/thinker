@@ -73,7 +73,7 @@
 ### sidebar
 --sidebar-width-collapsed: 60px
 
-## Blocks (230 BEM blocks, 248 classes)
+## Blocks (231 BEM blocks, 249 classes)
 actions (shell.css): actions
 agent-type-select (shell.css): agent-type-select__option
 alert-row (shell.css): alert-row
@@ -249,6 +249,7 @@ panel (base.css): panel
 panel-body (base.css): panel-body
 panel-head (base.css): panel-head
 panel-hint (base.css): panel-hint
+provider-detail (base.css): provider-detail__input--masked
 provider-type-card (shell.css): provider-type-card
 react-flow (canvas.css): react-flow react-flow__attribution react-flow__controls react-flow__controls-button react-flow__edge-path react-flow__edge-text react-flow__edge-textbg react-flow__handle react-flow__node react-flow__pane
 row-actions (base.css): row-actions
