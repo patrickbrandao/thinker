@@ -11,7 +11,7 @@ import { randomBytes, randomUUID } from 'crypto';
 import { Tenant } from '../../entities/tenant.entity';
 import { Agent } from '../../entities/agent.entity';
 import { AgentApiKey } from '../../entities/agent-api-key.entity';
-import { hashKey, keyPrefix, verifyKey } from '../../common/utils/hash.util';
+import { hashKeyFast, keyPrefix, verifyKeyAsync } from '../../common/utils/hash.util';
 import {
   encrypt,
   decryptWithAny,
@@ -88,7 +88,7 @@ export class ApiKeyGeneratorService {
     await this.keyRepo.insert({
       id: keyId,
       key: encrypt(rawKey, getEncryptionSecret()),
-      key_hash: hashKey(rawKey),
+      key_hash: hashKeyFast(rawKey),
       key_prefix: keyPrefix(rawKey),
       label: `${params.agentName} ingest key`,
       tenant_id: tenantId,
@@ -200,7 +200,7 @@ export class ApiKeyGeneratorService {
     const rawKey = this.generateKey();
     const keyId = randomUUID();
     const encryptedKey = encrypt(rawKey, getEncryptionSecret());
-    const keyHash = hashKey(rawKey);
+    const keyHash = hashKeyFast(rawKey);
     const prefix = keyPrefix(rawKey);
 
     await this.runWithKeyRepo(async (repo) => {
@@ -295,7 +295,7 @@ export class ApiKeyGeneratorService {
       const row: Partial<AgentApiKey> = {
         id: keyId,
         key: encrypt(rawKey, getEncryptionSecret()),
-        key_hash: hashKey(rawKey),
+        key_hash: hashKeyFast(rawKey),
         key_prefix: keyPrefix(rawKey),
         label: name,
         name,
@@ -364,7 +364,7 @@ export class ApiKeyGeneratorService {
       { id: key.id },
       {
         key: encrypt(rawKey, getEncryptionSecret()),
-        key_hash: hashKey(rawKey),
+        key_hash: hashKeyFast(rawKey),
         key_prefix: keyPrefix(rawKey),
         last_used_at: null,
       },
@@ -434,7 +434,13 @@ export class ApiKeyGeneratorService {
       is_primary: false,
       revoked_at: IsNull(),
     });
-    const key = candidates.find((row) => verifyKey(rawKey, row.key_hash));
+    let key: AgentApiKey | undefined;
+    for (const row of candidates) {
+      if (await verifyKeyAsync(rawKey, row.key_hash)) {
+        key = row;
+        break;
+      }
+    }
     if (!key) return;
     await this.keyRepo.update(
       { id: key.id },

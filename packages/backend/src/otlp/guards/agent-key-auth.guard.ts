@@ -23,7 +23,7 @@ import {
   IngestionContext,
   RequestWithThinkerErrorContext,
 } from '../interfaces/ingestion-context.interface';
-import { verifyKey, keyPrefix as computePrefix } from '../../common/utils/hash.util';
+import { verifyKeyAsync, keyPrefix as computePrefix } from '../../common/utils/hash.util';
 import { API_KEY_PREFIX } from '../../common/constants/api-key.constants';
 import { isLoopbackPeer } from '../../common/utils/local-ip';
 import { scryptFingerprint } from '../../common/utils/crypto.util';
@@ -454,7 +454,13 @@ export class AgentKeyAuthGuard implements CanActivate, OnModuleInit, OnModuleDes
       .andWhere('t.is_active = true')
       .getMany();
 
-    const keyRecord = candidates.find((c) => verifyKey(token, c.key_hash));
+    let keyRecord: AgentApiKey | undefined;
+    for (const candidate of candidates) {
+      if (await verifyKeyAsync(token, candidate.key_hash)) {
+        keyRecord = candidate;
+        break;
+      }
+    }
 
     if (!keyRecord) {
       // Remember the rejection so an identical repeat is served from the

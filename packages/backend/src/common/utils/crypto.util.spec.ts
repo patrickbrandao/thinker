@@ -211,8 +211,10 @@ describe('encrypt / decrypt', () => {
     // round-trips cleanly. Regression guard for any future refactor that
     // mishandles empty input (e.g. short-circuiting before final()).
     const ciphertext = encrypt('', secret);
-    // Even an empty plaintext must produce the 4-part envelope.
-    expect(ciphertext.split(':').length).toBe(4);
+    // Even an empty plaintext must produce the versioned 5-part v2 envelope.
+    expect(ciphertext.startsWith('v2:')).toBe(true);
+    expect(ciphertext.split(':').length).toBe(5);
+    expect(isEncrypted(ciphertext)).toBe(true);
     expect(decrypt(ciphertext, secret)).toBe('');
   });
 
@@ -237,7 +239,8 @@ describe('encrypt / decrypt', () => {
     const ciphertext = encrypt('secret data', secret);
     const parts = ciphertext.split(':');
     // Flip a character in the encrypted portion
-    parts[3] = 'AAAA' + parts[3].slice(4);
+    const last = parts.length - 1;
+    parts[last] = 'AAAA' + parts[last].slice(4);
     expect(() => decrypt(parts.join(':'), secret)).toThrow();
   });
 
@@ -264,6 +267,7 @@ describe('encrypt / decrypt', () => {
       encrypted.toString('base64'),
     ].join(':');
     expect(() => decrypt(payload, secret)).toThrow('Invalid authentication tag length');
+    expect(() => decrypt(`v2:${payload}`, secret)).toThrow('Invalid authentication tag length');
   });
 });
 

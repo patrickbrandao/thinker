@@ -6,7 +6,7 @@ import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'crypto';
 import { ApiKey } from '../entities/api-key.entity';
 import { CliAuthCode } from '../entities/cli-auth-code.entity';
 import { TenantContext } from '../common/decorators/tenant-context.decorator';
-import { hashKey, keyPrefix, verifyKey } from '../common/utils/hash.util';
+import { hashKeyFast, keyPrefix, verifyKeyAsync } from '../common/utils/hash.util';
 import { toLocalSqlTimestamp } from '../common/utils/postgres-sql';
 
 export const CLI_KEY_NAME = 'cli';
@@ -117,7 +117,7 @@ export class CliAuthService {
       await manager.insert(ApiKey, {
         id: randomUUID(),
         key: null,
-        key_hash: hashKey(token),
+        key_hash: hashKeyFast(token),
         key_prefix: keyPrefix(token),
         tenant_id: row.tenant_id,
         created_by_user_id: row.user_id,
@@ -133,7 +133,13 @@ export class CliAuthService {
     const candidates = await this.apiKeyRepo.find({
       where: { key_prefix: keyPrefix(rawKey), name: CLI_KEY_NAME },
     });
-    const found = candidates.find((c) => verifyKey(rawKey, c.key_hash));
+    let found: ApiKey | undefined;
+    for (const candidate of candidates) {
+      if (await verifyKeyAsync(rawKey, candidate.key_hash)) {
+        found = candidate;
+        break;
+      }
+    }
     if (!found) return { revoked: false };
     await this.apiKeyRepo.delete({ id: found.id });
     return { revoked: true };

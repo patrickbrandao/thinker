@@ -4,7 +4,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, Repository } from 'typeorm';
 import { ApiKey } from '../../entities/api-key.entity';
 import { TenantContext } from '../decorators/tenant-context.decorator';
-import { verifyKey, keyPrefix as computePrefix } from '../utils/hash.util';
+import { verifyKeyAsync, keyPrefix as computePrefix } from '../utils/hash.util';
 import { toLocalSqlTimestamp } from '../utils/postgres-sql';
 import { ENCRYPTION_KEY_ENV, ENCRYPTION_KEY_PREVIOUS_ENV } from '../utils/crypto.util';
 import { ROOT_TOKEN_PREFIX, verifyRootToken } from '../utils/root-token';
@@ -101,7 +101,13 @@ export class ApiKeyAuthService {
 
   private async authenticateKey(raw: string): Promise<ManagementAuth | null> {
     const candidates = await this.apiKeyRepo.find({ where: { key_prefix: computePrefix(raw) } });
-    const found = candidates.find((c) => verifyKey(raw, c.key_hash));
+    let found: ApiKey | undefined;
+    for (const candidate of candidates) {
+      if (await verifyKeyAsync(raw, candidate.key_hash)) {
+        found = candidate;
+        break;
+      }
+    }
     if (!found) return null;
     const now = Date.now();
     const absoluteExpiryAt = found.absolute_expires_at

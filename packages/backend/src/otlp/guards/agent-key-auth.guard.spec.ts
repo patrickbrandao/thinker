@@ -1589,7 +1589,7 @@ describe('AgentKeyAuthGuard', () => {
     });
     it('caches the verified key on first M008 rejection and does not update last_used_at', async () => {
       const hashUtil = await import('../../common/utils/hash.util');
-      const verifySpy = jest.spyOn(hashUtil, 'verifyKey');
+      const verifySpy = jest.spyOn(hashUtil, 'verifyKeyAsync');
       const { g } = guardWithLists(true, ['198.51.100.0/24']);
       mockGetMany.mockResolvedValue([keyRow()]);
       try {
