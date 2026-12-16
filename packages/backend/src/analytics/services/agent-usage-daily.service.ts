@@ -155,8 +155,22 @@ export class AgentUsageDailyService implements OnModuleInit {
   ): Promise<AgentUsageDailyRow[]> {
     const days = DAILY_RANGE_DAYS[range];
     if (days === undefined) return [];
+    const nowMs = Date.now();
+    const todayStartUtcMs = Date.UTC(
+      new Date(nowMs).getUTCFullYear(),
+      new Date(nowMs).getUTCMonth(),
+      new Date(nowMs).getUTCDate(),
+    );
+    const elapsedTodayMs = Math.max(0, nowMs - todayStartUtcMs);
+
+    // The current window covers `days - 1` full UTC days plus today's elapsed
+    // fraction `[today 00:00Z, now]`. To compare equal-width spans (051), the
+    // previous window reads `days - 1` full UTC days from the daily rollup
+    // `[today - (2*days - 1), today - days)` plus the matching elapsed slice
+    // `[today - days 00:00Z, today - days 00:00Z + elapsedTodayMs)` from the
+    // indexed raw tables (at most 24 h).
     const startDay = utcDateDaysAgo((options.previous ? days * 2 : days) - 1);
-    const endDay = options.previous ? utcDateDaysAgo(days - 1) : null;
+    const endDay = options.previous ? utcDateDaysAgo(days) : null;
     const rows = (await this.dataSource.query(
       `SELECT
          u."agent_id",
@@ -180,8 +194,139 @@ export class AgentUsageDailyService implements OnModuleInit {
       [tenantId, startDay, endDay, options.agentName ?? null],
     )) as AgentUsageDailyRow[];
 
-    if (!options.excludeDirect || !options.agentName || rows.length === 0) return rows;
+    let adjustedRows = rows;
+    if (options.excludeDirect && options.agentName && rows.length > 0) {
+      adjustedRows = await this.subtractDirectUsage(
+        tenantId,
+        startDay,
+        endDay,
+        options.agentName,
+        rows,
+      );
+    }
 
+    if (options.previous && elapsedTodayMs > 0 && endDay) {
+      const boundaryStartMs = todayStartUtcMs - days * 86_400_000;
+      const boundaryEndMs = boundaryStartMs + elapsedTodayMs;
+      const partialRows = await this.getPartialDayRows(
+        tenantId,
+        endDay,
+        toLocalSqlTimestamp(new Date(boundaryStartMs)),
+        toLocalSqlTimestamp(new Date(boundaryEndMs)),
+        options.agentName,
+        options.excludeDirect ?? false,
+      );
+      if (partialRows.length > 0) {
+        return [...adjustedRows, ...partialRows];
+      }
+    }
+
+    return adjustedRows;
+  }
+
+  private async getPartialDayRows(
+    tenantId: string,
+    day: string,
+    startTs: string,
+    endTs: string,
+    agentName: string | undefined,
+    excludeDirect: boolean,
+  ): Promise<AgentUsageDailyRow[]> {
+    const attemptDirectFilter = excludeDirect
+      ? `AND pa."routing_reason" IS DISTINCT FROM 'direct'`
+      : '';
+    const requestDirectFilter = excludeDirect
+      ? `AND NOT EXISTS (
+           SELECT 1 FROM "agent_messages" pa
+           WHERE pa."request_id" = r."id"
+             AND pa."tenant_id" = $1
+             AND pa."agent_id" = r."agent_id"
+             AND pa."routing_reason" = 'direct'
+         )`
+      : '';
+    return (await this.dataSource.query(
+      `WITH attempt_part AS (
+         SELECT
+           pa."agent_id",
+           a."name" AS "agent_name",
+           COUNT(*) FILTER (
+             WHERE pa."request_id" IS NULL
+               AND (pa."status" IS NULL OR pa."status" <> 'cancelled')
+           )::bigint AS "request_count",
+           COUNT(*) FILTER (
+             WHERE pa."request_id" IS NULL
+               AND (pa."status" IS NULL OR pa."status" IN ('ok', 'success'))
+           )::bigint AS "successful_request_count",
+           COUNT(*) FILTER (
+             WHERE pa."request_id" IS NULL
+               AND pa."status" IS NOT NULL
+               AND pa."status" NOT IN ('ok', 'success', 'cancelled')
+           )::bigint AS "failed_request_count",
+           COALESCE(SUM(pa."input_tokens"), 0)::bigint AS "input_tokens",
+           COALESCE(SUM(pa."output_tokens"), 0)::bigint AS "output_tokens",
+           COALESCE(SUM(CASE WHEN pa."cost_usd" >= 0 THEN pa."cost_usd" ELSE 0 END), 0)::numeric AS "cost_usd",
+           MAX(pa."timestamp") AS "last_active_at"
+         FROM "agent_messages" pa
+         JOIN "agents" a ON a."id" = pa."agent_id"
+         WHERE pa."tenant_id" = $1
+           AND pa."timestamp" >= $2::timestamp
+           AND pa."timestamp" < $3::timestamp
+           AND (pa."status" IS NULL OR pa."status" <> 'pending')
+           AND a."is_playground" = false
+           AND ($4::varchar IS NULL OR (a."name" = $4 AND a."deleted_at" IS NULL))
+           ${attemptDirectFilter}
+         GROUP BY pa."agent_id", a."name"
+       ), request_part AS (
+         SELECT
+           r."agent_id",
+           a."name" AS "agent_name",
+           COUNT(*)::bigint AS "request_count",
+           COUNT(*) FILTER (WHERE r."status" IS NULL OR r."status" IN ('ok', 'success'))::bigint AS "successful_request_count",
+           COUNT(*) FILTER (WHERE r."status" IS NOT NULL AND r."status" NOT IN ('ok', 'success'))::bigint AS "failed_request_count",
+           0::bigint AS "input_tokens",
+           0::bigint AS "output_tokens",
+           0::numeric AS "cost_usd",
+           MAX(r."timestamp") AS "last_active_at"
+         FROM "requests" r
+         JOIN "agents" a ON a."id" = r."agent_id"
+         WHERE r."tenant_id" = $1
+           AND r."timestamp" >= $2::timestamp
+           AND r."timestamp" < $3::timestamp
+           AND (r."status" IS NULL OR r."status" NOT IN ('pending', 'cancelled'))
+           AND a."is_playground" = false
+           AND ($4::varchar IS NULL OR (a."name" = $4 AND a."deleted_at" IS NULL))
+           ${requestDirectFilter}
+         GROUP BY r."agent_id", a."name"
+       )
+       SELECT
+         "agent_id",
+         "agent_name",
+         $5::text AS "day",
+         SUM("request_count")::text AS "request_count",
+         SUM("successful_request_count")::text AS "successful_request_count",
+         SUM("failed_request_count")::text AS "failed_request_count",
+         SUM("input_tokens")::text AS "input_tokens",
+         SUM("output_tokens")::text AS "output_tokens",
+         SUM("cost_usd")::text AS "cost_usd",
+         MAX("last_active_at") AS "last_active_at"
+       FROM (
+         SELECT * FROM attempt_part
+         UNION ALL
+         SELECT * FROM request_part
+       ) combined
+       GROUP BY "agent_id", "agent_name"
+       ORDER BY "agent_name" ASC`,
+      [tenantId, startTs, endTs, agentName ?? null, day],
+    )) as AgentUsageDailyRow[];
+  }
+
+  private async subtractDirectUsage(
+    tenantId: string,
+    startDay: string,
+    endDay: string | null,
+    agentName: string,
+    rows: AgentUsageDailyRow[],
+  ): Promise<AgentUsageDailyRow[]> {
     const storageTimeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
 
     const directRows = (await this.dataSource.query(
@@ -264,7 +409,7 @@ export class AgentUsageDailyService implements OnModuleInit {
          FROM direct_requests
        ) direct_usage
        GROUP BY "day"`,
-      [tenantId, startDay, endDay, options.agentName, storageTimeZone],
+      [tenantId, startDay, endDay, agentName, storageTimeZone],
     )) as AgentUsageDailyRow[];
     const directByDay = new Map(directRows.map((row) => [row.day, row]));
 

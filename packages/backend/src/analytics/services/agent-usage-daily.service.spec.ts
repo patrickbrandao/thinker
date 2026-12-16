@@ -205,14 +205,40 @@ describe('AgentUsageDailyService', () => {
     expect(query.mock.calls[1][1][4]).toEqual(expect.any(String));
   });
 
-  it('uses the preceding calendar window for trend totals', async () => {
-    jest.useFakeTimers().setSystemTime(new Date('2026-09-21T12:00:00.000Z'));
+  it('matches the current window duration in previous-window trend totals across hours of day (051)', async () => {
+    for (const [iso, expectedEndIso] of [
+      ['2026-09-21T00:05:00.000Z', '2026-09-14T00:05:00.000Z'],
+      ['2026-09-21T12:00:00.000Z', '2026-09-14T12:00:00.000Z'],
+      ['2026-09-21T23:55:00.000Z', '2026-09-14T23:55:00.000Z'],
+    ] as const) {
+      jest.useFakeTimers().setSystemTime(new Date(iso));
+      const query = jest.fn().mockResolvedValueOnce([]).mockResolvedValueOnce([]);
+      const service = new AgentUsageDailyService({ query } as never);
+
+      await service.getRangeRows('tenant-a', '7d', { previous: true });
+
+      // Full UTC days: 6 complete days [2026-09-08, 2026-09-14)
+      expect(query.mock.calls[0][1]).toEqual(['tenant-a', '2026-09-08', '2026-09-14', null]);
+      // Partial boundary day: 2026-09-14 from 00:00Z to the exact matching time of day
+      expect(query.mock.calls[1][1]).toEqual([
+        'tenant-a',
+        toLocalSqlTimestamp(new Date('2026-09-14T00:00:00.000Z')),
+        toLocalSqlTimestamp(new Date(expectedEndIso)),
+        null,
+        '2026-09-14',
+      ]);
+    }
+  });
+
+  it('skips the partial-day query at exact UTC midnight (051)', async () => {
+    jest.useFakeTimers().setSystemTime(new Date('2026-09-21T00:00:00.000Z'));
     const query = jest.fn().mockResolvedValue([]);
     const service = new AgentUsageDailyService({ query } as never);
 
     await service.getRangeRows('tenant-a', '7d', { previous: true });
 
-    expect(query.mock.calls[0][1]).toEqual(['tenant-a', '2026-09-08', '2026-09-15', null]);
+    expect(query).toHaveBeenCalledTimes(1);
+    expect(query.mock.calls[0][1]).toEqual(['tenant-a', '2026-09-08', '2026-09-14', null]);
   });
 
   it('skips scheduled work when disabled or already running', async () => {
