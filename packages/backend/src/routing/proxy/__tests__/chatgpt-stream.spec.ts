@@ -1,4 +1,6 @@
-import { transformResponsesStreamChunk } from '../chatgpt-adapter';
+import { PassThrough } from 'node:stream';
+import { createChatGptStreamTransformer, transformResponsesStreamChunk } from '../chatgpt-adapter';
+import { pipeStream } from '../stream-writer';
 
 describe('ChatGPT Adapter – transformResponsesStreamChunk', () => {
   it('converts output_text delta to chat completion chunk', () => {
@@ -15,22 +17,43 @@ describe('ChatGPT Adapter – transformResponsesStreamChunk', () => {
     expect(json.model).toBe('gpt-5');
   });
 
-  it('converts response.completed to finish + DONE', () => {
+  it('converts response.completed to finish chunk without duplicating [DONE]', () => {
     const chunk = 'event: response.completed\ndata: {}';
     const result = transformResponsesStreamChunk(chunk, 'gpt-5');
 
     expect(result).not.toBeNull();
     expect(result).toContain('"finish_reason":"stop"');
-    expect(result).toContain('data: [DONE]');
+    expect(result).not.toContain('data: [DONE]');
   });
 
-  it('converts response.failed to a terminal error event', () => {
+  it('emits exactly one data: [DONE] when piped through pipeStream', async () => {
+    const sse =
+      'event: response.output_text.delta\ndata: {"delta":"Hi"}\n\n' +
+      'event: response.completed\ndata: {"response":{"usage":{"input_tokens":5,"output_tokens":2,"total_tokens":7}}}\n\n';
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode(sse));
+        controller.close();
+      },
+    });
+    const dest = new PassThrough();
+    const chunks: string[] = [];
+    dest.on('data', (buf: Buffer) => chunks.push(buf.toString('utf8')));
+
+    await pipeStream(stream, dest as never, createChatGptStreamTransformer('gpt-5'));
+    const output = chunks.join('');
+    const doneMatches = output.match(/data: \[DONE\]/g) ?? [];
+    expect(doneMatches).toHaveLength(1);
+    expect(output.trim().endsWith('data: [DONE]')).toBe(true);
+  });
+
+  it('converts response.failed to a terminal error event without duplicating [DONE]', () => {
     const chunk =
       'event: response.failed\ndata: {"response":{"error":{"code":"rate_limit_exceeded","message":"Too many requests"}}}';
     const result = transformResponsesStreamChunk(chunk, 'gpt-5');
 
     expect(result).not.toBeNull();
-    expect(result).toContain('data: [DONE]');
+    expect(result).not.toContain('data: [DONE]');
     const errorLine = result!.split('\n').find((line) => line.startsWith('data: {'));
     const json = JSON.parse(errorLine!.replace('data: ', ''));
     expect(json.error).toEqual({
@@ -41,13 +64,13 @@ describe('ChatGPT Adapter – transformResponsesStreamChunk', () => {
     });
   });
 
-  it('converts Responses error events to terminal error events', () => {
+  it('converts Responses error events to terminal error events without duplicating [DONE]', () => {
     const chunk =
       'event: error\ndata: {"error":{"type":"invalid_request_error","message":"Model unavailable"}}';
     const result = transformResponsesStreamChunk(chunk, 'gpt-5');
 
     expect(result).not.toBeNull();
-    expect(result).toContain('data: [DONE]');
+    expect(result).not.toContain('data: [DONE]');
     const errorLine = result!.split('\n').find((line) => line.startsWith('data: {'));
     const json = JSON.parse(errorLine!.replace('data: ', ''));
     expect(json.error).toEqual({
@@ -63,7 +86,7 @@ describe('ChatGPT Adapter – transformResponsesStreamChunk', () => {
     const result = transformResponsesStreamChunk(chunk, 'gpt-5');
 
     expect(result).not.toBeNull();
-    expect(result).toContain('data: [DONE]');
+    expect(result).not.toContain('data: [DONE]');
     const finishLine = result!.split('\n').find((line) => line.startsWith('data: {'));
     const json = JSON.parse(finishLine!.replace('data: ', ''));
     expect(json.choices[0].finish_reason).toBe('length');
@@ -83,7 +106,7 @@ describe('ChatGPT Adapter – transformResponsesStreamChunk', () => {
     const result = transformResponsesStreamChunk(chunk, 'gpt-5');
 
     expect(result).not.toBeNull();
-    expect(result).toContain('data: [DONE]');
+    expect(result).not.toContain('data: [DONE]');
     const finishLine = result!.split('\n').find((line) => line.startsWith('data: {'));
     const json = JSON.parse(finishLine!.replace('data: ', ''));
     expect(json.choices[0].finish_reason).toBe('content_filter');

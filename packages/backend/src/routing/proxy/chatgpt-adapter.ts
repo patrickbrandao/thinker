@@ -691,7 +691,7 @@ function handleCompletedEvent(
     model,
     extractResponseUsage(response),
   );
-  return `${reasoningBackfillFrame(response, state, model)}${finish}\ndata: [DONE]\n\n`;
+  return `${reasoningBackfillFrame(response, state, model)}${finish}`;
 }
 
 /**
@@ -714,7 +714,7 @@ function handleIncompleteEvent(
     model,
     extractResponseUsage(response),
   );
-  return `${reasoningBackfillFrame(response, state, model)}${finish}\ndata: [DONE]\n\n`;
+  return `${reasoningBackfillFrame(response, state, model)}${finish}`;
 }
 
 function incompleteFinishReason(response: Record<string, unknown> | undefined): string {
@@ -773,7 +773,7 @@ function handleStreamErrorEvent(dataStr: string): string {
       ...(code ? { code } : {}),
     },
   };
-  return `data: ${JSON.stringify(payload)}\n\ndata: [DONE]\n\n`;
+  return `data: ${JSON.stringify(payload)}\n\n`;
 }
 
 /* ── Non-streaming SSE collection ── */

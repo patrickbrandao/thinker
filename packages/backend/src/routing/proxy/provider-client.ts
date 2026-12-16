@@ -1150,12 +1150,9 @@ export class ProviderClient {
                     ? ctx.stream
                     : undefined,
               mapMaxOutputTokens,
-              // OpenAI and xAI /responses endpoints accept prompt_cache_key.
-              // Other Responses-shaped backends may 400 on unknown params.
-              forwardPromptCacheKey:
-                endpointKey === 'openai-subscription' ||
-                endpointKey === 'openai-responses' ||
-                endpointKey === 'xai-responses',
+              // Only endpoints marked acceptsPromptCacheKey take prompt_cache_key;
+              // other Responses-shaped backends may 400 on unknown params.
+              forwardPromptCacheKey: Boolean(endpoint.acceptsPromptCacheKey),
               mapReasoningEffort,
               mapVerbosity: mapReasoningEffort && endpointKey !== 'xai-responses',
               // The reasoning items this same route returned with its tool
@@ -1164,7 +1161,7 @@ export class ProviderClient {
                 ? (callId) => thinkingLookup(callId, reasoningRouteContext)
                 : undefined,
             });
-      if (endpointKey === 'xai-responses' || endpoint.acceptsPromptCacheKey) {
+      if (endpoint.acceptsPromptCacheKey) {
         applyHashedPromptCacheKey(requestBody, ctx.providerCacheKey);
       }
       if (endpointKey === 'openai-responses' && ctx.apiMode === 'messages') {
@@ -1250,26 +1247,14 @@ export class ProviderClient {
         }),
       );
     }
-    if (endpointKey === 'openai') {
-      if (ctx.apiMode === 'messages') {
-        applyAnthropicUserIdForOpenAi(requestBody);
-        applyAnthropicThinkingForOpenAi(
-          requestBody,
-          this.modelSupportsReasoning(endpointKey, ctx.model),
-        );
-      }
-      applyHashedPromptCacheKey(requestBody, ctx.providerCacheKey);
-    }
-    if (endpointKey === 'mistral') {
-      applyHashedPromptCacheKey(requestBody, ctx.providerCacheKey);
+    if (endpointKey === 'openai' && ctx.apiMode === 'messages') {
+      applyAnthropicUserIdForOpenAi(requestBody);
+      applyAnthropicThinkingForOpenAi(
+        requestBody,
+        this.modelSupportsReasoning(endpointKey, ctx.model),
+      );
     }
     if (endpoint.acceptsPromptCacheKey) {
-      applyHashedPromptCacheKey(requestBody, ctx.providerCacheKey);
-    }
-    if (endpointKey === 'moonshot') {
-      applyHashedPromptCacheKey(requestBody, ctx.providerCacheKey);
-    }
-    if (endpointKey === 'fireworks') {
       applyHashedPromptCacheKey(requestBody, ctx.providerCacheKey);
     }
     if (endpointKey === 'qwen' || endpointKey === 'qwen-subscription') {
