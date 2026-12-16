@@ -134,13 +134,21 @@ export default function RouteChainCard(props: RouteChainCardProps) {
       primary.authType,
       primary.keyLabel ?? undefined,
     );
-    if (rest.length > 0) {
-      const models = rest.map((r) => r.model);
-      await props.persistFallbacks(models, rest);
-      props.onFallbacksUpdate(models, rest);
-    } else {
-      await props.persistClearFallbacks();
-      props.onFallbacksUpdate([], []);
+    try {
+      if (rest.length > 0) {
+        const models = rest.map((r) => r.model);
+        await props.persistFallbacks(models, rest);
+        props.onFallbacksUpdate(models, rest);
+      } else {
+        await props.persistClearFallbacks();
+        props.onFallbacksUpdate([], []);
+      }
+    } catch (err) {
+      // Step 1 already wrote the new primary on the server: trigger a parent reload
+      // without touching fallback_routes optimistically, then rethrow so the manager
+      // reconciles against the server's actual state.
+      props.onFallbacksUpdate([], undefined);
+      throw err;
     }
   };
 

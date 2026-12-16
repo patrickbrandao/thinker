@@ -114,7 +114,6 @@ export default function ModelChainManager(props: ModelChainManagerProps) {
   }, [propsKey]);
 
   const commit = async (next: ModelRoute[]) => {
-    const previous = routes;
     const key = chainKey(next);
     pendingRef.current = { key, settled: false };
     if (settleTimer.current) clearTimeout(settleTimer.current);
@@ -138,8 +137,9 @@ export default function ModelChainManager(props: ModelChainManagerProps) {
     } catch {
       if (pendingRef.current?.key !== key) return;
       pendingRef.current = null;
-      // The API error is already on screen; show the saved chain again.
-      setRoutes(previous);
+      // The API error is already on screen; sync to the latest server-confirmed chain
+      // rather than the pre-save snapshot (step 1 may have already persisted).
+      setRoutes(latestPropsRef.current);
       setStatus('failed');
     }
   };
