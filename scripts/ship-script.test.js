@@ -24,6 +24,7 @@ test('scripts/ship.sh builds per-arch digests with local cache before pushing ma
   assert.match(code, /--pull/);
   assert.match(code, /push-by-digest=true/);
   assert.match(code, /--cache-from/);
+  assert.match(code, /\$\{cache_from_args\[@\]\+"?\$\{cache_from_args\[@\]\}"?\}/);
   assert.match(code, /--cache-to/);
   assert.match(code, /build_arch_digest amd64/);
   assert.match(code, /build_arch_digest arm64/);

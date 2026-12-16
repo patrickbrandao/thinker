@@ -92,7 +92,7 @@ build_arch_digest() {
   echo "Building $image:$ver for $platform locally (by digest)..." >&2
   docker buildx build --builder "$builder" \
     --platform "$platform" --pull \
-    "${cache_from_args[@]}" \
+    ${cache_from_args[@]+"${cache_from_args[@]}"} \
     --cache-to "type=local,dest=$cache_next,mode=max" \
     -f "$src/docker/Dockerfile" \
     --output "type=image,name=$image,push-by-digest=true,name-canonical=true,push=true" \
