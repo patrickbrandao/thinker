@@ -271,7 +271,7 @@ export class ProviderController {
 
     // Sync Ollama models before connecting so tier assignment has data
     if (body.provider.toLowerCase() === 'ollama') {
-      await this.ollamaSync.sync();
+      await this.ollamaSync.sync(agent.tenant_id);
     }
 
     // The service handles enabled-provider rows itself: new rows fan out to

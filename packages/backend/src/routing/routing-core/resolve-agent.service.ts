@@ -1,7 +1,8 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException, OnModuleDestroy, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { IsNull, Repository } from 'typeorm';
 import { Agent } from '../../entities/agent.entity';
+import { ReplicaInvalidationService } from '../../common/services/replica-invalidation.service';
 
 const TTL_MS = 120_000; // 2 minutes
 const MAX_ENTRIES = 5_000;
@@ -28,13 +29,29 @@ export interface ResolveOptions {
 export const PROVIDER_CONNECTION_SCOPE: ResolveOptions = { allowPlayground: true };
 
 @Injectable()
-export class ResolveAgentService {
+export class ResolveAgentService implements OnModuleDestroy {
   private readonly cache = new Map<string, CachedAgent>();
+  private readonly unsubscribeInvalidation: (() => void) | null = null;
 
   constructor(
     @InjectRepository(Agent)
     private readonly agentRepo: Repository<Agent>,
-  ) {}
+    @Optional() private readonly replicaInvalidation?: ReplicaInvalidationService,
+  ) {
+    if (this.replicaInvalidation) {
+      this.unsubscribeInvalidation = this.replicaInvalidation.subscribe((msg) => {
+        if (msg.kind === 'agent_resolve') {
+          this.cache.delete(`${msg.tenantId}:${msg.agentName}`);
+        } else if (msg.kind === 'agent_resolve_tenant') {
+          this.invalidateTenantLocal(msg.tenantId);
+        }
+      });
+    }
+  }
+
+  onModuleDestroy(): void {
+    this.unsubscribeInvalidation?.();
+  }
 
   async resolve(
     tenantId: string | null,
@@ -77,10 +94,16 @@ export class ResolveAgentService {
 
   invalidate(tenantId: string, agentName: string): void {
     this.cache.delete(`${tenantId}:${agentName}`);
+    this.replicaInvalidation?.publish({ kind: 'agent_resolve', tenantId, agentName });
   }
 
   /** Invalidate every agent of a tenant (used after a workspace-wide backfill). */
   invalidateTenant(tenantId: string): void {
+    this.invalidateTenantLocal(tenantId);
+    this.replicaInvalidation?.publish({ kind: 'agent_resolve_tenant', tenantId });
+  }
+
+  private invalidateTenantLocal(tenantId: string): void {
     const prefix = `${tenantId}:`;
     for (const key of this.cache.keys()) {
       if (key.startsWith(prefix)) this.cache.delete(key);

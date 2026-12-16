@@ -11,10 +11,7 @@
 import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { PROVIDER_URL_MAX_LENGTH, providerUrlSlots, type ProviderUrlSlot } from 'thinker-shared';
 import type { TenantContext } from '../../common/decorators/tenant-context.decorator';
-import {
-  allowsPrivateDestination,
-  canUsePrivateDestinations,
-} from '../../common/utils/private-url-policy';
+import { canUsePrivateDestinations } from '../../common/utils/private-url-policy';
 import { validatePublicUrl } from '../../common/utils/url-validation';
 import { emitAlert } from '../../common/services/alert-sink';
 import type { TenantProvider } from '../../entities/tenant-provider.entity';
@@ -24,6 +21,7 @@ import {
   canonicalUrlProvider,
   effectiveUrlOverrides,
   rebaseOnto,
+  slotAllowsPrivate,
   type ProviderUrlConnection,
   type ResolvedProviderUrl,
 } from './provider-url-scope';
@@ -44,16 +42,17 @@ export function resolveProviderUrl(
   slotId: string,
 ): ResolvedProviderUrl | null {
   const overrides = effectiveUrlOverrides(conn);
-  const allowPrivate = allowsPrivateDestination(conn.allowPrivate);
   const own = overrides[slotId];
-  if (own) return { url: own, overridden: true, allowPrivate };
+  if (own) return { url: own, overridden: true, allowPrivate: slotAllowsPrivate(conn, slotId) };
   const fallback = defaultProviderUrl(conn.provider, conn.authType, conn.region, slotId);
   const parent = derivedFromSlot(conn.provider, slotId);
   const parentOverride = parent ? overrides[parent] : undefined;
   if (fallback && parent && parentOverride) {
     const parentDefault = defaultProviderUrl(conn.provider, conn.authType, conn.region, parent);
     const moved = parentDefault ? rebaseOnto(fallback, parentDefault, parentOverride) : null;
-    if (moved) return { url: moved, overridden: true, allowPrivate };
+    if (moved) {
+      return { url: moved, overridden: true, allowPrivate: slotAllowsPrivate(conn, parent) };
+    }
   }
   return fallback ? builtInProviderUrl(fallback) : null;
 }
@@ -63,13 +62,14 @@ export function connectionUrls(
   row: Pick<
     TenantProvider,
     'provider' | 'auth_type' | 'region' | 'base_url' | 'url_overrides' | 'allow_private_destination'
-  >,
+  > & { url_overrides_private?: Record<string, boolean> | null },
 ): ProviderUrlConnection {
   return {
     provider: row.provider,
     authType: row.auth_type ?? 'api_key',
     region: row.region ?? null,
     urlOverrides: row.url_overrides ?? null,
+    urlOverridesPrivate: row.url_overrides_private ?? null,
     baseUrl: row.auth_type === 'api_key' ? (row.base_url ?? null) : null,
     allowPrivate: row.allow_private_destination,
   };
@@ -169,21 +169,27 @@ export interface UrlOverridesWrite {
   changed: string[];
   /** What the private-URL policy allowed the caller (`allow_private_destination`). */
   allowPrivate: boolean;
+  /** Per-slot private-destination permission after merging untouched and changed slots. */
+  slotPrivate: Record<string, boolean>;
 }
 
 /**
  * Validate a change of overrides (`null` = back to the default) for a
  * connection and merge it onto the current ones. Unknown slots are a 400;
  * subscription overrides need the organization owner or an instance admin;
- * every override left after the change is SSRF-checked with the caller's
- * private-destination policy.
+ * changed slots are SSRF-checked with the caller's private-destination policy
+ * while untouched slots retain their previous per-slot permission.
  */
 export async function checkUrlOverrides(
   conn: Pick<ProviderUrlConnection, 'provider' | 'authType' | 'region'>,
   current: Record<string, string>,
   changes: Record<string, string | null | undefined>,
   ctx: Pick<TenantContext, 'role' | 'isInstanceAdmin'>,
-  opts?: { hasStoredCredential?: boolean },
+  opts?: {
+    hasStoredCredential?: boolean;
+    currentAllowPrivate?: boolean | null;
+    currentSlotPrivate?: Record<string, boolean> | null;
+  },
 ): Promise<UrlOverridesWrite> {
   const auth = conn.authType ?? 'api_key';
   const slots = new Map(urlSlotsFor(conn.provider, auth).map((slot) => [slot.id, slot]));
@@ -226,14 +232,25 @@ export async function checkUrlOverrides(
     }
   }
   const allowPrivate = canUsePrivateDestinations(ctx);
+  const changedSet = new Set(changed);
+  const fallbackAllowPrivate = opts?.currentAllowPrivate !== false;
+  const slotPrivate: Record<string, boolean> = {};
   for (const [slotId, url] of Object.entries(next)) {
+    const slotAllow = changedSet.has(slotId)
+      ? allowPrivate
+      : (opts?.currentSlotPrivate?.[slotId] ?? fallbackAllowPrivate);
+    slotPrivate[slotId] = slotAllow;
+    // Validate changed slots with the caller's policy; untouched slots are
+    // checked against their own stored permission so an owner editing slot B
+    // never upgrades an admin-written slot A (nor does an admin break an
+    // owner-written LAN slot A).
     try {
-      await validatePublicUrl(url, { allowPrivate });
+      await validatePublicUrl(url, { allowPrivate: slotAllow });
     } catch (err) {
       throw new BadRequestException(`URL for "${slotId}": ${(err as Error).message}`);
     }
   }
-  return { overrides: next, changed, allowPrivate };
+  return { overrides: next, changed, allowPrivate, slotPrivate };
 }
 
 /** Owner of the organization or instance admin (ADR 0012 item 3). */

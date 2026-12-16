@@ -1615,4 +1615,93 @@ describe('extractUsageFromSse', () => {
       cache_creation_tokens: 0,
     });
   });
+
+  describe('backpressure handling', () => {
+    it('pauses reading upstream in pipeStream until slow Writable drains', async () => {
+      const { Writable } = await import('stream');
+      let pulls = 0;
+      const callbacks: Array<() => void> = [];
+      const received: string[] = [];
+
+      const slowDest = new Writable({
+        highWaterMark: 16,
+        write(chunk, _enc, cb) {
+          received.push(Buffer.from(chunk).toString());
+          callbacks.push(cb);
+        },
+      });
+
+      const encoder = new TextEncoder();
+      const source = new ReadableStream<Uint8Array>({
+        pull(controller) {
+          pulls += 1;
+          if (pulls <= 5) {
+            controller.enqueue(
+              encoder.encode(`data: {"chunk":${pulls},"pad":"0123456789abcdef"}\n\n`),
+            );
+          } else {
+            controller.close();
+          }
+        },
+      });
+
+      const pipePromise = pipeStream(source, slowDest as never);
+
+      // Wait a few ticks — with backpressure, upstream reading pauses while
+      // the Writable has not drained the first chunk.
+      await new Promise((r) => setTimeout(r, 20));
+      expect(received).toHaveLength(1);
+      expect(pulls).toBeLessThanOrEqual(2);
+
+      // Drain each chunk one by one until the stream completes.
+      while (callbacks.length > 0 || received.length < 5) {
+        const cb = callbacks.shift();
+        if (cb) cb();
+        await new Promise((r) => setTimeout(r, 5));
+      }
+      await pipePromise;
+      expect(received).toHaveLength(5);
+    });
+
+    it('pauses reading upstream in pipePassthrough until slow Writable drains', async () => {
+      const { Writable } = await import('stream');
+      let pulls = 0;
+      const callbacks: Array<() => void> = [];
+      const received: string[] = [];
+
+      const slowDest = new Writable({
+        highWaterMark: 16,
+        write(chunk, _enc, cb) {
+          received.push(Buffer.from(chunk).toString());
+          callbacks.push(cb);
+        },
+      });
+
+      const encoder = new TextEncoder();
+      const source = new ReadableStream<Uint8Array>({
+        pull(controller) {
+          pulls += 1;
+          if (pulls <= 4) {
+            controller.enqueue(encoder.encode(`data: {"n":${pulls},"pad":"0123456789abcdef"}\n\n`));
+          } else {
+            controller.close();
+          }
+        },
+      });
+
+      const pipePromise = pipePassthrough(source, slowDest as never, () => null);
+
+      await new Promise((r) => setTimeout(r, 20));
+      expect(received).toHaveLength(1);
+      expect(pulls).toBeLessThanOrEqual(2);
+
+      while (callbacks.length > 0 || received.length < 4) {
+        const cb = callbacks.shift();
+        if (cb) cb();
+        await new Promise((r) => setTimeout(r, 5));
+      }
+      await pipePromise;
+      expect(received).toHaveLength(4);
+    });
+  });
 });

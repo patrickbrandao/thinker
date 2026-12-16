@@ -35,7 +35,7 @@ import { AgentModelParams } from '../../entities/agent-model-params.entity';
 import { ModelDiscoveryService } from '../../model-discovery/model-discovery.service';
 import type { DiscoveredModel } from '../../model-discovery/model-fetcher';
 import { RoutingCacheService } from '../routing-core/routing-cache.service';
-import { ProviderKeyService } from '../routing-core/provider-key.service';
+import { ProviderKeyService, validateRouteKeyLabel } from '../routing-core/provider-key.service';
 import { TierService } from '../routing-core/tier.service';
 import {
   describeUnresolvedFallback,
@@ -725,36 +725,7 @@ export class VirtualModelService {
     route: ModelRoute,
     requested: string | null | undefined,
   ): Promise<ModelRoute> {
-    const base: ModelRoute = {
-      provider: route.provider,
-      authType: route.authType,
-      model: route.model,
-    };
-    const wanted = typeof requested === 'string' ? requested.trim() : '';
-    if (!wanted) return base;
-    const keys = await this.providerKeyService.getProviderKeys(
-      tenantId,
-      base.provider,
-      base.authType,
-      agentId,
-    );
-    // Exact label first. A case-insensitive match is accepted only when it is
-    // the single one, so "Work" and "work" on one connection never resolve
-    // to an arbitrary key.
-    const exact = keys.find((k) => k.label === wanted);
-    const folded = keys.filter((k) => k.label.toLowerCase() === wanted.toLowerCase());
-    const match = exact ?? (folded.length === 1 ? folded[0] : undefined);
-    if (!match && folded.length > 1) {
-      throw new BadRequestException(
-        `Provider key "${wanted}" matches several keys for ${base.provider} (${base.authType}); use the exact label`,
-      );
-    }
-    if (!match) {
-      throw new BadRequestException(
-        `Provider key "${wanted}" is not connected for ${base.provider} (${base.authType}) on this agent`,
-      );
-    }
-    return { ...base, keyLabel: match.label };
+    return validateRouteKeyLabel(this.providerKeyService, agentId, tenantId, route, requested);
   }
 
   /**

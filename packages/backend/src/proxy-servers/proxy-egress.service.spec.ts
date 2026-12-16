@@ -682,23 +682,26 @@ describe('record (usage rows and proxy logs)', () => {
       }),
     );
     await egress.record(event({ proxy: { ...event().proxy, debug: true } }));
-    expect(query.mock.calls.length).toBeGreaterThanOrEqual(3);
+    await egress.flush();
+    // Batched: 1 proxy_logs insert + 1 proxy_usage_daily upsert
+    expect(query.mock.calls.length).toBe(2);
     expect(JSON.stringify(query.mock.calls)).not.toContain(SECRET);
   });
 
-  it('a test run is always logged, even when it succeeds and debug is off', async () => {
+  it('a test run is always logged and flushed immediately, even when it succeeds and debug is off', async () => {
     const query = jest.fn().mockResolvedValue([]);
     await new ProxyEgressService({ query } as never).record(
       event({ scope: { sourceType: 'test', sourceId: null, sourceLabel: 'Test' } }),
     );
     expect(query.mock.calls[0]![0]).toContain('INSERT INTO proxy_logs');
     // source_id is stored as '' in the daily rollup (part of its key).
-    expect(query.mock.calls[1]![1]![5]).toBe('');
+    expect(query.mock.calls[1]![1]![5]).toEqual(['']);
   });
 
   it('writes the log row with the tenant, request ids and the error text', async () => {
     const query = jest.fn().mockResolvedValue([]);
-    await new ProxyEgressService({ query } as never).record(
+    const egress = new ProxyEgressService({ query } as never);
+    await egress.record(
       event({
         scope: { requestId: 'req-1', agentMessageId: 'msg-1' },
         hop: {
@@ -714,11 +717,12 @@ describe('record (usage rows and proxy logs)', () => {
         },
       }),
     );
+    await egress.flush();
     const [, params] = query.mock.calls[0]!;
-    expect(params[1]).toBe(T1);
-    expect(params[2]).toBe('p1');
-    expect(params.slice(11, 14)).toEqual([2, 'refused', null]);
-    expect(params.slice(14, 19)).toEqual([11, 22, 'req-1', 'msg-1', 'ECONNREFUSED']);
+    expect(params[1]).toEqual([T1]);
+    expect(params[2]).toEqual(['p1']);
+    expect(params.slice(11, 14)).toEqual([[2], ['refused'], [null]]);
+    expect(params.slice(14, 19)).toEqual([[11], [22], ['req-1'], ['msg-1'], ['ECONNREFUSED']]);
   });
 
   it('a success without a tunnel time counts no sample, and a failure counts none either', async () => {
@@ -738,8 +742,9 @@ describe('record (usage rows and proxy logs)', () => {
         },
       }),
     );
+    await egress.flush();
     const params = query.mock.calls[0]![1] as unknown[];
-    expect(params.slice(9, 12)).toEqual([0, 0, 0]);
+    expect(params.slice(10, 13)).toEqual([[0], [0], [0]]);
   });
 
   it('puts the day in UTC and counts fallback use for positions past the first', async () => {
@@ -760,9 +765,57 @@ describe('record (usage rows and proxy logs)', () => {
         },
       }),
     );
+    await egress.flush();
     const params = query.mock.calls[0]![1] as unknown[];
-    expect(params[3]).toBe('2026-11-01');
-    expect(params[14]).toBe(1);
+    expect(params[3]).toEqual(['2026-11-01']);
+    expect(params[15]).toEqual([1]);
+  });
+
+  it('aggregates 1000 hops in a burst into a single daily upsert per flush window', async () => {
+    jest.useFakeTimers();
+    try {
+      const query = jest.fn().mockResolvedValue([]);
+      const egress = new ProxyEgressService({ query } as never);
+      egress.onModuleInit();
+
+      for (let i = 0; i < 1000; i += 1) {
+        await egress.record(
+          event({
+            startedAt: new Date('2026-11-01T12:00:00Z'),
+            bytesSent: 10,
+            bytesReceived: 20,
+            hop: {
+              kind: 'proxy',
+              proxy_id: 'p1',
+              name: 'A',
+              position: 1,
+              result: 'ok',
+              ms: 5,
+              tunnel_ms: (i % 50) + 1,
+              status: 200,
+            },
+          }),
+        );
+      }
+
+      // Zero DB writes during the burst itself.
+      expect(query).not.toHaveBeenCalled();
+
+      // One flush window writes a single aggregated upsert with connections=1000.
+      await jest.advanceTimersByTimeAsync(5_000);
+      expect(query).toHaveBeenCalledTimes(1);
+      const [sql, params] = query.mock.calls[0]!;
+      expect(sql).toContain('INSERT INTO proxy_usage_daily');
+      expect(params[6]).toEqual([1000]); // connections
+      expect(params[7]).toEqual([1000]); // successes
+      expect(params[11]).toEqual([50]); // tunnel_ms_max
+      expect(params[13]).toEqual([10_000]); // bytes_sent
+      expect(params[14]).toEqual([20_000]); // bytes_received
+
+      await egress.onModuleDestroy();
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });
 

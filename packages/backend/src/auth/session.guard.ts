@@ -21,6 +21,7 @@ export const ORGANIZATION_HEADER = 'x-thinker-organization';
 /** Query twin of the header, for EventSource routes (ORGANIZATION_QUERY_ROUTES). */
 export const ORGANIZATION_QUERY = 'organization';
 const ORGANIZATION_QUERY_ROUTES = [
+  /^\/api\/v1\/events$/,
   /^\/api\/v1\/sessions\/[^/]+\/live$/,
   // The Requests log's CSV download is a plain link, so it cannot send headers either.
   /^\/api\/v1\/messages\/export$/,
@@ -155,8 +156,9 @@ export class SessionGuard implements CanActivate, OnModuleDestroy {
 
   /**
    * `?organization=<id>` stands in for the header on the routes an
-   * `EventSource` opens (it cannot send headers): only the live session feed.
-   * It goes through the same membership check as the header.
+   * `EventSource` or download link opens (they cannot send headers): dashboard
+   * events, live session feeds, and CSV export. It goes through the same
+   * membership check as the header.
    */
   private organizationQuery(request: Request): string | null {
     const path = (request.originalUrl ?? request.url ?? '').split('?')[0] ?? '';

@@ -123,11 +123,18 @@ export class VirtualModelController {
     @Body() body: OverrideBody,
   ) {
     const agent = await this.resolveAgentService.resolve(ctx.tenantId, agentName);
+    // Preserve explicit `null` so callers can clear a pinned keyLabel on the same model.
+    const keyLabel =
+      body.route && body.route.keyLabel !== undefined
+        ? body.route.keyLabel
+        : body.providerKeyLabel !== undefined
+          ? body.providerKeyLabel
+          : undefined;
     return this.virtualModelService.setOverride(agent.id, agent.tenant_id, id, {
       model: body.route?.model ?? body.model,
       provider: body.route?.provider ?? body.provider,
       authType: body.route?.authType ?? body.authType,
-      keyLabel: body.route?.keyLabel ?? body.providerKeyLabel,
+      keyLabel,
     });
   }
 

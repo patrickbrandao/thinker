@@ -14,7 +14,6 @@
     "lint": "eslint src/ test/ scripts/",
     "typecheck": "tsc6 -p tsconfig.test.json",
     "typecheck:ts7": "node ../../scripts/tsgo.mjs -p tsconfig.test.json --noEmit",
-    "migration:generate": "typeorm-ts-node-commonjs migration:generate -d src/database/datasource.ts",
     "migration:run": "ts-node -T src/database/migrate.ts",
     "migration:run:prod": "node dist/database/migrate.js",
     "migration:revert": "typeorm-ts-node-commonjs migration:revert -d src/database/datasource.ts --transaction none",

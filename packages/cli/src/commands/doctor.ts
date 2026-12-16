@@ -65,7 +65,9 @@ export async function doctor(io: CliIo, argv: string[]): Promise<number> {
         ? `credential from THINKER_API_KEY (env) · origin ${target.origin} (from ${originFrom})`
         : target.source === 'config'
           ? `credential from stored login · origin ${target.origin} (from ${originFrom})`
-          : `no credential for ${target.origin} (origin from ${originFrom})`,
+          : target.source === 'root'
+            ? `root token (THINKER_ENCRYPTION_KEY) · origin ${target.origin} (from ${originFrom})`
+            : `no credential for ${target.origin} (origin from ${originFrom})`,
     ...(target.source === null
       ? { hint: 'Run thinker login, or set THINKER_URL + THINKER_API_KEY' }
       : {}),

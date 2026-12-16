@@ -20,13 +20,24 @@ const EXPIRY_OPTIONS: Array<number | null> = [null, 30, 90, 365];
  * `thinker` CLI and MCP. Owners and admins create (never-expiring by default)
  * and revoke them; the full key is shown once, right after creation.
  */
-export default function ApiKeysPanel({ orgId }: { orgId: string }) {
+export default function ApiKeysPanel({
+  orgId,
+  created: controlledCreated,
+  onCreatedChange,
+}: {
+  orgId: string;
+  created?: CreatedApiKey | null;
+  onCreatedChange?: (next: CreatedApiKey | null) => void;
+}) {
   const keys = useResource(async () => (await listApiKeys()).keys, [orgId]);
   const [name, setName] = useState('');
   const [expiry, setExpiry] = useState<number | null>(null);
   const [creating, setCreating] = useState(false);
-  const [created, setCreated] = useState<CreatedApiKey | null>(null);
+  const [localCreated, setLocalCreated] = useState<CreatedApiKey | null>(null);
   const [confirmRevoke, setConfirmRevoke] = useState<string | null>(null);
+
+  const created = onCreatedChange ? (controlledCreated ?? null) : localCreated;
+  const setCreated = onCreatedChange ?? setLocalCreated;
 
   const handleCreate = async (e: FormEvent) => {
     e.preventDefault();

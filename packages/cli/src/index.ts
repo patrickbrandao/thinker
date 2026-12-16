@@ -205,7 +205,7 @@ Outbound proxies
   thinker proxy assign set <target-type> <target-id> --mode inherit|global|direct|profile|proxy [--profile <id|name>] [--proxy <id|name>]
 
 API keys (REST API, CLI and MCP; every use is logged)
-  thinker key list | thinker key create --name <n> [--expires-days <d>] (default: never expires)
+  thinker key list | thinker key create --name <n> [--expires-days <d>] [--key-file <path>] (default: never expires)
   thinker key revoke <id|name> --yes
 
 Alerts

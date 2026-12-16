@@ -61,6 +61,14 @@ export class TenantProvider {
   url_overrides!: Record<string, string> | null;
 
   /**
+   * Per-slot private-destination permission (`slotId -> boolean`): what
+   * THINKER_PROVIDER_PRIVATE_URLS allowed whoever last saved that slot.
+   * Absent slots fall back to `allow_private_destination`.
+   */
+  @Column('jsonb', { nullable: true, default: null })
+  url_overrides_private?: Record<string, boolean> | null;
+
+  /**
    * Whether `base_url` and `url_overrides` may reach private/LAN addresses at connect time: what
    * THINKER_PROVIDER_PRIVATE_URLS allowed whoever set it (ADR 0006 item 7).
    */

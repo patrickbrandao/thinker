@@ -49,7 +49,12 @@ const makeRepo = (agents: AgentRow[] = ['agent-1']) => ({
   delete: jest.fn().mockResolvedValue(undefined),
   remove: jest.fn().mockResolvedValue(undefined),
   update: jest.fn().mockResolvedValue(undefined),
-  manager: { transaction: jest.fn(), getRepository: jest.fn() },
+  manager: {
+    transaction: jest
+      .fn()
+      .mockImplementation(async (cb: (tx?: unknown) => Promise<unknown>) => cb(undefined)),
+    getRepository: jest.fn(),
+  },
   createQueryBuilder: jest.fn().mockReturnValue(makeQueryBuilder(agents)),
 });
 
@@ -531,7 +536,7 @@ describe('ProviderService — route-only cleanup paths', () => {
       expect(routingCache.invalidateTenant).toHaveBeenCalledWith('tenant-1');
     });
 
-    it('deletes exact usage history before hard-deleting an inactive labeled key', async () => {
+    it('preserves usage history when hard-deleting an inactive labeled key', async () => {
       const messageRepo = makeRepo();
       const enabledRepo = makeRepo();
       const messages = [
@@ -581,18 +586,10 @@ describe('ProviderService — route-only cleanup paths', () => {
         localSvc.removeProvider('agent-1', 'tenant-1', 'anthropic', 'subscription', 'Old Claude'),
       ).resolves.toEqual({ notifications: [] });
 
-      expect(messageRepo.delete).toHaveBeenCalledWith({
-        tenant_id: 'tenant-1',
-        tenant_provider_id: 'inactive-sub',
-      });
-      expect(messages).toEqual([
-        { id: 'other-tenant', tenant_id: 'tenant-2', tenant_provider_id: 'inactive-sub' },
-        { id: 'other-key', tenant_id: 'tenant-1', tenant_provider_id: 'active-sub' },
-        { id: 'legacy-null', tenant_id: 'tenant-1', tenant_provider_id: null },
-      ]);
-      expect(messageRepo.delete.mock.invocationCallOrder[0]).toBeLessThan(
-        providerRepo.remove.mock.invocationCallOrder[0],
-      );
+      // Historical agent_messages must be preserved (FK ON DELETE SET NULL), never deleted.
+      expect(messageRepo.delete).not.toHaveBeenCalled();
+      expect(messages).toHaveLength(5);
+      expect(providerRepo.manager.transaction).toHaveBeenCalledTimes(1);
       expect(providerRepo.remove).toHaveBeenCalledWith(target);
       expect(enabledRepo.delete).toHaveBeenCalledWith({
         tenant_provider_id: In(['inactive-sub']),

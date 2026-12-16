@@ -223,17 +223,29 @@ cmd_up() {
     "$POSTGRES_IMAGE" \
     65532:65532 /data/request-recordings >/dev/null
 
+  local pg_env="" app_env=""
+  cleanup_env_files() {
+    rm -f "${pg_env:-}" "${app_env:-}"
+  }
+  trap cleanup_env_files EXIT
+
   if is_running "$PG_CONTAINER"; then
     echo "postgres already running."
   else
     container delete "$PG_CONTAINER" >/dev/null 2>&1 || true
     echo "starting postgres..."
+    pg_env="$(umask 077 && mktemp)"
+    cat >"$pg_env" <<EOF
+POSTGRES_USER=thinker
+POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
+POSTGRES_DB=thinker
+EOF
     container run --detach --name "$PG_CONTAINER" \
-      --env POSTGRES_USER=thinker \
-      --env POSTGRES_PASSWORD="$POSTGRES_PASSWORD" \
-      --env POSTGRES_DB=thinker \
+      --env-file "$pg_env" \
       --volume "$PG_VOLUME:/var/lib/postgresql" \
       "$POSTGRES_IMAGE"
+    rm -f "$pg_env"
+    pg_env=""
   fi
 
   echo "waiting for postgres to accept connections..."
@@ -254,8 +266,9 @@ cmd_up() {
     fi
     sleep 2
   done
-  if ! container exec --env PGPASSWORD="$POSTGRES_PASSWORD" "$PG_CONTAINER" \
-    psql -h 127.0.0.1 -U thinker -d thinker -c 'SELECT 1' >/dev/null 2>&1; then
+  if ! printf '%s\n' "$POSTGRES_PASSWORD" | container exec -i "$PG_CONTAINER" \
+    sh -c 'IFS= read -r PGPASSWORD && export PGPASSWORD && exec psql -h 127.0.0.1 -U thinker -d thinker -c "SELECT 1"' \
+    >/dev/null 2>&1; then
     echo "error: postgres rejected POSTGRES_PASSWORD." >&2
     echo "POSTGRES_PASSWORD only initializes a new volume; changing it later does not rotate the database password." >&2
     echo "Restore the original password or explicitly rotate the thinker role in PostgreSQL." >&2
@@ -291,42 +304,48 @@ cmd_up() {
   container delete "$APP_CONTAINER" >/dev/null 2>&1 || true
 
   echo "starting thinker..."
+  app_env="$(umask 077 && mktemp)"
+  cat >"$app_env" <<EOF
+PORT=${PORT}
+BIND_ADDRESS=0.0.0.0
+DATABASE_URL=${database_url}
+BETTER_AUTH_SECRET=${BETTER_AUTH_SECRET}
+THINKER_ENCRYPTION_KEY=${THINKER_ENCRYPTION_KEY}
+BETTER_AUTH_URL=${BETTER_AUTH_URL:-http://localhost:${PORT}}
+OLLAMA_HOST=${ollama_host}
+PROVIDER_TIMEOUT_MS=${PROVIDER_TIMEOUT_MS}
+STREAM_WARMUP_MS=${STREAM_WARMUP_MS}
+CODEX_SEMANTIC_OUTPUT_TIMEOUT_MS=${CODEX_SEMANTIC_OUTPUT_TIMEOUT_MS}
+SEED_DATA=false
+NODE_ENV=production
+EMAIL_PROVIDER=${EMAIL_PROVIDER:-}
+EMAIL_API_KEY=${EMAIL_API_KEY:-}
+EMAIL_DOMAIN=${EMAIL_DOMAIN:-}
+EMAIL_FROM=${EMAIL_FROM:-}
+GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID:-}
+GOOGLE_CLIENT_SECRET=${GOOGLE_CLIENT_SECRET:-}
+GITHUB_CLIENT_ID=${GITHUB_CLIENT_ID:-}
+GITHUB_CLIENT_SECRET=${GITHUB_CLIENT_SECRET:-}
+DISCORD_CLIENT_ID=${DISCORD_CLIENT_ID:-}
+DISCORD_CLIENT_SECRET=${DISCORD_CLIENT_SECRET:-}
+THINKER_RECORDING_STORAGE=${THINKER_RECORDING_STORAGE:-auto}
+THINKER_RECORDING_FILESYSTEM_PATH=/data/request-recordings
+THINKER_RECORDING_RETENTION_DAYS=${THINKER_RECORDING_RETENTION_DAYS:-}
+THINKER_RECORDING_S3_BUCKET=${THINKER_RECORDING_S3_BUCKET:-}
+THINKER_RECORDING_S3_ENDPOINT=${THINKER_RECORDING_S3_ENDPOINT:-}
+THINKER_RECORDING_S3_REGION=${THINKER_RECORDING_S3_REGION:-}
+THINKER_RECORDING_S3_ACCESS_KEY_ID=${THINKER_RECORDING_S3_ACCESS_KEY_ID:-}
+THINKER_RECORDING_S3_SECRET_ACCESS_KEY=${THINKER_RECORDING_S3_SECRET_ACCESS_KEY:-}
+THINKER_RECORDING_S3_FORCE_PATH_STYLE=${THINKER_RECORDING_S3_FORCE_PATH_STYLE:-false}
+EOF
   container run --detach --name "$APP_CONTAINER" \
     --memory 1g \
     --publish "127.0.0.1:${PORT}:${PORT}" \
     --volume "$RECORDINGS_VOLUME:/data/request-recordings" \
-    --env PORT="$PORT" \
-    --env BIND_ADDRESS=0.0.0.0 \
-    --env DATABASE_URL="$database_url" \
-    --env BETTER_AUTH_SECRET="$BETTER_AUTH_SECRET" \
-    --env THINKER_ENCRYPTION_KEY="$THINKER_ENCRYPTION_KEY" \
-    --env BETTER_AUTH_URL="${BETTER_AUTH_URL:-http://localhost:${PORT}}" \
-    --env OLLAMA_HOST="$ollama_host" \
-    --env PROVIDER_TIMEOUT_MS="$PROVIDER_TIMEOUT_MS" \
-    --env STREAM_WARMUP_MS="$STREAM_WARMUP_MS" \
-    --env CODEX_SEMANTIC_OUTPUT_TIMEOUT_MS="$CODEX_SEMANTIC_OUTPUT_TIMEOUT_MS" \
-    --env SEED_DATA=false \
-    --env NODE_ENV=production \
-    --env EMAIL_PROVIDER="${EMAIL_PROVIDER:-}" \
-    --env EMAIL_API_KEY="${EMAIL_API_KEY:-}" \
-    --env EMAIL_DOMAIN="${EMAIL_DOMAIN:-}" \
-    --env EMAIL_FROM="${EMAIL_FROM:-}" \
-    --env GOOGLE_CLIENT_ID="${GOOGLE_CLIENT_ID:-}" \
-    --env GOOGLE_CLIENT_SECRET="${GOOGLE_CLIENT_SECRET:-}" \
-    --env GITHUB_CLIENT_ID="${GITHUB_CLIENT_ID:-}" \
-    --env GITHUB_CLIENT_SECRET="${GITHUB_CLIENT_SECRET:-}" \
-    --env DISCORD_CLIENT_ID="${DISCORD_CLIENT_ID:-}" \
-    --env DISCORD_CLIENT_SECRET="${DISCORD_CLIENT_SECRET:-}" \
-    --env THINKER_RECORDING_STORAGE="${THINKER_RECORDING_STORAGE:-auto}" \
-    --env THINKER_RECORDING_FILESYSTEM_PATH=/data/request-recordings \
-    --env THINKER_RECORDING_RETENTION_DAYS="${THINKER_RECORDING_RETENTION_DAYS:-}" \
-    --env THINKER_RECORDING_S3_BUCKET="${THINKER_RECORDING_S3_BUCKET:-}" \
-    --env THINKER_RECORDING_S3_ENDPOINT="${THINKER_RECORDING_S3_ENDPOINT:-}" \
-    --env THINKER_RECORDING_S3_REGION="${THINKER_RECORDING_S3_REGION:-}" \
-    --env THINKER_RECORDING_S3_ACCESS_KEY_ID="${THINKER_RECORDING_S3_ACCESS_KEY_ID:-}" \
-    --env THINKER_RECORDING_S3_SECRET_ACCESS_KEY="${THINKER_RECORDING_S3_SECRET_ACCESS_KEY:-}" \
-    --env THINKER_RECORDING_S3_FORCE_PATH_STYLE="${THINKER_RECORDING_S3_FORCE_PATH_STYLE:-false}" \
+    --env-file "$app_env" \
     "tmsoftbrasil/thinker:${THINKER_VERSION:-latest}"
+  rm -f "$app_env"
+  app_env=""
 
   echo "waiting for thinker to become healthy..."
   attempt=0

@@ -311,6 +311,17 @@ const chatgptSubscriptionHeaders = (apiKey: string) => {
   };
 };
 
+/**
+ * Encodes a model ID for interpolation into a Google/Vertex REST path segment
+ * (`/models/{model}:method`), preventing path traversal (`/`, `..`), query
+ * (`?`), fragment (`#`), or custom-method (`:`) injection while preserving
+ * Vertex's `@` version separator (valid RFC 3986 path `pchar`, e.g.
+ * `claude-sonnet-4@20250514`).
+ */
+export function encodeModelPathSegment(model: string): string {
+  return encodeURIComponent(model).replace(/%40/gi, '@');
+}
+
 export const PROVIDER_ENDPOINTS: Record<string, ProviderEndpoint> = {
   openai: {
     baseUrl: 'https://api.openai.com',
@@ -690,10 +701,11 @@ export const PROVIDER_ENDPOINTS: Record<string, ProviderEndpoint> = {
       'Content-Type': 'application/json',
       'x-goog-api-key': apiKey,
     }),
-    buildPath: (model: string) => `/v1beta/models/${model}:generateContent`,
+    buildPath: (model: string) => `/v1beta/models/${encodeModelPathSegment(model)}:generateContent`,
     // `:generateContent?alt=sse` answers with one event once the whole reply is
     // generated; only `:streamGenerateContent` streams incrementally.
-    buildStreamPath: (model: string) => `/v1beta/models/${model}:streamGenerateContent`,
+    buildStreamPath: (model: string) =>
+      `/v1beta/models/${encodeModelPathSegment(model)}:streamGenerateContent`,
     format: 'google',
   },
   // Vertex AI: the same Gemini wire format as `google`, on Google Cloud's
@@ -714,10 +726,12 @@ export const PROVIDER_ENDPOINTS: Record<string, ProviderEndpoint> = {
   vertex: {
     baseUrl: 'https://aiplatform.googleapis.com/v1beta1',
     buildHeaders: vertexHeaders,
-    buildPath: (model: string) => `/publishers/google/models/${model}:generateContent`,
+    buildPath: (model: string) =>
+      `/publishers/google/models/${encodeModelPathSegment(model)}:generateContent`,
     // No `?alt=sse` here: provider-client appends it for every google-format
     // stream, so adding it would produce the query string twice.
-    buildStreamPath: (model: string) => `/publishers/google/models/${model}:streamGenerateContent`,
+    buildStreamPath: (model: string) =>
+      `/publishers/google/models/${encodeModelPathSegment(model)}:streamGenerateContent`,
     format: 'google',
   },
   // Claude on Vertex: the Messages API behind `rawPredict`. The URL names the
@@ -726,8 +740,10 @@ export const PROVIDER_ENDPOINTS: Record<string, ProviderEndpoint> = {
   'vertex-anthropic': {
     baseUrl: 'https://aiplatform.googleapis.com/v1',
     buildHeaders: vertexHeaders,
-    buildPath: (model: string) => `/publishers/anthropic/models/${model}:rawPredict`,
-    buildStreamPath: (model: string) => `/publishers/anthropic/models/${model}:streamRawPredict`,
+    buildPath: (model: string) =>
+      `/publishers/anthropic/models/${encodeModelPathSegment(model)}:rawPredict`,
+    buildStreamPath: (model: string) =>
+      `/publishers/anthropic/models/${encodeModelPathSegment(model)}:streamRawPredict`,
     format: 'anthropic',
     skipSubscriptionIdentity: true,
     anthropicBodyVersion: 'vertex-2023-10-16',
@@ -737,8 +753,10 @@ export const PROVIDER_ENDPOINTS: Record<string, ProviderEndpoint> = {
   'vertex-mistral': {
     baseUrl: 'https://aiplatform.googleapis.com/v1',
     buildHeaders: vertexHeaders,
-    buildPath: (model: string) => `/publishers/mistralai/models/${model}:rawPredict`,
-    buildStreamPath: (model: string) => `/publishers/mistralai/models/${model}:streamRawPredict`,
+    buildPath: (model: string) =>
+      `/publishers/mistralai/models/${encodeModelPathSegment(model)}:rawPredict`,
+    buildStreamPath: (model: string) =>
+      `/publishers/mistralai/models/${encodeModelPathSegment(model)}:streamRawPredict`,
     format: 'openai',
     chatDialect: 'vertex-mistral',
   },
@@ -886,8 +904,10 @@ function opencodeEndpoints(id: string, base: string): Record<string, ProviderEnd
         'x-goog-api-key': apiKey,
         'Content-Type': 'application/json',
       })),
-      buildPath: (model: string) => `/v1beta/models/${model}:generateContent`,
-      buildStreamPath: (model: string) => `/v1beta/models/${model}:streamGenerateContent`,
+      buildPath: (model: string) =>
+        `/v1beta/models/${encodeModelPathSegment(model)}:generateContent`,
+      buildStreamPath: (model: string) =>
+        `/v1beta/models/${encodeModelPathSegment(model)}:streamGenerateContent`,
       format: 'google',
     },
   };
@@ -1011,8 +1031,10 @@ function buildCustomEndpointBase(
         'Content-Type': 'application/json',
         ...(apiKey ? { 'x-goog-api-key': apiKey } : {}),
       }),
-      buildPath: (model: string) => `/v1beta/models/${model}:generateContent`,
-      buildStreamPath: (model: string) => `/v1beta/models/${model}:streamGenerateContent`,
+      buildPath: (model: string) =>
+        `/v1beta/models/${encodeModelPathSegment(model)}:generateContent`,
+      buildStreamPath: (model: string) =>
+        `/v1beta/models/${encodeModelPathSegment(model)}:streamGenerateContent`,
       format: 'google',
       requiresSsrfRevalidation: true,
     };

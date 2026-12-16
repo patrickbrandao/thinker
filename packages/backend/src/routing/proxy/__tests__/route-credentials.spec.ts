@@ -215,6 +215,7 @@ describe('route-credentials', () => {
         providerBaseUrl: null,
         providerBaseUrlAllowsPrivate: true,
         providerUrlOverrides: null,
+        providerUrlOverridesPrivate: null,
         tenantProviderId: 'up-1',
         keyLabel: 'Work',
         streamWarmupMs: null,

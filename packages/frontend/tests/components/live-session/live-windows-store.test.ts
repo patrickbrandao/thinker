@@ -111,4 +111,16 @@ describe('live windows store', () => {
     expect(readLiveWindows(blocked)).toEqual(emptyLiveWindows());
     expect(() => writeLiveWindows(open(['a']), blocked)).not.toThrow();
   });
+
+  it('isolates persisted windows per organization key', () => {
+    const storage = memoryStorage();
+    writeLiveWindows(open(['sess-org-1']), storage, 'org-1');
+    writeLiveWindows(open(['sess-org-2']), storage, 'org-2');
+
+    expect(storage.getItem(`${LIVE_WINDOWS_KEY}.org-1`)).toBeTruthy();
+    expect(storage.getItem(`${LIVE_WINDOWS_KEY}.org-2`)).toBeTruthy();
+    expect(readLiveWindows(storage, 'org-1').open.map((e) => e.sessionId)).toEqual(['sess-org-1']);
+    expect(readLiveWindows(storage, 'org-2').open.map((e) => e.sessionId)).toEqual(['sess-org-2']);
+    expect(readLiveWindows(storage, 'org-3')).toEqual(emptyLiveWindows());
+  });
 });

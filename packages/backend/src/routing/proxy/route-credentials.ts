@@ -60,6 +60,7 @@ export type ResolvedRouteCredentials =
       providerBaseUrlAllowsPrivate?: boolean;
       /** The selected connection's URL overrides (`tenant_providers.url_overrides`, ADR 0012). */
       providerUrlOverrides?: Record<string, string> | null;
+      providerUrlOverridesPrivate?: Record<string, boolean> | null;
       tenantProviderId: string | null;
       /**
        * Label of the `tenant_providers` row that was actually selected — the
@@ -279,6 +280,7 @@ export async function resolveRouteCredentials(
     authType: authType ?? 'api_key',
     region: key.region,
     urlOverrides: key.urlOverrides ?? null,
+    urlOverridesPrivate: key.urlOverridesPrivate ?? null,
     baseUrl: key.baseUrl ?? null,
     allowPrivate: key.baseUrlAllowsPrivate !== false,
   };
@@ -335,6 +337,7 @@ export async function resolveRouteCredentials(
     providerBaseUrl: key.baseUrl ?? null,
     providerBaseUrlAllowsPrivate: key.baseUrlAllowsPrivate !== false,
     providerUrlOverrides: key.urlOverrides ?? null,
+    providerUrlOverridesPrivate: key.urlOverridesPrivate ?? null,
     tenantProviderId,
     // The selected row's own label, not `args.providerKeyLabel`: selection may
     // have fallen back to the default key when the pin matched nothing.

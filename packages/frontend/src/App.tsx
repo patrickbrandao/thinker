@@ -6,6 +6,9 @@ import CommandPalette from './components/shell/CommandPalette.jsx';
 import AuthGuard from './components/AuthGuard.jsx';
 import MeGate from './components/MeGate.jsx';
 import { connectSse } from './services/sse.js';
+import { getActiveOrganizationId } from './services/org-context.js';
+import { me } from './services/session-store.js';
+import { useSignal } from './lib/signal.js';
 import { RightSidebarProvider, useRightSidebar } from './services/right-sidebar.jsx';
 import { LiveSessionWindowsProvider } from './components/live-session/LiveSessionWindows.jsx';
 import { cx } from './components/ui.jsx';
@@ -28,7 +31,10 @@ function Shell() {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
 
-  useEffect(() => connectSse(), []);
+  const profile = useSignal(me);
+  const activeOrgId = profile?.organization?.id ?? getActiveOrganizationId();
+
+  useEffect(() => connectSse(activeOrgId), [activeOrgId]);
   useEffect(() => setMobileOpen(false), [pathname]);
 
   // ⌘K / Ctrl+K anywhere opens the palette.

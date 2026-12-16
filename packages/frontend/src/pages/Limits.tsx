@@ -98,7 +98,7 @@ export default function Limits() {
     setShowModal(true);
   };
 
-  const handleSave = async (data: LimitRuleData) => {
+  const handleSave = async (data: LimitRuleData): Promise<boolean> => {
     try {
       if (editRule) {
         await updateNotificationRule(editRule.id, { ...data });
@@ -110,8 +110,10 @@ export default function Limits() {
       await rules.reload();
       setShowModal(false);
       setEditRule(null);
+      return true;
     } catch {
-      // error toast from fetchMutate
+      // error toast from fetchMutate; return false so LimitRuleModal keeps user inputs
+      return false;
     }
   };
 

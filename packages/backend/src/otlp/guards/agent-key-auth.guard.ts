@@ -14,7 +14,8 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, Repository } from 'typeorm';
+import { DataSource, IsNull, MoreThan, Repository } from 'typeorm';
+import { ReplicaInvalidationService } from '../../common/services/replica-invalidation.service';
 import { randomBytes, timingSafeEqual } from 'crypto';
 import { Request } from 'express';
 import { AgentApiKey } from '../../entities/agent-api-key.entity';
@@ -74,6 +75,7 @@ export const SOURCE_IP_NOT_ALLOWED = 'Source IP not allowed';
 
 interface CachedKey {
   keyId: string;
+  keyHash: string;
   keyName: string | null;
   keyIsPrimary: boolean;
   tenantId: string;
@@ -138,6 +140,7 @@ export class AgentKeyAuthGuard implements CanActivate, OnModuleInit, OnModuleDes
   private readonly NEGATIVE_CACHE_TTL_MS = 30 * 1000;
   private readonly MAX_NEGATIVE_CACHE_SIZE = 10_000;
   private readonly cleanupTimer: ReturnType<typeof setInterval>;
+  private unsubscribeInvalidation: (() => void) | null = null;
 
   constructor(
     @InjectRepository(AgentApiKey)
@@ -146,10 +149,19 @@ export class AgentKeyAuthGuard implements CanActivate, OnModuleInit, OnModuleDes
     // Optional so unit specs can build the guard without a database; without
     // it the source-IP restriction is not enforced.
     @Optional() private readonly ds?: DataSource,
+    @Optional() private readonly replicaInvalidation?: ReplicaInvalidationService,
   ) {
     this.cleanupTimer = setInterval(() => this.evictExpired(), 60_000);
     if (typeof this.cleanupTimer === 'object' && 'unref' in this.cleanupTimer) {
       this.cleanupTimer.unref();
+    }
+    if (this.replicaInvalidation) {
+      this.unsubscribeInvalidation = this.replicaInvalidation.subscribe((msg) => {
+        if (msg.kind === 'agent_keys') {
+          AgentKeyAuthGuard.cache.clear();
+          AgentKeyAuthGuard.negativeCache.clear();
+        }
+      });
     }
   }
 
@@ -180,10 +192,14 @@ export class AgentKeyAuthGuard implements CanActivate, OnModuleInit, OnModuleDes
 
   onModuleDestroy(): void {
     clearInterval(this.cleanupTimer);
+    this.unsubscribeInvalidation?.();
+    this.unsubscribeInvalidation = null;
     // The caches are static, so they outlive the instance and leak across
     // application contexts (test isolation, and any repeated Nest bootstrap in
-    // one process). Tearing the module down clears them.
-    this.clearCache();
+    // one process). Tearing the module down clears them locally without
+    // broadcasting to live peer replicas.
+    AgentKeyAuthGuard.cache.clear();
+    AgentKeyAuthGuard.negativeCache.clear();
   }
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -286,11 +302,13 @@ export class AgentKeyAuthGuard implements CanActivate, OnModuleInit, OnModuleDes
     // briefly rejected (e.g. a client raced ahead of key creation) takes
     // effect immediately instead of waiting out the negative TTL.
     AgentKeyAuthGuard.negativeCache.delete(fingerprint);
+    this.replicaInvalidation?.publish({ kind: 'agent_keys' });
   }
 
   clearCache() {
     AgentKeyAuthGuard.cache.clear();
     AgentKeyAuthGuard.negativeCache.clear();
+    this.replicaInvalidation?.publish({ kind: 'agent_keys' });
   }
 
   /** Cache index for a token. Never log or serialize it alongside the token. */
@@ -340,12 +358,26 @@ export class AgentKeyAuthGuard implements CanActivate, OnModuleInit, OnModuleDes
     } else if (cached && cached.expiresAt > now) {
       let stillActive: boolean;
       try {
-        // A deactivated (deleted) organization stops serving its harnesses.
-        stillActive = await this.keyRepo.existsBy({
-          id: cached.keyId,
-          is_active: true,
-          tenant: { is_active: true },
-        });
+        // Recheck key_hash, active state, non-expired status, and tenant activity
+        // so in-place key rotation, shortened expiry, and revocation take effect
+        // immediately across all replicas without waiting for the 5-min cache TTL.
+        const currentTime = new Date(now);
+        stillActive = await this.keyRepo.existsBy([
+          {
+            id: cached.keyId,
+            key_hash: cached.keyHash,
+            is_active: true,
+            expires_at: IsNull(),
+            tenant: { is_active: true },
+          },
+          {
+            id: cached.keyId,
+            key_hash: cached.keyHash,
+            is_active: true,
+            expires_at: MoreThan(currentTime),
+            tenant: { is_active: true },
+          },
+        ]);
       } catch (err) {
         this.logger.warn(`Agent-key activity recheck failed: ${(err as Error).message}`);
         throw new UnauthorizedException('Invalid API key');
@@ -483,6 +515,7 @@ export class AgentKeyAuthGuard implements CanActivate, OnModuleInit, OnModuleDes
 
     AgentKeyAuthGuard.cache.set(fingerprint, {
       keyId: keyRecord.id,
+      keyHash: keyRecord.key_hash,
       keyName: errorContext.keyName ?? null,
       keyIsPrimary: keyRecord.is_primary,
       tenantId: keyRecord.tenant_id,

@@ -1,6 +1,7 @@
 import { signal } from '../lib/signal.js';
 import { invalidateCustomProvidersCache } from './api/routing.js';
 import { DEFAULT_TTL_MS, invalidateGroup } from './api/cache.js';
+import { getActiveOrganizationId } from './org-context.js';
 
 // pingCount counts ANY event from the bus (legacy back-compat for callers that
 // don't care which kind fired). New code should depend on the targeted
@@ -19,8 +20,12 @@ export function refreshAgents(): void {
   agentPing.set((n) => n + 1);
 }
 
-export function connectSse(): () => void {
-  const es = new EventSource('/api/v1/events');
+export function connectSse(orgId?: string | null): () => void {
+  const activeOrgId = orgId !== undefined ? orgId : getActiveOrganizationId();
+  const url = activeOrgId
+    ? `/api/v1/events?organization=${encodeURIComponent(activeOrgId)}`
+    : '/api/v1/events';
+  const es = new EventSource(url);
 
   const bumpPing = () => pingCount.set((n) => n + 1);
 
@@ -51,15 +56,6 @@ export function connectSse(): () => void {
       messagePing.set((n) => n + 1);
     }, 500);
   };
-
-  // Legacy generic 'ping' from older deployments — keep listening so a partial
-  // upgrade (old backend, new frontend) still triggers refetches. The safe
-  // default is to treat unknown 'ping' as a message-class change since that's
-  // the kind the bus emitted before typed events landed.
-  es.addEventListener('ping', () => {
-    bumpMessagePing();
-    bumpPing();
-  });
 
   es.addEventListener('message', () => {
     bumpMessagePing();

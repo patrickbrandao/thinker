@@ -165,19 +165,14 @@ describe('PricingSyncService edge cases', () => {
 
       const [countA, countB] = await Promise.all([service.refreshCache(), service.refreshCache()]);
 
+      // Single-flight deduplication coalesces parallel refreshCache calls into one fetch.
       expect(countA).toBe(1);
       expect(countB).toBe(1);
-      expect(fetchSpy).toHaveBeenCalledTimes(2);
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
 
-      // Whichever assignment landed last owns the cache. The other entry
-      // must not be present, and the cache size must equal the size of one
-      // complete fetch (never the union — that would prove the cache was
-      // mutated mid-flight).
       const all = service.getAll();
       expect(all.size).toBe(1);
-      const hasA = all.has('openai/gpt-A');
-      const hasB = all.has('openai/gpt-B');
-      expect(hasA !== hasB).toBe(true);
+      expect(all.has('openai/gpt-A')).toBe(true);
     });
 
     // When both calls return the same dataset, the result must be identical
@@ -210,11 +205,9 @@ describe('PricingSyncService edge cases', () => {
       expect(all.get('anthropic/claude-x')!.output).toBe(0.006);
     });
 
-    // If one of two concurrent refreshes fails (e.g. transient 503), the
-    // other must still populate the cache. The failure must not clobber a
-    // successful sibling's writes because the failure branch returns early
-    // before assigning this.cache.
-    it('does not clobber the cache when a concurrent refresh fails', async () => {
+    // If a subsequent refresh fails (e.g. transient 503), it must not clobber
+    // the cache populated by the previous successful refresh.
+    it('does not clobber the cache when a subsequent refresh fails', async () => {
       fetchSpy.mockResolvedValueOnce({
         ok: true,
         json: async () => ({
@@ -225,16 +218,14 @@ describe('PricingSyncService edge cases', () => {
 
       const loggerSpy = jest.spyOn(service['logger'], 'error').mockImplementation();
       try {
-        const [countA, countB] = await Promise.all([
-          service.refreshCache(),
-          service.refreshCache(),
-        ]);
+        const countA = await service.refreshCache();
+        const countB = await service.refreshCache();
 
-        // One call saw the good response (count=1), the other saw 503 (count=0).
-        expect(new Set([countA, countB])).toEqual(new Set([0, 1]));
+        expect(countA).toBe(1);
+        expect(countB).toBe(0);
 
-        // The good model must be present regardless of completion order —
-        // the 503 branch returns early before reassigning this.cache.
+        // The good model must stay present — the 503 branch returns early before
+        // reassigning this.cache.
         expect(service.getAll().has('openai/gpt-good')).toBe(true);
         expect(service.getAll().size).toBe(1);
       } finally {

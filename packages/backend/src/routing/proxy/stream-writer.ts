@@ -136,25 +136,51 @@ export function lastSseEventBoundary(text: string): number {
 }
 
 /**
+ * Writes a chunk to `dest` and honors Node stream backpressure: if `write()`
+ * explicitly returns `false` (buffer full), waits until `drain`, `close`, or
+ * `error` before returning so a slow client cannot grow process memory
+ * unboundedly while the upstream keeps producing chunks.
+ */
+async function writeWithBackpressure(dest: ExpressResponse, chunk: string | Buffer): Promise<void> {
+  if (dest.destroyed) return;
+  const ok = dest.write(chunk);
+  if (ok !== false || dest.writableEnded || dest.destroyed) return;
+  if (typeof dest.once !== 'function') return;
+  await new Promise<void>((resolve) => {
+    const done = () => {
+      dest.off?.('drain', done);
+      dest.off?.('close', done);
+      dest.off?.('error', done);
+      resolve();
+    };
+    dest.once('drain', done);
+    dest.once('close', done);
+    dest.once('error', done);
+  });
+}
+
+/**
  * Holds back a partial trailing event so a loop-guarded relay can stop
  * between two events. Cost per chunk: the chunk plus one partial event.
  */
 class EventAlignedOutput {
   private pending = '';
-  constructor(private readonly write: (text: string) => void) {}
+  constructor(private readonly write: (text: string) => Promise<void>) {}
 
-  push(text: string): void {
+  async push(text: string): Promise<void> {
     this.pending += text;
     const end = lastSseEventBoundary(this.pending);
     if (end === 0) return;
-    this.write(this.pending.slice(0, end));
+    const ready = this.pending.slice(0, end);
     this.pending = this.pending.slice(end);
+    await this.write(ready);
   }
 
   /** Writes what is left once the provider stream ended normally. */
-  flush(): void {
-    if (this.pending) this.write(this.pending);
+  async flush(): Promise<void> {
+    const rest = this.pending;
     this.pending = '';
+    if (rest) await this.write(rest);
   }
 }
 
@@ -175,10 +201,10 @@ function usageAtLoopCut(
 async function endAtLoopCut(
   reader: ReadableStreamDefaultReader<Uint8Array>,
   dest: ExpressResponse,
-  write: (text: string) => void,
+  write: (text: string) => Promise<void>,
   options: StreamRelayOptions,
 ): Promise<void> {
-  if (!dest.writableEnded) write(options.loopGuard!.termination());
+  if (!dest.writableEnded) await write(options.loopGuard!.termination());
   await reader.cancel().catch(() => undefined);
 }
 
@@ -484,8 +510,8 @@ export async function pipePassthrough(
   });
   const idleTimeoutMs = options.idleTimeoutMs ?? parseStreamIdleTimeoutMs();
   const guard = options.loopGuard?.guard;
-  const writeText = (text: string): void => {
-    dest.write(text);
+  const writeText = async (text: string): Promise<void> => {
+    await writeWithBackpressure(dest, text);
     if (onClientChunk) onClientChunk(text);
   };
   const aligned = guard ? new EventAlignedOutput(writeText) : null;
@@ -493,7 +519,7 @@ export async function pipePassthrough(
   try {
     let done = false;
     while (!done) {
-      if (dest.writableEnded) break;
+      if (dest.writableEnded || dest.destroyed) break;
       const result = await readUpstreamChunk(reader, idleTimeoutMs);
       done = result.done;
       if (result.value) {
@@ -504,9 +530,9 @@ export async function pipePassthrough(
         // then emits one normalized error event in the caller's API format.
         if (aligned && guard) {
           for (const event of events) guard.observeClientEvent(event);
-          aligned.push(text);
+          await aligned.push(text);
         } else {
-          dest.write(Buffer.from(result.value));
+          await writeWithBackpressure(dest, Buffer.from(result.value));
           if (onClientChunk) onClientChunk(text);
         }
         for (const event of events) {
@@ -522,7 +548,7 @@ export async function pipePassthrough(
         }
       }
     }
-    aligned?.flush();
+    await aligned?.flush();
     const finalText = decoder.decode();
     if (finalText) {
       options.onUpstreamChunk?.(finalText);
@@ -571,16 +597,24 @@ export async function pipeStream(
   const protocol = createProtocolParser(options);
   const idleTimeoutMs = options.idleTimeoutMs ?? parseStreamIdleTimeoutMs();
 
-  const writeOut = (s: string): void => {
-    dest.write(s);
+  const writeOut = async (s: string): Promise<void> => {
+    await writeWithBackpressure(dest, s);
     if (onClientChunk) onClientChunk(s);
+  };
+  const pendingComments: string[] = [];
+  const flushComments = async (): Promise<void> => {
+    if (pendingComments.length === 0) return;
+    const batch = pendingComments.splice(0, pendingComments.length);
+    for (const comment of batch) {
+      if (!dest.writableEnded && !dest.destroyed) await writeOut(comment);
+    }
   };
   const transformParser = transform
     ? createSsePayloadParser({
         maxBufferSize: options.maxEventSize ?? MAX_SSE_BUFFER_SIZE,
         ...protocol.parserOptions,
         onComment: (comment) => {
-          if (!dest.writableEnded) writeOut(formatSseComment(comment));
+          if (!dest.writableEnded) pendingComments.push(formatSseComment(comment));
         },
       })
     : null;
@@ -594,12 +628,13 @@ export async function pipeStream(
   const guard = options.loopGuard?.guard;
   const aligned = guard && !transform ? new EventAlignedOutput(writeOut) : null;
 
-  const applyTransformedEvents = (events: string[]): void => {
+  const applyTransformedEvents = async (events: string[]): Promise<void> => {
+    await flushComments();
     if (!transform) return;
     for (const event of events) {
       const transformed = transform(event);
       if (transformed) {
-        writeOut(transformed);
+        await writeOut(transformed);
         const usage = extractUsageFromSse(transformed);
         if (usage) capturedUsage = usage;
       }
@@ -616,21 +651,21 @@ export async function pipeStream(
     }
   };
 
-  const consumeText = (text: string): void => {
+  const consumeText = async (text: string): Promise<void> => {
     if (!text) return;
     if (transform && transformParser) {
-      applyTransformedEvents(transformParser.feed(text));
+      await applyTransformedEvents(transformParser.feed(text));
       return;
     }
     if (passthroughParser) capturePassthroughUsage(passthroughParser.feed(text));
-    if (aligned) aligned.push(text);
-    else writeOut(text);
+    if (aligned) await aligned.push(text);
+    else await writeOut(text);
   };
 
   try {
     let done = false;
     while (!done) {
-      if (dest.writableEnded) break;
+      if (dest.writableEnded || dest.destroyed) break;
 
       const result = await readUpstreamChunk(reader, idleTimeoutMs);
       done = result.done;
@@ -638,7 +673,7 @@ export async function pipeStream(
       if (result.value) {
         const text = decoder.decode(result.value, { stream: !done });
         options.onUpstreamChunk?.(text);
-        consumeText(text);
+        await consumeText(text);
         if (guard?.tripped) {
           await endAtLoopCut(reader, dest, writeOut, options);
           return usageAtLoopCut(capturedUsage, options);
@@ -648,10 +683,10 @@ export async function pipeStream(
 
     const finalText = decoder.decode();
     if (finalText) options.onUpstreamChunk?.(finalText);
-    consumeText(finalText);
-    aligned?.flush();
+    await consumeText(finalText);
+    await aligned?.flush();
     if (transform && transformParser) {
-      applyTransformedEvents(transformParser.flush());
+      await applyTransformedEvents(transformParser.flush());
     } else if (passthroughParser) {
       capturePassthroughUsage(passthroughParser.flush());
     }
@@ -661,12 +696,12 @@ export async function pipeStream(
       if (finalize) {
         const trailing = finalize();
         if (trailing && !dest.writableEnded) {
-          writeOut(trailing);
+          await writeOut(trailing);
           const usage = extractUsageFromSse(trailing);
           if (usage) capturedUsage = usage;
         }
       } else if (!dest.writableEnded) {
-        writeOut('data: [DONE]\n\n');
+        await writeOut('data: [DONE]\n\n');
       }
     }
   } catch (error) {

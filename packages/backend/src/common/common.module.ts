@@ -17,6 +17,7 @@ import { AgentListCacheInterceptor } from './interceptors/agent-list-cache.inter
 import { AgentListCacheService } from './services/agent-list-cache.service';
 import { TriggerSignalService } from './services/trigger-signal.service';
 import { SystemEventsService } from './services/system-events.service';
+import { ReplicaInvalidationService } from './services/replica-invalidation.service';
 
 @Global()
 @Module({
@@ -34,6 +35,7 @@ import { SystemEventsService } from './services/system-events.service';
     TriggerSignalService,
     SystemEventsService,
     ApiKeyAuthService,
+    ReplicaInvalidationService,
   ],
   exports: [
     IngestEventBusService,
@@ -48,6 +50,7 @@ import { SystemEventsService } from './services/system-events.service';
     TriggerSignalService,
     SystemEventsService,
     ApiKeyAuthService,
+    ReplicaInvalidationService,
   ],
 })
 export class CommonModule {}

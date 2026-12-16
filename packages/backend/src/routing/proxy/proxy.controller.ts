@@ -937,6 +937,7 @@ export class ProxyController {
         authType: credentials.authType,
         region: credentials.providerRegion ?? null,
         urlOverrides: credentials.providerUrlOverrides ?? null,
+        urlOverridesPrivate: credentials.providerUrlOverridesPrivate ?? null,
         baseUrl: credentials.providerBaseUrl ?? null,
         allowPrivate: credentials.providerBaseUrlAllowsPrivate,
       },
@@ -1269,392 +1270,421 @@ export class ProxyController {
     let currentAttemptStart: ProviderAttemptStart | undefined;
 
     const startTime = Date.now();
-    const timelineAttempts: TimelineAttempt[] = [];
-    const timelineRouting: { limitSkippedModels?: string[] } = {};
-    // Kick off the pending Request write in parallel with routing so it does
-    // not add a DB round-trip before the first token. Every child/terminal
-    // writer chains on `pendingRequestWrite` to keep parent -> attempt order.
-    const pendingRequestWrite: Promise<void> = this.recorder
-      .recordPendingRequest(req.ingestionContext, {
-        requestId,
-        timestamp: new Date(startTime).toISOString(),
-        traceId,
-        sessionKey,
-        requestedModel: this.extractRequestedModel(body),
-        callerAttribution,
-        requestHeaders,
-        apiMode,
-      })
-      .catch((e) => {
-        this.logger.warn(`Failed to record pending Request: ${e}`);
-      });
-
-    const saveTimeline = this.trackTimeline(
-      req,
-      res,
-      requestId,
-      tenantId,
-      startTime,
-      timelineAttempts,
-      timelineRouting,
-      pendingRequestWrite,
-    );
-    const clientAbort = new AbortController();
-    res.once('close', () => {
-      clientAbort.abort();
-      saveTimeline();
-    });
-
-    if (this.recordingConfig && this.attemptRecording) {
-      try {
-        recordingEnabled =
-          this.attemptRecording.available &&
-          (await this.recordingConfig.isRecording(req.ingestionContext.agentId));
-      } catch (e) {
-        recordingEnabled = false;
-        this.logger.warn(`Failed to resolve attempt recording config: ${e}`);
-      }
-    }
-
-    // Live session window: only requests that name a harness session get a
-    // capture; without one every `live?.` call below is a no-op.
-    const live =
-      this.liveSessions?.openRequest({
-        tenantId,
-        agentName: req.ingestionContext.agentName ?? null,
-        headers: req.headers,
-        requestId,
-        apiMode,
-        body,
-        recording: recordingEnabled,
-      }) ?? null;
-
-    let attemptSequence = 0;
-    // Every attempt that inserted a pending row, so a caller disconnect can
-    // finish the ones no terminal writer will reach.
-    const startedAttempts: ProviderAttemptRef[] = [];
-    const startProviderAttempt: StartProviderAttempt = (start) => {
-      const startedAtMs = Date.now();
-      const attempt: ProviderAttemptRef = {
-        id: randomUUID(),
-        attemptNumber: ++attemptSequence,
-        startedAtMs,
-        startedAt: new Date(startedAtMs).toISOString(),
-        pendingWrite: Promise.resolve(false),
-      };
-      currentAttempt = attempt;
-      currentAttemptStart = start;
-      timelineAttempts.push({ ref: attempt, start });
-      live?.attemptStarted(attempt, start);
-      // Cooldown skips still need a unique position in the routing chain, but
-      // must not look like an in-flight provider call or trigger provider-call
-      // accounting before their terminal policy row is written.
-      if (start.providerCallStarted === false) return attempt;
-
-      let recordingFinished = false;
-      // The request half is stored as soon as it is known, so the dashboard
-      // shows the request while the provider is still answering. The final
-      // save waits for it, so the complete recording always lands last.
-      let requestSaved: Promise<void> = Promise.resolve();
-      attempt.startRecording = ({ requestBody, wireFormat }) => {
-        if (!recordingEnabled || !this.attemptRecording || attempt.recordingCapture) {
-          return;
-        }
-        const capture = createAttemptRecordingCapture(requestBody, wireFormat);
-        attempt.recordingCapture = capture;
-        const recordingService = this.attemptRecording;
-        requestSaved = attempt.pendingWrite
-          .catch(() => false)
-          .then(async (written) => {
-            if (!written || recordingFinished) return;
-            await recordingService.save(tenantId, requestId, attempt.id, capture.buildRecording());
-          })
-          .catch((e) => this.logger.warn(`Failed to save Provider Attempt request: ${e}`));
-      };
-      attempt.finishRecording = async (response) => {
-        if (recordingFinished) return;
-        const capture = attempt.recordingCapture;
-        if (!capture || !this.attemptRecording) return;
-        if (response?.type === 'stream') {
-          capture.setRaw(response.raw_sse ?? '');
-        } else if (response?.type === 'json') {
-          capture.setJson(response.body);
-        }
-        recordingFinished = true;
-        await requestSaved;
-        if (!(await attempt.pendingWrite.catch(() => false))) return;
-        await this.attemptRecording
-          .save(tenantId, requestId, attempt.id, capture.buildRecording())
-          .catch((e) => this.logger.warn(`Failed to finish Provider Attempt recording: ${e}`));
-      };
-      if (live) {
-        const startRecording = attempt.startRecording;
-        attempt.startRecording = (recording) => {
-          live.attemptRequest(attempt, recording);
-          startRecording(recording);
-        };
-        const finishRecording = attempt.finishRecording;
-        attempt.finishRecording = (response) => {
-          live.attemptResponse(attempt, response);
-          return finishRecording(response);
-        };
-      }
-      attempt.pendingWrite = pendingRequestWrite.then(() =>
-        this.recorder
-          .recordPendingProviderAttempt(req.ingestionContext, requestId, attempt, start)
-          .catch((e) => {
-            this.logger.warn(`Failed to record pending Provider Attempt: ${e}`);
-            return false;
-          }),
-      );
-      startedAttempts.push(attempt);
-      attempt.completeFailure = ({ status, errorBody, superseded }) =>
-        this.recorder
-          .completePendingProviderFailure(attempt, status, errorBody, superseded)
-          .catch((e) => this.logger.warn(`Failed to complete Provider Attempt: ${e}`));
-      return attempt;
-    };
-
+    // Enforce per-tenant, per-IP, and concurrency limits BEFORE persisting a
+    // pending Request row, attaching timeline persistence, or loading recording
+    // config, so M201/M202/M203 bursts cannot amplify DB writes.
     try {
-      // Each of these throws its own ThinkerError (M201 per-user, M202 per-IP,
-      // M203 concurrency), so handleProxyError records which limit actually
-      // fired instead of collapsing all three into one reason.
       if (!isRateLimitChecked(req)) {
         this.rateLimiter.checkLimit(tenantId);
         this.rateLimiter.checkIpLimit(req.ip ?? '');
       }
       this.rateLimiter.acquireSlot(tenantId);
       slotAcquired = true;
-      routingBody = redactInlineImageDataUrls(body);
-      const { forward, meta, failedFallbacks } = await this.proxyService.proxyRequest({
-        agentId: req.ingestionContext.agentId,
-        tenantId,
-        // Attribution only — the recorder writes it to agent_messages.user_id.
-        userId: req.ingestionContext.userId,
-        body,
-        routingBody,
-        sessionKey,
-        sessionCacheKey: sessionScope.cacheKey,
-        providerCacheKey: sessionScope.providerCacheKey,
-        agentName: req.ingestionContext.agentName,
-        signal: clientAbort.signal,
-        headers: req.headers,
-        apiMode,
-        startProviderAttempt,
-      });
-      currentMeta = meta;
-      timelineRouting.limitSkippedModels = meta.limit_skipped_models;
-
-      this.trackFirstProxyRequest(tenantId);
-
-      const metaHeaders = buildMetaHeaders(meta);
-      const adjustedHeader = paramsAdjustedHeader(forward.attempt?.paramAdjustments);
-      if (adjustedHeader) metaHeaders['X-Thinker-Params-Adjusted'] = adjustedHeader;
-      const droppedHeader = droppedToolsHeader(forward.attempt?.droppedTools);
-      if (droppedHeader) metaHeaders['X-Thinker-Dropped-Tools'] = droppedHeader;
-      const providerResponse = forward.response;
-      const responseCapture = live
-        ? live.responseCapture(forward.attempt, forward.attempt?.recordingCapture)
-        : forward.attempt?.recordingCapture;
-
-      // A routing stub (no key, no model, model unavailable, usage limit) is a
-      // 200 assistant message only for chat UIs. Tools and pipelines get the
-      // real status so the error text is never taken for the model's answer.
-      if (meta.thinker_error_code && !isChatRenderingClient(req)) {
-        await providerResponse.body?.cancel().catch(() => undefined);
-        const httpStatus = sendThinkerStubError(
-          res,
-          meta.thinker_error_code,
-          meta.thinker_error_message ?? formatThinkerError(meta.thinker_error_code),
-          apiMode as 'chat_completions' | 'responses' | 'messages',
-          metaHeaders,
-        );
-        headersSent = true;
-        await pendingRequestWrite;
-        this.recordThinkerStub(
-          req,
-          meta,
-          requestId,
-          traceId,
-          sessionKey,
-          callerAttribution,
-          requestHeaders,
-          Date.now() - startTime,
-          apiMode,
-          httpStatus,
-        );
-        return;
-      }
-
-      if (!providerResponse.ok) {
-        const errorBody = await providerResponse.text();
-        await forward.attempt?.finishRecording?.(recordingResponseFromText(errorBody));
-        live?.failed(forward.attempt ?? meta.attempt, providerResponse.status, errorBody);
-        await pendingRequestWrite;
-        await handleProviderError(
-          res,
-          req.ingestionContext,
-          meta,
-          metaHeaders,
-          providerResponse.status,
-          errorBody,
-          failedFallbacks,
-          this.recorder,
-          traceId,
-          callerAttribution,
-          requestHeaders,
-          requestId,
-          Date.now() - startTime,
-          apiMode,
-        );
-        return;
-      }
-
-      if (meta.fallbackFromModel) await pendingRequestWrite;
-      const fallbackSuccessTs = recordFallbackFailures(
-        req.ingestionContext,
-        meta,
-        failedFallbacks,
-        this.recorder,
-        callerAttribution,
-        requestHeaders,
-        requestId,
-      );
-
-      let streamUsage = null;
-
-      const shouldStreamResponse = isStream || meta.response_mode === 'stream';
-
-      if (shouldStreamResponse && providerResponse.body) {
-        headersSent = true;
-        streamUsage = await handleStreamResponse(
-          res,
-          forward,
-          meta,
-          metaHeaders,
-          this.providerClient,
-          this.signatureCache,
-          sessionScope.cacheKey,
-          this.thinkingCache,
-          apiMode,
-          this.reasoningCache,
-          responseCapture,
-        ).catch((err: unknown) => {
-          // A stream that fails after the 200 must not keep its session pinned.
-          if (err instanceof StreamFailure) forward.onStreamFailure?.();
-          throw err;
-        });
-      } else {
-        streamUsage = await handleNonStreamResponse(
-          res,
-          forward,
-          meta,
-          metaHeaders,
-          this.providerClient,
-          this.signatureCache,
-          sessionScope.cacheKey,
-          this.thinkingCache,
-          apiMode,
-          this.reasoningCache,
-          responseCapture,
-        );
-      }
-
-      await forward.attempt?.finishRecording?.();
-      if (live && !meta.thinker_error_code) {
-        const ref = meta.attempt ?? forward.attempt;
-        const start = timelineAttempts.find((t) => t.ref === ref)?.start;
-        live.completed(
-          ref,
-          streamUsage,
-          ref && start && streamUsage
-            ? this.recorder.estimateAttemptCost(
-                req.ingestionContext,
-                start,
-                streamUsage,
-                ref.startedAt,
-              )
-            : null,
-        );
-      }
-
-      // A friendly stub (no provider key, no providers, usage limit) leaves the
-      // proxy as an HTTP 200 assistant message, so it lands here — but it is a
-      // Thinker failure, not a completion. Record it as one.
-      await pendingRequestWrite;
-      if (meta.thinker_error_code) {
-        this.recordThinkerStub(
-          req,
-          meta,
-          requestId,
-          traceId,
-          sessionKey,
-          callerAttribution,
-          requestHeaders,
-          Date.now() - startTime,
-          apiMode,
-        );
-      } else {
-        recordSuccess(
-          req.ingestionContext,
-          meta,
-          streamUsage,
-          fallbackSuccessTs,
-          this.recorder,
-          traceId,
-          sessionKey,
-          startTime,
-          callerAttribution,
-          requestHeaders,
-          requestId,
-          PRIMARY_ATTEMPT_NUMBER +
-            (meta.fallbackFromModel ? (failedFallbacks?.length ?? 0) + 1 : 0),
-          apiMode,
-        );
-      }
-    } catch (err: unknown) {
-      if (live) {
-        const ref = currentMeta?.attempt ?? currentAttempt;
-        if (clientAbort.signal.aborted) live.cancelled(ref, partialUsageOf(err));
-        else live.failed(ref, this.errorStatusOf(err), this.extractErrorMessage(err));
-      }
-      await pendingRequestWrite;
+    } catch (err) {
       await this.handleProxyError(
         err,
         req,
         res,
-        clientAbort,
-        headersSent,
+        new AbortController(),
+        false,
         requestId,
         traceId,
         callerAttribution,
         requestHeaders,
         apiMode,
-        currentMeta,
+        undefined,
         startTime,
-        currentAttempt,
-        currentAttemptStart,
       );
-      await (currentMeta?.attempt ?? currentAttempt)?.finishRecording?.();
-      if (clientAbort.signal.aborted) {
-        // recordCancelledRequest completes only the last attempt. Earlier ones
-        // (a failed primary, failed fallback hops) were
-        // carried in the chain's local state, which the abort threw away. The
-        // last one is included too: the pending guard makes it a no-op unless
-        // recordCancelledRequest failed to write it.
-        await this.recorder.cancelPendingProviderAttempts(startedAttempts);
-      } else if (startedAttempts.length > 0 && this.recorder.failPendingProviderAttempts) {
-        // Any attempt still `pending` after an unexpected exception must be
-        // closed as `failed` so no orphan pending rows survive in the DB.
-        await this.recorder.failPendingProviderAttempts(
-          startedAttempts,
-          this.errorStatusOf(err),
-          this.extractErrorMessage(err),
+      return;
+    }
+
+    let live: ReturnType<LiveSessionHubService['openRequest']> | null = null;
+    try {
+      const timelineAttempts: TimelineAttempt[] = [];
+      const timelineRouting: { limitSkippedModels?: string[] } = {};
+      // Kick off the pending Request write in parallel with routing so it does
+      // not add a DB round-trip before the first token. Every child/terminal
+      // writer chains on `pendingRequestWrite` to keep parent -> attempt order.
+      const pendingRequestWrite: Promise<void> = this.recorder
+        .recordPendingRequest(req.ingestionContext, {
+          requestId,
+          timestamp: new Date(startTime).toISOString(),
+          traceId,
+          sessionKey,
+          requestedModel: this.extractRequestedModel(body),
+          callerAttribution,
+          requestHeaders,
+          apiMode,
+        })
+        .catch((e) => {
+          this.logger.warn(`Failed to record pending Request: ${e}`);
+        });
+
+      const saveTimeline = this.trackTimeline(
+        req,
+        res,
+        requestId,
+        tenantId,
+        startTime,
+        timelineAttempts,
+        timelineRouting,
+        pendingRequestWrite,
+      );
+      const clientAbort = new AbortController();
+      res.once('close', () => {
+        clientAbort.abort();
+        saveTimeline();
+      });
+
+      if (this.recordingConfig && this.attemptRecording) {
+        try {
+          recordingEnabled =
+            this.attemptRecording.available &&
+            (await this.recordingConfig.isRecording(req.ingestionContext.agentId));
+        } catch (e) {
+          recordingEnabled = false;
+          this.logger.warn(`Failed to resolve attempt recording config: ${e}`);
+        }
+      }
+
+      // Live session window: only requests that name a harness session get a
+      // capture; without one every `live?.` call below is a no-op.
+      live =
+        this.liveSessions?.openRequest({
+          tenantId,
+          agentName: req.ingestionContext.agentName ?? null,
+          headers: req.headers,
+          requestId,
+          apiMode,
+          body,
+          recording: recordingEnabled,
+        }) ?? null;
+
+      let attemptSequence = 0;
+      // Every attempt that inserted a pending row, so a caller disconnect can
+      // finish the ones no terminal writer will reach.
+      const startedAttempts: ProviderAttemptRef[] = [];
+      const startProviderAttempt: StartProviderAttempt = (start) => {
+        const startedAtMs = Date.now();
+        const attempt: ProviderAttemptRef = {
+          id: randomUUID(),
+          attemptNumber: ++attemptSequence,
+          startedAtMs,
+          startedAt: new Date(startedAtMs).toISOString(),
+          pendingWrite: Promise.resolve(false),
+        };
+        currentAttempt = attempt;
+        currentAttemptStart = start;
+        timelineAttempts.push({ ref: attempt, start });
+        live?.attemptStarted(attempt, start);
+        // Cooldown skips still need a unique position in the routing chain, but
+        // must not look like an in-flight provider call or trigger provider-call
+        // accounting before their terminal policy row is written.
+        if (start.providerCallStarted === false) return attempt;
+
+        let recordingFinished = false;
+        // The request half is stored as soon as it is known, so the dashboard
+        // shows the request while the provider is still answering. The final
+        // save waits for it, so the complete recording always lands last.
+        let requestSaved: Promise<void> = Promise.resolve();
+        attempt.startRecording = ({ requestBody, wireFormat }) => {
+          if (!recordingEnabled || !this.attemptRecording || attempt.recordingCapture) {
+            return;
+          }
+          const capture = createAttemptRecordingCapture(requestBody, wireFormat);
+          attempt.recordingCapture = capture;
+          const recordingService = this.attemptRecording;
+          requestSaved = attempt.pendingWrite
+            .catch(() => false)
+            .then(async (written) => {
+              if (!written || recordingFinished) return;
+              await recordingService.save(
+                tenantId,
+                requestId,
+                attempt.id,
+                capture.buildRecording(),
+              );
+            })
+            .catch((e) => this.logger.warn(`Failed to save Provider Attempt request: ${e}`));
+        };
+        attempt.finishRecording = async (response) => {
+          if (recordingFinished) return;
+          const capture = attempt.recordingCapture;
+          if (!capture || !this.attemptRecording) return;
+          if (response?.type === 'stream') {
+            capture.setRaw(response.raw_sse ?? '');
+          } else if (response?.type === 'json') {
+            capture.setJson(response.body);
+          }
+          recordingFinished = true;
+          await requestSaved;
+          if (!(await attempt.pendingWrite.catch(() => false))) return;
+          await this.attemptRecording
+            .save(tenantId, requestId, attempt.id, capture.buildRecording())
+            .catch((e) => this.logger.warn(`Failed to finish Provider Attempt recording: ${e}`));
+        };
+        if (live) {
+          const activeLive = live;
+          const startRecording = attempt.startRecording;
+          attempt.startRecording = (recording) => {
+            activeLive.attemptRequest(attempt, recording);
+            startRecording(recording);
+          };
+          const finishRecording = attempt.finishRecording;
+          attempt.finishRecording = (response) => {
+            activeLive.attemptResponse(attempt, response);
+            return finishRecording(response);
+          };
+        }
+        attempt.pendingWrite = pendingRequestWrite.then(() =>
+          this.recorder
+            .recordPendingProviderAttempt(req.ingestionContext, requestId, attempt, start)
+            .catch((e) => {
+              this.logger.warn(`Failed to record pending Provider Attempt: ${e}`);
+              return false;
+            }),
         );
+        startedAttempts.push(attempt);
+        attempt.completeFailure = ({ status, errorBody, superseded }) =>
+          this.recorder
+            .completePendingProviderFailure(attempt, status, errorBody, superseded)
+            .catch((e) => this.logger.warn(`Failed to complete Provider Attempt: ${e}`));
+        return attempt;
+      };
+
+      try {
+        routingBody = redactInlineImageDataUrls(body);
+        const { forward, meta, failedFallbacks } = await this.proxyService.proxyRequest({
+          agentId: req.ingestionContext.agentId,
+          tenantId,
+          // Attribution only — the recorder writes it to agent_messages.user_id.
+          userId: req.ingestionContext.userId,
+          body,
+          routingBody,
+          sessionKey,
+          sessionCacheKey: sessionScope.cacheKey,
+          providerCacheKey: sessionScope.providerCacheKey,
+          agentName: req.ingestionContext.agentName,
+          signal: clientAbort.signal,
+          headers: req.headers,
+          apiMode,
+          startProviderAttempt,
+        });
+        currentMeta = meta;
+        timelineRouting.limitSkippedModels = meta.limit_skipped_models;
+
+        this.trackFirstProxyRequest(tenantId);
+
+        const metaHeaders = buildMetaHeaders(meta);
+        const adjustedHeader = paramsAdjustedHeader(forward.attempt?.paramAdjustments);
+        if (adjustedHeader) metaHeaders['X-Thinker-Params-Adjusted'] = adjustedHeader;
+        const droppedHeader = droppedToolsHeader(forward.attempt?.droppedTools);
+        if (droppedHeader) metaHeaders['X-Thinker-Dropped-Tools'] = droppedHeader;
+        const providerResponse = forward.response;
+        const responseCapture = live
+          ? live.responseCapture(forward.attempt, forward.attempt?.recordingCapture)
+          : forward.attempt?.recordingCapture;
+
+        // A routing stub (no key, no model, model unavailable, usage limit) is a
+        // 200 assistant message only for chat UIs. Tools and pipelines get the
+        // real status so the error text is never taken for the model's answer.
+        if (meta.thinker_error_code && !isChatRenderingClient(req)) {
+          await providerResponse.body?.cancel().catch(() => undefined);
+          const httpStatus = sendThinkerStubError(
+            res,
+            meta.thinker_error_code,
+            meta.thinker_error_message ?? formatThinkerError(meta.thinker_error_code),
+            apiMode as 'chat_completions' | 'responses' | 'messages',
+            metaHeaders,
+          );
+          headersSent = true;
+          await pendingRequestWrite;
+          this.recordThinkerStub(
+            req,
+            meta,
+            requestId,
+            traceId,
+            sessionKey,
+            callerAttribution,
+            requestHeaders,
+            Date.now() - startTime,
+            apiMode,
+            httpStatus,
+          );
+          return;
+        }
+
+        if (!providerResponse.ok) {
+          const errorBody = await providerResponse.text();
+          await forward.attempt?.finishRecording?.(recordingResponseFromText(errorBody));
+          live?.failed(forward.attempt ?? meta.attempt, providerResponse.status, errorBody);
+          await pendingRequestWrite;
+          await handleProviderError(
+            res,
+            req.ingestionContext,
+            meta,
+            metaHeaders,
+            providerResponse.status,
+            errorBody,
+            failedFallbacks,
+            this.recorder,
+            traceId,
+            callerAttribution,
+            requestHeaders,
+            requestId,
+            Date.now() - startTime,
+            apiMode,
+          );
+          return;
+        }
+
+        if (meta.fallbackFromModel) await pendingRequestWrite;
+        const fallbackSuccessTs = recordFallbackFailures(
+          req.ingestionContext,
+          meta,
+          failedFallbacks,
+          this.recorder,
+          callerAttribution,
+          requestHeaders,
+          requestId,
+        );
+
+        let streamUsage = null;
+
+        const shouldStreamResponse = isStream || meta.response_mode === 'stream';
+
+        if (shouldStreamResponse && providerResponse.body) {
+          headersSent = true;
+          streamUsage = await handleStreamResponse(
+            res,
+            forward,
+            meta,
+            metaHeaders,
+            this.providerClient,
+            this.signatureCache,
+            sessionScope.cacheKey,
+            this.thinkingCache,
+            apiMode,
+            this.reasoningCache,
+            responseCapture,
+          ).catch((err: unknown) => {
+            // A stream that fails after the 200 must not keep its session pinned.
+            if (err instanceof StreamFailure) forward.onStreamFailure?.();
+            throw err;
+          });
+        } else {
+          streamUsage = await handleNonStreamResponse(
+            res,
+            forward,
+            meta,
+            metaHeaders,
+            this.providerClient,
+            this.signatureCache,
+            sessionScope.cacheKey,
+            this.thinkingCache,
+            apiMode,
+            this.reasoningCache,
+            responseCapture,
+          );
+        }
+
+        await forward.attempt?.finishRecording?.();
+        if (live && !meta.thinker_error_code) {
+          const ref = meta.attempt ?? forward.attempt;
+          const start = timelineAttempts.find((t) => t.ref === ref)?.start;
+          live.completed(
+            ref,
+            streamUsage,
+            ref && start && streamUsage
+              ? this.recorder.estimateAttemptCost(
+                  req.ingestionContext,
+                  start,
+                  streamUsage,
+                  ref.startedAt,
+                )
+              : null,
+          );
+        }
+
+        // A friendly stub (no provider key, no providers, usage limit) leaves the
+        // proxy as an HTTP 200 assistant message, so it lands here — but it is a
+        // Thinker failure, not a completion. Record it as one.
+        await pendingRequestWrite;
+        if (meta.thinker_error_code) {
+          this.recordThinkerStub(
+            req,
+            meta,
+            requestId,
+            traceId,
+            sessionKey,
+            callerAttribution,
+            requestHeaders,
+            Date.now() - startTime,
+            apiMode,
+          );
+        } else {
+          recordSuccess(
+            req.ingestionContext,
+            meta,
+            streamUsage,
+            fallbackSuccessTs,
+            this.recorder,
+            traceId,
+            sessionKey,
+            startTime,
+            callerAttribution,
+            requestHeaders,
+            requestId,
+            PRIMARY_ATTEMPT_NUMBER +
+              (meta.fallbackFromModel ? (failedFallbacks?.length ?? 0) + 1 : 0),
+            apiMode,
+          );
+        }
+      } catch (err: unknown) {
+        if (live) {
+          const ref = currentMeta?.attempt ?? currentAttempt;
+          if (clientAbort.signal.aborted) live.cancelled(ref, partialUsageOf(err));
+          else live.failed(ref, this.errorStatusOf(err), this.extractErrorMessage(err));
+        }
+        await pendingRequestWrite;
+        await this.handleProxyError(
+          err,
+          req,
+          res,
+          clientAbort,
+          headersSent,
+          requestId,
+          traceId,
+          callerAttribution,
+          requestHeaders,
+          apiMode,
+          currentMeta,
+          startTime,
+          currentAttempt,
+          currentAttemptStart,
+        );
+        await (currentMeta?.attempt ?? currentAttempt)?.finishRecording?.();
+        if (clientAbort.signal.aborted) {
+          // recordCancelledRequest completes only the last attempt. Earlier ones
+          // (a failed primary, failed fallback hops) were
+          // carried in the chain's local state, which the abort threw away. The
+          // last one is included too: the pending guard makes it a no-op unless
+          // recordCancelledRequest failed to write it.
+          await this.recorder.cancelPendingProviderAttempts(startedAttempts);
+        } else if (startedAttempts.length > 0 && this.recorder.failPendingProviderAttempts) {
+          // Any attempt still `pending` after an unexpected exception must be
+          // closed as `failed` so no orphan pending rows survive in the DB.
+          await this.recorder.failPendingProviderAttempts(
+            startedAttempts,
+            this.errorStatusOf(err),
+            this.extractErrorMessage(err),
+          );
+        }
+      } finally {
+        live?.close();
       }
     } finally {
       if (slotAcquired) this.rateLimiter.releaseSlot(tenantId);
-      live?.close();
     }
   }
 

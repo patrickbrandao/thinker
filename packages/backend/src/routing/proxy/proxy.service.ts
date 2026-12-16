@@ -533,6 +533,7 @@ export class ProxyService {
       providerBaseUrl: credentials.providerBaseUrl,
       providerBaseUrlAllowsPrivate: credentials.providerBaseUrlAllowsPrivate,
       providerUrlOverrides: credentials.providerUrlOverrides,
+      providerUrlOverridesPrivate: credentials.providerUrlOverridesPrivate,
       signatureLookup,
       thinkingLookup,
       clientAnthropicBeta: headers?.['anthropic-beta'],
@@ -1077,6 +1078,7 @@ export class ProxyService {
     providerBaseUrl?: string | null;
     providerBaseUrlAllowsPrivate?: boolean;
     providerUrlOverrides?: Record<string, string> | null;
+    providerUrlOverridesPrivate?: Record<string, boolean> | null;
     resourceUrl?: string;
     tenantProviderId?: string | null;
     keyLabel?: string;
@@ -1103,6 +1105,7 @@ export class ProxyService {
           providerBaseUrl: credentials.providerBaseUrl ?? null,
           providerBaseUrlAllowsPrivate: credentials.providerBaseUrlAllowsPrivate,
           providerUrlOverrides: credentials.providerUrlOverrides ?? null,
+          providerUrlOverridesPrivate: credentials.providerUrlOverridesPrivate ?? null,
           ...(credentials.resourceUrl ? { resourceUrl: credentials.resourceUrl } : {}),
           tenantProviderId: credentials.tenantProviderId ?? null,
           keyLabel: credentials.keyLabel,

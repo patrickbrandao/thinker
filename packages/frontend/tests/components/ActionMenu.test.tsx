@@ -155,7 +155,7 @@ describe('ActionMenu', () => {
     fireEvent.click(container.querySelector('.action-menu__trigger')!);
     unmount();
     expect(removeSpy).toHaveBeenCalledWith('click', expect.any(Function));
-    expect(removeSpy).toHaveBeenCalledWith('keydown', expect.any(Function));
+    expect(removeSpy).toHaveBeenCalledWith('keydown', expect.any(Function), true);
     removeSpy.mockRestore();
   });
 

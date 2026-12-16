@@ -64,6 +64,7 @@ interface ForwardProviderOptions {
   providerBaseUrlAllowsPrivate?: boolean;
   /** The connection's URL overrides (`tenant_providers.url_overrides`, ADR 0012). */
   providerUrlOverrides?: Record<string, string> | null;
+  providerUrlOverridesPrivate?: Record<string, boolean> | null;
   apiMode?: ProxyApiMode;
   signatureLookup?: SignatureLookup;
   thinkingLookup?: ThinkingBlockLookup;
@@ -120,6 +121,7 @@ function forwardUrlConnection(opts: {
   authType?: string;
   providerRegion?: string | null;
   providerUrlOverrides?: Record<string, string> | null;
+  providerUrlOverridesPrivate?: Record<string, boolean> | null;
   providerBaseUrl?: string | null;
   providerBaseUrlAllowsPrivate?: boolean;
 }): ProviderUrlConnection {
@@ -128,6 +130,7 @@ function forwardUrlConnection(opts: {
     authType: opts.authType ?? 'api_key',
     region: opts.providerRegion ?? null,
     urlOverrides: opts.providerUrlOverrides ?? null,
+    urlOverridesPrivate: opts.providerUrlOverridesPrivate ?? null,
     baseUrl: opts.providerBaseUrl ?? null,
     allowPrivate: opts.providerBaseUrlAllowsPrivate !== false,
   };
@@ -502,6 +505,7 @@ export class ProxyFallbackService {
         providerBaseUrl: credentials.providerBaseUrl,
         providerBaseUrlAllowsPrivate: credentials.providerBaseUrlAllowsPrivate,
         providerUrlOverrides: credentials.providerUrlOverrides,
+        providerUrlOverridesPrivate: credentials.providerUrlOverridesPrivate,
         signatureLookup,
         thinkingLookup,
         clientAnthropicBeta,
@@ -762,6 +766,7 @@ export class ProxyFallbackService {
         providerBaseUrl: k.baseUrl ?? null,
         providerBaseUrlAllowsPrivate: k.baseUrlAllowsPrivate !== false,
         providerUrlOverrides: k.urlOverrides ?? null,
+        providerUrlOverridesPrivate: k.urlOverridesPrivate ?? null,
       })),
     ];
   }

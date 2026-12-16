@@ -16,20 +16,25 @@ export class OllamaSyncService {
     private readonly discoveryService: ModelDiscoveryService,
   ) {}
 
-  async sync(): Promise<{ count: number }> {
-    // Find the Ollama provider for any active agent and trigger discovery
+  async sync(tenantId?: string | null): Promise<{ count: number }> {
+    // Scope discovery to the caller's tenant when provided so an organization
+    // cannot trigger refreshes on another organization's Ollama connections.
+    if (tenantId === null) return { count: 0 };
     const ollamaProviders = await this.providerRepo.find({
-      where: { provider: 'ollama', is_active: true },
+      where: {
+        provider: 'ollama',
+        is_active: true,
+        ...(tenantId ? { tenant_id: tenantId } : {}),
+      },
     });
 
     if (ollamaProviders.length === 0) {
       // No active Ollama providers — just check if Ollama is reachable
       const url = `${OLLAMA_HOST}/api/tags`;
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 3000);
       try {
-        const controller = new AbortController();
-        const timeout = setTimeout(() => controller.abort(), 3000);
         const res = await outboundFetch(url, { signal: controller.signal });
-        clearTimeout(timeout);
         if (!res.ok) {
           this.logger.warn(`Ollama responded ${res.status} from ${url}`);
           return { count: 0 };
@@ -39,6 +44,8 @@ export class OllamaSyncService {
       } catch (err) {
         this.logger.warn(`Could not reach Ollama at ${url}: ${(err as Error).message}`);
         return { count: 0 };
+      } finally {
+        clearTimeout(timeout);
       }
     }
 

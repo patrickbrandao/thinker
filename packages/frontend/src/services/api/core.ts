@@ -72,18 +72,21 @@ async function doFetchJson<T>(url: string, loginRedirect = true): Promise<T> {
       if (loginRedirect && window.location.pathname !== '/login') {
         window.location.href = '/login';
       }
-      throw new Error(t('ui.errors.sessionExpired'));
+      throw new ApiError(t('ui.errors.sessionExpired'), 401);
     }
-    throw new Error(body || t('ui.errors.unauthorized'));
+    const { message, code } = parseErrorBody(body, t('ui.errors.unauthorized'));
+    throw new ApiError(message, 401, code);
   }
   if (!res.ok) {
     const body = await res.text().catch(() => '');
     if (res.status === 403 && isPasswordChangeRequiredBody(safeParse(body))) {
       markPasswordChangeRequired();
     }
-    throw new Error(
-      body || t('ui.errors.apiError', { status: res.status, statusText: res.statusText }),
+    const { message, code } = parseErrorBody(
+      body,
+      t('ui.errors.apiError', { status: res.status, statusText: res.statusText }),
     );
+    throw new ApiError(message, res.status, code);
   }
   return res.json() as Promise<T>;
 }
@@ -106,6 +109,20 @@ function safeParse(text: string): unknown {
   } catch {
     return null;
   }
+}
+
+function parseErrorBody(body: string, fallback: string): { message: string; code?: string } {
+  const parsed = safeParse(body) as { message?: unknown; code?: unknown } | null;
+  const code = typeof parsed?.code === 'string' ? parsed.code : undefined;
+  if (parsed && typeof parsed === 'object') {
+    if (typeof parsed.message === 'string' && parsed.message.trim()) {
+      return { message: parsed.message, code };
+    }
+    if (Array.isArray(parsed.message) && parsed.message.length > 0) {
+      return { message: parsed.message.join(', '), code };
+    }
+  }
+  return { message: body || fallback, code };
 }
 
 export async function parseErrorMessage(res: Response): Promise<string> {

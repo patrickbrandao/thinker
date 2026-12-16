@@ -164,12 +164,16 @@ export class TenantProvidersController {
     const row = await this.providerRepo.findOne({ where: { id, tenant_id: tenantId } });
     if (!row) throw new NotFoundException('Provider connection not found');
     const conn = connectionUrls(row);
-    const { overrides, changed, allowPrivate } = await checkUrlOverrides(
+    const { overrides, changed, allowPrivate, slotPrivate } = await checkUrlOverrides(
       conn,
       effectiveUrlOverrides(conn),
       parseUrlOverridesInput(body.overrides) ?? {},
       ctx,
-      { hasStoredCredential: Boolean(row.api_key_encrypted) },
+      {
+        hasStoredCredential: Boolean(row.api_key_encrypted),
+        currentAllowPrivate: row.allow_private_destination,
+        currentSlotPrivate: row.url_overrides_private,
+      },
     );
     if (changed.length === 0) return { id: row.id, urls: connectionUrlViews(conn) };
     const updated = await this.providerService.setUrlOverrides(
@@ -177,6 +181,7 @@ export class TenantProvidersController {
       id,
       overrides,
       allowPrivate,
+      slotPrivate,
     );
     emitUrlsChangedAlert({ tenantId, userId: ctx.userId, connection: updated, changed });
     await this.invalidateTenantRouting(tenantId);

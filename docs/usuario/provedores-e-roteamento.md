@@ -33,7 +33,7 @@ Do lado do servidor (ligue-o em `0.0.0.0`, não em `127.0.0.1`, senão o Thinker
 
 No vLLM, no SGLang e no tipo genérico, os modelos de embeddings, rerank e transcrição que o servidor identifica entram com esse tipo e atendem `/v1/embeddings`, `/v1/rerank` e `/v1/audio/transcriptions`, fora das listas de chat.
 
-Provedores customizados aceitam URLs `http://`, de LAN e de loopback; só precisam resolver de dentro do container (no Podman, o host é `host.containers.internal`). Endereços de metadata de nuvem (como `169.254.169.254`) são sempre recusados, e uma URL recusada falha a tentativa com HTTP 502 e `error.code: "provider_url_blocked"`, sem impedir os fallbacks.
+Provedores customizados e servidores locais com URLs `http://`, de LAN ou de loopback seguem a política `THINKER_PROVIDER_PRIVATE_URLS` (padrão `admin-only`: apenas admin da instância e owner da organização; `allow` libera para admins da organização e `deny` bloqueia destinos privados — veja [Configuração](configuracao.md#provedores-locais)). O endereço também precisa resolver de dentro do container (no Podman, o host é `host.containers.internal`). Endereços de metadata de nuvem (como `169.254.169.254`) são sempre recusados em qualquer modo; uma URL recusada em tempo de execução falha a tentativa com HTTP 502 e `error.code: "provider_url_blocked"`, sem impedir os fallbacks.
 
 **Formato da API.** Um provedor customizado fala um destes formatos, escolhido no formulário:
 

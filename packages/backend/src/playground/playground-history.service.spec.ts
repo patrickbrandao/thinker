@@ -203,10 +203,11 @@ describe('PlaygroundHistoryService', () => {
       });
     });
 
-    it('reuses an existing run when runId is provided and inserts the column even on conflict', async () => {
-      const { service, columnRepo, insertQb } = buildService();
+    it('reuses an existing run owned by the same tenant and harness when runId is provided', async () => {
+      const { service, runRepo, columnRepo, insertQb } = buildService();
       // ON CONFLICT DO NOTHING returns no identifiers — the row already exists.
       insertQb.execute.mockResolvedValueOnce({ identifiers: [] });
+      runRepo.findOne.mockResolvedValueOnce({ id: 'run-42' });
 
       await service.saveColumn(
         baseInput({
@@ -235,11 +236,12 @@ describe('PlaygroundHistoryService', () => {
     });
 
     it('two concurrent saveColumn calls sharing a runId both persist their column', async () => {
-      const { service, columnRepo, insertQb } = buildService();
+      const { service, runRepo, columnRepo, insertQb } = buildService();
       // First call wins the race and gets identifiers; second hits ON CONFLICT.
       insertQb.execute
         .mockResolvedValueOnce({ identifiers: [{ id: 'shared-run' }] })
         .mockResolvedValueOnce({ identifiers: [] });
+      runRepo.findOne.mockResolvedValueOnce({ id: 'shared-run' });
 
       await Promise.all([
         service.saveColumn(baseInput({ runId: 'shared-run', position: 0 })),
@@ -252,12 +254,13 @@ describe('PlaygroundHistoryService', () => {
     });
 
     it('does not run the prune for the loser of the run-row race', async () => {
-      const { service, insertQb, selectQb } = buildService();
+      const { service, runRepo, insertQb, selectQb } = buildService();
       // First call: winner, identifiers returned -> prune runs.
       // Second call: loser, no identifiers -> prune skipped entirely.
       insertQb.execute
         .mockResolvedValueOnce({ identifiers: [{ id: 'shared-run' }] })
         .mockResolvedValueOnce({ identifiers: [] });
+      runRepo.findOne.mockResolvedValueOnce({ id: 'shared-run' });
 
       await service.saveColumn(baseInput({ runId: 'shared-run', position: 0 }));
       await service.saveColumn(baseInput({ runId: 'shared-run', position: 1 }));
@@ -266,6 +269,31 @@ describe('PlaygroundHistoryService', () => {
       // winner of the race should reach it; the loser short-circuits before
       // touching the prune query.
       expect(selectQb.getRawMany).toHaveBeenCalledTimes(1);
+    });
+
+    it('isolates a client-supplied runId that belongs to another organization (088)', async () => {
+      const { service, runRepo, columnRepo, insertQb } = buildService();
+      // First insert conflicts with another org's run; ownership lookup returns null.
+      insertQb.execute
+        .mockResolvedValueOnce({ identifiers: [] })
+        .mockResolvedValueOnce({ identifiers: [{ id: 'fresh-run' }] });
+      runRepo.findOne.mockResolvedValueOnce(null);
+
+      const columnId = await service.saveColumn(baseInput({ runId: 'victim-org-run-id' }));
+
+      expect(columnId).toEqual(expect.any(String));
+      expect(runRepo.findOne).toHaveBeenCalledWith({
+        where: { id: 'victim-org-run-id', tenant_id: 'tenant-1', agent_id: 'agent-1' },
+        select: { id: true },
+      });
+      // Column must NOT attach to victim-org-run-id.
+      const insertedColumn = columnRepo.insert.mock.calls[0][0] as { playground_run_id: string };
+      expect(insertedColumn.playground_run_id).not.toBe('victim-org-run-id');
+      // Second ensureRun created an isolated run under the new UUID.
+      expect(insertQb.values).toHaveBeenCalledTimes(2);
+      const secondRunValues = insertQb.values.mock.calls[1][0] as { id: string; tenant_id: string };
+      expect(secondRunValues.id).toBe(insertedColumn.playground_run_id);
+      expect(secondRunValues.tenant_id).toBe('tenant-1');
     });
 
     it('still inserts the column when ensureRun reports the row already existed', async () => {

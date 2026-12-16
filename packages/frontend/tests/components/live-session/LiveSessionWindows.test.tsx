@@ -109,5 +109,9 @@ describe('LiveSessionWindowsProvider', () => {
     expect(screen.getAllByRole('dialog')).toHaveLength(3);
     const after = JSON.parse(localStorage.getItem(LIVE_WINDOWS_KEY)!);
     expect(after.open).toHaveLength(3);
+
+    // Pressing Escape closes the topmost visible live session window.
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.getAllByRole('dialog')).toHaveLength(2);
   });
 });

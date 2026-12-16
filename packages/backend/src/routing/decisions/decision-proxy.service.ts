@@ -1425,7 +1425,7 @@ export class DecisionProxyService {
       : format === 'anthropic'
         ? '/v1/messages'
         : format === 'google'
-          ? `/v1beta/models/${wireModel}:generateContent`
+          ? `/v1beta/models/${encodeURIComponent(wireModel).replace(/%40/gi, '@')}:generateContent`
           : '/v1/chat/completions';
 
     let baseUrl = (baseUrlOverride ?? template?.baseUrl ?? '').replace(/\/+$/, '');
