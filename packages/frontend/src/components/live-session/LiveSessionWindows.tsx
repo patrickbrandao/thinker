@@ -140,6 +140,25 @@ export function LiveSessionWindowsProvider({
     });
   }, []);
 
+  // Escape closes the topmost non-minimized live session window (ADR 0015),
+  // yielding to modals, menus, and FloatingWindows opened above it.
+  useEffect(() => {
+    const visibleTopId = [...snap.stack]
+      .reverse()
+      .find((id) => snap.prefs[id]?.mode !== 'minimized');
+    if (!visibleTopId) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      if (document.querySelector('.overlay, .floating-window, [role="listbox"], [role="menu"]')) {
+        return;
+      }
+      event.stopImmediatePropagation();
+      closeLiveSession(visibleTopId);
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [snap.stack, snap.prefs, closeLiveSession]);
+
   const focusWindow = useCallback((sessionId: string) => {
     setSnap((prev) => focusLiveWindow(prev, sessionId));
   }, []);
