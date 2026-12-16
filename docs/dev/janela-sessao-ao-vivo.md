@@ -139,6 +139,7 @@ No rodapé da janela, em todas as abas:
 - Primeira linha `retry: 3000`. Heartbeat: comentário `: hb` a cada 15 s.
 - Sem `Last-Event-ID`: o primeiro evento é `snapshot`. Com `Last-Event-ID` ainda no buffer: só os eventos depois dele. Com um id que saiu do buffer: `snapshot`.
 - Limite de 20 conexões ao vivo por organização (a 21ª recebe 429 com mensagem clara). Cliente lento: se o buffer de saída de uma conexão passar de 1 MB, o servidor fecha a conexão e o navegador reconecta com `Last-Event-ID`.
+- **HTTP/1.1 e múltiplas abas**: em HTTP/1.1 (navegadores limitam a 6 conexões por host entre todas as abas), o `LiveSessionWindowsProvider` limita a restauração automática a no máximo 2 janelas ao vivo somadas entre abas (coordenadas via `localStorage`), restaura janelas minimizadas ou já conectadas em outra aba em modo pausado (botão *Retomar*), e o mural embutido desconta o SSE do shell e as janelas flutuantes do orçamento. Em produção, recomenda-se terminar TLS com HTTP/2 no proxy reverso.
 
 ### Histórico (replay)
 

@@ -559,6 +559,19 @@ export default function LiveSessionWindow({
               </div>
             )}
             {errorBox}
+            {live && conn === 'closed' && !feed.error && (
+              <div className="flex items-center gap-2 border-b border-line bg-s2 px-3 py-1.5 text-[12px] text-dim">
+                <Unplug size={13} className="shrink-0 text-muted" />
+                <span className="min-w-0 flex-1">{t('liveSession.paused')}</span>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm h-6 px-2"
+                  onClick={() => feed.open()}
+                >
+                  <Play size={12} /> {t('liveSession.resume')}
+                </button>
+              </div>
+            )}
             {lost && (
               <div className="flex items-center gap-2 border-b border-warn/30 bg-warn-tint px-3 py-1.5 text-[12px] text-warn">
                 <Unplug size={13} /> {t('liveSession.connectionLost')}

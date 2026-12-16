@@ -36,7 +36,9 @@ import Select, { type SelectOption } from '../components/Select.js';
 import { ThemedIcon } from '../components/setup-ui.js';
 import { Switch, cx } from '../components/ui.js';
 import HexLiveWindow from '../components/live-session/HexLiveWindow.js';
+import { useLiveSessions } from '../components/live-session/LiveSessionWindows.js';
 import '../components/live-session/hex-live.css';
+import { isHttp2OrHigher } from '../lib/http-protocol.js';
 import {
   AutoCloser,
   cascadePosition,
@@ -241,15 +243,12 @@ export const WALL_MAX_TILES = 16;
 export const WALL_MAX_TILES_HTTP1 = 3;
 
 /** How many tiles this tab can keep live, from the protocol the page came over. */
-export function wallTileBudget(): number {
-  try {
-    const nav = performance.getEntriesByType('navigation')[0] as
-      PerformanceNavigationTiming | undefined;
-    const proto = nav?.nextHopProtocol ?? '';
-    return /^(h2|h3)/.test(proto) ? WALL_MAX_TILES : WALL_MAX_TILES_HTTP1;
-  } catch {
-    return WALL_MAX_TILES_HTTP1;
-  }
+export function wallTileBudget(embedded = false, floatingWindows = 0): number {
+  const base = isHttp2OrHigher() ? WALL_MAX_TILES : WALL_MAX_TILES_HTTP1;
+  if (!embedded || isHttp2OrHigher()) return base;
+  // Embedded in the dashboard shell over HTTP/1.1: subtract the shell SSE
+  // connection (/api/v1/events) and any open floating live windows.
+  return Math.max(1, base - 1 - floatingWindows);
 }
 
 /** A tile whose session was busy this recently keeps its slot. */
@@ -400,7 +399,9 @@ export default function LiveAgents({
   /** Test seam: tiles open at once (default from the connection protocol). */
   maxTiles?: number;
 }) {
-  const [budget] = useState(() => maxTiles ?? wallTileBudget());
+  const liveSessions = useLiveSessions();
+  const floatingCount = liveSessions?.openSessionIds.length ?? 0;
+  const budget = maxTiles ?? wallTileBudget(embedded, floatingCount);
   // Name this tab so every "Live agents" link brings it forward instead of opening another.
   useEffect(() => {
     if (!embedded) window.name = LIVE_AGENTS_TAB;
