@@ -78,6 +78,11 @@ function makeService(overrides: {
     region?: string | null;
   }>;
   egress?: { scopeForConnection: jest.Mock };
+  pricing?: {
+    input_price_per_token: number;
+    output_price_per_token: number;
+    cache_read_price_per_token?: number | null;
+  } | null;
 }) {
   const requestRepo = {
     create: (x: unknown) => x,
@@ -108,7 +113,7 @@ function makeService(overrides: {
     getModelsForAgent: jest.fn(async () => []),
   };
   const pricingCache = {
-    getByModel: jest.fn(() => null),
+    getByModel: jest.fn(() => overrides.pricing ?? null),
   };
 
   const service = new DecisionProxyService(
@@ -128,6 +133,13 @@ function makeService(overrides: {
 describe('DecisionProxyService', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    outboundFetch.mockReset();
+    validatePublicUrl.mockReset().mockResolvedValue(undefined);
+    authorizeCloudRequest
+      .mockReset()
+      .mockImplementation(
+        async (_apiKey: string, req: { headers: Record<string, string> }) => req.headers,
+      );
   });
 
   describe('agent provider scope enforcement (task 170)', () => {
@@ -709,6 +721,352 @@ describe('DecisionProxyService', () => {
           egress_hops: [expect.objectContaining({ proxy_id: 'px-down', result: 'refused' })],
         }),
       );
+    });
+  });
+
+  describe('emulation wire formats, timeout, non-JSON 200, and retry billing (task 182)', () => {
+    it('emulates decisions on Anthropic using /v1/messages tool_use payload and parser', async () => {
+      outboundFetch.mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            id: 'msg_1',
+            model: 'claude-sonnet-4-5',
+            stop_reason: 'tool_use',
+            content: [
+              {
+                type: 'tool_use',
+                id: 'toolu_1',
+                name: 'emit_decision',
+                input: { approve: 0.88 },
+              },
+            ],
+            usage: { input_tokens: 120, output_tokens: 30, cache_read_input_tokens: 10 },
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        ),
+      );
+      const { service, messageRepo } = makeService({
+        virtualModels: [
+          {
+            id: 'vm-anth',
+            name: 'claude-dec',
+            enabled: true,
+            decision_emulation_enabled: true,
+            override_route: {
+              provider: 'anthropic',
+              authType: 'api_key',
+              model: 'claude-sonnet-4-5',
+            },
+            fallback_routes: [],
+          },
+        ],
+        keys: [{ id: 'tp-anth', label: 'Anthropic', apiKey: 'sk-ant-test' }],
+        pricing: {
+          input_price_per_token: 0.001,
+          output_price_per_token: 0.002,
+          cache_read_price_per_token: 0.0001,
+        },
+      });
+
+      const out = await service.execute(makeInput('claude-dec'));
+      expect(out.status).toBe(200);
+      const [url, init] = outboundFetch.mock.calls[0] as [string, { body: string }];
+      expect(url).toBe('https://api.anthropic.com/v1/messages');
+      const sent = JSON.parse(init.body) as Record<string, unknown>;
+      expect(sent.max_tokens).toBe(4096);
+      expect(typeof sent.system).toBe('string');
+      expect(sent.tool_choice).toEqual({ type: 'tool', name: 'emit_decision' });
+      expect(sent.tools).toEqual([
+        expect.objectContaining({ name: 'emit_decision', input_schema: expect.any(Object) }),
+      ]);
+      // Anthropic input_tokens (120) is uncached only; inclusive total = 120 + 10 cache_read = 130.
+      // Cost = 120*0.001 + 10*0.0001 + 30*0.002 = 0.181.
+      expect(messageRepo.update).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({
+          status: 'success',
+          input_tokens: 130,
+          output_tokens: 30,
+          cache_read_tokens: 10,
+          cost_usd: 0.181,
+        }),
+      );
+
+      // Claude 4.7+ strips temperature via applyParamPolicy
+      outboundFetch.mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            id: 'msg_47',
+            model: 'claude-opus-4-7',
+            stop_reason: 'tool_use',
+            content: [
+              { type: 'tool_use', id: 'toolu_2', name: 'emit_decision', input: { approve: 0.5 } },
+            ],
+            usage: { input_tokens: 10, output_tokens: 5 },
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        ),
+      );
+      const { service: s47 } = makeService({
+        virtualModels: [
+          {
+            id: 'vm-47',
+            name: 'claude-47',
+            enabled: true,
+            decision_emulation_enabled: true,
+            override_route: {
+              provider: 'anthropic',
+              authType: 'api_key',
+              model: 'claude-opus-4-7',
+            },
+            fallback_routes: [],
+          },
+        ],
+        keys: [{ id: 'tp-anth', label: 'Anthropic', apiKey: 'sk-ant-test' }],
+      });
+      const out47 = await s47.execute(makeInput('claude-47'));
+      expect(out47.status).toBe(200);
+      const sent47 = JSON.parse(
+        (outboundFetch.mock.calls[1] as [string, { body: string }])[1].body,
+      ) as Record<string, unknown>;
+      expect(sent47.temperature).toBeUndefined();
+    });
+
+    it('resolves gemini via resolveEndpointKey to google generateContent and parses candidates', async () => {
+      outboundFetch.mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            modelVersion: 'gemini-2.5-flash',
+            candidates: [
+              {
+                finishReason: 'STOP',
+                content: {
+                  parts: [
+                    { text: 'thinking...', thought: true },
+                    { text: JSON.stringify({ approve: 0.77 }) },
+                  ],
+                },
+              },
+            ],
+            usageMetadata: {
+              promptTokenCount: 80,
+              candidatesTokenCount: 20,
+              thoughtsTokenCount: 5,
+            },
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        ),
+      );
+      const { service, messageRepo } = makeService({
+        keys: [{ id: 'tp-gem', label: 'Gemini', apiKey: 'AIza-test' }],
+        pricing: { input_price_per_token: 0.001, output_price_per_token: 0.002 },
+      });
+      // Simulate catalog returning a non-decision Gemini chat model so resolveCandidates marks emulation=true
+      (
+        service as unknown as {
+          modelDiscovery: { getModelsForAgent: jest.Mock };
+        }
+      ).modelDiscovery.getModelsForAgent.mockResolvedValueOnce([
+        {
+          id: 'gemini-2.5-flash',
+          provider: 'gemini',
+          authType: 'api_key',
+          outputModalities: ['text'],
+        },
+      ]);
+
+      const input = makeInput('gemini-2.5-flash');
+      input.ir.emulationOptIn = true;
+      const out = await service.execute(input);
+      expect(out.status).toBe(200);
+      const [url, init] = outboundFetch.mock.calls[0] as [string, { body: string }];
+      expect(url).toBe(
+        'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent',
+      );
+      const sent = JSON.parse(init.body) as Record<string, unknown>;
+      expect(sent.generationConfig).toMatchObject({
+        responseMimeType: 'application/json',
+      });
+      expect(JSON.stringify(sent.generationConfig)).not.toContain('additionalProperties');
+      // Gemini folds thoughtsTokenCount (5) into output_tokens (20 + 5 = 25); cost = 80*0.001 + 25*0.002 = 0.13
+      expect(messageRepo.update).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({
+          status: 'success',
+          input_tokens: 80,
+          output_tokens: 25,
+          cost_usd: 0.13,
+        }),
+      );
+    });
+
+    it('rejects unsupported subscription emulation formats (e.g. openai subscription chatgpt) with 400 M305 before calling upstream', async () => {
+      const { service } = makeService({
+        virtualModels: [
+          {
+            id: 'vm-sub',
+            name: 'sub-oai',
+            enabled: true,
+            decision_emulation_enabled: true,
+            override_route: { provider: 'openai', authType: 'subscription', model: 'gpt-5' },
+            fallback_routes: [],
+          },
+        ],
+        keys: [{ id: 'tp-sub', label: 'Sub', apiKey: 'oauth-blob' }],
+      });
+      const out = await service.execute(makeInput('sub-oai'));
+      expect(out.status).toBe(400);
+      expect(outboundFetch).not.toHaveBeenCalled();
+    });
+
+    it('accumulates tokens across corrective retry on both success and failure, handles non-JSON 200 and timeouts', async () => {
+      // 1. Corrective retry succeeds: sum of attempt 0 + attempt 1 tokens is recorded
+      outboundFetch
+        .mockResolvedValueOnce(
+          new Response(
+            JSON.stringify({
+              id: 'chat_0',
+              model: 'llama-3.3-70b-versatile',
+              choices: [{ finish_reason: 'stop', message: { content: 'not valid json' } }],
+              usage: { prompt_tokens: 100, completion_tokens: 25 },
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } },
+          ),
+        )
+        .mockResolvedValueOnce(
+          new Response(
+            JSON.stringify({
+              id: 'chat_1',
+              model: 'llama-3.3-70b-versatile',
+              choices: [
+                { finish_reason: 'stop', message: { content: JSON.stringify({ approve: 0.65 }) } },
+              ],
+              usage: { prompt_tokens: 150, completion_tokens: 35 },
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } },
+          ),
+        );
+      const { service, messageRepo } = makeService({
+        virtualModels: [
+          {
+            id: 'vm-retry',
+            name: 'retry-dec',
+            enabled: true,
+            decision_emulation_enabled: true,
+            override_route: {
+              provider: 'groq',
+              authType: 'api_key',
+              model: 'llama-3.3-70b-versatile',
+            },
+            fallback_routes: [],
+          },
+        ],
+        keys: [{ id: 'tp-groq', label: 'Groq', apiKey: 'gsk-test' }],
+        pricing: { input_price_per_token: 0.001, output_price_per_token: 0.002 },
+      });
+
+      const okOut = await service.execute(makeInput('retry-dec'));
+      expect(okOut.status).toBe(200);
+      expect(messageRepo.update).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({
+          status: 'success',
+          input_tokens: 250,
+          output_tokens: 60,
+          cost_usd: 0.37,
+        }),
+      );
+
+      // 2. Corrective retry fails on attempt 1: still persists billed tokens from BOTH calls
+      messageRepo.update.mockClear();
+      outboundFetch
+        .mockResolvedValueOnce(
+          new Response(
+            JSON.stringify({
+              id: 'chat_f0',
+              model: 'llama-3.3-70b-versatile',
+              choices: [{ finish_reason: 'stop', message: { content: 'bad 1' } }],
+              usage: { prompt_tokens: 40, completion_tokens: 10 },
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } },
+          ),
+        )
+        .mockResolvedValueOnce(
+          new Response(
+            JSON.stringify({
+              id: 'chat_f1',
+              model: 'llama-3.3-70b-versatile',
+              choices: [{ finish_reason: 'stop', message: { content: 'bad 2' } }],
+              usage: { prompt_tokens: 60, completion_tokens: 15 },
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } },
+          ),
+        );
+      const failOut = await service.execute(makeInput('retry-dec'));
+      expect(failOut.status).toBe(502);
+      expect(messageRepo.update).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({
+          status: 'failed',
+          input_tokens: 100,
+          output_tokens: 25,
+          cost_usd: 0.15,
+        }),
+      );
+
+      // 3. Non-JSON HTTP 200 returns 502 (not unhandled 500)
+      outboundFetch.mockResolvedValueOnce(
+        new Response('<html>bad gateway</html>', {
+          status: 200,
+          headers: { 'content-type': 'text/html' },
+        }),
+      );
+      const htmlOut = await service.execute(makeInput('retry-dec'));
+      expect(htmlOut.status).toBe(502);
+
+      // 4. Hanging upstream triggers timeout and returns 504
+      outboundFetch.mockImplementationOnce(
+        (_url: string, init: { signal?: AbortSignal }) =>
+          new Promise((_resolve, reject) => {
+            init.signal?.addEventListener('abort', () => {
+              reject(new DOMException('Aborted', 'AbortError'));
+            });
+          }),
+      );
+      const execEmulated = (
+        service as unknown as {
+          executeEmulatedAttempt: (
+            i: DecisionExecutionInput,
+            c: unknown,
+            k: string,
+            b: string | null,
+            a: boolean | undefined,
+            cid: string | null,
+            r: string | null,
+            reqId: string,
+            attId: string,
+            hops: unknown[],
+            usage: unknown,
+            timeoutMs: number,
+          ) => Promise<unknown>;
+        }
+      ).executeEmulatedAttempt.bind(service);
+      await expect(
+        execEmulated(
+          makeInput('retry-dec'),
+          { provider: 'groq', authType: 'api_key', model: 'llama-3.3-70b-versatile' },
+          'gsk-test',
+          null,
+          undefined,
+          'tp-groq',
+          null,
+          'req-1',
+          'att-1',
+          [],
+          undefined,
+          25,
+        ),
+      ).rejects.toMatchObject({ status: 504, code: 'timeout' });
     });
   });
 });

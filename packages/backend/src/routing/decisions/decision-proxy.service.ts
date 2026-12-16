@@ -54,8 +54,11 @@ import {
   customAuthHeaders,
   PROVIDER_ENDPOINTS,
   resolveDecisionEndpoint,
+  resolveEndpointKey,
   type DecisionProviderEndpoint,
 } from '../proxy/provider-endpoints';
+import { applyParamPolicy } from '../proxy/param-policy';
+import { resolveSubscriptionEndpointKey } from '../proxy/provider-hooks';
 import { openAiModelId } from '../routing-core/public-model-id';
 import { normalizeTypeSafeModelSlug, stripModelPrefix } from '../proxy/model-prefix';
 import type { CallerAttribution } from '../proxy/caller-classifier';
@@ -71,6 +74,7 @@ import type {
   DecisionIngressDialect,
   DecisionIrRequest,
   DecisionIrResponse,
+  DecisionIrUsage,
 } from './decision-ir.types';
 import {
   parseSystemOneResponse,
@@ -90,6 +94,7 @@ import { serializeVercelEvaluateResponse } from './decision-dialects/vercel-eval
 import {
   assertEmulationAllowed,
   buildEmulationChatBody,
+  type EmulationWireFormat,
   parseEmulatedChatResponse,
 } from './emulation/llm-decision-emulator';
 import { evaluateEscalationPolicy } from './escalation-policy';
@@ -124,7 +129,31 @@ interface CandidateRoute {
 }
 
 const DEFAULT_HOSTED_DECISION_TIMEOUT_MS = 3_000;
+export const DEFAULT_EMULATED_DECISION_TIMEOUT_MS = 30_000;
 const MAX_INTERNAL_RETRIES = 1;
+
+function emptyUsage(): DecisionIrUsage {
+  return {
+    inputTokens: 0,
+    outputTokens: 0,
+    cachedTokens: 0,
+    cacheWriteTokens: 0,
+    reasoningTokens: 0,
+    totalTokens: 0,
+  };
+}
+
+function addUsage(acc: DecisionIrUsage, next: DecisionIrUsage): void {
+  acc.inputTokens += next.inputTokens;
+  acc.outputTokens += next.outputTokens;
+  acc.cachedTokens = (acc.cachedTokens ?? 0) + (next.cachedTokens ?? 0);
+  acc.cacheWriteTokens = (acc.cacheWriteTokens ?? 0) + (next.cacheWriteTokens ?? 0);
+  acc.reasoningTokens = (acc.reasoningTokens ?? 0) + (next.reasoningTokens ?? 0);
+  acc.totalTokens += next.totalTokens;
+  if (typeof next.reportedCostUsd === 'number' && Number.isFinite(next.reportedCostUsd)) {
+    acc.reportedCostUsd = (acc.reportedCostUsd ?? 0) + next.reportedCostUsd;
+  }
+}
 
 /** The server's own name of a custom provider model (`custom:<uuid>/<name>` → `<name>`). */
 function rawCustomModel(provider: string, model: string): string {
@@ -844,6 +873,7 @@ export class DecisionProxyService {
     let servedProviderId: string | null = primaryProviderId;
     let servedKeyLabel: string | null = primaryKey?.label ?? null;
     const recordedHops: EgressHop[] = [];
+    const accumulatedUsage = emptyUsage();
     const egressColumns = () =>
       recordedHops.length > 0
         ? { egress: summarizeEgress(recordedHops), egress_hops: recordedHops }
@@ -863,6 +893,7 @@ export class DecisionProxyService {
           requestId,
           attemptId,
           recordedHops,
+          accumulatedUsage,
         );
       } else {
         response = await this.executeNativeAttempt(
@@ -957,6 +988,22 @@ export class DecisionProxyService {
                   code: 'upstream_error',
                 });
 
+      const hasBilledUsage =
+        accumulatedUsage.totalTokens > 0 ||
+        accumulatedUsage.inputTokens > 0 ||
+        accumulatedUsage.outputTokens > 0 ||
+        (typeof accumulatedUsage.reportedCostUsd === 'number' &&
+          accumulatedUsage.reportedCostUsd > 0);
+      const failedCostUsd = hasBilledUsage
+        ? this.computeAttemptCostUsd(candidate, {
+            servedModel: candidate.model,
+            answers: [],
+            usage: accumulatedUsage,
+            emulated: willEmulate,
+            nativeConfidenceFormula: 'typesafe',
+          })
+        : null;
+
       await this.messageRepo.update(
         { id: attemptId },
         {
@@ -964,6 +1011,15 @@ export class DecisionProxyService {
           duration_ms: Math.max(0, Date.now() - startedMs),
           tenant_provider_id: servedProviderId,
           provider_key_label: servedKeyLabel,
+          ...(hasBilledUsage
+            ? {
+                input_tokens: accumulatedUsage.inputTokens,
+                output_tokens: accumulatedUsage.outputTokens,
+                cache_read_tokens: accumulatedUsage.cachedTokens ?? 0,
+                cache_creation_tokens: accumulatedUsage.cacheWriteTokens ?? 0,
+                cost_usd: failedCostUsd,
+              }
+            : {}),
           ...egressColumns(),
           error_message: httpErr.message.slice(0, 500),
           error_http_status: httpErr.status,
@@ -1315,29 +1371,108 @@ export class DecisionProxyService {
     requestId = '',
     attemptId = '',
     recordedHops?: EgressHop[],
+    accumulatedUsage: DecisionIrUsage = emptyUsage(),
+    timeoutMs: number = DEFAULT_EMULATED_DECISION_TIMEOUT_MS,
   ): Promise<DecisionIrResponse> {
     const isCustom = candidate.provider.startsWith('custom:');
-    const template = PROVIDER_ENDPOINTS[candidate.provider.toLowerCase()];
+    const baseEndpointKey = isCustom ? null : resolveEndpointKey(candidate.provider);
+    const endpointKey =
+      baseEndpointKey && candidate.authType === 'subscription'
+        ? (resolveSubscriptionEndpointKey(baseEndpointKey) ?? baseEndpointKey)
+        : baseEndpointKey;
+    const template = endpointKey ? PROVIDER_ENDPOINTS[endpointKey] : undefined;
+
+    let format: EmulationWireFormat;
+    if (isCustom) {
+      const apiKind = candidate.customProvider?.api_kind;
+      if (apiKind === 'responses' || apiKind === 'azure') {
+        throw new DecisionHttpError({
+          status: 400,
+          detail: `Cannot emulate decision on custom provider "${candidate.provider}": unsupported api_kind "${apiKind}".`,
+          code: 'M305',
+          noCooldown: true,
+        });
+      }
+      format = apiKind === 'anthropic' ? 'anthropic' : apiKind === 'google' ? 'google' : 'openai';
+    } else if (!template) {
+      throw new DecisionHttpError({
+        status: 400,
+        detail: `Cannot emulate decision on provider "${candidate.provider}": no chat endpoint configured.`,
+        code: 'M305',
+        noCooldown: true,
+      });
+    } else if (
+      template.codeAssistEnvelope ||
+      (template.format !== 'openai' &&
+        template.format !== 'anthropic' &&
+        template.format !== 'google')
+    ) {
+      throw new DecisionHttpError({
+        status: 400,
+        detail: `Cannot emulate decision on provider "${candidate.provider}" (${candidate.authType}): unsupported chat format "${template.format}".`,
+        code: 'M305',
+        noCooldown: true,
+      });
+    } else {
+      format = template.format;
+    }
+
+    const wireModel = isCustom
+      ? rawCustomModel(candidate.provider, candidate.model)
+      : stripModelPrefix(candidate.model, endpointKey ?? candidate.provider);
+    const path = template
+      ? template.buildPath(wireModel)
+      : format === 'anthropic'
+        ? '/v1/messages'
+        : format === 'google'
+          ? `/v1beta/models/${wireModel}:generateContent`
+          : '/v1/chat/completions';
+
     let baseUrl = (baseUrlOverride ?? template?.baseUrl ?? '').replace(/\/+$/, '');
-    if (isCustom) baseUrl = baseUrl.replace(/\/v1$/, '');
+    if (path.startsWith('/v1/') && baseUrl.endsWith('/v1')) {
+      baseUrl = baseUrl.slice(0, -3);
+    } else if (
+      path.startsWith('/v1beta/') &&
+      (baseUrl.endsWith('/v1beta') || baseUrl.endsWith('/v1'))
+    ) {
+      baseUrl = baseUrl.replace(/\/v1(?:beta)?$/, '');
+    }
     if (!baseUrl) {
       throw new DecisionHttpError({
         status: 400,
         detail: `Cannot emulate decision on provider "${candidate.provider}": no chat endpoint configured.`,
         code: 'M305',
+        noCooldown: true,
       });
     }
-    const wireModel = isCustom
-      ? rawCustomModel(candidate.provider, candidate.model)
-      : stripModelPrefix(candidate.model, candidate.provider);
-    const path = template ? template.buildPath(wireModel) : '/v1/chat/completions';
+
     const url = `${baseUrl}${path}`;
     const headers = template
       ? template.buildHeaders(apiKey, candidate.authType)
-      : {
-          ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
-          'Content-Type': 'application/json',
-        };
+      : format === 'anthropic'
+        ? {
+            ...(apiKey
+              ? customAuthHeaders(candidate.customProvider?.auth_header || 'x-api-key', apiKey)
+              : {}),
+            'anthropic-version': '2023-06-01',
+            'Content-Type': 'application/json',
+          }
+        : format === 'google'
+          ? {
+              ...(apiKey
+                ? customAuthHeaders(
+                    candidate.customProvider?.auth_header || 'x-goog-api-key',
+                    apiKey,
+                  )
+                : {}),
+              'Content-Type': 'application/json',
+            }
+          : {
+              ...(apiKey
+                ? customAuthHeaders(candidate.customProvider?.auth_header || 'bearer', apiKey)
+                : {}),
+              'Content-Type': 'application/json',
+            };
 
     const needsSsrf = isCustom || Boolean(baseUrlOverride);
     const allowPrivate = allowsPrivateDestination(
@@ -1345,8 +1480,7 @@ export class DecisionProxyService {
     );
     if (needsSsrf) await assertCustomUrlAllowed(url, allowPrivate);
 
-    const mode: 'json_schema' | 'tool_call' =
-      candidate.provider.toLowerCase() === 'anthropic' ? 'tool_call' : 'json_schema';
+    const mode: 'json_schema' | 'tool_call' = format === 'anthropic' ? 'tool_call' : 'json_schema';
 
     const baseEgressScope = await this.resolveEgressScope(
       input.tenantId,
@@ -1361,16 +1495,32 @@ export class DecisionProxyService {
     let previousRawText: string | undefined;
 
     for (let attempt = 0; attempt <= 1; attempt += 1) {
+      if (input.signal?.aborted) {
+        throw new DOMException('Aborted', 'AbortError');
+      }
       const chatBody = buildEmulationChatBody(
         input.ir,
         wireModel,
         mode,
         correctiveError,
         previousRawText,
+        format,
       );
+      applyParamPolicy(chatBody, {
+        endpointKey: endpointKey ?? candidate.provider,
+        format,
+        model: wireModel,
+      });
       const attemptScope = childScope(baseEgressScope);
       const bodyStr = JSON.stringify(chatBody);
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      timer.unref?.();
+      const forwardAbort = () => controller.abort();
+      input.signal?.addEventListener('abort', forwardAbort, { once: true });
+
       let res: Response;
+      let rawText: string;
       try {
         res = await runWithOutboundScope(attemptScope, async () => {
           const signedHeaders = await authorizeCloudRequest(apiKey, {
@@ -1386,14 +1536,16 @@ export class DecisionProxyService {
               method: 'POST',
               headers: signedHeaders,
               body: bodyStr,
-              signal: input.signal,
+              signal: controller.signal,
               ...(needsSsrf ? { redirect: 'error' as const } : {}),
             },
             needsSsrf ? { pinDestination: true, allowPrivateDestination: allowPrivate } : {},
           );
         });
+        rawText = await res.text();
       } catch (err) {
         if (recordedHops && attemptScope.hops.length > 0) recordedHops.push(...attemptScope.hops);
+        if (input.signal?.aborted) throw err;
         if (isProviderProxyFailedError(err)) {
           this.logger.warn(
             `Decision request to ${candidate.provider} proxy failed: ${err.message}`,
@@ -1411,10 +1563,19 @@ export class DecisionProxyService {
             code: 'authentication_error',
           });
         }
+        if (controller.signal.aborted || isAbortError(err)) {
+          throw new DecisionHttpError({
+            status: 504,
+            detail: `Upstream emulated decision request timed out after ${timeoutMs}ms.`,
+            code: 'timeout',
+          });
+        }
         throw err;
+      } finally {
+        clearTimeout(timer);
+        input.signal?.removeEventListener('abort', forwardAbort);
       }
       if (recordedHops && attemptScope.hops.length > 0) recordedHops.push(...attemptScope.hops);
-      const rawText = await res.text();
       if (!res.ok) {
         const classified = classifyUpstreamDecisionError(
           candidate.provider,
@@ -1430,14 +1591,30 @@ export class DecisionProxyService {
         });
       }
 
-      const chatJson = JSON.parse(rawText) as Record<string, unknown>;
-      const parsed = parseEmulatedChatResponse(chatJson, input.ir, wireModel, mode);
-      if (parsed.ok) {
-        return parsed.response;
+      let chatJson: Record<string, unknown>;
+      try {
+        const rawParsed: unknown = JSON.parse(rawText);
+        if (!rawParsed || typeof rawParsed !== 'object' || Array.isArray(rawParsed)) {
+          throw new Error('Not a JSON object');
+        }
+        chatJson = rawParsed as Record<string, unknown>;
+      } catch {
+        throw new DecisionHttpError({
+          status: 502,
+          detail: 'Upstream emulated decision response was not valid JSON.',
+          code: 'invalid_upstream_response',
+        });
       }
+
+      const parsed = parseEmulatedChatResponse(chatJson, input.ir, wireModel, mode, format);
+      if (parsed.ok) {
+        addUsage(accumulatedUsage, parsed.response.usage);
+        return { ...parsed.response, usage: { ...accumulatedUsage } };
+      }
+      addUsage(accumulatedUsage, parsed.usage);
       if (!parsed.retryable || attempt === 1) {
         throw new DecisionHttpError({
-          status: 500,
+          status: 502,
           detail: parsed.error,
           code: 'emulation_parse_failed',
         });
@@ -1447,7 +1624,7 @@ export class DecisionProxyService {
     }
 
     throw new DecisionHttpError({
-      status: 500,
+      status: 502,
       detail: 'Emulated decision failed.',
       code: 'emulation_parse_failed',
     });
