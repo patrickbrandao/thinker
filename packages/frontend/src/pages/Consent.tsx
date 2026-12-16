@@ -196,7 +196,7 @@ export default function Consent() {
                 </select>
               ) : (
                 <div id="consent-org" className="text-sm font-medium text-ink">
-                  {orgs[0].name}
+                  {orgs[0]?.name}
                 </div>
               )}
               <p className="mt-1 text-xs text-faint">{t('auth.consent.organizationHint')}</p>
