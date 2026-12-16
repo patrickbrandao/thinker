@@ -40,7 +40,7 @@ import {
   createProtocolRouteMiddleware,
 } from './routing/protocols/protocol-middleware';
 import { createSystemOneBodyMiddleware } from './common/middleware/systemone-body.middleware';
-import { AgentKeyAuthGuard } from './otlp/guards/agent-key-auth.guard';
+import { AgentKeyAuthGuard, isDevLoopbackAuthEnabled } from './otlp/guards/agent-key-auth.guard';
 import {
   applyPrivateNetworkAllow,
   buildCorsOptions,
@@ -332,10 +332,17 @@ export async function bootstrap() {
   await app.listen(port, host);
   logger.log(`Server running on http://${host}:${port}`);
 
+  if (isDevLoopbackAuthEnabled()) {
+    logger.warn(
+      'THINKER_DEV_LOOPBACK_AUTH=1 is enabled in development mode — unauthenticated loopback ' +
+        'requests to /v1 and /otlp are accepted as the seed tenant. Never enable this in ' +
+        'production or shared environments.',
+    );
+  }
+
   if (isDev && host !== '127.0.0.1' && host !== 'localhost' && host !== '::1') {
     logger.warn(
-      `Development mode with BIND_ADDRESS=${host} — auth guards are relaxed for loopback IPs. ` +
-        'Ensure this server is not exposed to untrusted networks.',
+      `Development mode with BIND_ADDRESS=${host} — ensure this server is not exposed to untrusted networks.`,
     );
   }
 

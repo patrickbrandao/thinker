@@ -90,6 +90,15 @@ interface CachedKey {
   keyExpiresAt: number | null;
 }
 
+/**
+ * Explicit opt-in for unauthenticated loopback dev traffic. Requires BOTH
+ * `NODE_ENV=development` explicitly in the process environment (never the
+ * fallback default when `NODE_ENV` is unset) AND `THINKER_DEV_LOOPBACK_AUTH=1`.
+ */
+export function isDevLoopbackAuthEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
+  return env['NODE_ENV'] === 'development' && env['THINKER_DEV_LOOPBACK_AUTH'] === '1';
+}
+
 @Injectable()
 export class AgentKeyAuthGuard implements CanActivate, OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(AgentKeyAuthGuard.name);
@@ -214,9 +223,13 @@ export class AgentKeyAuthGuard implements CanActivate, OnModuleInit, OnModuleDes
     }
 
     // Use socket.remoteAddress (TCP peer) — request.ip honors X-Forwarded-For
-    // and is spoofable when `trust proxy` is enabled.
+    // and is spoofable when `trust proxy` is enabled. Also require an explicit
+    // process-level opt-in (`NODE_ENV=development` + `THINKER_DEV_LOOPBACK_AUTH=1`)
+    // so an unset NODE_ENV never enables the shortcut.
     const isDevLoopback =
-      this.configService.get<string>('app.nodeEnv') === 'development' && isLoopbackPeer(request);
+      isDevLoopbackAuthEnabled() &&
+      this.configService.get<string>('app.nodeEnv') === 'development' &&
+      isLoopbackPeer(request);
 
     if (authHeader === undefined && apiKeyHeader === undefined) {
       if (await this.handleDevLoopback(request, isDevLoopback)) return true;
@@ -508,23 +521,16 @@ export class AgentKeyAuthGuard implements CanActivate, OnModuleInit, OnModuleDes
       return this.devContext.context;
     }
 
-    // Prefer the seed tenant when present so a shared dev DB doesn't
-    // accidentally route loopback traffic into another developer's data
-    // simply because their key was inserted first.
-    const seedKey = await this.keyRepo
+    // Strictly scope dev loopback auth to the seed tenant so a real or shared
+    // database never routes unauthenticated loopback traffic to an arbitrary
+    // organization's key.
+    const keyRecord = await this.keyRepo
       .createQueryBuilder('k')
       .leftJoinAndSelect('k.agent', 'a')
       .leftJoinAndSelect('k.tenant', 't')
       .where('k.is_active = true')
       .andWhere('k.tenant_id = :tid', { tid: 'seed-tenant-001' })
       .getOne();
-
-    const keyRecord =
-      seedKey ??
-      (await this.keyRepo.findOne({
-        where: { is_active: true },
-        relations: { agent: true, tenant: true },
-      }));
 
     if (!keyRecord) return null;
 
