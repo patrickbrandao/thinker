@@ -32,6 +32,12 @@ let rendererPromise: Promise<MarkdownRenderer> | null = null;
 // Set once loaded, so instances mounted later render HTML on the first paint.
 let loadedRenderer: MarkdownRenderer | null = null;
 
+// Only syntax-highlighting elements may keep class attributes, and only hljs /
+// language-* tokens — untrusted model output must not inject Tailwind utility
+// classes (e.g. `fixed inset-0 z-[1000]`) to overlay or spoof the dashboard UI.
+const CLASS_ALLOWED_TAGS = new Set(['PRE', 'CODE', 'SPAN']);
+const SAFE_HIGHLIGHT_CLASS = /^(hljs|hljs-[\w-]+|language-[\w+-]+)$/;
+
 function loadRenderer(): Promise<MarkdownRenderer> {
   if (!rendererPromise) {
     rendererPromise = Promise.all([import('marked'), import('dompurify')]).then(
@@ -43,10 +49,22 @@ function loadRenderer(): Promise<MarkdownRenderer> {
           renderer: { code: renderCodeBlock },
         });
         // Any anchor that opens a new tab must carry rel="noopener noreferrer"
-        // so links inside untrusted model output can't reverse-tabnab the app.
+        // so links inside untrusted model output can't reverse-tabnab the app,
+        // and `class` is restricted to highlight.js tokens on pre/code/span only.
         DOMPurify.addHook('afterSanitizeAttributes', (node) => {
           if (node.tagName === 'A' && node.hasAttribute('target')) {
             node.setAttribute('rel', 'noopener noreferrer');
+          }
+          if (node.hasAttribute('class')) {
+            if (!CLASS_ALLOWED_TAGS.has(node.tagName)) {
+              node.removeAttribute('class');
+            } else {
+              const kept = (node.getAttribute('class') ?? '')
+                .split(/\s+/)
+                .filter((token) => SAFE_HIGHLIGHT_CLASS.test(token));
+              if (kept.length > 0) node.setAttribute('class', kept.join(' '));
+              else node.removeAttribute('class');
+            }
           }
         });
         const render: MarkdownRenderer = (text) =>
