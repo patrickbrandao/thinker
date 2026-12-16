@@ -14,6 +14,7 @@ export const DEFAULT_URL = 'http://localhost:2099';
 
 export interface HostConfig {
   apiKey: string;
+  tenantId?: string;
 }
 
 export interface CliConfig {
@@ -89,6 +90,8 @@ export interface ResolvedTarget {
   apiKey: string | null;
   /** Where the credential came from; null when unauthenticated. */
   source: 'env' | 'config' | 'root' | null;
+  /** Tenant stored at login for this host, when authenticated via config. */
+  tenantId?: string;
 }
 
 /**
@@ -110,9 +113,14 @@ export function resolveTarget(
   if (envKey) {
     return { origin, apiKey: envKey, source: 'env' };
   }
-  const stored = config.hosts?.[origin]?.apiKey;
-  if (stored) {
-    return { origin, apiKey: stored, source: 'config' };
+  const host = config.hosts?.[origin];
+  if (host?.apiKey) {
+    return {
+      origin,
+      apiKey: host.apiKey,
+      source: 'config',
+      ...(host.tenantId ? { tenantId: host.tenantId } : {}),
+    };
   }
   // Running with the server's own environment (inside the container, or a
   // `docker run` with the same env file): THINKER_ENCRYPTION_KEY proves root,

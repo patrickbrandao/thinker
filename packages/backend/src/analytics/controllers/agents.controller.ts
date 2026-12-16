@@ -250,6 +250,7 @@ export class AgentsController {
     const apiKey = keyData.fullKey ?? undefined;
     return {
       keyPrefix: keyData.keyPrefix,
+      tenantId: ctx.tenantId,
       ...(apiKey ? { apiKey } : {}),
     };
   }
@@ -263,7 +264,7 @@ export class AgentsController {
     const info = await this.lifecycle.findAgentInfo(ctx.tenantId, agentName);
     if (!info || !ctx.tenantId) throw new NotFoundException(`Agent "${agentName}" not found`);
     const result = await this.apiKeyGenerator.rotateKey(ctx.tenantId, agentName);
-    return { apiKey: result.apiKey };
+    return { apiKey: result.apiKey, tenantId: ctx.tenantId };
   }
 
   /** Every key of the harness (no secrets): primary first. */

@@ -24,19 +24,23 @@ function authedIo(
 }
 
 describe('runCmd', () => {
-  it('injects the cached agent key into the child environment', async () => {
+  it('injects the cached agent key into the child environment after validating keyPrefix', async () => {
     const spawned: Array<{ cmd: string; args: string[]; env: Record<string, string | undefined> }> =
       [];
-    const { io, calls } = authedIo([], async (cmd, args, env) => {
-      spawned.push({ cmd, args, env });
-      return 0;
-    });
-    saveAgentKey(io.env, HOST, 'my-bot', 'thk_run_secret');
+    const { io, calls } = authedIo(
+      [{ status: 200, body: { keyPrefix: 'thk_run_se', tenantId: 't1' } }],
+      async (cmd, args, env) => {
+        spawned.push({ cmd, args, env });
+        return 0;
+      },
+    );
+    saveAgentKey(io.env, HOST, 'my-bot', 'thk_run_secret', 't1');
 
     await expect(
       runCmd(io, ['--agent', 'my-bot', '--', 'some-tool', '--flag', 'value']),
     ).resolves.toBe(0);
-    expect(calls).toHaveLength(0);
+    expect(calls).toHaveLength(1);
+    expect(calls[0].url).toBe(`${HOST}/api/v1/agents/my-bot/key`);
     expect(spawned).toEqual([
       {
         cmd: 'some-tool',
@@ -49,6 +53,44 @@ describe('runCmd', () => {
     ]);
     // The raw key never reaches stdout.
     expect(io.lines.join('\n')).not.toContain('thk_run_secret');
+  });
+
+  it('refreshes the cache when the server reports a rotated keyPrefix', async () => {
+    let env: Record<string, string | undefined> = {};
+    const { io } = authedIo(
+      [
+        {
+          status: 200,
+          body: { keyPrefix: 'thk_new_ke', apiKey: 'thk_new_key_rotated', tenantId: 't1' },
+        },
+      ],
+      async (_c, _a, e) => {
+        env = e;
+        return 0;
+      },
+    );
+    saveAgentKey(io.env, HOST, 'my-bot', 'thk_old_key_stale', 't1');
+    await expect(runCmd(io, ['--agent', 'my-bot', '--', 'tool'])).resolves.toBe(0);
+    expect(env['THINKER_AGENT_KEY']).toBe('thk_new_key_rotated');
+  });
+
+  it('never reuses a cached key belonging to another tenant on the same origin', async () => {
+    let env: Record<string, string | undefined> = {};
+    const { io } = authedIo(
+      [
+        {
+          status: 200,
+          body: { keyPrefix: 'thk_org_b_', apiKey: 'thk_org_b_secret', tenantId: 'org-b' },
+        },
+      ],
+      async (_c, _a, e) => {
+        env = e;
+        return 0;
+      },
+    );
+    saveAgentKey(io.env, HOST, 'my-bot', 'thk_org_a_secret', 'org-a');
+    await expect(runCmd(io, ['--agent', 'my-bot', '--', 'tool'])).resolves.toBe(0);
+    expect(env['THINKER_AGENT_KEY']).toBe('thk_org_b_secret');
   });
 
   it('recovers the key from the server when the cache is cold', async () => {
@@ -67,7 +109,7 @@ describe('runCmd', () => {
 
   it('renames the injected variable with --env', async () => {
     let env: Record<string, string | undefined> = {};
-    const { io } = authedIo([], async (_c, _a, e) => {
+    const { io } = authedIo([{ status: 200, body: { keyPrefix: 'k' } }], async (_c, _a, e) => {
       env = e;
       return 0;
     });
@@ -78,14 +120,14 @@ describe('runCmd', () => {
   });
 
   it('propagates the child exit code', async () => {
-    const { io } = authedIo([], async () => 42);
+    const { io } = authedIo([{ status: 200, body: { keyPrefix: 'k' } }], async () => 42);
     saveAgentKey(io.env, HOST, 'my-bot', 'k');
     await expect(runCmd(io, ['--agent', 'my-bot', '--', 'failing-tool'])).resolves.toBe(42);
   });
 
   it('strips inherited THINKER_AGENT_KEY and variant-case credentials', async () => {
     let env: Record<string, string | undefined> = {};
-    const { io } = authedIo([], async (_c, _a, e) => {
+    const { io } = authedIo([{ status: 200, body: { keyPrefix: 'fresh' } }], async (_c, _a, e) => {
       env = e;
       return 0;
     });
@@ -118,10 +160,13 @@ describe('runCmd', () => {
 
   it('never passes the server master key or the root account to the child', async () => {
     let env: Record<string, string | undefined> = {};
-    const { io } = authedIo([], async (_c, _a, e) => {
-      env = e;
-      return 0;
-    });
+    const { io } = authedIo(
+      [{ status: 200, body: { keyPrefix: 'thk_run_se' } }],
+      async (_c, _a, e) => {
+        env = e;
+        return 0;
+      },
+    );
     io.env['THINKER_ENCRYPTION_KEY'] = 'master';
     io.env['thinker_encryption_key_previous'] = 'old-master';
     io.env['THINKER_ROOT_USER'] = 'admin@example.com';
@@ -154,7 +199,7 @@ describe('runCmd default spawn fallback', () => {
     try {
       // eslint-disable-next-line @typescript-eslint/no-require-imports
       const mod = require('./run') as typeof import('./run');
-      const { io } = authedIo([]);
+      const { io } = authedIo([{ status: 200, body: { keyPrefix: 'k' } }]);
       saveAgentKey(io.env, HOST, 'my-bot', 'k');
       const promise = mod.runCmd(io, ['--agent', 'my-bot', '--', 'tool']);
       // give resolveAgentKey a tick before the child exits

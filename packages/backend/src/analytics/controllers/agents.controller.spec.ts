@@ -226,7 +226,7 @@ describe('AgentsController', () => {
   it('rotates agent key and returns new raw key', async () => {
     const result = await controller.rotateAgentKey(ctx as never, 'bot-1');
 
-    expect(result).toEqual({ apiKey: 'thk_new_key_123' });
+    expect(result).toEqual({ apiKey: 'thk_new_key_123', tenantId: 'tenant-123' });
     expect(mockRotateKey).toHaveBeenCalledWith('tenant-123', 'bot-1');
   });
 

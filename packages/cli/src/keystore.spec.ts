@@ -1,7 +1,13 @@
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { agentKeyPath, cacheAgentKey, readAgentKey, saveAgentKey } from './keystore';
+import {
+  agentKeyPath,
+  cacheAgentKey,
+  clearOriginKeys,
+  readAgentKey,
+  saveAgentKey,
+} from './keystore';
 
 describe('keystore', () => {
   let dir: string;
@@ -53,6 +59,32 @@ describe('keystore', () => {
     saveAgentKey(env(), 'http://localhost:2222', 'bot', 'key-b');
     expect(readAgentKey(env(), 'http://localhost:1111', 'bot')).toBe('key-a');
     expect(readAgentKey(env(), 'http://localhost:2222', 'bot')).toBe('key-b');
+  });
+
+  it('keys for different tenants on the same host never collide', () => {
+    const origin = 'http://localhost:2099';
+    const p1 = saveAgentKey(env(), origin, 'bot', 'key-org-a', 'tenant-a');
+    const p2 = saveAgentKey(env(), origin, 'bot', 'key-org-b', 'tenant-b');
+    expect(p1).toBe(
+      path.join(dir, 'thinker', 'keys', 'http%3A%2F%2Flocalhost%3A2099', 'tenant-a', 'bot.key'),
+    );
+    expect(p2).toBe(
+      path.join(dir, 'thinker', 'keys', 'http%3A%2F%2Flocalhost%3A2099', 'tenant-b', 'bot.key'),
+    );
+    expect(fs.statSync(path.dirname(p1)).mode & 0o777).toBe(0o700);
+    expect(fs.statSync(p1).mode & 0o777).toBe(0o600);
+    expect(readAgentKey(env(), origin, 'bot', 'tenant-a')).toBe('key-org-a');
+    expect(readAgentKey(env(), origin, 'bot', 'tenant-b')).toBe('key-org-b');
+  });
+
+  it('clearOriginKeys removes all cached tenant keys for one origin only', () => {
+    saveAgentKey(env(), 'http://localhost:1111', 'bot', 'key-a', 'tenant-1');
+    saveAgentKey(env(), 'http://localhost:1111', 'bot', 'key-b', 'tenant-2');
+    saveAgentKey(env(), 'http://localhost:2222', 'bot', 'key-other', 'tenant-1');
+    clearOriginKeys(env(), 'http://localhost:1111');
+    expect(readAgentKey(env(), 'http://localhost:1111', 'bot', 'tenant-1')).toBeNull();
+    expect(readAgentKey(env(), 'http://localhost:1111', 'bot', 'tenant-2')).toBeNull();
+    expect(readAgentKey(env(), 'http://localhost:2222', 'bot', 'tenant-1')).toBe('key-other');
   });
 
   it('cacheAgentKey returns null instead of throwing when the config dir is unwritable', () => {
