@@ -19,7 +19,19 @@ Ao salvar a conexão, o Thinker busca a lista de modelos na API do próprio prov
 
 Em Providers, **Local**, cada tipo (Ollama, LM Studio, llama.cpp, vLLM, SGLang, OpenAI-compatible, SearXNG) lista os seus **servidores**, e cada tipo aceita vários: por exemplo "Ollama GPU-1" em `192.168.1.20:11434`, "Ollama GPU-2" em `192.168.1.21:11434` e "llama.cpp Mac Studio" em `192.168.1.30:9931`. **Add server** abre o formulário já preenchido com os padrões do tipo; todos os campos podem ser alterados: nome, esquema (`http`/`https`), host, porta, prefixo de caminho (proxy reverso ou `--api-prefix` do llama-server), chave de API opcional (enviada como `Authorization: Bearer`, guardada cifrada), timeout da requisição (padrão 600 s, porque a primeira chamada pode esperar o modelo carregar) e timeout do teste (padrão 10 s). **Test connection** usa os endpoints do próprio software e mostra os modelos com contexto, capacidades (ferramentas, visão, raciocínio) e se estão carregados; escolha os que entram no roteamento e salve. **Edit** muda as configurações, os modelos ou remove o servidor.
 
-O nome distingue os servidores no seletor de modelos, nas rotas e nos logs. Modelos locais nunca são tarifados (preço zero). O host padrão de um servidor novo é o do container (`host.docker.internal`, `host.containers.internal` no Podman, `localhost` fora de container); `OLLAMA_HOST`, `THINKER_LMSTUDIO_BASE_URL`, `THINKER_LLAMACPP_BASE_URL`, `THINKER_VLLM_BASE_URL`, `THINKER_SGLANG_BASE_URL`, `THINKER_LOCAL_OPENAI_BASE_URL` e `THINKER_SEARXNG_BASE_URL`, quando definidas, só pré-preenchem o formulário.
+O nome distingue os servidores no seletor de modelos, nas rotas e nos logs. Modelos locais nunca são tarifados (preço zero). O host padrão de um servidor novo é o do container (`host.docker.internal`, `host.containers.internal` no Podman, `localhost` fora de container); as variáveis abaixo, quando definidas, só pré-preenchem o formulário:
+
+<!-- gen:local-ports -->
+| Tipo | Variável de pré-preenchimento | Porta padrão | Health | Modelos |
+| --- | --- | --- | --- | --- |
+| Ollama | `OLLAMA_HOST` | `11434` | `/api/version` | `/api/tags` |
+| LM Studio | `THINKER_LMSTUDIO_BASE_URL` | `1234` | `/api/v1/models` | `/api/v1/models` |
+| llama.cpp | `THINKER_LLAMACPP_BASE_URL` | `9931` | `/health` | `/v1/models` |
+| vLLM | `THINKER_VLLM_BASE_URL` | `8000` | `/version` | `/v1/models` |
+| SGLang | `THINKER_SGLANG_BASE_URL` | `30000` | `/model_info` | `/v1/models` |
+| OpenAI-compatible | `THINKER_LOCAL_OPENAI_BASE_URL` | `8080` | `/v1/models` | `/v1/models` |
+| SearXNG | `THINKER_SEARXNG_BASE_URL` | `8080` | `/config` | `/search?format=json` |
+<!-- /gen:local-ports -->
 
 Do lado do servidor (ligue-o em `0.0.0.0`, não em `127.0.0.1`, senão o Thinker não o enxerga):
 
@@ -127,7 +139,7 @@ Um harness pode ter quantos virtuais quiser. Eles aparecem em `GET /v1/models` l
 Na página **Roteamento** do harness, clique em **Criar modelo virtual** na barra de ações:
 
 1. Digite o nome. O dashboard valida enquanto você digita.
-2. Escolha o modelo principal e até 9 fallbacks (no modal de criação ou depois, no card do virtual). Sem modelos, o virtual responde `M301`, a menos que Continue on Default cubra a falta.
+2. Escolha o modelo principal e até <!-- gen:max-fallbacks -->9<!-- /gen:max-fallbacks --> fallbacks (no modal de criação ou depois, no card do virtual). Sem modelos, o virtual responde `M301`, a menos que Continue on Default cubra a falta.
 3. Se quiser, ligue **Continue on Default** (veja abaixo) e escolha o modo de resposta (`buffered` ou `stream`).
 
 O card mostra o título "Modelo virtual: `<nome>`" e a cadeia. Os interruptores **Ativo**, **Continue on Default** e **Stream** ficam no modal de edição (menu do card, **Edit virtual model**), não no card. O ícone de script antes do nome, também presente no card `auto`, abre um exemplo para copiar com a URL base do harness, a chave e o nome.
@@ -156,7 +168,7 @@ O dashboard mostra um aviso (**Shadows** na listagem, **This name matches** ao d
 
 ### Cadeia, fallbacks e Continue on Default
 
-A cadeia é o **principal** seguido de **até 9 fallbacks**. Rotas cujo provedor, modelo ou credencial não está mais disponível saem da cadeia na hora do pedido. Em tempo de execução vale o mesmo [fallback](#fallback) dos tiers: se a primeira tentativa falha, o Thinker tenta a próxima.
+A cadeia é o **principal** seguido de **até <!-- gen:max-fallbacks -->9<!-- /gen:max-fallbacks --> fallbacks**. Rotas cujo provedor, modelo ou credencial não está mais disponível saem da cadeia na hora do pedido. Em tempo de execução vale o mesmo [fallback](#fallback) dos tiers: se a primeira tentativa falha, o Thinker tenta a próxima.
 
 A cadeia só tem modelos concretos: um virtual não aponta para outro virtual nem para `auto`.
 
@@ -165,7 +177,7 @@ A cadeia só tem modelos concretos: um virtual não aponta para outro virtual ne
 - na montagem, quando as rotas do virtual estão indisponíveis: a primeira rota que sobra, que pode ser a do `default`, vira o principal;
 - em tempo de execução, quando as rotas do virtual falham: a parte do Default é tentada como fallbacks comuns.
 
-O modo de resposta do virtual vale para a cadeia inteira, inclusive a parte do Default. Com as duas partes, a cadeia tem no máximo 20 tentativas. A cadeia de um virtual é sempre a mesma, e a parte do Default é a do tier `default`.
+O modo de resposta do virtual vale para a cadeia inteira, inclusive a parte do Default. Com as duas partes, a cadeia tem no máximo <!-- gen:max-combined-attempts -->20<!-- /gen:max-combined-attempts --> tentativas. A cadeia de um virtual é sempre a mesma, e a parte do Default é a do tier `default`.
 
 ### Precedência e virtual desativado
 
