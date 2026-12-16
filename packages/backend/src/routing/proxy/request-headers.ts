@@ -1,4 +1,5 @@
 import type { IncomingHttpHeaders } from 'http';
+import { redactQuery } from '../../common/utils/redact-query';
 
 const MAX_HEADERS = 200;
 const MAX_VALUE_BYTES = 8192;
@@ -46,19 +47,6 @@ export function receivedHeaders(req: {
   return out;
 }
 
-// Query parameters that can carry credentials (e.g. Gemini-style `?key=`).
-// Their values are replaced in the recorded path, like SENSITIVE_HEADERS.
-const SENSITIVE_QUERY_PARAMS: ReadonlySet<string> = new Set<string>([
-  'key',
-  'api_key',
-  'apikey',
-  'api-key',
-  'token',
-  'access_token',
-  'secret',
-  'password',
-]);
-
 /**
  * The request line (`POST /v1/messages HTTP/1.1`) as HTTP/2-style
  * pseudo-headers, so it is stored with the headers and listed first.
@@ -76,28 +64,6 @@ export function requestLineHeaders(req: {
   if (path) out[':path'] = redactQuery(path);
   if (req.httpVersion) out[':version'] = `HTTP/${req.httpVersion}`;
   return out;
-}
-
-function redactQuery(path: string): string {
-  const q = path.indexOf('?');
-  if (q < 0) return path;
-  const params = path
-    .slice(q + 1)
-    .split('&')
-    .map((pair) => {
-      const eq = pair.indexOf('=');
-      const name = eq < 0 ? pair : pair.slice(0, eq);
-      let decoded = name;
-      try {
-        decoded = decodeURIComponent(name);
-      } catch {
-        // keep the raw name
-      }
-      return eq >= 0 && SENSITIVE_QUERY_PARAMS.has(decoded.toLowerCase())
-        ? `${name}=${REDACTED}`
-        : pair;
-    });
-  return `${path.slice(0, q)}?${params.join('&')}`;
 }
 
 /**

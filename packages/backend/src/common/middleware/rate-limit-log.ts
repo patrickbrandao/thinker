@@ -1,6 +1,7 @@
 import { Logger } from '@nestjs/common';
 import type { NextFunction, Request, Response } from 'express';
 import { clientIpLogFields } from '../utils/client-ip';
+import { redactQuery } from '../utils/redact-query';
 
 const logger = new Logger('RateLimit');
 
@@ -29,7 +30,7 @@ export function createRateLimitReachedHandler(name: string) {
     options: RateLimitResponseOptions,
   ): void => {
     logger.warn(
-      `Rate limit reached on ${name}: ${req.method} ${req.originalUrl} ${clientIpLogFields(req)}`,
+      `Rate limit reached on ${name}: ${req.method} ${redactQuery(req.originalUrl ?? req.url ?? '')} ${clientIpLogFields(req)}`,
     );
     res.status(options.statusCode).send(options.message);
   };
