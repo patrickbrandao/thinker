@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Link } from 'react-router';
 import { Bell, CircleCheck } from 'lucide-react';
 import { getAlerts, type AlertItem } from '../../services/api/console.js';
@@ -6,6 +6,7 @@ import { listAlertEvents, markAlertRead, markAllAlertsRead } from '../../service
 import { analyticsPing } from '../../services/sse.js';
 import { formatRelativeTime } from '../../services/formatters.js';
 import { useSignal } from '../../lib/signal.js';
+import { usePolling } from '../../lib/use-polling.js';
 import { useResource } from '../../lib/use-resource.js';
 import { t, tMaybe } from '../../i18n/index.js';
 import { Badge, cx, IconButton, Menu } from '../ui.jsx';
@@ -54,10 +55,7 @@ export default function AlertsMenu() {
     [ping, tick],
   );
 
-  useEffect(() => {
-    const id = setInterval(() => setTick((n) => n + 1), POLL_MS);
-    return () => clearInterval(id);
-  }, []);
+  usePolling(() => setTick((n) => n + 1), POLL_MS);
 
   const items = alerts.data?.items ?? [];
   const unseenRequests = items.filter((i) => Date.parse(i.timestamp) > seenAt).length;

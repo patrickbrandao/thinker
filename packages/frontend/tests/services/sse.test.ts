@@ -365,4 +365,62 @@ describe('sse cache invalidation', () => {
     vi.advanceTimersByTime(30_000);
     expect(instances).toHaveLength(3);
   });
+
+  it('defers SSE pings while document.hidden is true and flushes once when visible again', async () => {
+    vi.useFakeTimers();
+    let hidden = true;
+    const origHidden = Object.getOwnPropertyDescriptor(document, 'hidden');
+    Object.defineProperty(document, 'hidden', {
+      configurable: true,
+      get: () => hidden,
+    });
+    try {
+      const { connectSse, pingCount, messagePing, analyticsPing, agentPing, routingPing } =
+        await import('../../src/services/sse');
+      const cleanup = connectSse();
+      const before = {
+        ping: pingCount(),
+        msg: messagePing(),
+        ana: analyticsPing(),
+        agent: agentPing(),
+        routing: routingPing(),
+      };
+
+      // Multiple events arrive while the tab is hidden: no invalidations or signal bumps happen.
+      getHandler('message')();
+      getHandler('message')();
+      getHandler('agent')();
+      getHandler('routing')();
+      vi.advanceTimersByTime(60_000);
+
+      expect(pingCount()).toBe(before.ping);
+      expect(messagePing()).toBe(before.msg);
+      expect(analyticsPing()).toBe(before.ana);
+      expect(agentPing()).toBe(before.agent);
+      expect(routingPing()).toBe(before.routing);
+      expect(invalidateGroup).not.toHaveBeenCalled();
+
+      // Returning to the tab flushes each dirty channel exactly once.
+      hidden = false;
+      document.dispatchEvent(new Event('visibilitychange'));
+
+      expect(pingCount()).toBe(before.ping + 1);
+      expect(messagePing()).toBe(before.msg + 1);
+      expect(analyticsPing()).toBe(before.ana + 1);
+      expect(agentPing()).toBe(before.agent + 1);
+      expect(routingPing()).toBe(before.routing + 1);
+      expect(invalidateGroup).toHaveBeenCalledWith('message');
+      expect(invalidateGroup).toHaveBeenCalledWith('analytics');
+      expect(invalidateGroup).toHaveBeenCalledWith('agent');
+      expect(invalidateGroup).toHaveBeenCalledWith('routing');
+
+      // A second visibilitychange without new events does nothing.
+      document.dispatchEvent(new Event('visibilitychange'));
+      expect(pingCount()).toBe(before.ping + 1);
+      cleanup();
+    } finally {
+      if (origHidden) Object.defineProperty(document, 'hidden', origHidden);
+      else delete (document as unknown as Record<string, unknown>).hidden;
+    }
+  });
 });
