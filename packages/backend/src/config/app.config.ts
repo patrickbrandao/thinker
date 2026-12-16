@@ -83,6 +83,8 @@ export const appConfig = registerAs('app', () => ({
   // S3 or filesystem settings are present (those serve as legacy read/migration
   // sources). Pick `s3`, `filesystem`, or `disabled` explicitly to override.
   requestRecordingStorage: process.env['THINKER_RECORDING_STORAGE'] ?? 'auto',
+  requestRecordingMaxBytes:
+    optionalPositiveInteger(process.env['THINKER_RECORDING_MAX_BYTES']) ?? 2 * 1024 * 1024,
   requestRecordingFilesystemPath: process.env['THINKER_RECORDING_FILESYSTEM_PATH'] ?? '',
   requestRecordingS3Bucket: process.env['THINKER_RECORDING_S3_BUCKET'] ?? '',
   requestRecordingS3Endpoint: process.env['THINKER_RECORDING_S3_ENDPOINT'] ?? '',

@@ -146,6 +146,7 @@ services:
       # The volume below holds recordings from older versions, which are moved
       # into PostgreSQL at boot, and is used again only with STORAGE=filesystem.
       - THINKER_RECORDING_STORAGE=${THINKER_RECORDING_STORAGE:-auto}
+      - THINKER_RECORDING_MAX_BYTES=${THINKER_RECORDING_MAX_BYTES:-}
       - THINKER_RECORDING_FILESYSTEM_PATH=/data/request-recordings
       - THINKER_RECORDING_RETENTION_DAYS=${THINKER_RECORDING_RETENTION_DAYS:-}
       - THINKER_INVALID_KEY_RECORD=${THINKER_INVALID_KEY_RECORD:-}
