@@ -4,20 +4,20 @@ Thanks for your interest in contributing to Thinker! This guide will help you ge
 
 ## Tech Stack
 
-| Layer    | Technology                                       |
-| -------- | ------------------------------------------------ |
-| Frontend | SolidJS, Vite 8, uPlot, custom CSS theme         |
-| Backend  | NestJS 12, TypeORM 1.1, PostgreSQL 18            |
-| Auth     | Better Auth (auto-login on localhost)            |
-| Routing  | OpenAI-compatible proxy (`/v1/chat/completions`) |
-| Build    | Turborepo + npm workspaces                       |
+| Layer    | Technology                                           |
+| -------- | ---------------------------------------------------- |
+| Frontend | React 19, Vite 8, Tailwind CSS 4, uPlot              |
+| Backend  | NestJS 12, TypeORM 1.1, PostgreSQL 18                |
+| Auth     | Better Auth (cookie sessions, email/password, OAuth) |
+| Routing  | OpenAI / Anthropic / Responses / Gemini proxy (`/v1/*`) |
+| Build    | Turborepo + npm workspaces                           |
 
-The full NestJS + SolidJS stack runs locally against PostgreSQL. For local development, the simplest option is to run PostgreSQL in Docker and point `DATABASE_URL` at it.
+The full NestJS + React stack runs locally against PostgreSQL. For local development, the simplest option is to run PostgreSQL in Docker and point `DATABASE_URL` at it.
 
 ## Prerequisites
 
 - Node.js 24.x (LTS)
-- npm 10.x
+- npm 11.x
 
 ## Repository Structure
 
@@ -27,7 +27,9 @@ Thinker is a monorepo managed with [Turborepo](https://turbo.build/) and npm wor
 packages/
 ├── shared/               # Shared TypeScript types and constants
 ├── backend/              # NestJS API server (TypeORM, PostgreSQL, Better Auth)
-└── frontend/             # SolidJS single-page app (Vite, uPlot)
+├── frontend/             # React 19 single-page app (Vite 8, Tailwind CSS 4, uPlot)
+├── cli/                  # `thinker` CLI (published as @thinker-ai/cli)
+└── thinker/              # Umbrella package (version source of truth)
 ```
 
 Self-hosting is supported via the [Docker image](https://hub.docker.com/r/tmsoftbrasil/thinker) and Docker Compose (`docker/`), the only official and CI-tested deploy path. The templates under `deploy/` are community-maintained.
@@ -37,8 +39,8 @@ Self-hosting is supported via the [Docker image](https://hub.docker.com/r/tmsoft
 1. Fork and clone the repository:
 
 ```bash
-git clone https://github.com/<your-username>/llm-gateway.git
-cd llm-gateway
+git clone https://github.com/<your-username>/thinker.git
+cd thinker
 npm install
 ```
 
@@ -48,13 +50,14 @@ npm install
 cp packages/backend/.env.example packages/backend/.env
 ```
 
-Edit `packages/backend/.env` with at least:
+Edit `packages/backend/.env` with at least (both secrets must be 32+ chars and different):
 
 ```env
 PORT=3001
 BIND_ADDRESS=127.0.0.1
 NODE_ENV=development
 BETTER_AUTH_SECRET=<run: openssl rand -hex 32>
+THINKER_ENCRYPTION_KEY=<run: openssl rand -hex 32>
 DATABASE_URL=postgresql://myuser:mypassword@localhost:5432/mydatabase
 API_KEY=dev-api-key-12345
 SEED_DATA=true
@@ -90,9 +93,8 @@ docker rm -f thinker-postgres   # remove the container
 4. Start the development servers (in separate terminals):
 
 ```bash
-# Backend (must preload dotenv — needs to start separately because nest's
-# CLI watcher doesn't compose with turbo's parallel runner)
-cd packages/backend && NODE_OPTIONS='-r dotenv/config' npx nest start --watch
+# Backend (uses Node's native --env-file — the project does not depend on dotenv)
+cd packages/backend && NODE_OPTIONS='--env-file=.env' npx nest start --watch
 
 # Frontend
 npm run dev
@@ -102,7 +104,7 @@ The frontend runs on `http://localhost:3000` and proxies API requests to the bac
 
 `npm run dev` is filtered to exactly `thinker-frontend` — adding a new workspace with a `dev` script will not silently join the dev set.
 
-5. With `SEED_DATA=true`, you can log in with `admin@thinker.example.com` / `thinker123`.
+5. Sign in on `http://localhost:3000` (there is no auto-login on localhost). With `SEED_DATA=true`, you can log in with `admin@thinker.example.com` / `thinker123`. Otherwise, visit `/setup` and enter the one-time setup token printed in the backend boot logs.
 
 ## Testing Routing with AI agents
 
@@ -117,7 +119,7 @@ To test routing against your local backend, add Thinker as a model provider in y
 ```bash
 npm run build
 PORT=38238 BIND_ADDRESS=127.0.0.1 \
-  node -r dotenv/config packages/backend/dist/main.js
+  node --env-file=packages/backend/.env packages/backend/dist/main.js
 ```
 
 2. Create an agent in the dashboard at `http://localhost:38238` and get the API key.
@@ -161,7 +163,7 @@ The backend runs standalone and OpenClaw talks to it as a regular OpenAI-compati
 
 ### Frontend (`packages/frontend`)
 
-- **Framework**: SolidJS with Vite
+- **Framework**: React 19 with Vite 8 and Tailwind CSS 4
 - **Charts**: uPlot for time-series visualization
 - **Tests**: Vitest
 - **Key directories**: `pages/` (route components), `components/` (shared UI), `services/` (API client, auth client)
