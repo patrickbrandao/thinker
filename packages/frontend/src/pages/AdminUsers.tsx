@@ -41,9 +41,6 @@ function readStoredView(): UsersView {
   }
 }
 
-/** Which user the floating window shows: a new account, or an existing one by id. */
-type WindowTarget = { mode: 'create' } | { mode: 'edit'; userId: string };
-
 /**
  * Instance-admin account management: every user with their organizations.
  * Creating and editing an account (instance-admin flag, password reset)
@@ -67,8 +64,10 @@ export default function AdminUsers() {
       /* storage unavailable */
     }
   };
-  const [target, setTarget] = useState<WindowTarget | null>(null);
-  const openEdit = (userId: string) => setTarget({ mode: 'edit', userId });
+  const [createOpen, setCreateOpen] = useState(false);
+  const [editingUserId, setEditingUserId] = useState<string | null>(null);
+  const [resetPasswords, setResetPasswords] = useState<Record<string, string>>({});
+  const openEdit = (userId: string) => setEditingUserId(userId);
 
   const list = users.data ?? [];
   const firstLoad = users.loading && !users.data && !users.error;
@@ -83,8 +82,7 @@ export default function AdminUsers() {
             ? !user.mustChangePassword
             : Date.parse(user.createdAt),
   );
-  const editing =
-    target?.mode === 'edit' ? (list.find((u) => u.id === target.userId) ?? null) : null;
+  const editing = editingUserId ? (list.find((u) => u.id === editingUserId) ?? null) : null;
 
   const nameOf = (user: AdminUser) => (
     <>
@@ -237,7 +235,7 @@ export default function AdminUsers() {
           <div className="page-head justify-end">
             <div className="page-actions">
               {viewToggle}
-              <Button size="sm" onClick={() => setTarget({ mode: 'create' })}>
+              <Button size="sm" onClick={() => setCreateOpen(true)}>
                 <Plus aria-hidden="true" />
                 {t('org.users.create')}
               </Button>
@@ -258,10 +256,10 @@ export default function AdminUsers() {
             tableView
           )}
 
-          {target?.mode === 'create' ? (
+          {createOpen ? (
             <CreateUserWindow
               orgs={orgs.data ?? []}
-              onClose={() => setTarget(null)}
+              onClose={() => setCreateOpen(false)}
               onCreated={() => void users.reload()}
             />
           ) : null}
@@ -270,7 +268,18 @@ export default function AdminUsers() {
               key={editing.id}
               user={editing}
               isSelf={editing.id === profile?.userId}
-              onClose={() => setTarget(null)}
+              tempPassword={resetPasswords[editing.id] ?? null}
+              onTempPassword={(pw) =>
+                setResetPasswords((prev) => {
+                  if (pw === null) {
+                    const next = { ...prev };
+                    delete next[editing.id];
+                    return next;
+                  }
+                  return { ...prev, [editing.id]: pw };
+                })
+              }
+              onClose={() => setEditingUserId(null)}
               onChanged={() => void users.reload()}
             />
           ) : null}
@@ -432,17 +441,20 @@ function CreateUserWindow({
 function EditUserWindow({
   user,
   isSelf,
+  tempPassword,
+  onTempPassword,
   onClose,
   onChanged,
 }: {
   user: AdminUser;
   isSelf: boolean;
+  tempPassword: string | null;
+  onTempPassword: (password: string | null) => void;
   onClose: () => void;
   onChanged: () => void;
 }) {
   const [busy, setBusy] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
-  const [tempPassword, setTempPassword] = useState<string | null>(null);
 
   const handleToggleAdmin = async (next: boolean) => {
     setBusy(true);
@@ -462,7 +474,7 @@ function EditUserWindow({
     try {
       const res = await resetUserPassword(user.id);
       setConfirmReset(false);
-      setTempPassword(res.temporaryPassword);
+      onTempPassword(res.temporaryPassword);
       onChanged();
     } catch {
       // toasted by fetchMutate
@@ -550,7 +562,7 @@ function EditUserWindow({
             <TemporaryPasswordBox
               email={user.email}
               password={tempPassword}
-              onDismiss={() => setTempPassword(null)}
+              onDismiss={() => onTempPassword(null)}
             />
           ) : null}
         </div>
