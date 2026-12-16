@@ -1,4 +1,4 @@
-import { oneHourCacheCreation } from './anthropic-adapter';
+import { readUsageTotals } from './usage-normalizer';
 import { Response as ExpressResponse } from 'express';
 import type { EventSourceMessage } from 'eventsource-parser';
 import {
@@ -262,91 +262,16 @@ function parseUsageTokens(
   u: Record<string, unknown>,
   reportedCostUsd: number | undefined,
 ): StreamUsage | null {
-  if (typeof u.prompt_tokens === 'number') {
-    const promptDetails =
-      typeof u.prompt_tokens_details === 'object' && u.prompt_tokens_details !== null
-        ? (u.prompt_tokens_details as Record<string, unknown>)
-        : undefined;
-    const cacheRead =
-      typeof u.cache_read_tokens === 'number'
-        ? u.cache_read_tokens
-        : typeof u.prompt_cache_hit_tokens === 'number'
-          ? u.prompt_cache_hit_tokens
-          : typeof u.cached_tokens === 'number'
-            ? u.cached_tokens
-            : typeof promptDetails?.cached_tokens === 'number'
-              ? promptDetails.cached_tokens
-              : undefined;
-    const cacheCreation =
-      typeof u.cache_creation_tokens === 'number'
-        ? u.cache_creation_tokens
-        : typeof u.cache_creation_input_tokens === 'number'
-          ? u.cache_creation_input_tokens
-          : typeof promptDetails?.cache_write_tokens === 'number'
-            ? promptDetails.cache_write_tokens
-            : typeof promptDetails?.cache_creation_input_tokens === 'number'
-              ? promptDetails.cache_creation_input_tokens
-              : // Requesty names cache writes `caching_tokens` (api-requesty).
-                typeof promptDetails?.caching_tokens === 'number'
-                ? promptDetails.caching_tokens
-                : undefined;
-    return {
-      prompt_tokens: u.prompt_tokens,
-      completion_tokens: typeof u.completion_tokens === 'number' ? u.completion_tokens : 0,
-      cache_read_tokens: cacheRead,
-      cache_creation_tokens: cacheCreation,
-      ...(typeof u.cache_creation_1h_tokens === 'number' && u.cache_creation_1h_tokens > 0
-        ? { cache_creation_1h_tokens: u.cache_creation_1h_tokens }
-        : {}),
-      ...(reportedCostUsd !== undefined ? { reported_cost_usd: reportedCostUsd } : {}),
-    };
-  }
-
-  if (typeof u.input_tokens === 'number') {
-    // Two shapes share this branch:
-    //   - Anthropic native (`POST /v1/messages` passthrough): cache reads
-    //     and creations live at the top of the usage object as
-    //     `cache_read_input_tokens` / `cache_creation_input_tokens`, and
-    //     `input_tokens` is the non-cached portion. Total prompt tokens =
-    //     input + cache_read + cache_creation, matching what the converted
-    //     `fromAnthropicResponse` path used to record.
-    //   - OpenAI Responses API: cached count nests under
-    //     `input_tokens_details.cached_tokens`, and `input_tokens` is
-    //     already the total. No summing here or we'd double-count cache.
-    const inputDetails =
-      typeof u.input_tokens_details === 'object' && u.input_tokens_details !== null
-        ? (u.input_tokens_details as Record<string, unknown>)
-        : undefined;
-    const nativeCacheRead =
-      typeof u.cache_read_input_tokens === 'number' ? u.cache_read_input_tokens : 0;
-    const nativeCacheCreation =
-      typeof u.cache_creation_input_tokens === 'number' ? u.cache_creation_input_tokens : 0;
-    const isAnthropicNative = nativeCacheRead > 0 || nativeCacheCreation > 0;
-    const nestedCacheRead =
-      typeof inputDetails?.cached_tokens === 'number' ? inputDetails.cached_tokens : 0;
-    const nestedCacheCreation =
-      typeof inputDetails?.cache_write_tokens === 'number'
-        ? inputDetails.cache_write_tokens
-        : typeof inputDetails?.cache_creation_input_tokens === 'number'
-          ? inputDetails.cache_creation_input_tokens
-          : 0;
-    const promptTokens = isAnthropicNative
-      ? u.input_tokens + nativeCacheRead + nativeCacheCreation
-      : u.input_tokens;
-    const cacheRead = nativeCacheRead || nestedCacheRead;
-    return {
-      prompt_tokens: promptTokens,
-      completion_tokens: typeof u.output_tokens === 'number' ? u.output_tokens : 0,
-      cache_read_tokens: isAnthropicNative ? nativeCacheRead : cacheRead || undefined,
-      cache_creation_tokens: isAnthropicNative ? nativeCacheCreation : nestedCacheCreation,
-      ...(isAnthropicNative && oneHourCacheCreation(u) > 0
-        ? { cache_creation_1h_tokens: oneHourCacheCreation(u) }
-        : {}),
-      ...(reportedCostUsd !== undefined ? { reported_cost_usd: reportedCostUsd } : {}),
-    };
-  }
-
-  return null;
+  const totals = readUsageTotals(u);
+  if (!totals) return null;
+  return {
+    prompt_tokens: totals.promptTokens,
+    completion_tokens: totals.completionTokens,
+    cache_read_tokens: totals.cacheRead,
+    cache_creation_tokens: totals.cacheCreation,
+    ...(totals.cacheCreation1h > 0 ? { cache_creation_1h_tokens: totals.cacheCreation1h } : {}),
+    ...(reportedCostUsd !== undefined ? { reported_cost_usd: reportedCostUsd } : {}),
+  };
 }
 
 function readReportedCostUsd(usage: Record<string, unknown>): number | undefined {

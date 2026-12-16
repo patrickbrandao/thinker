@@ -6,6 +6,7 @@
  */
 import { markToolError } from './tool-error-marker';
 import { randomUUID } from 'crypto';
+import { readCacheTokens, readUsageTotals } from './usage-normalizer';
 import { resolveToolCallIndex } from 'thinker-shared';
 
 import { OpenAIMessage } from './proxy-types';
@@ -523,33 +524,13 @@ function toAnthropicStopReason(finishReason: unknown): string {
 }
 
 function toAnthropicUsage(usage: unknown): JsonRecord {
-  const u = isRecord(usage) ? usage : {};
-  const promptTokens = typeof u.prompt_tokens === 'number' ? u.prompt_tokens : 0;
-  const outputTokens = typeof u.completion_tokens === 'number' ? u.completion_tokens : 0;
-  const promptDetails = isRecord(u.prompt_tokens_details) ? u.prompt_tokens_details : undefined;
-  // OpenAI-compat providers (OpenAI chat-completions, DeepSeek, Z.AI, MiniMax, etc.)
-  // report cached input under nested `prompt_tokens_details.cached_tokens` instead
-  // of the top-level Anthropic-converted key — fall back to it.
-  const cacheRead =
-    typeof u.cache_read_tokens === 'number'
-      ? u.cache_read_tokens
-      : typeof u.prompt_cache_hit_tokens === 'number'
-        ? u.prompt_cache_hit_tokens
-        : typeof u.cached_tokens === 'number'
-          ? u.cached_tokens
-          : typeof promptDetails?.cached_tokens === 'number'
-            ? promptDetails.cached_tokens
-            : 0;
-  const cacheCreation =
-    typeof u.cache_creation_tokens === 'number'
-      ? u.cache_creation_tokens
-      : typeof u.cache_creation_input_tokens === 'number'
-        ? u.cache_creation_input_tokens
-        : typeof promptDetails?.cache_write_tokens === 'number'
-          ? promptDetails.cache_write_tokens
-          : typeof promptDetails?.cache_creation_input_tokens === 'number'
-            ? promptDetails.cache_creation_input_tokens
-            : 0;
+  const totals = readUsageTotals(usage);
+  const cache = readCacheTokens(usage);
+  const promptTokens = totals?.promptTokens ?? 0;
+  const outputTokens = totals?.completionTokens ?? 0;
+  const cacheRead = totals?.cacheRead ?? cache.cacheRead ?? 0;
+  const cacheCreation = totals?.cacheCreation ?? cache.cacheCreation ?? 0;
+  const cacheCreation1h = totals?.cacheCreation1h ?? cache.cacheCreation1h;
   // Chat-shape prompt_tokens is the full input total (uncached + cache reads +
   // cache creation). Anthropic Messages' input_tokens is the uncached portion
   // only, with cache_read_input_tokens / cache_creation_input_tokens reported
@@ -560,6 +541,14 @@ function toAnthropicUsage(usage: unknown): JsonRecord {
     output_tokens: outputTokens,
     cache_creation_input_tokens: cacheCreation,
     cache_read_input_tokens: cacheRead,
+    ...(cacheCreation1h > 0
+      ? {
+          cache_creation: {
+            ephemeral_5m_input_tokens: Math.max(0, cacheCreation - cacheCreation1h),
+            ephemeral_1h_input_tokens: cacheCreation1h,
+          },
+        }
+      : {}),
   };
 }
 
