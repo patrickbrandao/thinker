@@ -254,8 +254,16 @@ export class ProviderService {
    * already connected. Route assignment remains user-controlled.
    */
   async enableAllProvidersForAgent(agentId: string, tenantId: string): Promise<void> {
-    for (const provider of await this.getProviders(tenantId)) {
-      await this.enableProviderForAgent(agentId, provider.id);
+    const providers = await this.getProviders(tenantId);
+    const enabledRepo = this.agentEnabledProviderRepo();
+    if (enabledRepo && providers.length > 0) {
+      await enabledRepo
+        .createQueryBuilder()
+        .insert()
+        .into(AgentEnabledProvider)
+        .values(providers.map((p) => ({ agent_id: agentId, tenant_provider_id: p.id })))
+        .orIgnore()
+        .execute();
     }
     this.routingCache.invalidateAgent(agentId);
     this.routingCache.invalidateTenant(tenantId);
@@ -273,8 +281,20 @@ export class ProviderService {
     userProviderId: string,
     manager?: EntityManager,
   ): Promise<void> {
-    for (const agentId of await this.listOwnedAgentIds(tenantId)) {
-      await this.enableProviderForAgent(agentId, userProviderId, manager);
+    const agentIds = await this.listOwnedAgentIds(tenantId);
+    const enabledRepo = this.agentEnabledProviderRepo(manager);
+    if (enabledRepo && agentIds.length > 0) {
+      await enabledRepo
+        .createQueryBuilder()
+        .insert()
+        .into(AgentEnabledProvider)
+        .values(
+          agentIds.map((agentId) => ({ agent_id: agentId, tenant_provider_id: userProviderId })),
+        )
+        .orIgnore()
+        .execute();
+    }
+    for (const agentId of agentIds) {
       this.routingCache.invalidateAgent(agentId);
     }
     this.routingCache.invalidateTenant(tenantId);
