@@ -220,6 +220,7 @@ Regras:
 - Use um timestamp único; nunca reaproveite o de outra migração.
 - Importe a nova migração em `database/data-source-definitions.ts` e inclua-a no array `migrations` (o spec `data-source-definitions.spec.ts` falha se faltar). Entidades novas entram no array `entities` do mesmo arquivo, no `TypeOrmModule.forFeature` de `database.module.ts` e na lista de `test/helpers.ts`.
 - O modo de transação é `each` (uma transação por migração), porque algumas migrações de índice usam `CONCURRENTLY`.
+- **Tabelas quentes (`agent_messages`, `requests`):** índices novos nessas tabelas precisam usar `CREATE INDEX CONCURRENTLY` com `transaction = false` na classe da migração (ou `SET LOCAL lock_timeout` quando não concorrente), sem combinar `UPDATE` em massa na mesma transação do `CREATE INDEX` — regra verificada por `database/migration-hot-table-lint.spec.ts`.
 - Migrações costumam ter um spec ao lado; mudanças de dados ganham também um e2e.
 - As tabelas do Better Auth têm migrações próprias, geridas por ele: `DatabaseSeederService` chama `ctx.runMigrations()` no boot. A checagem de schema do Better Auth na inicialização (`advanced.database.validateSchema`) fica desligada, porque roda antes dessa migração e registrava um falso "Database schema mismatch" em todo banco novo. `auth/better-auth-schema.ts` faz a mesma checagem logo depois da migração e só registra ERROR quando há divergência real.
 
