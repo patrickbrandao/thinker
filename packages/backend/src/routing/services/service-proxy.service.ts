@@ -41,6 +41,7 @@ import {
   PROVIDER_ENDPOINTS,
   resolveEndpointKey,
 } from '../proxy/provider-endpoints';
+import { resolveSubscriptionEndpointKey } from '../proxy/provider-hooks';
 import type { ServiceOutput } from '../../model-discovery/service-models';
 import { ProxyService } from '../proxy/proxy.service';
 import { authorizeCloudRequest } from '../cloud-credentials/authorize-request';
@@ -992,6 +993,11 @@ export class ServiceProxyService {
     const key = resolveEndpointKey(route.provider);
     const endpoint = key ? PROVIDER_ENDPOINTS[key] : undefined;
     if (!key || !endpoint) return null;
+    // A subscription whose provider uses a separate subscription endpoint
+    // (e.g. ChatGPT / Code Assist) must never send its OAuth token to the API-key host.
+    if (route.authType === 'subscription' && resolveSubscriptionEndpointKey(key)) {
+      return null;
+    }
     const resolved = resolveProviderUrl(
       {
         provider: route.provider,

@@ -469,4 +469,62 @@ describe('ServiceProxyService', () => {
       expect.objectContaining({ status: 'failed', error_origin: 'provider' }),
     );
   });
+
+  it('never sends a separate-endpoint subscription token to the API-key host', async () => {
+    const requestRepo = {
+      create: jest.fn((v: unknown) => v),
+      save: jest.fn(async () => undefined),
+      update: jest.fn(async () => undefined),
+    };
+    const messageRepo = {
+      create: jest.fn((v: unknown) => v),
+      save: jest.fn(async () => undefined),
+      update: jest.fn(async () => undefined),
+    };
+    const proxyService = {
+      resolveExplicitModelRoute: jest.fn(async () => ({
+        provider: 'openai',
+        authType: 'subscription',
+        model: 'text-embedding-3-small',
+      })),
+      resolveRouteCredentialsFor: jest.fn(async () => ({
+        ok: true,
+        apiKey: 'chatgpt-oauth-secret',
+        tenantProviderId: 'tp-sub',
+        keyLabel: 'ChatGPT',
+      })),
+    };
+    const service = new ServiceProxyService(
+      requestRepo as never,
+      messageRepo as never,
+      { findOne: jest.fn(async () => null) } as never,
+      { list: jest.fn(async () => []) } as never,
+      { hasRouteCredentials: jest.fn(async () => true) } as never,
+      proxyService as never,
+      { getByModel: jest.fn(() => null) } as never,
+      undefined,
+    );
+    const res = {
+      headersSent: false,
+      writableEnded: false,
+      setHeader: jest.fn(),
+      status: jest.fn().mockReturnThis(),
+      json: jest.fn(),
+    };
+    const parsed = parseEmbeddingsRequest({ model: 'text-embedding-3-small', input: 'hi' });
+    if (!parsed.ok) throw new Error('expected valid embeddings');
+    await service.execute(
+      {
+        tenantId: 'tenant-1',
+        agentId: 'agent-1',
+        agentName: 'bot',
+        userId: null,
+        def: embeddingsService,
+        request: parsed.request,
+      },
+      res as never,
+    );
+    expect(outboundFetch).not.toHaveBeenCalled();
+    expect(res.status).toHaveBeenCalledWith(400);
+  });
 });

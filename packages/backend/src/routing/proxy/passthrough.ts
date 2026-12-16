@@ -61,25 +61,39 @@ export function resolvePassthroughTarget(
   return provider ? targetOf(provider, stripVendorPrefix(model)) : null;
 }
 
+function joinBase(base: string, path: string): string {
+  const clean = base.replace(/\/+$/, '');
+  if (clean.endsWith('/v1') && path.startsWith('/v1/')) {
+    return `${clean}${path.slice('/v1'.length)}`;
+  }
+  return `${clean}${path}`;
+}
+
 /**
  * The upstream URL for a passthrough kind, or null when the provider's wire
  * format has no such route. OpenAI-compatible endpoints serve embeddings and
  * transcriptions next to chat completions; Anthropic serves count_tokens next
- * to messages.
+ * to messages. Accepts an optional resolved connection base URL (override or
+ * region) so passthrough routes honour ADR 0012 account URLs.
  */
-export function passthroughUrl(target: PassthroughTarget, kind: PassthroughKind): string | null {
+export function passthroughUrl(
+  target: PassthroughTarget,
+  kind: PassthroughKind,
+  baseUrlOverride?: string | null,
+): string | null {
   const { endpoint, model } = target;
+  const base = baseUrlOverride?.trim() || endpoint.baseUrl;
   const path = endpoint.buildPath(model);
   if (kind === 'count_tokens') {
     if (endpoint.format !== 'anthropic' || !path.endsWith('/messages')) return null;
-    return `${endpoint.baseUrl}${path}/count_tokens`;
+    return joinBase(base, `${path}/count_tokens`);
   }
   if (kind === 'input_tokens') {
-    return target.provider === 'openai' ? `${endpoint.baseUrl}/v1/responses/input_tokens` : null;
+    return target.provider === 'openai' ? joinBase(base, '/v1/responses/input_tokens') : null;
   }
   if (endpoint.format !== 'openai' || !path.endsWith('/chat/completions')) return null;
   const suffix = kind === 'embeddings' ? '/embeddings' : '/audio/transcriptions';
-  return `${endpoint.baseUrl}${path.slice(0, -'/chat/completions'.length)}${suffix}`;
+  return joinBase(base, `${path.slice(0, -'/chat/completions'.length)}${suffix}`);
 }
 
 /** Fields Anthropic's count_tokens accepts (it rejects the rest of a Messages body). */

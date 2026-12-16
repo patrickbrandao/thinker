@@ -25,6 +25,9 @@ import { outboundFetch, runWithOutboundScope } from '../../common/outbound/outbo
 import { estimateRequestTokens } from './context-window-fit';
 import { applyParamPolicy } from './param-policy';
 import { countTokensBody, passthroughUrl, resolvePassthroughTarget } from './passthrough';
+import { fetchProviderUrl, resolveProviderUrl } from '../provider-urls/provider-urls';
+import { resolveEndpointKey } from './provider-endpoints';
+import { resolveSubscriptionEndpointKey } from './provider-hooks';
 import { Request, Response as ExpressResponse } from 'express';
 import { SkipThrottle } from '@nestjs/throttler';
 import { randomUUID } from 'node:crypto';
@@ -905,16 +908,36 @@ export class ProxyController {
     answer: (count: number) => Record<string, unknown>,
   ): Promise<void> {
     const target = resolvePassthroughTarget(body.model);
-    const url = target ? passthroughUrl(target, kind) : null;
+    const defaultUrl = target ? passthroughUrl(target, kind) : null;
     const { agentId, tenantId } = req.ingestionContext;
     const credentials =
-      target && url
+      target && defaultUrl
         ? await this.proxyService.resolvePassthroughCredentials(agentId, tenantId, target.provider)
         : null;
-    if (!target || !url || !credentials) {
+    const endpointKey = target ? resolveEndpointKey(target.provider) : null;
+    if (
+      !target ||
+      !defaultUrl ||
+      !credentials ||
+      (credentials.authType === 'subscription' &&
+        endpointKey &&
+        resolveSubscriptionEndpointKey(endpointKey))
+    ) {
       res.json(answer(estimateRequestTokens(body)));
       return;
     }
+    const resolved = resolveProviderUrl(
+      {
+        provider: target.provider,
+        authType: credentials.authType,
+        region: credentials.providerRegion ?? null,
+        urlOverrides: credentials.providerUrlOverrides ?? null,
+        baseUrl: credentials.providerBaseUrl ?? null,
+        allowPrivate: credentials.providerBaseUrlAllowsPrivate,
+      },
+      kind === 'input_tokens' ? 'inference_responses' : 'inference',
+    );
+    const url = passthroughUrl(target, kind, resolved?.url) ?? defaultUrl;
     const upstreamBody = countTokensBody(body, target.model, kind);
     applyParamPolicy(upstreamBody, {
       endpointKey: target.provider,
@@ -923,20 +946,21 @@ export class ProxyController {
     });
     const abort = passthroughAbort(res);
     try {
+      const init: RequestInit = {
+        method: 'POST',
+        headers: {
+          ...target.endpoint.buildHeaders(credentials.apiKey, credentials.authType),
+          ...anthropicWorkspaceHeaders(
+            target.provider,
+            credentials.authType,
+            credentials.providerRegion,
+          ),
+        },
+        body: JSON.stringify(upstreamBody),
+        signal: abort.signal,
+      };
       const upstream = await runWithOutboundScope(credentials.egressScope, () =>
-        outboundFetch(url, {
-          method: 'POST',
-          headers: {
-            ...target.endpoint.buildHeaders(credentials.apiKey, credentials.authType),
-            ...anthropicWorkspaceHeaders(
-              target.provider,
-              credentials.authType,
-              credentials.providerRegion,
-            ),
-          },
-          body: JSON.stringify(upstreamBody),
-          signal: abort.signal,
-        }),
+        resolved?.overridden ? fetchProviderUrl(resolved, init, url) : outboundFetch(url, init),
       );
       if (!upstream.ok) {
         // An estimate beats a failed count: clients use it to plan compaction.

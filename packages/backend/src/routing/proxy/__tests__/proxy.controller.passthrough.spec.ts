@@ -3,15 +3,35 @@ import { EventEmitter } from 'events';
 
 const seenScopes: unknown[] = [];
 const seenSignals: Array<AbortSignal | undefined> = [];
+const seenOutboundUrls: string[] = [];
+const seenProviderUrls: Array<{ url: string; resolved: unknown }> = [];
 
 jest.mock('../../../common/outbound/outbound-proxy', () => {
   const actual = jest.requireActual('../../../common/outbound/outbound-proxy');
   return {
     ...actual,
-    outboundFetch: jest.fn(async (_url: string, init: RequestInit) => {
+    outboundFetch: jest.fn(async (url: string, init: RequestInit) => {
+      seenOutboundUrls.push(url);
       seenScopes.push(actual.currentOutboundScope());
       seenSignals.push(init.signal ?? undefined);
-      return new Response(JSON.stringify({ data: [] }), {
+      return new Response(JSON.stringify({ input_tokens: 42 }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    }),
+  };
+});
+
+jest.mock('../../provider-urls/provider-urls', () => {
+  const actual = jest.requireActual('../../provider-urls/provider-urls');
+  return {
+    ...actual,
+    fetchProviderUrl: jest.fn(async (resolved: unknown, init: RequestInit, url: string) => {
+      seenProviderUrls.push({ url, resolved });
+      const proxyActual = jest.requireActual('../../../common/outbound/outbound-proxy');
+      seenScopes.push(proxyActual.currentOutboundScope());
+      seenSignals.push(init.signal ?? undefined);
+      return new Response(JSON.stringify({ input_tokens: 99 }), {
         status: 200,
         headers: { 'content-type': 'application/json' },
       });
@@ -65,6 +85,8 @@ describe('ProxyController passthrough routes', () => {
   beforeEach(() => {
     seenScopes.length = 0;
     seenSignals.length = 0;
+    seenOutboundUrls.length = 0;
+    seenProviderUrls.length = 0;
   });
 
   it('embeddings run on the service engine, under the rate limits, with an abort signal', async () => {
@@ -94,5 +116,48 @@ describe('ProxyController passthrough routes', () => {
     await controller.countTokens(req as never, res as never);
     expect(seenScopes).toEqual([egressScope]);
     expect(seenSignals[0]).toBeInstanceOf(AbortSignal);
+  });
+
+  it('count_tokens honours the account URL override via fetchProviderUrl instead of the default host', async () => {
+    const { controller, egressScope, req } = build();
+    (
+      controller as unknown as { proxyService: { resolvePassthroughCredentials: jest.Mock } }
+    ).proxyService.resolvePassthroughCredentials.mockResolvedValue({
+      apiKey: 'sk-ant-custom',
+      authType: 'api_key',
+      providerUrlOverrides: { inference: 'https://corp-gw.example.com' },
+      providerBaseUrlAllowsPrivate: false,
+      egressScope,
+    });
+    req.body = { model: 'anthropic/claude-sonnet-4-5', messages: [] } as never;
+    const res = fakeRes();
+    await controller.countTokens(req as never, res as never);
+    expect(seenOutboundUrls).toEqual([]);
+    expect(seenProviderUrls).toEqual([
+      {
+        url: 'https://corp-gw.example.com/v1/messages/count_tokens',
+        resolved: expect.objectContaining({ overridden: true, allowPrivate: false }),
+      },
+    ]);
+    expect(seenScopes).toEqual([egressScope]);
+  });
+
+  it('input_tokens never sends an OpenAI subscription token to the API-key host', async () => {
+    const { controller, egressScope, req } = build();
+    (
+      controller as unknown as { proxyService: { resolvePassthroughCredentials: jest.Mock } }
+    ).proxyService.resolvePassthroughCredentials.mockResolvedValue({
+      apiKey: 'chatgpt-oauth-token',
+      authType: 'subscription',
+      egressScope,
+    });
+    req.body = { model: 'openai/gpt-5', input: 'hello world' } as never;
+    const res = fakeRes();
+    await controller.responsesInputTokens(req as never, res as never);
+    expect(seenOutboundUrls).toEqual([]);
+    expect(seenProviderUrls).toEqual([]);
+    expect(res.json).toHaveBeenCalledWith(
+      expect.objectContaining({ input_tokens: expect.any(Number) }),
+    );
   });
 });
