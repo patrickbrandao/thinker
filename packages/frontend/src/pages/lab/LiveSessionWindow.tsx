@@ -125,18 +125,14 @@ export default function LiveSessionWindow({
   const [replayPlaying, setReplayPlaying] = useState(false);
 
   // ------------------------------------------------------------- replay
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  const history = useMemo(
-    () => client.server.history(client.state.lastEventId),
-    [client, client.version],
-  );
+  const liveId = client.state.lastEventId;
+  const history = useMemo(() => client.server.history(liveId), [client, liveId]);
   const historyRef = useRef(history);
   historyRef.current = history;
   const firstId = history[0]?.id ?? 0;
-  const liveId = client.state.lastEventId;
   const view = useMemo(
     () => (replay == null ? client.state : reduceEvents(client.server.history(replay))),
-    [replay, client, client.version],
+    [replay, client],
   );
   const markers = useMemo(
     () =>
@@ -146,7 +142,7 @@ export default function LiveSessionWindow({
           e.type === 'request.failed' ||
           (e.type === 'message.appended' && e.data.role === 'user'),
       ),
-    [history.length],
+    [history],
   );
 
   useEffect(() => {

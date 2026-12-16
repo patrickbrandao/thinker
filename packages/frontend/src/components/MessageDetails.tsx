@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { Link } from 'react-router';
 import { ArrowDown, ArrowRight, CircleX } from 'lucide-react';
 import { getMessageDetails } from '../services/api.js';

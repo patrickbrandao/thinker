@@ -414,7 +414,7 @@ export default function ProviderModels() {
   const [open, setOpen] = useState<ProviderModelEntry | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const data = useResource(() => getProviderModels(includeInactive), [includeInactive]);
-  const models = data.data?.models ?? [];
+  const models = useMemo(() => data.data?.models ?? [], [data.data?.models]);
 
   const providerOptions: SelectOption[] = useMemo(() => {
     const seen = new Map<string, ProviderModelEntry>();

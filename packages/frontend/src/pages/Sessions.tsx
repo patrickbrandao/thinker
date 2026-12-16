@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Cctv } from 'lucide-react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { platformIcon } from 'thinker-shared';

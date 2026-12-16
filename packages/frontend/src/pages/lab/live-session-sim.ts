@@ -947,9 +947,42 @@ function findAttempt(s: LiveState, attemptId: unknown): LiveAttempt | undefined 
   return undefined;
 }
 
+interface SimEventData {
+  state?: LiveState;
+  seq?: number;
+  role?: LiveMessage['role'];
+  text?: string;
+  name?: string;
+  toolCallId?: string;
+  isError?: boolean;
+  requestId?: string;
+  attemptId?: string;
+  attempt?: number;
+  model?: string;
+  provider?: string;
+  route?: string;
+  upstream?: Protocol;
+  endpoint?: string;
+  headers?: Record<string, string>;
+  body?: unknown;
+  index?: number;
+  type?: BlockType;
+  delta?: string;
+  stopReason?: string;
+  usage?: LiveAttempt['usage'];
+  costUsd?: number;
+  ttftMs?: number;
+  latencyMs?: number;
+  status?: number;
+  message?: string;
+  next?: string;
+  interrupted?: boolean;
+  reason?: string;
+}
+
 /** Client reducer. Mutates `s` in place (the caller batches renders per frame). */
 export function applyEvent(s: LiveState, ev: WireEvent): void {
-  const d = ev.data as Record<string, any>;
+  const d = ev.data as SimEventData;
   if (ev.type === 'snapshot') {
     Object.assign(s, structuredClone(d.state as LiveState));
     s.lastEventId = ev.id;
@@ -961,9 +994,9 @@ export function applyEvent(s: LiveState, ev: WireEvent): void {
     case 'message.appended':
       s.items.push({
         kind: 'message',
-        seq: d.seq,
-        role: d.role,
-        text: d.text,
+        seq: d.seq ?? 0,
+        role: d.role ?? 'user',
+        text: d.text ?? '',
         name: d.name,
         toolCallId: d.toolCallId,
         isError: d.isError,
@@ -974,16 +1007,16 @@ export function applyEvent(s: LiveState, ev: WireEvent): void {
       if (d.attempt === 1) s.totals.requests += 1;
       s.items.push({
         kind: 'attempt',
-        requestId: d.requestId,
-        attemptId: d.attemptId,
-        attempt: d.attempt,
-        model: d.model,
-        provider: d.provider,
-        route: d.route,
-        upstream: d.upstream,
-        endpoint: d.endpoint,
-        headers: d.headers,
-        body: d.body,
+        requestId: d.requestId ?? '',
+        attemptId: d.attemptId ?? '',
+        attempt: d.attempt ?? 1,
+        model: d.model ?? '',
+        provider: d.provider ?? '',
+        route: d.route ?? '',
+        upstream: d.upstream ?? 'openai-chat',
+        endpoint: d.endpoint ?? '',
+        headers: d.headers ?? {},
+        body: (d.body && typeof d.body === 'object' ? d.body : {}) as Record<string, unknown>,
         status: 'waiting',
         startedTs: ev.ts,
         blocks: [],
@@ -991,10 +1024,10 @@ export function applyEvent(s: LiveState, ev: WireEvent): void {
       break;
     case 'block.started': {
       const a = findAttempt(s, d.attemptId);
-      if (!a) break;
+      if (!a || d.index == null) break;
       a.status = 'streaming';
       a.blocks[d.index] = {
-        type: d.type,
+        type: d.type ?? 'text',
         text: '',
         chunks: [],
         name: d.name,
@@ -1005,15 +1038,15 @@ export function applyEvent(s: LiveState, ev: WireEvent): void {
       break;
     }
     case 'block.delta': {
-      const b = findAttempt(s, d.attemptId)?.blocks[d.index];
-      if (b) {
+      const b = d.index != null ? findAttempt(s, d.attemptId)?.blocks[d.index] : undefined;
+      if (b && typeof d.delta === 'string') {
         b.text += d.delta;
         b.chunks.push(d.delta);
       }
       break;
     }
     case 'block.stopped': {
-      const b = findAttempt(s, d.attemptId)?.blocks[d.index];
+      const b = d.index != null ? findAttempt(s, d.attemptId)?.blocks[d.index] : undefined;
       if (b) {
         b.done = true;
         b.endedTs = ev.ts;

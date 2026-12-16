@@ -9,7 +9,7 @@ export class EnableRecordMessagesForAll1789300000000 implements MigrationInterfa
     );
   }
 
-  public async down(queryRunner: QueryRunner): Promise<void> {
+  public async down(_queryRunner: QueryRunner): Promise<void> {
     // No-op: we cannot know which agents had recording disabled before.
   }
 }
