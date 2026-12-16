@@ -4,9 +4,9 @@ import { AsyncLocalStorage } from 'node:async_hooks';
  * Who may create a Better Auth user (#29).
  *
  * Public sign-up is closed: the first account is created only by the setup
- * wizard, and later accounts only when the provisional
- * `THINKER_ALLOW_SIGNUP=true` valve is set (removed in v0.3, when the admin
- * creates accounts). The rule is enforced in Better Auth's
+ * wizard, additional accounts are created by the instance admin (ADR 0010),
+ * and public sign-up opens only when the opt-in `THINKER_ALLOW_SIGNUP=true`
+ * valve is explicitly set. The rule is enforced in Better Auth's
  * `databaseHooks.user.create.before`, so it covers email/password and social
  * sign-in alike.
  *

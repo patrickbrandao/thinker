@@ -63,7 +63,7 @@ export const THINKER_ERRORS = {
       'You hit your {metric} limit: {used} used, {threshold}/{period} allowed. Adjust it here: {dashboardUrl}',
   },
   M201: {
-    title: 'Per-user rate limit exceeded',
+    title: 'Per-tenant rate limit exceeded',
     template: 'Too many requests — wait a few seconds and retry.',
   },
   M202: {

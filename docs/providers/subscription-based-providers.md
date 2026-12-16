@@ -1,6 +1,6 @@
 # Provedores por assinatura
 
-Reaproveite um plano pago que você já tem: ChatGPT Plus, Claude Max, GitHub Copilot, ModelArk Coding Plan, Command Code, Qwen Token Plan, Xiaomi MiMo Token Plan, Kimi Coding Plan, GLM Coding Plan, login com Google, MiniMax Coding Plan, Kiro, Grok, Ollama Cloud ou OpenCode Go.
+Reaproveite um plano pago que você já tem: ChatGPT Plus, Claude Max, GitHub Copilot, ModelArk Coding Plan, Command Code, ClinePass, Mistral Vibe, Qwen Token Plan, Xiaomi MiMo Token Plan, Kimi Coding Plan, GLM Coding Plan, login com Google, MiniMax Coding Plan, Kiro, Grok, Ollama Cloud ou OpenCode Go.
 
 Se você já paga por um dos planos abaixo, o Thinker pode rotear pela assinatura em vez de uma chave de API. A autenticação é OAuth no navegador, código de dispositivo ou token de assinatura, conforme o provedor.
 
@@ -15,6 +15,8 @@ Se você já paga por um dos planos abaixo, o Thinker pode rotear pela assinatur
 | [GitHub Copilot](https://github.com/features/copilot) | Assinatura GitHub Copilot | Código de dispositivo | Lista fixa do Copilot |
 | [BytePlus](https://www.byteplus.com/en/activity/codingplan) | ModelArk Coding Plan | Token de assinatura | Lista fixa do ModelArk Coding Plan |
 | [Command Code](https://commandcode.ai/studio) | Assinatura Command Code | Token de assinatura | Catálogo dinâmico da API do provedor |
+| [ClinePass](https://app.cline.bot) | Assinatura ClinePass | Token de assinatura | Lista fixa do ClinePass |
+| [Mistral](https://mistral.ai) | Mistral Vibe | Token de assinatura | `mistral-vibe-cli-latest` |
 | [Qwen](https://home.qwencloud.com/api-keys) | Qwen Token Plan | Token de assinatura | Catálogo dinâmico do Token Plan |
 | [Xiaomi MiMo](https://platform.xiaomimimo.com) | MiMo Token Plan | Token de assinatura | Lista fixa do MiMo Token Plan (`mimo-v2.6-pro`, `mimo-v2.6-flash`) |
 | [Moonshot](https://www.kimi.com/code/console) | Kimi Coding Plan | Token de assinatura | Lista fixa do Kimi Coding Plan |

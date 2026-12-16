@@ -90,7 +90,7 @@ O Thinker conecta dezenas de provedores embutidos e qualquer endpoint customizad
 | [**OpenCode Go**](https://opencode.ai/)                                                  |        —        | ✅ OpenCode Go               | DeepSeek V4, Qwen 3.7, GLM, Kimi, MiMo                          |
 | [**Ollama / Ollama Cloud**](https://ollama.com/)                                         |    🖥️ Local     | ✅ Ollama Cloud              | Local tags: Llama, Qwen, Gemma. Cloud: DeepSeek V4, GLM, Kimi   |
 | [**LM Studio**](https://lmstudio.ai/)                                                    |    🖥️ Local     | —                            | Modelos GGUF locais, porta `1234`                                  |
-| [**llama.cpp**](https://github.com/ggml-org/llama.cpp)                                   |    🖥️ Local     | —                            | Modelos GGUF locais, porta `8080`                                  |
+| [**llama.cpp**](https://github.com/ggml-org/llama.cpp)                                   |    🖥️ Local     | —                            | Modelos GGUF locais, porta `9931`                                  |
 | [**vLLM**](https://github.com/vllm-project/vllm)                                         |    🖥️ Local     | —                            | Modelos do Hugging Face em GPU, porta `8000`                       |
 | [**SGLang**](https://github.com/sgl-project/sglang)                                      |    🖥️ Local     | —                            | Modelos do Hugging Face em GPU, porta `30000`                      |
 | [**SearXNG**](https://github.com/searxng/searxng)                                        |    🖥️ Local     | —                            | Self-hosted web search for `/v1/search`, port `8080`            |
