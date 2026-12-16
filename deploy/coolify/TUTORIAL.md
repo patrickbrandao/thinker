@@ -28,7 +28,7 @@ The Compose file uses Coolify magic environment variables so the app URL, Postgr
 
 ## Open Thinker
 
-After deployment, open the generated Thinker URL and create the first admin account. Fresh installs redirect to `/setup`, which requires the one-time setup token printed in Coolify's container logs — or set `THINKER_SETUP_TOKEN` (16+ characters) in the service environment variables beforehand (see [Primeiro acesso](../../docs/usuario/instalacao-docker.md#primeiro-acesso)).
+After deployment, open the generated Thinker URL and create the first admin account. Fresh installs redirect to `/setup`, which requires the one-time setup token printed in Coolify's container logs — or set `THINKER_SETUP_TOKEN` (16+ characters) in the service environment variables beforehand (see [Primeiro acesso](../../docs/usuario/instalacao-docker.md#primeiro-acesso-o-token-de-setup)).
 
 To verify the deployment:
 

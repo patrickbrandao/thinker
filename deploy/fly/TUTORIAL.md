@@ -92,7 +92,7 @@ fly deploy --app "$APP_NAME" --config fly.toml
 
 ## Open Thinker
 
-Open the deployed app and create the first admin account using the one-time setup token printed in the logs (`fly logs -a <app-name> | grep -i "setup token"`) — or set `THINKER_SETUP_TOKEN` (16+ characters) as a Fly secret beforehand (see [Primeiro acesso](../../docs/usuario/instalacao-docker.md#primeiro-acesso)):
+Open the deployed app and create the first admin account using the one-time setup token printed in the logs (`fly logs -a <app-name> | grep -i "setup token"`) — or set `THINKER_SETUP_TOKEN` (16+ characters) as a Fly secret beforehand (see [Primeiro acesso](../../docs/usuario/instalacao-docker.md#primeiro-acesso-o-token-de-setup)):
 
 ```text
 https://<your-fly-app>.fly.dev

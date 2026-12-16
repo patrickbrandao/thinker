@@ -39,7 +39,7 @@ Keep `THINKER_RECORDING_S3_REGION=us-east-1` and `THINKER_RECORDING_S3_FORCE_PAT
 
 ## Open Thinker
 
-After App Platform finishes deploying, open the app URL (which redirects to `/setup`) and create the first admin account. The setup wizard requires the one-time setup token printed in the App Platform runtime logs — or set `THINKER_SETUP_TOKEN` (16+ characters) in the app environment variables beforehand (see [Primeiro acesso](../../docs/usuario/instalacao-docker.md#primeiro-acesso)).
+After App Platform finishes deploying, open the app URL (which redirects to `/setup`) and create the first admin account. The setup wizard requires the one-time setup token printed in the App Platform runtime logs — or set `THINKER_SETUP_TOKEN` (16+ characters) in the app environment variables beforehand (see [Primeiro acesso](../../docs/usuario/instalacao-docker.md#primeiro-acesso-o-token-de-setup)).
 
 To verify the deployment, open:
 

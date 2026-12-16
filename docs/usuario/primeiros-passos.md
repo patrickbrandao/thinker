@@ -26,7 +26,7 @@ O Thinker descobre os modelos disponíveis assim que a conexão é salva.
 
 O dashboard chama de **harness** cada agente ou aplicação que usa o gateway (na API e no código, `agent`). Crie um em **Harnesses**, escolhendo a plataforma (Claude Code, Codex, OpenCode, OpenClaw, Hermes, SDK e outras). Cada harness tem a sua chave, que começa com `thk_`, mostrada na criação e em **Settings** do harness.
 
-Na página de roteamento do harness, configure ao menos o tier `default` (veja [Provedores e roteamento](provedores-e-roteamento.md#tiers-e-o-modelo-auto)). Sem isso, `"model": "auto"` responde `M101`.
+Na página de roteamento do harness, configure ao menos o tier `default` (veja [Provedores e roteamento](provedores-e-roteamento.md#o-modelo-auto-e-o-tier-default)). Sem isso, `"model": "auto"` responde `M101`.
 
 ## 4. Testar
 

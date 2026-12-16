@@ -48,7 +48,7 @@ Heroku generates the session and encryption secrets, provisions Postgres as `DAT
 
 ## Open Thinker
 
-Open the deployed app and create the first admin account. Fresh installs redirect to `/setup`, which requires the one-time setup token printed in the Heroku logs (`heroku logs --tail -a <app-name>`) — or set `THINKER_SETUP_TOKEN` (16+ characters) via `heroku config:set` beforehand (see [Primeiro acesso](../../docs/usuario/instalacao-docker.md#primeiro-acesso)).
+Open the deployed app and create the first admin account. Fresh installs redirect to `/setup`, which requires the one-time setup token printed in the Heroku logs (`heroku logs --tail -a <app-name>`) — or set `THINKER_SETUP_TOKEN` (16+ characters) via `heroku config:set` beforehand (see [Primeiro acesso](../../docs/usuario/instalacao-docker.md#primeiro-acesso-o-token-de-setup)).
 
 Check health:
 

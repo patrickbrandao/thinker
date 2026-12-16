@@ -9,7 +9,7 @@ Pergunta respondida: onde, por quanto tempo, o quê, com que proteção e por qu
 | Data desta execução | 2026-11-18 |
 | Thinker comparado | `main` em `6bf042a6` |
 
-Convenções: caminhos sem prefixo são da árvore do LiteLLM (`litellm/...` na raiz do clone `~/.cache/thinker/litellm`); `packages/...` e `docs/...` são do Thinker. "Código" = o que li no clone. "Docs" = o que as páginas de `docs.litellm.ai` dizem (o clone raso não traz `docs/my-website/`, então li as páginas pela web, em 2026-11-18). Onde as duas fontes divergem, está na seção [Código x docs](#código-x-docs).
+Convenções: caminhos sem prefixo são da árvore do LiteLLM (`litellm/...` na raiz do clone `~/.cache/thinker/litellm`); `packages/...` e `docs/...` são do Thinker. "Código" = o que li no clone. "Docs" = o que as páginas de `docs.litellm.ai` dizem (o clone raso não traz `docs/my-website/`, então li as páginas pela web, em 2026-11-18). Onde as duas fontes divergem, está na seção [Código x docs](#6-código-x-docs).
 
 ## Resumo
 

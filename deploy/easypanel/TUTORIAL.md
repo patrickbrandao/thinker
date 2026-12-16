@@ -77,7 +77,7 @@ Add an app volume named `recordings`, mount it at `/data/request-recordings`, th
 
 ## Open Thinker
 
-Open the Easypanel domain and create the first admin account. Fresh installs redirect to `/setup`, which requires the one-time setup token printed in the service logs — or set `THINKER_SETUP_TOKEN` (16+ characters) in the environment variables beforehand (see [Primeiro acesso](../../docs/usuario/instalacao-docker.md#primeiro-acesso)).
+Open the Easypanel domain and create the first admin account. Fresh installs redirect to `/setup`, which requires the one-time setup token printed in the service logs — or set `THINKER_SETUP_TOKEN` (16+ characters) in the environment variables beforehand (see [Primeiro acesso](../../docs/usuario/instalacao-docker.md#primeiro-acesso-o-token-de-setup)).
 
 Verify the deployment:
 

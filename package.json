@@ -44,7 +44,7 @@
     "docs:env": "node scripts/check-env-registry.mjs",
     "test:scripts": "node --test scripts/*.test.js",
     "test:full": "scripts/test-full.sh",
-    "lint": "eslint packages/shared/src packages/backend/src packages/backend/test packages/backend/scripts packages/frontend/src packages/cli/src && node scripts/check-env-registry.mjs --check",
+    "lint": "eslint packages/shared/src packages/backend/src packages/backend/test packages/backend/scripts packages/frontend/src packages/cli/src && node scripts/check-env-registry.mjs --check && node scripts/check-doc-links.mjs",
     "format": "prettier --write 'packages/*/src/**/*.{ts,tsx,css}'",
     "prepare": "husky"
   },

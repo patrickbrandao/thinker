@@ -42,7 +42,7 @@ terraform output service_url
 terraform output recording_bucket
 ```
 
-Open the URL (which redirects to `/setup`) and create the first admin account. The setup wizard requires the one-time setup token printed in the Cloud Run logs — or set `THINKER_SETUP_TOKEN` (16+ characters) in the service environment variables beforehand (see [Primeiro acesso](../../docs/usuario/instalacao-docker.md#primeiro-acesso)).
+Open the URL (which redirects to `/setup`) and create the first admin account. The setup wizard requires the one-time setup token printed in the Cloud Run logs — or set `THINKER_SETUP_TOKEN` (16+ characters) in the service environment variables beforehand (see [Primeiro acesso](../../docs/usuario/instalacao-docker.md#primeiro-acesso-o-token-de-setup)).
 
 To verify the deployment:
 
