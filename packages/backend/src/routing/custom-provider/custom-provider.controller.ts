@@ -35,6 +35,7 @@ import { AgentNameParamDto } from '../dto/routing.dto';
 import { MinRole } from '../../common/decorators/roles.decorator';
 import { providerKeyDisplay } from '../../common/utils/provider-key-mask';
 import { canUsePrivateDestinations } from '../../common/utils/private-url-policy';
+import { canRedirectStoredCredential } from '../provider-urls/provider-urls';
 import type { TenantProvider } from '../../entities/tenant-provider.entity';
 import { PROVIDER_CONNECTION_SCOPE } from '../routing-core/resolve-agent.service';
 
@@ -267,6 +268,7 @@ export class CustomProviderController {
     );
     const cp = await this.customProviderService.update(id, agent.tenant_id, body, ctx.userId, {
       allowPrivate: canUsePrivateDestinations(ctx),
+      canRedirectCredential: canRedirectStoredCredential(ctx),
     });
     return toResponse(cp, await this.providerService.getProviders(agent.tenant_id));
   }

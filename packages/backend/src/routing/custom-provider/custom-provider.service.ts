@@ -1,6 +1,7 @@
 import {
   Injectable,
   ConflictException,
+  ForbiddenException,
   NotFoundException,
   BadRequestException,
   Inject,
@@ -53,6 +54,7 @@ import {
 import { samplingParams } from './local-model-facts';
 import { providerTemplate, templateModel, type ProviderTemplate } from './provider-templates';
 import { LocalProbeError, probeLocalServer, type LocalProbeResult } from './local-server-probe';
+import { sameUrlOrigin } from '../provider-urls/provider-urls';
 
 const PROBE_TIMEOUT_MS = 5000;
 
@@ -65,6 +67,8 @@ const PROBE_TIMEOUT_MS = 5000;
 // actually connects to (DNS rebinding).
 export interface CustomProviderUrlOptions {
   allowPrivate?: boolean;
+  /** Whether the caller may redirect a stored credential to a different host (owner / instance admin). */
+  canRedirectCredential?: boolean;
 }
 
 function urlPolicy(opts: CustomProviderUrlOptions): { allowPrivate: boolean } {
@@ -654,6 +658,22 @@ export class CustomProviderService {
       nextBaseUrl = localServerBaseUrl(cp.local_config);
     }
     if (nextBaseUrl !== undefined) {
+      if (
+        urlOpts.canRedirectCredential === false &&
+        !sameUrlOrigin(cp.base_url, nextBaseUrl) &&
+        !('apiKey' in dto)
+      ) {
+        const providerKey = CustomProviderService.providerKey(id);
+        const connections = await this.providerService.getProviders(tenantId);
+        const hasStoredKey = connections.some(
+          (c) => c.provider === providerKey && Boolean(c.api_key_encrypted),
+        );
+        if (hasStoredKey) {
+          throw new ForbiddenException(
+            'Only the organization owner or an instance admin can redirect the base URL of a custom provider with a stored key',
+          );
+        }
+      }
       try {
         await validatePublicUrl(nextBaseUrl, urlPolicy(urlOpts));
       } catch (err) {

@@ -1,5 +1,7 @@
 import { jest } from '@jest/globals';
+import { ForbiddenException } from '@nestjs/common';
 import { CustomProviderController } from './custom-provider.controller';
+import { CustomProviderService } from './custom-provider.service';
 
 describe('CustomProviderController.probe egress scoping (task 188)', () => {
   const ctx = {
@@ -88,5 +90,43 @@ describe('CustomProviderController.probe egress scoping (task 188)', () => {
       expect.any(Function),
       'local',
     );
+  });
+
+  it('blocks non-owner admin from redirecting custom provider base_url host while keeping a stored key (task 032)', async () => {
+    const repo = {
+      findOne: jest.fn(async () => ({
+        id: 'prov-1',
+        tenant_id: 'tenant-1',
+        name: 'Corp GW',
+        base_url: 'https://orig.example.com/v1',
+        local_type: null,
+        models: [],
+      })),
+      save: jest.fn(async (v: unknown) => v),
+    };
+    const providerService = {
+      getProviders: jest.fn(async () => [
+        { id: 'tp-1', provider: 'custom:prov-1', api_key_encrypted: 'enc:secret' },
+      ]),
+    };
+    const service = new CustomProviderService(
+      repo as never,
+      providerService as never,
+      { invalidateTenant: jest.fn() } as never,
+      { reload: jest.fn(async () => undefined) } as never,
+      { getAll: jest.fn(() => []) } as never,
+      { emit: jest.fn() } as never,
+    );
+
+    await expect(
+      service.update(
+        'prov-1',
+        'tenant-1',
+        { base_url: 'https://attacker.example.com/v1' } as never,
+        'user-1',
+        { allowPrivate: false, canRedirectCredential: false },
+      ),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(repo.save).not.toHaveBeenCalled();
   });
 });
