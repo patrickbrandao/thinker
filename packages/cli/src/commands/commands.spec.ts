@@ -3099,6 +3099,23 @@ describe('doctor', () => {
     expect(await run(io, ['doctor'])).toBe(0);
     expect(checksOf(io)[4]).toMatchObject({ detail: '0 agent(s)' });
   });
+
+  it('reports root token auth instead of "no credential" when THINKER_ENCRYPTION_KEY is set (091)', async () => {
+    const stub = fetchStub([HEALTHY, ONE_AGENT, LIVE_PROVIDER]);
+    const io = makeIo({
+      env: {
+        THINKER_ENCRYPTION_KEY: '0123456789abcdef0123456789abcdef',
+      },
+      fetchImpl: stub.impl,
+    });
+    expect(await run(io, ['doctor'])).toBe(0);
+    expect(checksOf(io)[0]).toEqual({
+      name: 'config',
+      ok: true,
+      detail: expect.stringContaining('root token (THINKER_ENCRYPTION_KEY)'),
+    });
+    expect(checksOf(io)[0].detail).not.toContain('no credential');
+  });
 });
 
 describe('skill', () => {
