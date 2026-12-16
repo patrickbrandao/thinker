@@ -149,6 +149,8 @@ Sem provedor de e-mail, a verificação de cadastro é dispensada e a redefiniç
 | `DB_TUNE_SESSION` | `true` | Ajusta parâmetros do planejador de sessão do PostgreSQL no boot (`random_page_cost`). Defina `false` em bancos gerenciados sem permissão `ALTER ROLE`. |
 | `RUN_MIGRATIONS_ON_BOOT` | `true` | `false` em réplicas que não devem migrar. |
 | `SHUTDOWN_DRAIN_MS` | `10000` | Prazo, em ms, para terminar requisições em andamento ao receber SIGTERM. |
+| `THINKER_METRICS_ENABLED` | `false` | `true` liga o endpoint local `GET /metrics` (formato texto Prometheus, sem chamadas externas), acessível por administradores da instância (sessão, chave de API de admin ou token root). Desligado por padrão (responde 404). |
+| `THINKER_METRICS_TOKEN` | vazio | Token Bearer opcional para coletas do Prometheus em `GET /metrics` (`Authorization: Bearer <token>`). Quando definido, liga `GET /metrics` automaticamente. |
 | `THINKER_VERSION` | `latest` | Tag da imagem usada pelo compose (por exemplo `<X.Y em uso>`; voltar de versão exige restaurar backup do banco). |
 | `AGENT_USAGE_DAILY_WORKER`, `_READS`, `_READ_TENANTS`, `_BATCH_SIZE`, `_RUN_BUDGET_MS` | automático | Agregação diária de uso por harness. Os padrões servem; veja o `.env.example`. |
 

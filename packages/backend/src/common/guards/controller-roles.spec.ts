@@ -94,6 +94,10 @@ const MEMBER_DEFAULT_WRITE_CONTROLLERS = new Map<string, string>([
 const EXPLICIT_PUBLIC_ROUTES = new Map<string, string>([
   ['BrandingController', 'Public login/shell branding metadata.'],
   ['HealthController', 'Liveness/readiness health probe.'],
+  [
+    'MetricsController',
+    'Opt-in local Prometheus /metrics endpoint; enforces THINKER_METRICS_TOKEN bearer or instance-admin auth internally.',
+  ],
   ['VersionController', 'Harness server-classification version probe.'],
   ['SetupController', 'First-run setup check and initial admin bootstrap.'],
   ['OtlpDeprecatedController', '410 Gone tombstones for removed OTLP endpoints.'],

@@ -19,6 +19,7 @@ import { detectHarnessSession } from '../routing/proxy/harness-session';
 import type { ProxyApiMode } from '../routing/proxy/proxy-types';
 import { ConversationTracker } from './live-conversation';
 import { LiveRequestCapture } from './live-request-capture';
+import { proxyMetrics } from '../metrics/proxy-metrics';
 import {
   accessKey,
   eventForViewer,
@@ -163,14 +164,45 @@ export class LiveSessionHubService implements OnModuleDestroy {
   private readonly customNames = new Map<string, { at: number; names: Map<string, string> }>();
   private totalBytes = 0;
   private readonly sweepTimer: ReturnType<typeof setInterval>;
+  private readonly unregisterMetrics: () => void;
 
   constructor(@Optional() @InjectDataSource() private readonly ds?: DataSource) {
     this.sweepTimer = setInterval(() => this.sweep(), SWEEP_INTERVAL_MS);
     this.sweepTimer.unref?.();
+    this.unregisterMetrics = proxyMetrics.registerGaugeCollector('live_session_hub', () => {
+      let activeConnections = 0;
+      for (const count of this.connections.values()) activeConnections += count;
+      return [
+        {
+          name: 'thinker_memory_cache_entries',
+          help: 'Current entry count of in-memory backend caches and maps.',
+          labels: { cache: 'live_session_entries' },
+          value: this.entries.size,
+        },
+        {
+          name: 'thinker_memory_cache_entries',
+          help: 'Current entry count of in-memory backend caches and maps.',
+          labels: { cache: 'live_session_connections' },
+          value: activeConnections,
+        },
+        {
+          name: 'thinker_memory_cache_entries',
+          help: 'Current entry count of in-memory backend caches and maps.',
+          labels: { cache: 'live_session_custom_names' },
+          value: this.customNames.size,
+        },
+        {
+          name: 'thinker_live_session_hub_bytes',
+          help: 'Estimated memory bytes currently retained by the live session hub.',
+          value: this.totalBytes,
+        },
+      ];
+    });
   }
 
   onModuleDestroy(): void {
     clearInterval(this.sweepTimer);
+    this.unregisterMetrics();
     for (const entry of this.entries.values()) {
       for (const sub of entry.subscribers) sub.close();
     }

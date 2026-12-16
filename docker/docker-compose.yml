@@ -228,6 +228,9 @@ services:
       # Global outbound proxy (fails closed) and its bypass list.
       - THINKER_HTTP_PROXY=${THINKER_HTTP_PROXY:-}
       - THINKER_NO_PROXY=${THINKER_NO_PROXY:-}
+      # Optional local Prometheus metrics endpoint (GET /metrics), off by default.
+      - THINKER_METRICS_ENABLED=${THINKER_METRICS_ENABLED:-false}
+      - THINKER_METRICS_TOKEN=${THINKER_METRICS_TOKEN:-}
       # Daily Harness usage rollup. Reads stay off until backfill parity passes.
       - AGENT_USAGE_DAILY_WORKER=${AGENT_USAGE_DAILY_WORKER:-}
       - AGENT_USAGE_DAILY_READS=${AGENT_USAGE_DAILY_READS:-}

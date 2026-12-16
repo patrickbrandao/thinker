@@ -65,6 +65,10 @@ export class CredentialRejectionCooldown {
     return rejection.secret === ref.secret ? rejection.until : null;
   }
 
+  get size(): number {
+    return this.rejections.size;
+  }
+
   /** Drop expired entries, then the oldest one if the map is still full. */
   private evict(): void {
     const now = this.now();

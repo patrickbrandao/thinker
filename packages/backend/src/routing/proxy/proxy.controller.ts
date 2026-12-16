@@ -107,6 +107,7 @@ import { scrubSecrets } from '../../common/utils/secret-scrub';
 import { openAiModelCapabilities, type OpenAiModelCapabilities } from './openai-model-capabilities';
 import { publishedContextWindow } from '../virtual-models/published-context';
 import { StreamFailure, partialUsageOf } from './stream-writer';
+import { proxyMetrics } from '../../metrics/proxy-metrics';
 import { AgentRecordingConfigService } from '../../common/services/agent-recording-config.service';
 import { AttemptRecordingService } from './attempt-recording.service';
 import { safeJsonStringify } from '../../common/utils/safe-json';
@@ -1815,6 +1816,9 @@ export class ProxyController {
     }
 
     const message = this.extractErrorMessage(err);
+    if (err instanceof StreamFailure) {
+      proxyMetrics.recordStreamFailure(err.reason);
+    }
     const status =
       err instanceof StreamFailure
         ? err.status

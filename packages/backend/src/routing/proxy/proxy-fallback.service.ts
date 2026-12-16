@@ -1,6 +1,7 @@
 import { isRequestRefusal } from './request-refusal';
 import { ModelsDevSyncService } from '../../database/models-dev-sync.service';
-import { Injectable, Logger, Optional } from '@nestjs/common';
+import { Injectable, Logger, OnModuleDestroy, Optional } from '@nestjs/common';
+import { proxyMetrics } from '../../metrics/proxy-metrics';
 import { runWithOutboundScope } from '../../common/outbound/outbound-proxy';
 import { ProxyEgressService } from '../../proxy-servers/proxy-egress.service';
 import { QuotaSnapshotService } from '../../quota/quota-snapshot.service';
@@ -276,10 +277,11 @@ export interface FailedFallback {
 }
 
 @Injectable()
-export class ProxyFallbackService {
+export class ProxyFallbackService implements OnModuleDestroy {
   private readonly logger = new Logger(ProxyFallbackService.name);
   private readonly rateLimitCooldowns = new Map<string, number>();
   private readonly credentialRejections = new CredentialRejectionCooldown();
+  private readonly unregisterMetrics: () => void;
 
   constructor(
     private readonly providerKeyService: ProviderKeyService,
@@ -303,7 +305,26 @@ export class ProxyFallbackService {
     @Optional() private readonly modelsDev?: ModelsDevSyncService,
     @Optional() private readonly providerService?: ProviderService,
     @Optional() private readonly instanceSettings?: InstanceSettingsService,
-  ) {}
+  ) {
+    this.unregisterMetrics = proxyMetrics.registerGaugeCollector('proxy_fallback', () => [
+      {
+        name: 'thinker_memory_cache_entries',
+        help: 'Current entry count of in-memory backend caches and maps.',
+        labels: { cache: 'rate_limit_cooldowns' },
+        value: this.rateLimitCooldowns.size,
+      },
+      {
+        name: 'thinker_memory_cache_entries',
+        help: 'Current entry count of in-memory backend caches and maps.',
+        labels: { cache: 'credential_rejections' },
+        value: this.credentialRejections.size,
+      },
+    ]);
+  }
+
+  onModuleDestroy(): void {
+    this.unregisterMetrics();
+  }
 
   /** The model's max output from the models.dev catalog, when known (#753). */
   private modelMaxOutputTokens(provider: string, model: string): number | undefined {
@@ -947,6 +968,7 @@ export class ProxyFallbackService {
         : new DOMException(peek.message || 'Client disconnected', 'AbortError');
     }
     if (peek.reason === 'upstream_error') {
+      proxyMetrics.recordWarmupFailure('upstream_error');
       noteServedFromBody(attempt, peek.body);
       this.logger.warn(
         `Provider stream error before the first content: provider=${opts.provider} model=${opts.model} status=${peek.status}`,
@@ -960,6 +982,7 @@ export class ProxyFallbackService {
         providerCallStarted: true,
       };
     }
+    proxyMetrics.recordWarmupFailure(peek.reason);
     this.logger.warn(
       `Stream warmup failed: provider=${opts.provider} model=${opts.model} reason=${peek.reason} message=${peek.message}`,
     );

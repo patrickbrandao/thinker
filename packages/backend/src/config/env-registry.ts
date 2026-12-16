@@ -205,6 +205,19 @@ export const ENV_REGISTRY: readonly EnvVarDefinition[] = [
     description: 'Comma-separated bypass list for THINKER_HTTP_PROXY.',
   },
   {
+    name: 'THINKER_METRICS_ENABLED',
+    scope: 'docker',
+    defaultValue: 'false',
+    description: 'Enables the local Prometheus GET /metrics endpoint (off by default).',
+  },
+  {
+    name: 'THINKER_METRICS_TOKEN',
+    scope: 'docker',
+    defaultValue: '',
+    description:
+      'Optional Bearer token for Prometheus scrapes on GET /metrics (enables /metrics when set).',
+  },
+  {
     name: 'SKIP_SSRF_VALIDATION',
     scope: 'dev',
     defaultValue: 'false',
