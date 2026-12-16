@@ -655,7 +655,7 @@ describe('ProxyServersService secrets', () => {
     const insert = db.calls.find(([sql]) => sql.startsWith('INSERT INTO proxy_servers'))!;
     expect(JSON.stringify(insert[1])).not.toContain(SECRET);
     const stored = db.servers[0]!.password_encrypted as string;
-    expect(stored).toMatch(/^[A-Za-z0-9+/=]+:[A-Za-z0-9+/=]+:[A-Za-z0-9+/=]+:[A-Za-z0-9+/=]+$/);
+    expect(stored).toMatch(/^v2:[A-Za-z0-9+/=]+:[A-Za-z0-9+/=]+:[A-Za-z0-9+/=]+:[A-Za-z0-9+/=]+$/);
     expect(decryptProxyPassword(stored)).toBe(SECRET);
     // Nothing else in any statement carries the plain text either.
     expect(JSON.stringify(db.calls)).not.toContain(SECRET);
