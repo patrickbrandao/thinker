@@ -158,9 +158,11 @@ services:
       - THINKER_RECORDING_S3_ACCESS_KEY_ID=${THINKER_RECORDING_S3_ACCESS_KEY_ID:-}
       - THINKER_RECORDING_S3_SECRET_ACCESS_KEY=${THINKER_RECORDING_S3_SECRET_ACCESS_KEY:-}
       - THINKER_RECORDING_S3_FORCE_PATH_STYLE=${THINKER_RECORDING_S3_FORCE_PATH_STYLE:-false}
-      # Email provider (optional). Covers both login/verification emails
-      # and threshold alert notifications. Set one provider block — see
-      # DOCKER_README.md "Email setup". Supports resend, mailgun, sendgrid.
+      # Email provider (optional). Used ONLY for authentication emails
+      # (signup verification and password reset). Supports resend, mailgun,
+      # sendgrid (see docs/usuario/configuracao.md). Alert notifications use
+      # triggers configured in the dashboard at /triggers (only EMAIL_FROM is
+      # reused as the default sender address).
       - EMAIL_PROVIDER=${EMAIL_PROVIDER:-}
       - EMAIL_API_KEY=${EMAIL_API_KEY:-}
       - EMAIL_DOMAIN=${EMAIL_DOMAIN:-}
