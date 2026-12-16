@@ -20,7 +20,6 @@ import { AgentEnabledProvider } from '../../entities/agent-enabled-provider.enti
 import { TierAssignment } from '../../entities/tier-assignment.entity';
 import { Agent } from '../../entities/agent.entity';
 import { VirtualModel } from '../../entities/virtual-model.entity';
-import { AgentMessage } from '../../entities/agent-message.entity';
 import { ModelPricingCacheService } from '../../model-prices/model-pricing-cache.service';
 import { RoutingCacheService } from './routing-cache.service';
 import { randomUUID } from 'crypto';
@@ -151,10 +150,26 @@ export class ProviderService {
     return manager ? manager.getRepository(AgentEnabledProvider) : this.enabledProviderRepo;
   }
 
-  private agentMessageRepo(manager?: EntityManager): Repository<AgentMessage> {
-    return manager
-      ? manager.getRepository(AgentMessage)
-      : this.providerRepo.manager.getRepository(AgentMessage);
+  private tierAssignmentRepo(manager?: EntityManager): Repository<TierAssignment> {
+    return manager ? manager.getRepository(TierAssignment) : this.tierRepo;
+  }
+
+  private virtualModelRepository(manager?: EntityManager): Repository<VirtualModel> | null {
+    if (!this.virtualModelRepo) return null;
+    return manager ? manager.getRepository(VirtualModel) : this.virtualModelRepo;
+  }
+
+  /** Runs `fn` inside a transaction when a manager isn't already active. */
+  private async runInTransaction<T>(
+    manager: EntityManager | undefined,
+    fn: (tx?: EntityManager) => Promise<T>,
+  ): Promise<T> {
+    if (manager) return fn(manager);
+    const repoManager = this.providerRepo.manager;
+    if (repoManager && typeof repoManager.transaction === 'function') {
+      return repoManager.transaction((tx) => fn(tx));
+    }
+    return fn(undefined);
   }
 
   /**
@@ -693,8 +708,11 @@ export class ProviderService {
     const previousLabel = target.label;
     target.label = trimmed;
     target.updated_at = new Date().toISOString();
-    await this.providerRepo.save(target);
-    await this.relabelOverrides(tenantId, provider, authType, previousLabel, trimmed);
+    const mutatedAgentIds = await this.runInTransaction(undefined, async (tx) => {
+      await this.tenantProviderRepo(tx).save(target);
+      return this.relabelOverrides(tenantId, provider, authType, previousLabel, trimmed, tx);
+    });
+    for (const id of mutatedAgentIds) this.routingCache.invalidateAgent(id);
     if (agentId !== null) this.routingCache.invalidateAgent(agentId);
     this.routingCache.invalidateTenant(tenantId);
     return target;
@@ -1556,14 +1574,23 @@ export class ProviderService {
     if (!target) throw new NotFoundException('Provider key not found');
 
     if (!target.is_active) {
-      await this.relabelOverrides(tenantId, provider, target.auth_type, target.label, null);
-      await this.agentMessageRepo(manager).delete({
-        tenant_id: tenantId,
-        tenant_provider_id: target.id,
+      const mutatedAgentIds = await this.runInTransaction(manager, async (tx) => {
+        const mutated = await this.relabelOverrides(
+          tenantId,
+          provider,
+          target.auth_type,
+          target.label,
+          null,
+          tx,
+        );
+        // Historical agent_messages are preserved via the FK ON DELETE SET NULL,
+        // consistent with active-key deletion.
+        await this.tenantProviderRepo(tx).remove(target);
+        await this.deleteProviderAccess([target.id], tx);
+        await this.renumberPriorities(tenantId, provider, target.auth_type, tx);
+        return mutated;
       });
-      await repo.remove(target);
-      await this.deleteProviderAccess([target.id], manager);
-      await this.renumberPriorities(tenantId, provider, target.auth_type, manager);
+      for (const id of mutatedAgentIds) this.routingCache.invalidateAgent(id);
       if (agentId !== null) this.routingCache.invalidateAgent(agentId);
       this.routingCache.invalidateTenant(tenantId);
       return { notifications: [] };
@@ -1580,9 +1607,11 @@ export class ProviderService {
     }
 
     await this.assertProviderRoutesNotUsed(tenantId, [target]);
-    await repo.remove(target);
-    await this.deleteProviderAccess([target.id], manager);
-    await this.renumberPriorities(tenantId, provider, target.auth_type, manager);
+    await this.runInTransaction(manager, async (tx) => {
+      await this.tenantProviderRepo(tx).remove(target);
+      await this.deleteProviderAccess([target.id], tx);
+      await this.renumberPriorities(tenantId, provider, target.auth_type, tx);
+    });
     if (agentId !== null) this.routingCache.invalidateAgent(agentId);
     this.routingCache.invalidateTenant(tenantId);
     return { notifications: [] };
@@ -1668,7 +1697,8 @@ export class ProviderService {
     authType: AuthType,
     previousLabel: string,
     nextLabel: string | null,
-  ): Promise<void> {
+    manager?: EntityManager,
+  ): Promise<Set<string>> {
     const providerLower = provider.toLowerCase();
     const previousLower = previousLabel.toLowerCase();
     // Scope a route match to the (provider, authType) tuple so renaming one
@@ -1693,8 +1723,9 @@ export class ProviderService {
     // labels make the proxy silently fall back to the first key by priority.
     const mutatedAgentIds = new Set<string>();
     const ownedAgentIds = await this.listOwnedAgentIds(tenantId);
-    if (ownedAgentIds.length === 0) return;
-    const tiers = await this.tierRepo.find({ where: { agent_id: In(ownedAgentIds) } });
+    if (ownedAgentIds.length === 0) return mutatedAgentIds;
+    const tierRepo = this.tierAssignmentRepo(manager);
+    const tiers = await tierRepo.find({ where: { agent_id: In(ownedAgentIds) } });
     const tiersToSave: TierAssignment[] = [];
     const now = new Date().toISOString();
     for (const t of tiers) {
@@ -1715,13 +1746,14 @@ export class ProviderService {
         mutatedAgentIds.add(t.agent_id);
       }
     }
-    if (tiersToSave.length > 0) await this.tierRepo.save(tiersToSave);
+    if (tiersToSave.length > 0) await tierRepo.save(tiersToSave);
 
     // Virtual models (ADR 0004) pin keys the same way. Without this a virtual
     // pinned to a renamed key would fall back to the provider's first key and
     // bill another account. Enabled and disabled rows alike, as for the guard.
-    if (this.virtualModelRepo) {
-      const virtualModels = await this.virtualModelRepo.find({ where: { tenant_id: tenantId } });
+    const vmRepo = this.virtualModelRepository(manager);
+    if (vmRepo) {
+      const virtualModels = await vmRepo.find({ where: { tenant_id: tenantId } });
       const virtualModelsToSave: VirtualModel[] = [];
       for (const vm of virtualModels) {
         let mutated = false;
@@ -1741,13 +1773,10 @@ export class ProviderService {
           mutatedAgentIds.add(vm.agent_id);
         }
       }
-      if (virtualModelsToSave.length > 0) await this.virtualModelRepo.save(virtualModelsToSave);
+      if (virtualModelsToSave.length > 0) await vmRepo.save(virtualModelsToSave);
     }
 
-    // invalidateAgent() also drops the agent's virtual-model cache.
-    // invalidateTenant() doesn't clear per-agent tier caches, so flush every
-    // agent whose rows were rewritten or stale routes would keep serving.
-    for (const id of mutatedAgentIds) this.routingCache.invalidateAgent(id);
+    return mutatedAgentIds;
   }
 
   private async renumberPriorities(
