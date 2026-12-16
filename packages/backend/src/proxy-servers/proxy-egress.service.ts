@@ -87,6 +87,8 @@ interface Snapshot {
 }
 
 const SNAPSHOT_TTL_MS = 30_000;
+/** Negative cache TTL when the first snapshot load fails (avoids 5 queries per request while the DB is down). */
+const SNAPSHOT_FAILURE_TTL_MS = 5_000;
 const SNAPSHOT_LIMIT = 2_000;
 
 export function isDebugActive(row: Pick<ProxyServerRow, 'debug_enabled' | 'debug_until'>): boolean {
@@ -204,8 +206,13 @@ export class ProxyEgressService implements OnModuleInit, OnModuleDestroy {
       const first = this.snapshots.keys().next().value;
       if (first !== undefined) this.snapshots.delete(first);
     }
-    this.snapshots.set(tenantId, { data, expiresAt: Date.now() + SNAPSHOT_TTL_MS });
-    data.catch(() => this.snapshots.delete(tenantId));
+    const entry = { data, expiresAt: Date.now() + SNAPSHOT_TTL_MS };
+    this.snapshots.set(tenantId, entry);
+    data.catch(() => {
+      if (this.snapshots.get(tenantId) === entry) {
+        entry.expiresAt = Date.now() + SNAPSHOT_FAILURE_TTL_MS;
+      }
+    });
     return data;
   }
 

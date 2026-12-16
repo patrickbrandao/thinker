@@ -780,8 +780,8 @@ export default function CustomProviderForm(props: Props) {
                   <input
                     id="cp-api-key"
                     className="field provider-detail__input--masked font-mono"
-                    type="text"
-                    autoComplete="off"
+                    type="password"
+                    autoComplete="new-password"
                     // i18n-ignore: key format sample
                     placeholder="sk-..."
                     value={apiKey}
@@ -1260,8 +1260,8 @@ export default function CustomProviderForm(props: Props) {
                         <input
                           id="cp-api-key"
                           className="field provider-detail__input--masked font-mono"
-                          type="text"
-                          autoComplete="off"
+                          type="password"
+                          autoComplete="new-password"
                           // i18n-ignore: key format sample
                           placeholder="sk-..."
                           value={apiKey}

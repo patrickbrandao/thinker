@@ -109,6 +109,61 @@ describe('ChatGPT Adapter – toResponsesRequest (tool calls)', () => {
     ]);
   });
 
+  it('maps multimodal tool message content with image_url to Responses input items instead of stringified base64 (task 053)', () => {
+    const dataUrl = 'data:image/png;base64,iVBORw0KGgo=';
+    const body = {
+      messages: [
+        {
+          role: 'tool',
+          tool_call_id: 'call_img',
+          content: [
+            { type: 'text', text: 'screenshot captured' },
+            { type: 'image_url', image_url: { url: dataUrl, detail: 'high' } },
+          ],
+        },
+        {
+          role: 'tool',
+          tool_call_id: 'call_img_only',
+          content: [{ type: 'image_url', image_url: { url: dataUrl } }],
+        },
+      ],
+    };
+    const result = toResponsesRequest(body, 'gpt-5');
+
+    expect(result.input).toEqual([
+      {
+        type: 'function_call_output',
+        call_id: 'call_img',
+        output: [
+          { type: 'input_text', text: 'screenshot captured' },
+          { type: 'input_image', image_url: dataUrl, detail: 'high' },
+        ],
+      },
+      {
+        type: 'function_call_output',
+        call_id: 'call_img_only',
+        output: [{ type: 'input_image', image_url: dataUrl }],
+      },
+    ]);
+  });
+
+  it('keeps empty tool message content as empty string instead of quoted empty JSON string (task 053)', () => {
+    const body = {
+      messages: [
+        { role: 'tool', tool_call_id: 'call_empty', content: '' },
+        { role: 'tool', tool_call_id: 'call_null', content: null },
+        { role: 'tool', tool_call_id: 'call_empty_arr', content: [] },
+      ],
+    };
+    const result = toResponsesRequest(body, 'gpt-5');
+
+    expect(result.input).toEqual([
+      { type: 'function_call_output', call_id: 'call_empty', output: '' },
+      { type: 'function_call_output', call_id: 'call_null', output: '' },
+      { type: 'function_call_output', call_id: 'call_empty_arr', output: '' },
+    ]);
+  });
+
   it('converts function role messages to function_call_output', () => {
     const body = {
       messages: [{ role: 'function', content: '{"temp":72}' }],

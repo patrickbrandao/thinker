@@ -183,6 +183,7 @@ export async function checkUrlOverrides(
   current: Record<string, string>,
   changes: Record<string, string | null | undefined>,
   ctx: Pick<TenantContext, 'role' | 'isInstanceAdmin'>,
+  opts?: { hasStoredCredential?: boolean },
 ): Promise<UrlOverridesWrite> {
   const auth = conn.authType ?? 'api_key';
   const slots = new Map(urlSlotsFor(conn.provider, auth).map((slot) => [slot.id, slot]));
@@ -210,6 +211,20 @@ export async function checkUrlOverrides(
       "Only the organization owner or an instance admin can change a subscription's URLs",
     );
   }
+  if (changed.length > 0 && opts?.hasStoredCredential && !canRedirectStoredCredential(ctx)) {
+    for (const slotId of changed) {
+      const slot = slots.get(slotId);
+      const nextOverride = next[slotId] ?? null;
+      if (!slot || slot.credential === 'none' || nextOverride === null) continue;
+      const prevEffective =
+        current[slotId] ?? defaultProviderUrl(conn.provider, auth, conn.region, slotId);
+      if (!sameUrlOrigin(prevEffective, nextOverride)) {
+        throw new ForbiddenException(
+          'Only the organization owner or an instance admin can redirect credential URLs of a connection with a stored key',
+        );
+      }
+    }
+  }
   const allowPrivate = canUsePrivateDestinations(ctx);
   for (const [slotId, url] of Object.entries(next)) {
     try {
@@ -228,6 +243,27 @@ export function canEditSubscriptionUrls(
   // Internal contexts (no role at all) are not user credentials.
   if (ctx.role === undefined) return true;
   return ctx.isInstanceAdmin === true || ctx.role === 'owner';
+}
+
+/**
+ * Owner of the organization or instance admin: matches `reveal-key` so a
+ * non-owner admin cannot exfiltrate a stored API key by pointing a
+ * credential-receiving URL at another host (ADR 0012 amendment).
+ */
+export function canRedirectStoredCredential(
+  ctx: Pick<TenantContext, 'role' | 'isInstanceAdmin'>,
+): boolean {
+  return canEditSubscriptionUrls(ctx);
+}
+
+/** True when two URLs parse and share the exact same scheme + host + port. */
+export function sameUrlOrigin(a: string | null | undefined, b: string | null | undefined): boolean {
+  if (!a || !b) return false;
+  try {
+    return new URL(a).origin.toLowerCase() === new URL(b).origin.toLowerCase();
+  } catch {
+    return false;
+  }
 }
 
 /**

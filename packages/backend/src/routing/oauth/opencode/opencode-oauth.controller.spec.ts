@@ -187,4 +187,49 @@ describe('OpencodeOauthController', () => {
       expect(providerService.removeProvider).not.toHaveBeenCalled();
     });
   });
+
+  describe('egress scoping by consoleKind (task 102)', () => {
+    it('scopes start and poll by the flow provider instead of hardcoding opencode-go', async () => {
+      const egress = {
+        runForConnection: jest.fn(
+          async (
+            _tenantId: string,
+            _provider: string,
+            _connId: string | null,
+            fn: () => Promise<unknown>,
+          ) => fn(),
+        ),
+      };
+      const scopedOauth = {
+        startAuthorization: jest.fn().mockResolvedValue({ flowId: 'flow-opencode' }),
+        pollAuthorization: jest.fn().mockResolvedValue({ status: 'pending' }),
+        getFlowProvider: jest.fn().mockReturnValue('opencode'),
+      };
+      const scopedCtrl = new OpencodeOauthController(
+        scopedOauth as unknown as OpencodeOauthService,
+        resolveAgent as unknown as ResolveAgentService,
+        providerService as unknown as ProviderService,
+        providerKeys as unknown as ProviderKeyService,
+        egress as never,
+      );
+
+      await scopedCtrl.start('my-agent', 'opencode', ctx);
+      expect(egress.runForConnection).toHaveBeenCalledWith(
+        'tenant-1',
+        'opencode',
+        null,
+        expect.any(Function),
+        'subscription',
+      );
+
+      await scopedCtrl.poll('flow-opencode', ctx);
+      expect(egress.runForConnection).toHaveBeenLastCalledWith(
+        'tenant-1',
+        'opencode',
+        null,
+        expect.any(Function),
+        'subscription',
+      );
+    });
+  });
 });

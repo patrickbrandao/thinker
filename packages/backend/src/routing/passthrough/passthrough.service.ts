@@ -13,7 +13,14 @@ import {
 } from 'thinker-shared';
 import { formatThinkerError } from '../../common/errors/error-codes';
 import { PROVIDER_BY_ID_OR_ALIAS } from '../../common/constants/providers';
-import { outboundFetch, runWithOutboundScope } from '../../common/outbound/outbound-proxy';
+import {
+  childScope,
+  isProviderProxyFailedError,
+  outboundFetch,
+  type OutboundScope,
+  runWithOutboundScope,
+  summarizeEgress,
+} from '../../common/outbound/outbound-proxy';
 import { computeTokenCost } from '../../common/utils/cost-calculator';
 import { toSqlTimestamp } from '../../common/utils/postgres-sql';
 import { allowsPrivateDestination } from '../../common/utils/private-url-policy';
@@ -24,9 +31,14 @@ import { ModelPricingCacheService } from '../../model-prices/model-pricing-cache
 import { LimitCheckService } from '../../notifications/services/limit-check.service';
 import { authorizeCloudRequest } from '../cloud-credentials/authorize-request';
 import { CloudCredentialError, isCloudCredential } from '../cloud-credentials/cloud-credentials';
-import { CustomProviderService } from '../custom-provider/custom-provider.service';
+import {
+  CustomProviderService,
+  isLocalCustomProviderName,
+} from '../custom-provider/custom-provider.service';
 import { azureFoundryRoot } from '../proxy/azure-endpoint';
 import type { CallerAttribution } from '../proxy/caller-classifier';
+import { PROVIDER_PROXY_FAILED_MESSAGE } from '../proxy/proxy-error-sanitizer';
+import { PROVIDER_PROXY_FAILED_CODE } from '../proxy/proxy-transport';
 import {
   azureResourceRoot,
   buildCustomEndpoint,
@@ -185,6 +197,11 @@ export class PassthroughService {
 
     const elapsed = () => Math.max(0, Date.now() - startedMs);
     let attempted = false;
+    let attemptScope: OutboundScope | null = null;
+    const egressColumns = () =>
+      attemptScope && attemptScope.hops.length > 0
+        ? { egress: summarizeEgress(attemptScope.hops), egress_hops: attemptScope.hops }
+        : {};
     const finish = async (
       fields: Partial<Pick<ThinkerRequest, 'status' | 'error_message' | 'error_http_status'>> & {
         error_code?: string | null;
@@ -194,7 +211,12 @@ export class PassthroughService {
       usage: Partial<AgentMessage> = {},
     ) => {
       const done = { ...fields, duration_ms: elapsed() };
-      if (attempted) await this.messageRepo.update({ id: ids.attempt }, { ...done, ...usage });
+      if (attempted) {
+        await this.messageRepo.update(
+          { id: ids.attempt },
+          { ...done, ...egressColumns(), ...usage },
+        );
+      }
       await this.requestRepo.update({ id: ids.request }, done);
     };
     const failed = (status: number, message: string, origin: string, code: string | null = null) =>
@@ -202,7 +224,7 @@ export class PassthroughService {
         status: FAILED_STATUS,
         error_message: message.slice(0, 500),
         error_http_status: status,
-        error_code: code,
+        error_code: code && /^M\d{3}$/.test(code) ? code : null,
         error_origin: origin,
         error_class: errorClass(status),
       });
@@ -217,7 +239,12 @@ export class PassthroughService {
       res.status(status).json({
         error: {
           message,
-          type: status >= 500 ? 'server_error' : 'invalid_request_error',
+          type:
+            code === PROVIDER_PROXY_FAILED_CODE
+              ? PROVIDER_PROXY_FAILED_CODE
+              : status >= 500
+                ? 'server_error'
+                : 'invalid_request_error',
           code: code ?? null,
         },
       });
@@ -250,8 +277,21 @@ export class PassthroughService {
         }),
       );
       attempted = true;
+      attemptScope = connection.egressScope
+        ? childScope(connection.egressScope, {
+            requestId: ids.request,
+            agentMessageId: ids.attempt,
+          })
+        : null;
 
-      const response = await this.send(connection, method, url, req, input.signal);
+      const response = await this.send(
+        connection,
+        method,
+        url,
+        req,
+        input.signal,
+        attemptScope ?? undefined,
+      );
       res.setHeader('X-Thinker-Provider', connection.provider);
       const reader = await this.relay(response, res);
       if (!response.ok) {
@@ -297,6 +337,9 @@ export class PassthroughService {
         await refuse(err.status, err.message, 'request');
       } else if (err instanceof CloudCredentialError) {
         await refuse(err.status, err.message, 'provider');
+      } else if (isProviderProxyFailedError(err)) {
+        this.logger.warn(`passthrough to ${target.provider} proxy failed: ${err.message}`);
+        await refuse(502, PROVIDER_PROXY_FAILED_MESSAGE, 'provider', PROVIDER_PROXY_FAILED_CODE);
       } else if (attempted) {
         const timedOut = input.signal.aborted;
         this.logger.warn(`passthrough to ${target.provider} failed: ${(err as Error).message}`);
@@ -335,7 +378,11 @@ export class PassthroughService {
    */
   private async resolveConnection(input: PassthroughInput): Promise<Connection> {
     const name = input.target.provider;
-    const builtIn = PROVIDER_BY_ID_OR_ALIAS.get(name);
+    // Local servers live in `custom_providers` (with tenant/agent scoping,
+    // private-URL policy, and `isLocal: true` admin-path blocking), so never
+    // match legacy local-only entries in SHARED_PROVIDERS (e.g. `ollama`).
+    const matchedBuiltIn = PROVIDER_BY_ID_OR_ALIAS.get(name);
+    const builtIn = matchedBuiltIn?.localOnly ? undefined : matchedBuiltIn;
     const custom = builtIn ? null : await this.findCustomProvider(input.tenantId, name);
     if (!builtIn && !custom) {
       throw new PassthroughFailure(
@@ -344,7 +391,10 @@ export class PassthroughService {
       );
     }
     const provider = custom ? CustomProviderService.providerKey(custom.id) : builtIn!.id;
-    const authType: AuthType = custom?.local_type ? 'local' : 'api_key';
+    const isLocalCustom = Boolean(
+      custom && (custom.local_type != null || isLocalCustomProviderName(custom.name ?? '')),
+    );
+    const authType: AuthType = isLocalCustom ? 'local' : 'api_key';
     const credentials = await this.proxyService.resolveRouteCredentialsFor(
       input.agentId,
       input.tenantId,
@@ -386,7 +436,7 @@ export class PassthroughService {
       if (custom.api_kind === 'azure' && !custom.auth_header) headers['x-api-key'] = apiKey;
       return {
         ...common,
-        rules: { provider: null, isLocal: custom.local_type != null },
+        rules: { provider: null, isLocal: isLocalCustom },
         base: {
           url:
             custom.api_kind === 'azure'
@@ -454,6 +504,7 @@ export class PassthroughService {
     url: string,
     req: Request,
     signal: AbortSignal,
+    scopeOverride?: OutboundScope,
   ): Promise<globalThis.Response> {
     const length = Number(req.headers['content-length'] ?? NaN);
     const hasBody =
@@ -470,7 +521,7 @@ export class PassthroughService {
       // Without it the body goes out chunked, which upload endpoints may refuse.
       if (Number.isFinite(length)) headers['content-length'] = String(length);
     }
-    return runWithOutboundScope(connection.egressScope, async () => {
+    return runWithOutboundScope(scopeOverride ?? connection.egressScope, async () => {
       if (signed) {
         headers = await authorizeCloudRequest(connection.apiKey, {
           method,

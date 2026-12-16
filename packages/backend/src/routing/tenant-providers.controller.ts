@@ -43,6 +43,7 @@ import {
 import { adminKeyDisplay } from './admin-key';
 import { QuotaPollerService } from '../quota/poll/quota-poller.service';
 import {
+  canRedirectStoredCredential,
   checkUrlOverrides,
   connectionUrls,
   connectionUrlViews,
@@ -50,6 +51,7 @@ import {
   emitUrlsChangedAlert,
   legacyBaseUrlOverrides,
   parseUrlOverridesInput,
+  sameUrlOrigin,
   urlSlotViews,
 } from './provider-urls/provider-urls';
 import { MinRole } from '../common/decorators/roles.decorator';
@@ -167,6 +169,7 @@ export class TenantProvidersController {
       effectiveUrlOverrides(conn),
       parseUrlOverridesInput(body.overrides) ?? {},
       ctx,
+      { hasStoredCredential: Boolean(row.api_key_encrypted) },
     );
     if (changed.length === 0) return { id: row.id, urls: connectionUrlViews(conn) };
     const updated = await this.providerService.setUrlOverrides(
@@ -259,6 +262,15 @@ export class TenantProvidersController {
     const tenantId = this.requireTenant(ctx);
     const baseUrl = await checkAccountBaseUrl(body.base_url, ctx);
     const before = await this.providerRepo.findOne({ where: { id, tenant_id: tenantId } });
+    if (before?.api_key_encrypted && baseUrl && !canRedirectStoredCredential(ctx)) {
+      const prevEffective =
+        before.base_url ?? defaultAccountBaseUrl(before.provider, before.auth_type, before.region);
+      if (!sameUrlOrigin(prevEffective, baseUrl)) {
+        throw new ForbiddenException(
+          'Only the organization owner or an instance admin can redirect the base URL of a connection with a stored key',
+        );
+      }
+    }
     const updated = await this.providerService.setBaseUrl(
       tenantId,
       id,

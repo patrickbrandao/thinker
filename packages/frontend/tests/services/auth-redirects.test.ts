@@ -12,15 +12,27 @@ describe('auth redirect helpers', () => {
   it('accepts safe internal redirects', () => {
     expect(isSafeInternalRedirect('/messages')).toBe(true);
     expect(isSafeInternalRedirect('/messages?range=30d')).toBe(true);
+    expect(isSafeInternalRedirect('/harnesses/x?tab=keys')).toBe(true);
   });
 
-  it('rejects external or malformed redirects', () => {
+  it('rejects external, backslash, control-char, or malformed redirects', () => {
     expect(isSafeInternalRedirect(undefined)).toBe(false);
     expect(isSafeInternalRedirect('https://evil.test')).toBe(false);
     expect(isSafeInternalRedirect('//evil.test')).toBe(false);
     expect(isSafeInternalRedirect('/https://evil.test')).toBe(false);
     expect(isSafeInternalRedirect('%2F%2Fevil.test')).toBe(false);
+    expect(isSafeInternalRedirect('/\\evil.test')).toBe(false);
+    expect(isSafeInternalRedirect('/%5Cevil.test')).toBe(false);
+    expect(isSafeInternalRedirect('/%5cevil.test')).toBe(false);
+    expect(isSafeInternalRedirect('/%09/evil.test')).toBe(false);
+    expect(isSafeInternalRedirect('/\t/evil.test')).toBe(false);
+    expect(isSafeInternalRedirect('/\n/evil.test')).toBe(false);
+    expect(isSafeInternalRedirect('/\r/evil.test')).toBe(false);
+    expect(isSafeInternalRedirect('/%0a/evil.test')).toBe(false);
     expect(isSafeInternalRedirect('%')).toBe(false);
+    expect(getAuthDestination({ redirect: '/\\evil.test' })).toBe('/');
+    expect(getAuthDestination({ redirect: '/%5Cevil.test' })).toBe('/');
+    expect(getAuthDestination({ redirect: '/\t/evil.test' })).toBe('/');
   });
 
   it('uses a safe redirect as the destination', () => {

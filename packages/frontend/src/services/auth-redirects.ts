@@ -1,19 +1,43 @@
 type SearchParams = Record<string, string | string[] | undefined>;
 
 const HOME_PATH = '/';
+const INTERNAL_ORIGIN = 'https://thinker.invalid';
 
 function firstParam(value: string | string[] | undefined): string | undefined {
   return Array.isArray(value) ? value[0] : value;
 }
 
+/** Rejects backslashes and ASCII control characters that URL parsers normalize or strip. */
+function hasUnsafeRedirectChar(value: string): boolean {
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f || code === 0x5c) return true;
+  }
+  return false;
+}
+
+function resolvesToInternalOrigin(candidate: string): boolean {
+  try {
+    const parsed = new URL(candidate, INTERNAL_ORIGIN);
+    if (parsed.origin !== INTERNAL_ORIGIN) return false;
+    if (!parsed.pathname.startsWith('/') || parsed.pathname.startsWith('//')) return false;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function isSafeInternalRedirect(value: string | undefined): value is string {
   if (!value) return false;
   if (!value.startsWith('/') || value.startsWith('//')) return false;
+  if (hasUnsafeRedirectChar(value)) return false;
 
   try {
     const decoded = decodeURIComponent(value);
     if (!decoded.startsWith('/') || decoded.startsWith('//')) return false;
+    if (hasUnsafeRedirectChar(decoded)) return false;
     if (/^[a-z][a-z0-9+.-]*:/i.test(decoded.replace(/^\/+/, ''))) return false;
+    if (!resolvesToInternalOrigin(value) || !resolvesToInternalOrigin(decoded)) return false;
   } catch {
     return false;
   }

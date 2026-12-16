@@ -396,9 +396,11 @@ EOF
   Verify: curl -sSf http://localhost:${HOST_PORT}/api/v1/health
 
   Note:   Port ${HOST_PORT} is bound to 127.0.0.1 only. To expose it on your LAN,
-          set HOST_BIND_ADDRESS=0.0.0.0 in $INSTALL_DIR/.env, then set
-          BETTER_AUTH_URL there to the host you'll reach it on
-          (e.g. http://192.168.1.20:${HOST_PORT}) — it must match the browser URL.
+          set HOST_BIND_ADDRESS=0.0.0.0, TRUSTED_PROXIES=none (or your reverse
+          proxy's exact IP), and BETTER_AUTH_URL in $INSTALL_DIR/.env to the
+          host you'll reach it on (e.g. http://192.168.1.20:${HOST_PORT}) — it
+          must match the browser URL. Without TRUSTED_PROXIES set, LAN peers can
+          spoof X-Forwarded-For and bypass IP ACLs.
           Run the installer again (or docker compose up -d) to apply.
 
   Stop:  (cd $INSTALL_DIR && docker compose down)

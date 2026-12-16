@@ -83,4 +83,71 @@ describe('Provider Attempt recording capture', () => {
       response_body: null,
     });
   });
+
+  it('scrubs provider keys and Bearer tokens in JSON error bodies passed to recordingResponseFromText', () => {
+    const raw = JSON.stringify({
+      error: {
+        type: 'authentication_error',
+        message:
+          'Invalid x-api-key: sk-ant-api03-verysecretvalue12345 and Bearer eyJhbGciOiJIUzI1NiJ9.payload.sig',
+        details: 'key=AIzaSyAbCdEfGhIjKlMnOpQrStUvWxYz123',
+      },
+    });
+
+    const result = recordingResponseFromText(raw);
+    expect(result.type).toBe('json');
+    const serialized = JSON.stringify(result.body);
+    expect(serialized).not.toContain('sk-ant-api03-verysecretvalue12345');
+    expect(serialized).not.toContain('eyJhbGciOiJIUzI1NiJ9.payload.sig');
+    expect(serialized).not.toContain('AIzaSyAbCdEfGhIjKlMnOpQrStUvWxYz123');
+    expect(serialized).toContain('[REDACTED]');
+  });
+
+  it('scrubs secrets in non-JSON plain-text error bodies', () => {
+    const raw =
+      'HTTP 401 Unauthorized: Authorization: Bearer super_secret_token_999999 (sk-proj-abc1234567890xyz)';
+    const result = recordingResponseFromText(raw);
+    expect(result.type).toBe('json');
+    expect(typeof result.body).toBe('string');
+    expect(result.body).not.toContain('super_secret_token_999999');
+    expect(result.body).not.toContain('sk-proj-abc1234567890xyz');
+    expect(result.body).toContain('[REDACTED]');
+  });
+
+  it('scrubs secrets in accumulated raw SSE streams', () => {
+    const capture = createAttemptRecordingCapture({ model: 'claude-3-7-sonnet' }, 'anthropic');
+    capture.appendRaw(
+      'event: error\ndata: {"error":{"message":"invalid key sk-ant-streamsecret987654"}}\n\n',
+    );
+    capture.appendRaw('data: {"detail":"Authorization: Bearer tok_stream_secret_123456"}\n\n');
+
+    const recording = capture.buildRecording();
+    expect(recording.response_body).toEqual({
+      type: 'stream',
+      raw_sse: expect.any(String),
+    });
+    const sse = recording.response_body?.type === 'stream' ? recording.response_body.raw_sse : '';
+    expect(sse).not.toContain('sk-ant-streamsecret987654');
+    expect(sse).not.toContain('tok_stream_secret_123456');
+    expect(sse).toContain('[REDACTED]');
+  });
+
+  it('scrubs secrets in setJson responses without mutating the caller object', () => {
+    const capture = createAttemptRecordingCapture({ model: 'gpt-4o' }, 'openai');
+    const original = {
+      error: {
+        message: 'Rejected token AIzaSySecretKey0987654321',
+        refresh_token: 'rt_opaque_secret_value',
+      },
+    };
+    capture.setJson(original);
+
+    const recording = capture.buildRecording();
+    const serialized = JSON.stringify(recording.response_body);
+    expect(serialized).not.toContain('AIzaSySecretKey0987654321');
+    expect(serialized).not.toContain('rt_opaque_secret_value');
+    expect(serialized).toContain('[REDACTED]');
+    // Original object passed by caller must remain untouched.
+    expect(original.error.refresh_token).toBe('rt_opaque_secret_value');
+  });
 });

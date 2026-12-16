@@ -102,8 +102,15 @@ import {
   fetchProviderUrl,
   type ResolvedProviderUrl,
 } from '../routing/provider-urls/provider-url-scope';
+import {
+  MAX_MODELS_BODY_BYTES,
+  MAX_REFUSAL_BODY_BYTES,
+  readJsonCapped,
+  readTextCapped,
+} from './read-capped-body';
 
-const FETCH_TIMEOUT_MS = 5000;
+export const FETCH_TIMEOUT_MS = 5000;
+export { MAX_MODELS_BODY_BYTES };
 const ANTHROPIC_DEFAULT_CONTEXT = 200000;
 const BYTEPLUS_CODING_MODELS_URL = 'https://ark.ap-southeast.bytepluses.com/api/coding/v3/models';
 const GEMINI_DEFAULT_CONTEXT = 1000000;
@@ -1865,9 +1872,14 @@ export type ModelUrlOverrides = Partial<
 const MAX_REFUSAL_REASON = 300;
 
 /** Why the provider refused, on one line and without credentials; '' when it did not say. */
-async function refusalReason(res: Response, hideKey: (text: string) => string): Promise<string> {
+async function refusalReason(
+  res: Response,
+  hideKey: (text: string) => string,
+  signal?: AbortSignal,
+): Promise<string> {
   try {
-    const reason = errorMessageFrom(hideKey(await res.text())).replace(/\s+/g, ' ');
+    const raw = await readTextCapped(res, MAX_REFUSAL_BODY_BYTES, { signal, truncate: true });
+    const reason = errorMessageFrom(hideKey(raw)).replace(/\s+/g, ' ');
     return reason.length > MAX_REFUSAL_REASON ? `${reason.slice(0, MAX_REFUSAL_REASON)}…` : reason;
   } catch {
     return '';
@@ -2181,6 +2193,11 @@ export class ProviderModelFetcherService {
     return filterNonChatModels(config.parse(body, providerId), configKey);
   }
 
+  /** Timeout per outbound catalog request, overridable in tests. */
+  protected fetchTimeoutMs(): number {
+    return FETCH_TIMEOUT_MS;
+  }
+
   /** The decoded JSON of a models endpoint, or `undefined` when it is unreachable or not OK. */
   private async requestModelsJson(
     url: string,
@@ -2190,10 +2207,9 @@ export class ProviderModelFetcherService {
     resolved?: ResolvedProviderUrl,
     label?: string,
   ): Promise<unknown> {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), this.fetchTimeoutMs());
     try {
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
-
       // A URL the connection set gets the proxy's SSRF guard: revalidated,
       // pinned to the validated address and no redirects (fetchProviderUrl).
       const init: RequestInit = {
@@ -2203,23 +2219,24 @@ export class ProviderModelFetcherService {
         signal: controller.signal,
       };
       const res = await fetchProviderUrl(resolved ?? builtInProviderUrl(url), init, url);
-      clearTimeout(timeout);
 
       if (!res.ok) {
         const hideKey = (text: string) => (apiKey ? text.replaceAll(apiKey, '***') : text);
         const connection = label ? ` (connection "${label}")` : '';
-        const reason = await refusalReason(res, hideKey);
+        const reason = await refusalReason(res, hideKey, controller.signal);
         this.logger.warn(
           `Provider ${providerId}${connection} returned ${res.status} from ${hideKey(url)}${reason && `: ${reason}`}`,
         );
         return undefined;
       }
 
-      return await res.json();
+      return await readJsonCapped(res, MAX_MODELS_BODY_BYTES, controller.signal);
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       this.logger.warn(`Failed to fetch models from ${providerId}: ${message}`);
       return undefined;
+    } finally {
+      clearTimeout(timeout);
     }
   }
 
@@ -2347,9 +2364,9 @@ export class ProviderModelFetcherService {
     const showUrl = url.replace(/\/api\/tags(?:\?.*)?$/, '/api/show');
     const enriched = await Promise.all(
       models.map(async (model) => {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), Math.min(2_000, this.fetchTimeoutMs()));
         try {
-          const controller = new AbortController();
-          const timer = setTimeout(() => controller.abort(), 2_000);
           const res = await fetchProviderUrl(
             builtInProviderUrl(showUrl),
             {
@@ -2360,9 +2377,10 @@ export class ProviderModelFetcherService {
             },
             showUrl,
           );
-          clearTimeout(timer);
           if (!res.ok) return model;
-          const info = (await res.json()) as { capabilities?: unknown };
+          const info = (await readJsonCapped(res, MAX_MODELS_BODY_BYTES, controller.signal)) as {
+            capabilities?: unknown;
+          };
           const caps = Array.isArray(info?.capabilities)
             ? info.capabilities
                 .filter((c): c is string => typeof c === 'string')
@@ -2380,6 +2398,8 @@ export class ProviderModelFetcherService {
           return model;
         } catch {
           return model;
+        } finally {
+          clearTimeout(timer);
         }
       }),
     );
@@ -2398,16 +2418,19 @@ export class ProviderModelFetcherService {
     previousModels: readonly DiscoveredModel[],
   ): Promise<DiscoveredModel[]> {
     try {
+      const signal = AbortSignal.timeout(this.fetchTimeoutMs());
       const res = await fetchProviderUrl(profiles, {
         headers: await authorizeCloudRequest(apiKey, {
           method: 'GET',
           url: profiles.url,
           headers: cloudSafeHeaders(bearerHeaders)(apiKey),
         }),
-        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+        signal,
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const body = (await res.json()) as { nextToken?: string };
+      const body = (await readJsonCapped(res, MAX_MODELS_BODY_BYTES, signal)) as {
+        nextToken?: string;
+      };
       if (body.nextToken) {
         this.logger.warn(
           'Bedrock listed more than 1000 inference profiles; only the first 1000 were checked',
@@ -2451,17 +2474,21 @@ export class ProviderModelFetcherService {
 
         const url = this.buildFireworksModelsUrl(listing.url, pageToken);
         const controller = new AbortController();
-        const timeout = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
-        const res = await fetchProviderUrl(listing, { headers, signal: controller.signal }, url);
-        clearTimeout(timeout);
-        pageCount += 1;
+        const timeout = setTimeout(() => controller.abort(), this.fetchTimeoutMs());
+        let body: unknown;
+        try {
+          const res = await fetchProviderUrl(listing, { headers, signal: controller.signal }, url);
+          pageCount += 1;
 
-        if (!res.ok) {
-          this.logger.warn(`Provider ${providerId} returned ${res.status} from ${url}`);
-          return [];
+          if (!res.ok) {
+            this.logger.warn(`Provider ${providerId} returned ${res.status} from ${url}`);
+            return [];
+          }
+
+          body = await readJsonCapped(res, MAX_MODELS_BODY_BYTES, controller.signal);
+        } finally {
+          clearTimeout(timeout);
         }
-
-        const body = await res.json();
         all.push(...config.parse(body, providerId));
         const nextPageToken = (body as { nextPageToken?: unknown })?.nextPageToken;
         pageToken =
@@ -2503,20 +2530,26 @@ export class ProviderModelFetcherService {
     const listing = modelsUrl ?? builtInProviderUrl(PIONEER_MODELS_URL);
     try {
       const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+      const timeout = setTimeout(() => controller.abort(), this.fetchTimeoutMs());
+      let models: DiscoveredModel[];
+      try {
+        const res = await fetchProviderUrl(listing, {
+          headers,
+          signal: controller.signal,
+        });
 
-      const res = await fetchProviderUrl(listing, {
-        headers,
-        signal: controller.signal,
-      });
-      clearTimeout(timeout);
+        if (!res.ok) {
+          this.logger.warn(`Provider ${providerId} returned ${res.status} from ${listing.url}`);
+          return [];
+        }
 
-      if (!res.ok) {
-        this.logger.warn(`Provider ${providerId} returned ${res.status} from ${listing.url}`);
-        return [];
+        models = config.parse(
+          await readJsonCapped(res, MAX_MODELS_BODY_BYTES, controller.signal),
+          providerId,
+        );
+      } finally {
+        clearTimeout(timeout);
       }
-
-      const models = config.parse(await res.json(), providerId);
       const catalog = await this.fetchPioneerBaseCatalog(baseCatalogUrl);
       return filterNonChatModels(enrichPioneerModels(models, catalog), 'pioneer');
     } catch (err) {
@@ -2530,14 +2563,16 @@ export class ProviderModelFetcherService {
     catalogUrl: ResolvedProviderUrl = builtInProviderUrl(PIONEER_BASE_MODELS_URL),
   ): Promise<Map<string, PioneerBaseModelEntry>> {
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+    const timeout = setTimeout(() => controller.abort(), this.fetchTimeoutMs());
     try {
       const res = await fetchProviderUrl(catalogUrl, { signal: controller.signal });
       if (!res.ok) {
         this.logger.warn(`Pioneer base model catalog returned ${res.status}`);
         return new Map();
       }
-      return parsePioneerBaseCatalog(await res.json());
+      return parsePioneerBaseCatalog(
+        await readJsonCapped(res, MAX_MODELS_BODY_BYTES, controller.signal),
+      );
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       this.logger.warn(`Failed to fetch Pioneer base model catalog: ${message}`);
@@ -2574,16 +2609,17 @@ export class ProviderModelFetcherService {
     listing: ResolvedProviderUrl,
   ): Promise<DiscoveredModel[]> {
     try {
+      const signal = AbortSignal.timeout(this.fetchTimeoutMs());
       const res = await fetchProviderUrl(listing, {
         headers: { 'user-agent': OPENCODE_USER_AGENT },
-        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+        signal,
       });
       if (!res.ok) {
         this.logger.warn(`Provider ${provider} returned ${res.status} from ${listing.url}`);
         return [];
       }
       const freeOnly = provider === 'opencode' && apiKey === OPENCODE_FREE_KEY;
-      return parseOpencodeCatalog(await res.json())
+      return parseOpencodeCatalog(await readJsonCapped(res, MAX_MODELS_BODY_BYTES, signal))
         .filter((entry) => !freeOnly || entry.free)
         .map((entry) => opencodeDiscoveredModel(provider, entry));
     } catch (err) {
@@ -2603,10 +2639,10 @@ export class ProviderModelFetcherService {
     try {
       for (let page = 0; page < 10; page += 1) {
         const controller = new AbortController();
-        const timeout = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
-        let res: Response;
+        const timeout = setTimeout(() => controller.abort(), this.fetchTimeoutMs());
+        let body: unknown;
         try {
-          res = await fetchProviderUrl(modelsUrl, {
+          const res = await fetchProviderUrl(modelsUrl, {
             method: 'POST',
             headers: buildKiroHeaders(apiKey, KIRO_MODELS_TARGET),
             body: JSON.stringify({
@@ -2616,16 +2652,16 @@ export class ProviderModelFetcherService {
             }),
             signal: controller.signal,
           });
+
+          if (!res.ok) {
+            this.logger.warn(`Provider kiro returned ${res.status} from ${modelsUrl.url}`);
+            return [];
+          }
+
+          body = await readJsonCapped(res, MAX_MODELS_BODY_BYTES, controller.signal);
         } finally {
           clearTimeout(timeout);
         }
-
-        if (!res.ok) {
-          this.logger.warn(`Provider kiro returned ${res.status} from ${modelsUrl.url}`);
-          return [];
-        }
-
-        const body = await res.json();
         models.push(...parseKiroModels(body, 'kiro'));
         const maybeNextToken = (body as { nextToken?: unknown; next_token?: unknown }).nextToken;
         const snakeNextToken = (body as { next_token?: unknown }).next_token;
@@ -2682,7 +2718,7 @@ export class ProviderModelFetcherService {
     recommendedUrl: ResolvedProviderUrl = builtInProviderUrl(CLINE_PASS_RECOMMENDED_MODELS_URL),
   ): Promise<string[]> {
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+    const timeout = setTimeout(() => controller.abort(), this.fetchTimeoutMs());
     try {
       const res = await fetchProviderUrl(recommendedUrl, {
         signal: controller.signal,
@@ -2691,7 +2727,9 @@ export class ProviderModelFetcherService {
         this.logger.warn(`cline-pass returned ${res.status} from recommended-models`);
         return [];
       }
-      const body = (await res.json()) as { clinePass?: unknown } | null;
+      const body = (await readJsonCapped(res, MAX_MODELS_BODY_BYTES, controller.signal)) as {
+        clinePass?: unknown;
+      } | null;
       const entries = body?.clinePass;
       if (!Array.isArray(entries)) return [];
       const ids = new Set<string>();

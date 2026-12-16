@@ -54,7 +54,7 @@ export class JobWebhookService {
       try {
         const timestamp = String(Math.floor(Date.now() / 1000));
         const signature = createHmac('sha256', key).update(`${timestamp}.${body}`).digest('hex');
-        const init = {
+        const init: RequestInit = {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
@@ -62,6 +62,7 @@ export class JobWebhookService {
             'X-Thinker-Signature': `sha256=${signature}`,
           },
           body,
+          redirect: 'error',
           signal: AbortSignal.timeout(TIMEOUT_MS),
         };
         // Any agent key can name a URL here, so the internal network is off

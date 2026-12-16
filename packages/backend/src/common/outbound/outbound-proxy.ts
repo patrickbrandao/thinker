@@ -7,7 +7,12 @@ import {
   fetch as undiciFetch,
   type RequestInit as UndiciRequestInit,
 } from 'undici';
-import { assertConnectableHost, pinnedDirectFetch, ssrfSafeLookup } from '../utils/ssrf-safe-fetch';
+import {
+  assertConnectableHost,
+  pinnedDirectFetch,
+  resolveConnectableAddresses,
+  ssrfSafeLookup,
+} from '../utils/ssrf-safe-fetch';
 import { getContainerHostAlias } from '../utils/container-host';
 import { Logger } from '@nestjs/common';
 import { planGroup, quarantineProxy, type BalanceMode, type EgressGroup } from './egress-balance';
@@ -642,13 +647,26 @@ export async function fetchViaProxy(
   url: string,
   init: FetchInit,
   agent?: ProxyAgent,
+  opts: { allowPrivate?: boolean; pinDestination?: boolean } = {},
 ): Promise<{ response: Response; tunnelMs: number | null }> {
-  assertConnectableHost(new URL(url).hostname);
+  const hostname = new URL(url).hostname;
+  const ssrfOpts = opts.allowPrivate === false ? { allowPrivate: false } : {};
+  assertConnectableHost(hostname, ssrfOpts);
+  if (opts.allowPrivate === false) {
+    // Prevent a hostname resolving to a private/loopback/metadata IP from
+    // bypassing allowPrivate=false through an outbound proxy.
+    await resolveConnectableAddresses(hostname, { allowPrivate: false });
+  }
   const probe: HopProbe = { tunnelMs: null };
   const dispatcher = agent ?? getProxyAgent(proxy);
-  const response = await probeStorage.run(probe, () =>
-    undiciFetch(url, { ...(init as unknown as UndiciRequestInit), dispatcher }),
-  );
+  const safeInit: UndiciRequestInit = {
+    ...(init as unknown as UndiciRequestInit),
+    ...(opts.pinDestination === true
+      ? { redirect: init.redirect === 'manual' ? 'manual' : 'error' }
+      : {}),
+    dispatcher,
+  };
+  const response = await probeStorage.run(probe, () => undiciFetch(url, safeInit));
   return { response: response as unknown as Response, tunnelMs: probe.tunnelMs };
 }
 
@@ -734,7 +752,10 @@ async function runChain(
         if (item.kind === 'direct') {
           response = await directFetch(url, init, pin, allowPrivate);
         } else {
-          ({ response, tunnelMs } = await fetchViaProxy(item.proxy, url, init));
+          ({ response, tunnelMs } = await fetchViaProxy(item.proxy, url, init, undefined, {
+            allowPrivate,
+            pinDestination: pin,
+          }));
         }
       } catch (error) {
         const ms = Math.round(performance.now() - started);
@@ -852,10 +873,15 @@ async function viaGlobal(
   scope: OutboundScope | null,
   url: string,
   init: FetchInit,
+  pin = false,
+  allowPrivate = true,
 ): Promise<Response> {
   const started = performance.now();
   try {
-    const { response, tunnelMs } = await fetchViaProxy(config.proxy, url, init);
+    const { response, tunnelMs } = await fetchViaProxy(config.proxy, url, init, undefined, {
+      allowPrivate,
+      pinDestination: pin,
+    });
     scope?.hops.push({
       kind: 'global',
       proxy_id: null,
@@ -910,7 +936,7 @@ export async function outboundFetch(
   const global = getGlobalProxyConfig();
   const hostname = new URL(href).hostname;
   if (global && !global.noProxy.matches(hostname)) {
-    return viaGlobal(global, scope, href, init);
+    return viaGlobal(global, scope, href, init, pin, allowPrivate);
   }
   const started = performance.now();
   const response = await directFetch(href, init, pin, allowPrivate);

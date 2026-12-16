@@ -12,10 +12,18 @@ import {
 import { AgentMessage } from '../../entities/agent-message.entity';
 import { CustomProvider } from '../../entities/custom-provider.entity';
 import { ThinkerRequest } from '../../entities/request.entity';
-import { VirtualModel } from '../../entities/virtual-model.entity';
 import { ProviderKeyService } from '../routing-core/provider-key.service';
+import { VirtualModelService } from '../virtual-models/virtual-model.service';
 import { toSqlTimestamp } from '../../common/utils/postgres-sql';
-import { outboundFetch, runWithOutboundScope } from '../../common/outbound/outbound-proxy';
+import {
+  childScope,
+  isProviderProxyFailedError,
+  outboundFetch,
+  runWithOutboundScope,
+  summarizeEgress,
+} from '../../common/outbound/outbound-proxy';
+import { PROVIDER_PROXY_FAILED_MESSAGE } from '../proxy/proxy-error-sanitizer';
+import { PROVIDER_PROXY_FAILED_CODE } from '../proxy/proxy-transport';
 import { allowsPrivateDestination } from '../../common/utils/private-url-policy';
 import { formatThinkerError } from '../../common/errors/error-codes';
 import { ModelPricingCacheService } from '../../model-prices/model-pricing-cache.service';
@@ -93,7 +101,12 @@ function errorBody(message: string, status: number, code: string | null = null) 
   return {
     error: {
       message,
-      type: status >= 500 ? 'server_error' : 'invalid_request_error',
+      type:
+        code === PROVIDER_PROXY_FAILED_CODE
+          ? PROVIDER_PROXY_FAILED_CODE
+          : status >= 500
+            ? 'server_error'
+            : 'invalid_request_error',
       code,
     },
   };
@@ -133,13 +146,12 @@ export class RerankProxyService {
     private readonly messageRepo: Repository<AgentMessage>,
     @InjectRepository(CustomProvider)
     private readonly customProviderRepo: Repository<CustomProvider>,
-    @InjectRepository(VirtualModel)
-    private readonly virtualModelRepo: Repository<VirtualModel>,
+    private readonly virtualModelService: VirtualModelService,
     private readonly providerKeyService: ProviderKeyService,
     private readonly proxyService: ProxyService,
     private readonly pricingCache: ModelPricingCacheService,
     @Optional()
-    private readonly limitCheck: LimitCheckService | null = null,
+    private readonly limitCheck?: LimitCheckService,
   ) {}
 
   async execute(input: RerankExecutionInput): Promise<RerankExecutionOutput> {
@@ -306,9 +318,9 @@ export class RerankProxyService {
     model: string,
   ): Promise<{ routes: ModelRoute[]; virtualModel: { id: string; name: string } | null }> {
     const wanted = model.toLowerCase();
-    const virtuals = await this.virtualModelRepo.find({
-      where: { tenant_id: input.tenantId, agent_id: input.agentId, enabled: true },
-    });
+    const virtuals = (await this.virtualModelService.list(input.agentId)).filter(
+      (v) => v.enabled && v.tenant_id === input.tenantId,
+    );
     const vm = virtuals.find((v) => v.name.toLowerCase() === wanted);
     if (vm) {
       const chain = [
@@ -392,12 +404,25 @@ export class RerankProxyService {
       }),
     );
 
+    const egressScope =
+      credentials.ok && credentials.egressScope
+        ? childScope(credentials.egressScope, {
+            requestId: params.requestId,
+            agentMessageId: attemptId,
+          })
+        : null;
+    const egressColumns = () =>
+      egressScope && egressScope.hops.length > 0
+        ? { egress: summarizeEgress(egressScope.hops), egress_hops: egressScope.hops }
+        : {};
+
     const failAttempt = async (failure: AttemptFailure, thinkerOrigin: boolean) => {
       await this.messageRepo.update(
         { id: attemptId },
         {
           status: FAILED_STATUS,
           duration_ms: Math.max(0, Date.now() - startedMs),
+          ...egressColumns(),
           error_message: failure.message.slice(0, 500),
           error_http_status: failure.status,
           error_code: failure.code && /^M\d{3}$/.test(failure.code) ? failure.code : null,
@@ -448,20 +473,35 @@ export class RerankProxyService {
         body: JSON.stringify(rerankUpstreamBody(target.dialect, request, target.upstreamModel)),
         signal: controller.signal,
       };
-      const response = await runWithOutboundScope(credentials.egressScope, () =>
+      const send = () =>
         target.resolved.overridden
           ? fetchProviderUrl(target.resolved, init, target.url)
-          : outboundFetch(target.url, init),
-      );
+          : outboundFetch(target.url, init);
+      const response = egressScope ? await runWithOutboundScope(egressScope, send) : await send();
       status = response.status;
       text = await response.text();
     } catch (err) {
       if (input.signal?.aborted) {
         await this.messageRepo.update(
           { id: attemptId, status: PENDING_STATUS },
-          { status: CANCELLED_STATUS, duration_ms: Math.max(0, Date.now() - startedMs) },
+          {
+            status: CANCELLED_STATUS,
+            duration_ms: Math.max(0, Date.now() - startedMs),
+            ...egressColumns(),
+          },
         );
         return { ok: false, failure: { status: 499, message: 'Client disconnected.', stop: true } };
+      }
+      if (isProviderProxyFailedError(err)) {
+        this.logger.warn(`Rerank to ${route.provider} proxy failed: ${err.message}`);
+        return failAttempt(
+          {
+            status: 502,
+            code: PROVIDER_PROXY_FAILED_CODE,
+            message: PROVIDER_PROXY_FAILED_MESSAGE,
+          },
+          false,
+        );
       }
       this.logger.warn(`Rerank to ${route.provider} failed: ${(err as Error).message}`);
       return failAttempt(
@@ -535,6 +575,7 @@ export class RerankProxyService {
         served_model: normalized.servedModel?.slice(0, 200) ?? null,
         served_provider: normalized.servedProvider?.slice(0, 120) ?? null,
         upstream_generation_id: normalized.id?.slice(0, 128) ?? null,
+        ...egressColumns(),
         ...(normalized.usage.search_units !== undefined
           ? { description: `${normalized.usage.search_units} search unit(s)` }
           : {}),

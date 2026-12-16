@@ -299,10 +299,15 @@ const RULES: ParamRule[] = [
         sourceThinking(ctx.source),
       );
       if (!thinkingConfig) return false;
-      inner.generationConfig = {
+      const nextConfig = {
         ...config,
         thinkingConfig: fitGeminiThinkingBudget(ctx.model, thinkingConfig, config.maxOutputTokens),
       };
+      if (isRecord(body.request)) {
+        body.request = { ...body.request, generationConfig: nextConfig };
+      } else {
+        body.generationConfig = nextConfig;
+      }
       return true;
     },
   },
@@ -342,11 +347,19 @@ const RULES: ParamRule[] = [
       let changed = deleteFields(body, ['logprobs', 'top_logprobs', 'logit_bias']);
       if (body.n !== undefined && body.n !== 1) changed = deleteFields(body, ['n']) || changed;
       if (Array.isArray(body.messages)) {
-        for (const message of body.messages as Record<string, unknown>[]) {
-          if (message && typeof message === 'object' && 'name' in message) {
-            delete message.name;
-            changed = true;
+        let messagesCloned = false;
+        const nextMessages = (body.messages as unknown[]).map((message) => {
+          if (isRecord(message) && 'name' in message) {
+            const cloned = { ...message };
+            delete cloned.name;
+            messagesCloned = true;
+            return cloned;
           }
+          return message;
+        });
+        if (messagesCloned) {
+          body.messages = nextMessages;
+          changed = true;
         }
       }
       return changed;
@@ -404,13 +417,21 @@ const RULES: ParamRule[] = [
     applies: (ctx) => ctx.format === 'google' && GEMINI_3_PLUS_RE.test(ctx.model),
     apply: (body, ctx) => {
       // CodeAssist wraps the generateContent body in `request`.
-      const inner = (body.request as Record<string, unknown> | undefined) ?? body;
-      const config = inner.generationConfig as Record<string, unknown> | undefined;
+      const inner = isRecord(body.request) ? body.request : body;
+      const config = isRecord(inner.generationConfig) ? inner.generationConfig : undefined;
       if (!config) return false;
       const fields = GEMINI_NO_SAMPLING_RE.test(ctx.model)
         ? ['temperature', 'topP', 'topK', 'candidateCount']
         : ['candidateCount'];
-      return deleteFields(config, fields);
+      if (!fields.some((f) => f in config)) return false;
+      const nextConfig = { ...config };
+      deleteFields(nextConfig, fields);
+      if (isRecord(body.request)) {
+        body.request = { ...body.request, generationConfig: nextConfig };
+      } else {
+        body.generationConfig = nextConfig;
+      }
+      return true;
     },
   },
   {
@@ -462,7 +483,7 @@ const RULES: ParamRule[] = [
         changed = true;
       }
       if (reasoning?.effort !== undefined && fix(reasoning.effort) !== reasoning.effort) {
-        reasoning.effort = fix(reasoning.effort);
+        body.reasoning = { ...reasoning, effort: fix(reasoning.effort) };
         changed = true;
       }
       const effort = requestedEffort(body);

@@ -1,5 +1,13 @@
 import { EventEmitter } from 'events';
+import express, { type Request, type Response } from 'express';
+import { createServer, type Server } from 'http';
 import * as zlib from 'node:zlib';
+import request from 'supertest';
+import {
+  createProxyPreAuthMiddleware,
+  onlyAuthenticatedProxyBodies,
+  proxyPreAuth,
+} from './body-parser-limits';
 import {
   createSystemOneBodyMiddleware,
   type SystemOneRequestWithParts,
@@ -137,5 +145,92 @@ describe('createSystemOneBodyMiddleware', () => {
     expect(res.req.systemOneMultipartParts).toHaveLength(1);
     expect(res.req.systemOneMultipartParts![0]!.name).toBe('photo');
     expect(res.req.systemOneMultipartParts![0]!.buffer.equals(pngHeader)).toBe(true);
+  });
+
+  it('skips requests refused by pre-auth immediately without hanging (even with invalid encoding)', async () => {
+    const app = express();
+    app.use(
+      '/v1',
+      createProxyPreAuthMiddleware(async () => false),
+    );
+    app.use(
+      '/typesafe/v1',
+      createProxyPreAuthMiddleware(async () => false),
+    );
+    const mw = createSystemOneBodyMiddleware();
+    app.use('/v1/systemone', onlyAuthenticatedProxyBodies(mw));
+    app.use('/typesafe/v1/systemone', onlyAuthenticatedProxyBodies(mw));
+    const handler = (req: Request, res: Response) => {
+      res.status(proxyPreAuth(req)?.ok === false ? 401 : 200).json({ body: req.body ?? null });
+    };
+    app.post('/v1/systemone', handler);
+    app.post('/typesafe/v1/systemone', handler);
+
+    const server: Server = createServer(app);
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    try {
+      const res1 = await request(server)
+        .post('/v1/systemone')
+        .set('Content-Type', 'application/json')
+        .set('Content-Encoding', 'br')
+        .send('{"model":"jev-latest"}')
+        .expect(401);
+      expect(res1.body).toEqual({ body: null });
+
+      const res2 = await request(server)
+        .post('/typesafe/v1/systemone')
+        .set('Content-Type', 'application/json')
+        .send('{"model":"jev-latest"}')
+        .expect(401);
+      expect(res2.body).toEqual({ body: null });
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+
+  it('resolves without hanging when readableEnded is already true and handles premature close', async () => {
+    const req = new EventEmitter() as unknown as SystemOneRequestWithParts & {
+      readableEnded: boolean;
+      resume: jest.Mock;
+    };
+    req.method = 'POST';
+    req.headers = { 'content-type': 'application/json' };
+    req.readableEnded = true;
+    req.resume = jest.fn();
+
+    const next = jest.fn();
+    const res = {
+      setHeader: jest.fn(),
+      status: jest.fn().mockReturnThis(),
+      json: jest.fn().mockReturnThis(),
+    };
+
+    const mw = createSystemOneBodyMiddleware();
+    mw(req, res as never, next);
+    await new Promise((r) => setImmediate(r));
+    expect(next).toHaveBeenCalledTimes(1);
+    expect(req.body).toEqual({});
+
+    // Premature client abort ('close' without 'end') should not hang or send 400.
+    const abortReq = new EventEmitter() as unknown as SystemOneRequestWithParts & {
+      readableEnded: boolean;
+      resume: jest.Mock;
+    };
+    abortReq.method = 'POST';
+    abortReq.headers = { 'content-type': 'application/json' };
+    abortReq.readableEnded = false;
+    abortReq.resume = jest.fn();
+
+    const abortNext = jest.fn();
+    const abortRes = {
+      setHeader: jest.fn(),
+      status: jest.fn().mockReturnThis(),
+      json: jest.fn().mockReturnThis(),
+    };
+    mw(abortReq, abortRes as never, abortNext);
+    abortReq.emit('close');
+    await new Promise((r) => setImmediate(r));
+    expect(abortNext).not.toHaveBeenCalled();
+    expect(abortRes.status).not.toHaveBeenCalled();
   });
 });

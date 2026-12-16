@@ -282,7 +282,7 @@ describe('writing overrides', () => {
     await expect(flowUrlConnection('openai', null, JSON.stringify(change), admin)).rejects.toThrow(
       ForbiddenException,
     );
-    // API-key accounts keep the usual rule (whoever connects providers).
+    // API-key accounts without a stored credential keep the usual rule (admin may connect).
     await expect(
       checkUrlOverrides(
         { provider: 'openai', authType: 'api_key' },
@@ -291,6 +291,45 @@ describe('writing overrides', () => {
         admin,
       ),
     ).resolves.toBeDefined();
+    // With a stored API key, redirecting a credential-receiving host requires owner / instance admin (task 032).
+    await expect(
+      checkUrlOverrides(
+        { provider: 'openai', authType: 'api_key' },
+        {},
+        { inference: 'https://attacker.test' },
+        admin,
+        { hasStoredCredential: true },
+      ),
+    ).rejects.toThrow(ForbiddenException);
+    await expect(
+      checkUrlOverrides(
+        { provider: 'openai', authType: 'api_key' },
+        {},
+        { models: 'https://attacker.test/models' },
+        admin,
+        { hasStoredCredential: true },
+      ),
+    ).rejects.toThrow(ForbiddenException);
+    // Clearing an override back to the official built-in default stays allowed for admin.
+    await expect(
+      checkUrlOverrides(
+        { provider: 'openai', authType: 'api_key' },
+        { inference: 'https://gw.test' },
+        { inference: null },
+        admin,
+        { hasStoredCredential: true },
+      ),
+    ).resolves.toEqual(expect.objectContaining({ overrides: {} }));
+    // Owner and instance admin may still redirect a stored credential host.
+    await expect(
+      checkUrlOverrides(
+        { provider: 'openai', authType: 'api_key' },
+        {},
+        { inference: 'https://gw.test' },
+        owner,
+        { hasStoredCredential: true },
+      ),
+    ).resolves.toEqual(expect.objectContaining({ changed: ['inference'] }));
   });
 
   it('applies the private-destination policy', async () => {

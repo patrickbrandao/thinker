@@ -216,4 +216,39 @@ describe('applyParamPolicy (lot G)', () => {
     });
     expect(body).toEqual({ reasoning: { max_tokens: 4096 } });
   });
+
+  it('never mutates nested objects in gpt-6-reasoning, gemini-sampling, gemini-thinking-config, or groq-unsupported (task 180)', () => {
+    const frozenReasoning = Object.freeze({ effort: 'none' });
+    const gpt6Body: Record<string, unknown> = { reasoning: frozenReasoning };
+    applyParamPolicy(gpt6Body, {
+      endpointKey: 'openai-responses',
+      format: 'openai',
+      model: 'gpt-6-astra',
+    });
+    expect(gpt6Body.reasoning).toEqual({ effort: 'low' });
+    expect(frozenReasoning).toEqual({ effort: 'none' });
+
+    const frozenGenConfig = Object.freeze({ temperature: 0.7, candidateCount: 2 });
+    const frozenRequest = Object.freeze({ generationConfig: frozenGenConfig });
+    const geminiBody: Record<string, unknown> = { request: frozenRequest };
+    applyParamPolicy(geminiBody, {
+      endpointKey: 'google',
+      format: 'google',
+      model: 'gemini-3-pro',
+      source: { reasoning_effort: 'high' },
+    });
+    expect(frozenGenConfig).toEqual({ temperature: 0.7, candidateCount: 2 });
+    expect(frozenRequest.generationConfig).toBe(frozenGenConfig);
+
+    const frozenMsg = Object.freeze({ role: 'user', name: 'alice', content: 'hi' });
+    const frozenMessages = Object.freeze([frozenMsg]);
+    const groqBody: Record<string, unknown> = { messages: frozenMessages };
+    applyParamPolicy(groqBody, {
+      endpointKey: 'groq',
+      format: 'openai',
+      model: 'llama-3.3-70b-versatile',
+    });
+    expect(groqBody.messages).toEqual([{ role: 'user', content: 'hi' }]);
+    expect(frozenMsg).toEqual({ role: 'user', name: 'alice', content: 'hi' });
+  });
 });

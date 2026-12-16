@@ -21,10 +21,18 @@ import {
   FileFieldsInterceptor,
   FileInterceptor,
 } from '@nestjs/platform-express';
-import { outboundFetch, runWithOutboundScope } from '../../common/outbound/outbound-proxy';
+import {
+  childScope,
+  outboundFetch,
+  runWithOutboundScope,
+  summarizeEgress,
+} from '../../common/outbound/outbound-proxy';
 import { estimateRequestTokens } from './context-window-fit';
 import { applyParamPolicy } from './param-policy';
 import { countTokensBody, passthroughUrl, resolvePassthroughTarget } from './passthrough';
+import { fetchProviderUrl, resolveProviderUrl } from '../provider-urls/provider-urls';
+import { resolveEndpointKey } from './provider-endpoints';
+import { resolveSubscriptionEndpointKey } from './provider-hooks';
 import { Request, Response as ExpressResponse } from 'express';
 import { SkipThrottle } from '@nestjs/throttler';
 import { randomUUID } from 'node:crypto';
@@ -32,7 +40,12 @@ import { Public } from '../../common/decorators/public.decorator';
 import { AgentKeyAuthGuard } from '../../otlp/guards/agent-key-auth.guard';
 import { IngestionContext } from '../../otlp/interfaces/ingestion-context.interface';
 import { ProxyService, type RoutingMeta } from './proxy.service';
-import { ProxyRateLimiter } from './proxy-rate-limiter';
+import {
+  isRateLimitChecked,
+  markRateLimitChecked,
+  ProxyRateLimiter,
+  ProxyRateLimitGuard,
+} from './proxy-rate-limiter';
 import { ProviderClient } from './provider-client';
 import { ProxyMessageRecorder, type ThinkerBlockedRequestReason } from './proxy-message-recorder';
 import { ThoughtSignatureCache } from './thought-signature-cache';
@@ -648,8 +661,10 @@ export class ProxyController {
       return;
     }
     const { tenantId, agentId, agentName, userId } = req.ingestionContext;
-    this.rateLimiter.checkLimit(tenantId);
-    this.rateLimiter.checkIpLimit(req.ip ?? '');
+    if (!isRateLimitChecked(req)) {
+      this.rateLimiter.checkLimit(tenantId);
+      this.rateLimiter.checkIpLimit(req.ip ?? '');
+    }
     this.rateLimiter.acquireSlot(tenantId);
     const abort = passthroughAbort(res);
     try {
@@ -691,8 +706,10 @@ export class ProxyController {
       return;
     }
     const { tenantId, agentId, agentName, userId } = req.ingestionContext;
-    this.rateLimiter.checkLimit(tenantId);
-    this.rateLimiter.checkIpLimit(req.ip ?? '');
+    if (!isRateLimitChecked(req)) {
+      this.rateLimiter.checkLimit(tenantId);
+      this.rateLimiter.checkIpLimit(req.ip ?? '');
+    }
     this.rateLimiter.acquireSlot(tenantId);
     const abort = passthroughAbort(res);
     try {
@@ -896,16 +913,36 @@ export class ProxyController {
     answer: (count: number) => Record<string, unknown>,
   ): Promise<void> {
     const target = resolvePassthroughTarget(body.model);
-    const url = target ? passthroughUrl(target, kind) : null;
+    const defaultUrl = target ? passthroughUrl(target, kind) : null;
     const { agentId, tenantId } = req.ingestionContext;
     const credentials =
-      target && url
+      target && defaultUrl
         ? await this.proxyService.resolvePassthroughCredentials(agentId, tenantId, target.provider)
         : null;
-    if (!target || !url || !credentials) {
+    const endpointKey = target ? resolveEndpointKey(target.provider) : null;
+    if (
+      !target ||
+      !defaultUrl ||
+      !credentials ||
+      (credentials.authType === 'subscription' &&
+        endpointKey &&
+        resolveSubscriptionEndpointKey(endpointKey))
+    ) {
       res.json(answer(estimateRequestTokens(body)));
       return;
     }
+    const resolved = resolveProviderUrl(
+      {
+        provider: target.provider,
+        authType: credentials.authType,
+        region: credentials.providerRegion ?? null,
+        urlOverrides: credentials.providerUrlOverrides ?? null,
+        baseUrl: credentials.providerBaseUrl ?? null,
+        allowPrivate: credentials.providerBaseUrlAllowsPrivate,
+      },
+      kind === 'input_tokens' ? 'inference_responses' : 'inference',
+    );
+    const url = passthroughUrl(target, kind, resolved?.url) ?? defaultUrl;
     const upstreamBody = countTokensBody(body, target.model, kind);
     applyParamPolicy(upstreamBody, {
       endpointKey: target.provider,
@@ -913,32 +950,74 @@ export class ProxyController {
       model: target.model,
     });
     const abort = passthroughAbort(res);
+    const requestId = randomUUID();
+    const startedAt = Date.now();
+    const scopedEgress = credentials.egressScope
+      ? childScope(credentials.egressScope, { requestId })
+      : undefined;
+    const recordCall = (
+      status: 'ok' | 'error' | 'cancelled',
+      errorHttpStatus?: number | null,
+      errorMessage?: string | null,
+    ) => {
+      if (!this.recorder?.recordPassthroughCall) return;
+      const hops = scopedEgress?.hops ?? [];
+      void this.recorder
+        .recordPassthroughCall(req.ingestionContext, {
+          requestId,
+          kind,
+          provider: target.provider,
+          model: target.model,
+          authType: credentials.authType,
+          tenantProviderId: credentials.tenantProviderId ?? null,
+          providerKeyLabel: credentials.keyLabel ?? null,
+          status,
+          durationMs: Date.now() - startedAt,
+          errorHttpStatus: errorHttpStatus ?? null,
+          errorMessage: errorMessage ?? null,
+          egress: hops.length > 0 ? summarizeEgress(hops) : null,
+          egressHops: hops.length > 0 ? hops : null,
+        })
+        .catch((recordErr) => {
+          this.logger.warn(
+            `Failed to record ${kind} passthrough call: ${
+              recordErr instanceof Error ? recordErr.message : String(recordErr)
+            }`,
+          );
+        });
+    };
     try {
-      const upstream = await runWithOutboundScope(credentials.egressScope, () =>
-        outboundFetch(url, {
-          method: 'POST',
-          headers: {
-            ...target.endpoint.buildHeaders(credentials.apiKey, credentials.authType),
-            ...anthropicWorkspaceHeaders(
-              target.provider,
-              credentials.authType,
-              credentials.providerRegion,
-            ),
-          },
-          body: JSON.stringify(upstreamBody),
-          signal: abort.signal,
-        }),
+      const init: RequestInit = {
+        method: 'POST',
+        headers: {
+          ...target.endpoint.buildHeaders(credentials.apiKey, credentials.authType),
+          ...anthropicWorkspaceHeaders(
+            target.provider,
+            credentials.authType,
+            credentials.providerRegion,
+          ),
+        },
+        body: JSON.stringify(upstreamBody),
+        signal: abort.signal,
+      };
+      const upstream = await runWithOutboundScope(scopedEgress, () =>
+        resolved?.overridden ? fetchProviderUrl(resolved, init, url) : outboundFetch(url, init),
       );
       if (!upstream.ok) {
+        recordCall('error', upstream.status, `Upstream ${kind} returned HTTP ${upstream.status}`);
         // An estimate beats a failed count: clients use it to plan compaction.
         res.json(answer(estimateRequestTokens(body)));
         return;
       }
-      res
-        .status(upstream.status)
-        .type('application/json')
-        .send(await upstream.text());
-    } catch {
+      const responseText = await upstream.text();
+      recordCall('ok');
+      res.status(upstream.status).type('application/json').send(responseText);
+    } catch (err) {
+      recordCall(
+        abort.signal.aborted ? 'cancelled' : 'error',
+        null,
+        err instanceof Error ? err.message : String(err),
+      );
       if (!res.headersSent && !res.writableEnded) {
         res.json(answer(estimateRequestTokens(body)));
       }
@@ -981,11 +1060,9 @@ export class ProxyController {
       onChunk: (chunk) => (text += chunk),
     });
     res.on('close', () => answer.cancel());
-    await this.handleProxyRequest(
-      detachedRequest(req, chat),
-      answer.asExpress(),
-      'chat_completions',
-    );
+    const chatReq = detachedRequest(req, chat);
+    if (isRateLimitChecked(req)) markRateLimitChecked(chatReq);
+    await this.handleProxyRequest(chatReq, answer.asExpress(), 'chat_completions');
     if (res.writableEnded || res.destroyed) return;
     let completion: Record<string, unknown> | null = null;
     try {
@@ -1080,15 +1157,31 @@ export class ProxyController {
    * is read later (`GET /v1/async/<route>/<id>` or `x-thinker-webhook`).
    */
   @Post('async/*path')
-  @UseInterceptors(AnyFilesInterceptor({ limits: { fileSize: 100 * 1024 * 1024 } }))
+  @UseGuards(ProxyRateLimitGuard)
+  @UseInterceptors(AnyFilesInterceptor({ limits: { fileSize: 100 * 1024 * 1024, files: 17 } }))
   asyncRequest(
     @Req() req: ProxyRequest,
     @Res() res: ExpressResponse,
     @Param('path') path: string[],
     @UploadedFiles() files?: Array<UploadedAudio & UploadedImage & { fieldname: string }>,
   ): void {
-    const named = (...names: string[]) =>
-      (files ?? []).filter((file) => names.includes(file.fieldname));
+    const { tenantId } = req.ingestionContext;
+    if (!isRateLimitChecked(req)) {
+      this.rateLimiter.checkLimit(tenantId);
+      this.rateLimiter.checkIpLimit(req.ip ?? '');
+      markRateLimitChecked(req);
+    }
+    const route = path.join('/');
+    const acceptsFiles =
+      route === 'audio/transcriptions' ||
+      route === 'audio/translations' ||
+      route === 'images/edits';
+    // Clear Multer's req.files on JSON-only routes so detachedRequest(req) never
+    // retains uploaded buffers across the async job's lifetime.
+    if (!acceptsFiles) {
+      files = undefined;
+      delete (req as { files?: unknown }).files;
+    }
     const routes: Record<string, ProxyRunner> = {
       'chat/completions': (rq, rs) => this.chatCompletions(rq, rs),
       responses: (rq, rs) => this.runResponses(rq, rs),
@@ -1101,19 +1194,36 @@ export class ProxyController {
       classify: (rq, rs) => this.classify(rq, rs),
       extraction: (rq, rs) => this.extraction(rq, rs),
       'audio/speech': (rq, rs) => this.audioSpeech(rq, rs),
-      'audio/transcriptions': (rq, rs) => this.transcriptions(rq, rs, named('file')[0]),
-      'audio/translations': (rq, rs) => this.audioTranslations(rq, rs, named('file')[0]),
+      'audio/transcriptions': (rq, rs) =>
+        this.transcriptions(
+          rq,
+          rs,
+          (files ?? []).find((file) => file.fieldname === 'file'),
+        ),
+      'audio/translations': (rq, rs) =>
+        this.audioTranslations(
+          rq,
+          rs,
+          (files ?? []).find((file) => file.fieldname === 'file'),
+        ),
       'images/generations': (rq, rs) => this.imageGenerations(rq, rs),
       'images/edits': (rq, rs) =>
-        this.imageEdits(rq, rs, { image: named('image', 'image[]'), mask: named('mask') }),
+        this.imageEdits(rq, rs, {
+          image: (files ?? []).filter(
+            (file) => file.fieldname === 'image' || file.fieldname === 'image[]',
+          ),
+          mask: (files ?? []).filter((file) => file.fieldname === 'mask'),
+        }),
     };
-    const route = path.join('/');
     const run = Object.hasOwn(routes, route) ? routes[route] : undefined;
     if (!run || !this.asyncJobs) {
       res.status(404).json(passthroughError(`No async route for /v1/${route}.`, 404));
       return;
     }
-    this.asyncJobs.start(req, res, route, run);
+    const uploadBytes = acceptsFiles
+      ? (files ?? []).reduce((sum, f) => sum + (f.buffer?.length ?? 0), 0)
+      : 0;
+    this.asyncJobs.start(req, res, route, run, uploadBytes);
   }
 
   @Post('messages')
@@ -1161,24 +1271,10 @@ export class ProxyController {
     const startTime = Date.now();
     const timelineAttempts: TimelineAttempt[] = [];
     const timelineRouting: { limitSkippedModels?: string[] } = {};
-    const saveTimeline = this.trackTimeline(
-      req,
-      res,
-      requestId,
-      tenantId,
-      startTime,
-      timelineAttempts,
-      timelineRouting,
-    );
-    const clientAbort = new AbortController();
-    res.once('close', () => {
-      clientAbort.abort();
-      saveTimeline();
-    });
-
-    // The Request exists as pending from ingress, before Thinker routes it or
-    // starts any provider call. A recording failure must not reject user traffic.
-    await this.recorder
+    // Kick off the pending Request write in parallel with routing so it does
+    // not add a DB round-trip before the first token. Every child/terminal
+    // writer chains on `pendingRequestWrite` to keep parent -> attempt order.
+    const pendingRequestWrite: Promise<void> = this.recorder
       .recordPendingRequest(req.ingestionContext, {
         requestId,
         timestamp: new Date(startTime).toISOString(),
@@ -1189,7 +1285,25 @@ export class ProxyController {
         requestHeaders,
         apiMode,
       })
-      .catch((e) => this.logger.warn(`Failed to record pending Request: ${e}`));
+      .catch((e) => {
+        this.logger.warn(`Failed to record pending Request: ${e}`);
+      });
+
+    const saveTimeline = this.trackTimeline(
+      req,
+      res,
+      requestId,
+      tenantId,
+      startTime,
+      timelineAttempts,
+      timelineRouting,
+      pendingRequestWrite,
+    );
+    const clientAbort = new AbortController();
+    res.once('close', () => {
+      clientAbort.abort();
+      saveTimeline();
+    });
 
     if (this.recordingConfig && this.attemptRecording) {
       try {
@@ -1285,12 +1399,14 @@ export class ProxyController {
           return finishRecording(response);
         };
       }
-      attempt.pendingWrite = this.recorder
-        .recordPendingProviderAttempt(req.ingestionContext, requestId, attempt, start)
-        .catch((e) => {
-          this.logger.warn(`Failed to record pending Provider Attempt: ${e}`);
-          return false;
-        });
+      attempt.pendingWrite = pendingRequestWrite.then(() =>
+        this.recorder
+          .recordPendingProviderAttempt(req.ingestionContext, requestId, attempt, start)
+          .catch((e) => {
+            this.logger.warn(`Failed to record pending Provider Attempt: ${e}`);
+            return false;
+          }),
+      );
       startedAttempts.push(attempt);
       attempt.completeFailure = ({ status, errorBody, superseded }) =>
         this.recorder
@@ -1303,8 +1419,10 @@ export class ProxyController {
       // Each of these throws its own ThinkerError (M201 per-user, M202 per-IP,
       // M203 concurrency), so handleProxyError records which limit actually
       // fired instead of collapsing all three into one reason.
-      this.rateLimiter.checkLimit(tenantId);
-      this.rateLimiter.checkIpLimit(req.ip ?? '');
+      if (!isRateLimitChecked(req)) {
+        this.rateLimiter.checkLimit(tenantId);
+        this.rateLimiter.checkIpLimit(req.ip ?? '');
+      }
       this.rateLimiter.acquireSlot(tenantId);
       slotAcquired = true;
       routingBody = redactInlineImageDataUrls(body);
@@ -1352,6 +1470,7 @@ export class ProxyController {
           metaHeaders,
         );
         headersSent = true;
+        await pendingRequestWrite;
         this.recordThinkerStub(
           req,
           meta,
@@ -1371,6 +1490,7 @@ export class ProxyController {
         const errorBody = await providerResponse.text();
         await forward.attempt?.finishRecording?.(recordingResponseFromText(errorBody));
         live?.failed(forward.attempt ?? meta.attempt, providerResponse.status, errorBody);
+        await pendingRequestWrite;
         await handleProviderError(
           res,
           req.ingestionContext,
@@ -1390,6 +1510,7 @@ export class ProxyController {
         return;
       }
 
+      if (meta.fallbackFromModel) await pendingRequestWrite;
       const fallbackSuccessTs = recordFallbackFailures(
         req.ingestionContext,
         meta,
@@ -1460,6 +1581,7 @@ export class ProxyController {
       // A friendly stub (no provider key, no providers, usage limit) leaves the
       // proxy as an HTTP 200 assistant message, so it lands here — but it is a
       // Thinker failure, not a completion. Record it as one.
+      await pendingRequestWrite;
       if (meta.thinker_error_code) {
         this.recordThinkerStub(
           req,
@@ -1496,6 +1618,7 @@ export class ProxyController {
         if (clientAbort.signal.aborted) live.cancelled(ref, partialUsageOf(err));
         else live.failed(ref, this.errorStatusOf(err), this.extractErrorMessage(err));
       }
+      await pendingRequestWrite;
       await this.handleProxyError(
         err,
         req,
@@ -1520,6 +1643,14 @@ export class ProxyController {
         // last one is included too: the pending guard makes it a no-op unless
         // recordCancelledRequest failed to write it.
         await this.recorder.cancelPendingProviderAttempts(startedAttempts);
+      } else if (startedAttempts.length > 0 && this.recorder.failPendingProviderAttempts) {
+        // Any attempt still `pending` after an unexpected exception must be
+        // closed as `failed` so no orphan pending rows survive in the DB.
+        await this.recorder.failPendingProviderAttempts(
+          startedAttempts,
+          this.errorStatusOf(err),
+          this.extractErrorMessage(err),
+        );
       }
     } finally {
       if (slotAcquired) this.rateLimiter.releaseSlot(tenantId);
@@ -1551,6 +1682,7 @@ export class ProxyController {
     startTime: number,
     attempts: TimelineAttempt[],
     routing: { limitSkippedModels?: string[] } = {},
+    pendingRequestWrite: Promise<void> = Promise.resolve(),
   ): () => void {
     let responseStartedAtMs: number | undefined;
     let responseCompletedAtMs: number | undefined;
@@ -1572,8 +1704,8 @@ export class ProxyController {
         responseCompletedAtMs,
         limitSkippedModels: routing.limitSkippedModels,
       });
-      void this.recorder
-        .recordRequestTimeline(tenantId, requestId, timeline)
+      void pendingRequestWrite
+        .then(() => this.recorder.recordRequestTimeline(tenantId, requestId, timeline))
         .catch((e) => this.logger.warn(`Failed to record Request timeline: ${e}`));
     };
   }

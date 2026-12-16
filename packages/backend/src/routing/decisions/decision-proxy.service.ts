@@ -20,10 +20,25 @@ import {
 import { AgentMessage } from '../../entities/agent-message.entity';
 import { CustomProvider } from '../../entities/custom-provider.entity';
 import { ThinkerRequest } from '../../entities/request.entity';
-import { VirtualModel } from '../../entities/virtual-model.entity';
+import type { VirtualModel } from '../../entities/virtual-model.entity';
+import { VirtualModelService } from '../virtual-models/virtual-model.service';
 import { toSqlTimestamp } from '../../common/utils/postgres-sql';
+import { allowsPrivateDestination } from '../../common/utils/private-url-policy';
 import { validatePublicUrl } from '../../common/utils/url-validation';
-import { outboundFetch } from '../../common/outbound/outbound-proxy';
+import {
+  childScope,
+  type EgressHop,
+  isProviderProxyFailedError,
+  outboundFetch,
+  type OutboundScope,
+  runWithOutboundScope,
+  summarizeEgress,
+} from '../../common/outbound/outbound-proxy';
+import { ProxyEgressService } from '../../proxy-servers/proxy-egress.service';
+import { authorizeCloudRequest } from '../cloud-credentials/authorize-request';
+import { CloudCredentialError } from '../cloud-credentials/cloud-credentials';
+import { PROVIDER_PROXY_FAILED_MESSAGE } from '../proxy/proxy-error-sanitizer';
+import { PROVIDER_PROXY_FAILED_CODE } from '../proxy/proxy-transport';
 import { ModelDiscoveryService } from '../../model-discovery/model-discovery.service';
 import {
   isDecisionOnlyModel,
@@ -31,13 +46,19 @@ import {
 } from '../../model-discovery/model-capabilities';
 import { ModelPricingCacheService } from '../../model-prices/model-pricing-cache.service';
 import { LimitCheckService } from '../../notifications/services/limit-check.service';
-import { ProviderKeyService } from '../routing-core/provider-key.service';
+import {
+  ProviderKeyService,
+  SYNTHETIC_OLLAMA_PROVIDER_ID,
+} from '../routing-core/provider-key.service';
 import {
   customAuthHeaders,
   PROVIDER_ENDPOINTS,
   resolveDecisionEndpoint,
+  resolveEndpointKey,
   type DecisionProviderEndpoint,
 } from '../proxy/provider-endpoints';
+import { applyParamPolicy } from '../proxy/param-policy';
+import { resolveSubscriptionEndpointKey } from '../proxy/provider-hooks';
 import { openAiModelId } from '../routing-core/public-model-id';
 import { normalizeTypeSafeModelSlug, stripModelPrefix } from '../proxy/model-prefix';
 import type { CallerAttribution } from '../proxy/caller-classifier';
@@ -53,6 +74,7 @@ import type {
   DecisionIngressDialect,
   DecisionIrRequest,
   DecisionIrResponse,
+  DecisionIrUsage,
 } from './decision-ir.types';
 import {
   parseSystemOneResponse,
@@ -72,6 +94,7 @@ import { serializeVercelEvaluateResponse } from './decision-dialects/vercel-eval
 import {
   assertEmulationAllowed,
   buildEmulationChatBody,
+  type EmulationWireFormat,
   parseEmulatedChatResponse,
 } from './emulation/llm-decision-emulator';
 import { evaluateEscalationPolicy } from './escalation-policy';
@@ -106,7 +129,31 @@ interface CandidateRoute {
 }
 
 const DEFAULT_HOSTED_DECISION_TIMEOUT_MS = 3_000;
+export const DEFAULT_EMULATED_DECISION_TIMEOUT_MS = 30_000;
 const MAX_INTERNAL_RETRIES = 1;
+
+function emptyUsage(): DecisionIrUsage {
+  return {
+    inputTokens: 0,
+    outputTokens: 0,
+    cachedTokens: 0,
+    cacheWriteTokens: 0,
+    reasoningTokens: 0,
+    totalTokens: 0,
+  };
+}
+
+function addUsage(acc: DecisionIrUsage, next: DecisionIrUsage): void {
+  acc.inputTokens += next.inputTokens;
+  acc.outputTokens += next.outputTokens;
+  acc.cachedTokens = (acc.cachedTokens ?? 0) + (next.cachedTokens ?? 0);
+  acc.cacheWriteTokens = (acc.cacheWriteTokens ?? 0) + (next.cacheWriteTokens ?? 0);
+  acc.reasoningTokens = (acc.reasoningTokens ?? 0) + (next.reasoningTokens ?? 0);
+  acc.totalTokens += next.totalTokens;
+  if (typeof next.reportedCostUsd === 'number' && Number.isFinite(next.reportedCostUsd)) {
+    acc.reportedCostUsd = (acc.reportedCostUsd ?? 0) + next.reportedCostUsd;
+  }
+}
 
 /** The server's own name of a custom provider model (`custom:<uuid>/<name>` → `<name>`). */
 function rawCustomModel(provider: string, model: string): string {
@@ -160,15 +207,16 @@ export class DecisionProxyService {
     private readonly requestRepo: Repository<ThinkerRequest>,
     @InjectRepository(AgentMessage)
     private readonly messageRepo: Repository<AgentMessage>,
-    @InjectRepository(VirtualModel)
-    private readonly virtualModelRepo: Repository<VirtualModel>,
+    private readonly virtualModelService: VirtualModelService,
     @InjectRepository(CustomProvider)
     private readonly customProviderRepo: Repository<CustomProvider>,
     private readonly providerKeyService: ProviderKeyService,
     private readonly modelDiscovery: ModelDiscoveryService,
     private readonly pricingCache: ModelPricingCacheService,
     @Optional()
-    private readonly limitCheck: LimitCheckService | null = null,
+    private readonly limitCheck?: LimitCheckService,
+    @Optional()
+    private readonly egress?: ProxyEgressService,
   ) {}
 
   async execute(input: DecisionExecutionInput): Promise<DecisionExecutionOutput> {
@@ -445,9 +493,9 @@ export class DecisionProxyService {
     agentId: string,
   ): Promise<{ models: Array<{ name: string; description: string; release_date: string }> }> {
     const models = await this.modelDiscovery.getModelsForAgent(tenantId, agentId);
-    const virtualModels = await this.virtualModelRepo.find({
-      where: { tenant_id: tenantId, agent_id: agentId, enabled: true },
-    });
+    const virtualModels = (await this.virtualModelService.list(agentId)).filter(
+      (v) => v.enabled && v.tenant_id === tenantId,
+    );
 
     const entries = new Map<string, { name: string; description: string; release_date: string }>();
     const defaultDate = '2026-10-14';
@@ -495,10 +543,10 @@ export class DecisionProxyService {
     const requested = input.ir.requestedModel;
     const emulationFromHeader = input.ir.emulationOptIn === true;
 
-    // 1. Check virtual models for this agent
-    const virtualModels = await this.virtualModelRepo.find({
-      where: { tenant_id: input.tenantId, agent_id: input.agentId, enabled: true },
-    });
+    // 1. Check virtual models for this agent (including overlaid global virtual models)
+    const virtualModels = (await this.virtualModelService.list(input.agentId)).filter(
+      (v) => v.enabled && v.tenant_id === input.tenantId,
+    );
     const vm = virtualModels.find((v) => v.name.toLowerCase() === requested.toLowerCase()) ?? null;
     if (vm) {
       const chain: ModelRoute[] = [];
@@ -506,6 +554,7 @@ export class DecisionProxyService {
       if (Array.isArray(vm.fallback_routes)) chain.push(...vm.fallback_routes);
       const candidates: CandidateRoute[] = [];
       for (const r of chain) {
+        if (r.disabled === true) continue;
         const customProvider = r.provider.startsWith('custom:')
           ? await this.customProviderRepo.findOne({
               where: { id: r.provider.slice('custom:'.length), tenant_id: input.tenantId },
@@ -692,6 +741,45 @@ export class DecisionProxyService {
     const startedMs = Date.now();
     const isCustom = candidate.provider.startsWith('custom:');
 
+    // Enforce tenant/agent provider scope and active credentials BEFORE
+    // eligibility or emulation checks, so disabled or unassigned providers
+    // cannot be probed via M305/M306 or accessed via synthetic ollama keys.
+    const isLegacyOllama = candidate.provider.toLowerCase() === 'ollama';
+    const hasOllamaAccess = isLegacyOllama
+      ? await this.providerKeyService.hasActiveProvider(
+          input.tenantId,
+          candidate.provider,
+          input.agentId,
+        )
+      : true;
+    const keys = hasOllamaAccess
+      ? await this.providerKeyService.getProviderKeys(
+          input.tenantId,
+          candidate.provider,
+          candidate.authType,
+          input.agentId,
+        )
+      : [];
+    const selectedKeys = candidate.keyLabel
+      ? keys.filter((k) => k.label === candidate.keyLabel)
+      : keys;
+    if (selectedKeys.length === 0) {
+      return {
+        ok: false,
+        error: new DecisionHttpError({
+          status: 401,
+          detail: formatThinkerError('M100', {
+            provider: candidate.provider,
+            dashboardUrl: '/providers',
+          }),
+          code: 'M100',
+          noFallback: false,
+          noCooldown: true,
+          thinkerReason: 'no_provider_key',
+        }),
+      };
+    }
+
     // Check `(provider, authType)` eligibility BEFORE contacting upstream
     const eligibility = isCustom
       ? {
@@ -749,35 +837,9 @@ export class DecisionProxyService {
       assertEmulationAllowed(input.ir, candidate.provider, candidate.authType, true);
     }
 
-    // Resolve credentials (keys for rotation on 401/429)
-    const keys = await this.providerKeyService.getProviderKeys(
-      input.tenantId,
-      candidate.provider,
-      candidate.authType,
-      input.agentId,
-    );
-    const selectedKeys = candidate.keyLabel
-      ? keys.filter((k) => k.label === candidate.keyLabel)
-      : keys;
-    const isLocalNoKey = candidate.authType === 'local' || candidate.provider === 'ollama';
-    if (!isCustom && !isLocalNoKey && selectedKeys.length === 0) {
-      return {
-        ok: false,
-        error: new DecisionHttpError({
-          status: 401,
-          detail: formatThinkerError('M100', {
-            provider: candidate.provider,
-            dashboardUrl: '/providers',
-          }),
-          code: 'M100',
-          noFallback: false,
-          noCooldown: true,
-          thinkerReason: 'no_provider_key',
-        }),
-      };
-    }
-
     const primaryKey = selectedKeys[0];
+    const primaryProviderId =
+      primaryKey?.id && primaryKey.id !== SYNTHETIC_OLLAMA_PROVIDER_ID ? primaryKey.id : null;
 
     // Open Provider Attempt row in `agent_messages` with status `pending`
     await this.messageRepo.save(
@@ -799,7 +861,7 @@ export class DecisionProxyService {
         model: candidate.model,
         provider: candidate.provider,
         auth_type: candidate.authType,
-        tenant_provider_id: primaryKey?.id ?? null,
+        tenant_provider_id: primaryProviderId,
         provider_key_label: primaryKey?.label ?? null,
         virtual_model_id: virtualModel?.id ?? null,
         virtual_model_name: virtualModel?.name ?? null,
@@ -807,6 +869,15 @@ export class DecisionProxyService {
         service_type: 'decision',
       }),
     );
+
+    let servedProviderId: string | null = primaryProviderId;
+    let servedKeyLabel: string | null = primaryKey?.label ?? null;
+    const recordedHops: EgressHop[] = [];
+    const accumulatedUsage = emptyUsage();
+    const egressColumns = () =>
+      recordedHops.length > 0
+        ? { egress: summarizeEgress(recordedHops), egress_hops: recordedHops }
+        : {};
 
     try {
       let response: DecisionIrResponse;
@@ -816,25 +887,34 @@ export class DecisionProxyService {
           candidate,
           primaryKey?.apiKey ?? '',
           primaryKey?.baseUrl ?? candidate.customProvider?.base_url ?? null,
+          primaryKey?.baseUrlAllowsPrivate,
+          primaryProviderId,
+          primaryKey?.region ?? null,
+          requestId,
+          attemptId,
+          recordedHops,
+          accumulatedUsage,
         );
       } else {
         response = await this.executeNativeAttempt(
           input,
           candidate,
           eligibility.wireFormat ?? 'typesafe_systemone',
-          selectedKeys.length > 0
-            ? selectedKeys.map((k) => ({
-                apiKey: k.apiKey ?? '',
-                baseUrl: k.baseUrl ?? null,
-                allowPrivate: k.baseUrlAllowsPrivate,
-              }))
-            : [
-                {
-                  apiKey: '',
-                  baseUrl: candidate.customProvider?.base_url ?? null,
-                  allowPrivate: candidate.customProvider?.allow_private_destination,
-                },
-              ],
+          selectedKeys.map((k) => ({
+            id: k.id && k.id !== SYNTHETIC_OLLAMA_PROVIDER_ID ? k.id : null,
+            label: k.label ?? null,
+            apiKey: k.apiKey ?? '',
+            baseUrl: k.baseUrl ?? null,
+            allowPrivate: k.baseUrlAllowsPrivate,
+            region: k.region ?? null,
+          })),
+          (used) => {
+            servedProviderId = used.id;
+            servedKeyLabel = used.label;
+          },
+          requestId,
+          attemptId,
+          recordedHops,
         );
       }
 
@@ -864,6 +944,8 @@ export class DecisionProxyService {
         {
           status: SUCCESS_STATUS,
           duration_ms: Math.max(0, Date.now() - startedMs),
+          tenant_provider_id: servedProviderId,
+          provider_key_label: servedKeyLabel,
           input_tokens: response.usage.inputTokens,
           output_tokens: response.usage.outputTokens,
           cache_read_tokens: response.usage.cachedTokens ?? 0,
@@ -873,28 +955,72 @@ export class DecisionProxyService {
           served_provider: response.servedProvider ?? null,
           upstream_generation_id: response.upstreamRequestId ?? null,
           decision_metadata: decisionMetadata,
+          ...egressColumns(),
         },
       );
 
       return { ok: true, response, costUsd };
     } catch (err) {
       if (input.signal?.aborted || isAbortError(err)) {
+        if (recordedHops.length > 0) {
+          await this.messageRepo.update({ id: attemptId }, egressColumns()).catch(() => undefined);
+        }
         throw err;
       }
       const httpErr =
         err instanceof DecisionHttpError
           ? err
-          : new DecisionHttpError({
-              status: 502,
-              detail: (err as Error)?.message ?? 'Upstream decision request failed',
-              code: 'upstream_error',
-            });
+          : isProviderProxyFailedError(err)
+            ? new DecisionHttpError({
+                status: 502,
+                detail: PROVIDER_PROXY_FAILED_MESSAGE,
+                code: PROVIDER_PROXY_FAILED_CODE,
+              })
+            : err instanceof CloudCredentialError
+              ? new DecisionHttpError({
+                  status: err.status,
+                  detail: err.message,
+                  code: 'authentication_error',
+                })
+              : new DecisionHttpError({
+                  status: 502,
+                  detail: (err as Error)?.message ?? 'Upstream decision request failed',
+                  code: 'upstream_error',
+                });
+
+      const hasBilledUsage =
+        accumulatedUsage.totalTokens > 0 ||
+        accumulatedUsage.inputTokens > 0 ||
+        accumulatedUsage.outputTokens > 0 ||
+        (typeof accumulatedUsage.reportedCostUsd === 'number' &&
+          accumulatedUsage.reportedCostUsd > 0);
+      const failedCostUsd = hasBilledUsage
+        ? this.computeAttemptCostUsd(candidate, {
+            servedModel: candidate.model,
+            answers: [],
+            usage: accumulatedUsage,
+            emulated: willEmulate,
+            nativeConfidenceFormula: 'typesafe',
+          })
+        : null;
 
       await this.messageRepo.update(
         { id: attemptId },
         {
           status: FAILED_STATUS,
           duration_ms: Math.max(0, Date.now() - startedMs),
+          tenant_provider_id: servedProviderId,
+          provider_key_label: servedKeyLabel,
+          ...(hasBilledUsage
+            ? {
+                input_tokens: accumulatedUsage.inputTokens,
+                output_tokens: accumulatedUsage.outputTokens,
+                cache_read_tokens: accumulatedUsage.cachedTokens ?? 0,
+                cache_creation_tokens: accumulatedUsage.cacheWriteTokens ?? 0,
+                cost_usd: failedCostUsd,
+              }
+            : {}),
+          ...egressColumns(),
           error_message: httpErr.message.slice(0, 500),
           error_http_status: httpErr.status,
           error_code: httpErr.code && /^M\d{3}$/.test(httpErr.code) ? httpErr.code : null,
@@ -913,11 +1039,48 @@ export class DecisionProxyService {
     }
   }
 
+  private async resolveEgressScope(
+    tenantId: string,
+    provider: string,
+    connectionId: string | null,
+    authType: AuthType,
+    requestId: string,
+    agentMessageId: string,
+  ): Promise<OutboundScope> {
+    if (this.egress) {
+      return childScope(
+        await this.egress.scopeForConnection(tenantId, provider, connectionId, authType),
+        { requestId, agentMessageId },
+      );
+    }
+    return {
+      tenantId,
+      sourceType: 'connection',
+      sourceId: connectionId ?? provider,
+      sourceLabel: provider,
+      chain: null,
+      requestId,
+      agentMessageId,
+      hops: [],
+    };
+  }
+
   private async executeNativeAttempt(
     input: DecisionExecutionInput,
     candidate: CandidateRoute,
     defaultWireFormat: DecisionWireFormat,
-    credentials: Array<{ apiKey: string; baseUrl: string | null; allowPrivate?: boolean }>,
+    credentials: Array<{
+      id: string | null;
+      label: string | null;
+      apiKey: string;
+      baseUrl: string | null;
+      allowPrivate?: boolean;
+      region?: string | null;
+    }>,
+    onKeySelected?: (used: { id: string | null; label: string | null }) => void,
+    requestId = '',
+    attemptId = '',
+    recordedHops?: EgressHop[],
   ): Promise<DecisionIrResponse> {
     const isCustom = candidate.provider.startsWith('custom:');
     const caps: DecisionCapabilities = getProviderDecisionCapabilities(
@@ -941,7 +1104,7 @@ export class DecisionProxyService {
     const customPath =
       candidate.customProvider?.decision_path ||
       (defaultWireFormat === 'openai_decisions' ? '/v1/decisions' : '/v1/systemone');
-    const endpoint: DecisionProviderEndpoint | null = isCustom
+    const customEndpoint: DecisionProviderEndpoint | null = isCustom
       ? {
           // The registered base usually ends in /v1, which the path repeats.
           baseUrl: (candidate.customProvider?.base_url ?? '')
@@ -959,13 +1122,18 @@ export class DecisionProxyService {
           requiresSsrfRevalidation: true,
           allowPrivateDestination: candidate.customProvider?.allow_private_destination,
         }
-      : resolveDecisionEndpoint(
-          candidate.provider,
-          credentials[0]?.baseUrl,
-          credentials[0]?.allowPrivate,
-        );
+      : null;
 
-    if (!endpoint) {
+    const resolveIterEndpoint = (cred: {
+      baseUrl: string | null;
+      allowPrivate?: boolean;
+    }): DecisionProviderEndpoint | null =>
+      isCustom
+        ? customEndpoint
+        : resolveDecisionEndpoint(candidate.provider, cred.baseUrl, cred.allowPrivate);
+
+    const initialEndpoint = resolveIterEndpoint(credentials[0]!);
+    if (!initialEndpoint) {
       throw new DecisionHttpError({
         status: 400,
         detail: `No decision endpoint configured for provider "${candidate.provider}".`,
@@ -976,10 +1144,10 @@ export class DecisionProxyService {
     }
 
     // Choose wire format: match ingress dialect when provider supports both
-    let wireFormat: DecisionWireFormat = endpoint.wireFormat;
+    let wireFormat: DecisionWireFormat = initialEndpoint.wireFormat;
     if (
       input.ir.ingressDialect === 'openai_decisions' &&
-      endpoint.alternateWireFormat === 'openai_decisions'
+      initialEndpoint.alternateWireFormat === 'openai_decisions'
     ) {
       wireFormat = 'openai_decisions';
     } else if (
@@ -1007,11 +1175,6 @@ export class DecisionProxyService {
       extraHeaders = serialized.extraHeaders;
     }
 
-    const url = `${endpoint.baseUrl}${endpoint.buildPath(wireModel, wireFormat)}`;
-    const timeoutMs = endpoint.timeoutMs ?? DEFAULT_HOSTED_DECISION_TIMEOUT_MS;
-    const allowPrivate = endpoint.allowPrivateDestination !== false;
-    if (isCustom) await assertCustomUrlAllowed(url, allowPrivate);
-
     let keyIndex = 0;
     let retriesLeft = MAX_INTERNAL_RETRIES;
 
@@ -1020,8 +1183,28 @@ export class DecisionProxyService {
         throw new DOMException('Aborted', 'AbortError');
       }
       const cred = credentials[keyIndex] ?? credentials[0]!;
+      onKeySelected?.({ id: cred.id, label: cred.label });
+
+      // Resolve endpoint, URL, and SSRF policy per connection so key rotation
+      // never sends one connection's secret to another connection's baseUrl.
+      const iterEndpoint = resolveIterEndpoint(cred);
+      if (!iterEndpoint) {
+        throw new DecisionHttpError({
+          status: 400,
+          detail: `No decision endpoint configured for provider "${candidate.provider}".`,
+          code: 'M305',
+          isCapacityError: true,
+          noCooldown: true,
+        });
+      }
+      const url = `${iterEndpoint.baseUrl}${iterEndpoint.buildPath(wireModel, wireFormat)}`;
+      const timeoutMs = iterEndpoint.timeoutMs ?? DEFAULT_HOSTED_DECISION_TIMEOUT_MS;
+      const needsSsrf = isCustom || iterEndpoint.requiresSsrfRevalidation === true;
+      const allowPrivate = allowsPrivateDestination(iterEndpoint.allowPrivateDestination);
+      if (needsSsrf) await assertCustomUrlAllowed(url, allowPrivate);
+
       const headers = {
-        ...endpoint.buildHeaders(cred.apiKey, candidate.authType),
+        ...iterEndpoint.buildHeaders(cred.apiKey, candidate.authType),
         ...extraHeaders,
       };
 
@@ -1030,25 +1213,62 @@ export class DecisionProxyService {
       const forwardAbort = () => controller.abort();
       input.signal?.addEventListener('abort', forwardAbort, { once: true });
 
+      const egressScope = await this.resolveEgressScope(
+        input.tenantId,
+        candidate.provider,
+        cred.id,
+        candidate.authType,
+        requestId || input.requestId,
+        attemptId,
+      );
+      const bodyStr = JSON.stringify(bodyPayload);
+
       let res: Response;
       let rawText: string;
       try {
-        res = await outboundFetch(
-          url,
-          {
+        res = await runWithOutboundScope(egressScope, async () => {
+          const signedHeaders = await authorizeCloudRequest(cred.apiKey, {
             method: 'POST',
+            url,
             headers,
-            body: JSON.stringify(bodyPayload),
-            signal: controller.signal,
-            ...(isCustom ? { redirect: 'error' as const } : {}),
-          },
-          isCustom ? { pinDestination: true, allowPrivateDestination: allowPrivate } : {},
-        );
+            body: bodyStr,
+            region: cred.region ?? null,
+          });
+          return outboundFetch(
+            url,
+            {
+              method: 'POST',
+              headers: signedHeaders,
+              body: bodyStr,
+              signal: controller.signal,
+              ...(needsSsrf ? { redirect: 'error' as const } : {}),
+            },
+            needsSsrf ? { pinDestination: true, allowPrivateDestination: allowPrivate } : {},
+          );
+        });
         rawText = await res.text();
       } catch (err) {
+        if (recordedHops && egressScope.hops.length > 0) recordedHops.push(...egressScope.hops);
         clearTimeout(timer);
         input.signal?.removeEventListener('abort', forwardAbort);
         if (input.signal?.aborted) throw err;
+        if (isProviderProxyFailedError(err)) {
+          this.logger.warn(
+            `Decision request to ${candidate.provider} proxy failed: ${err.message}`,
+          );
+          throw new DecisionHttpError({
+            status: 502,
+            detail: PROVIDER_PROXY_FAILED_MESSAGE,
+            code: PROVIDER_PROXY_FAILED_CODE,
+          });
+        }
+        if (err instanceof CloudCredentialError) {
+          throw new DecisionHttpError({
+            status: err.status,
+            detail: err.message,
+            code: 'authentication_error',
+          });
+        }
         if (retriesLeft > 0) {
           retriesLeft -= 1;
           continue;
@@ -1062,6 +1282,7 @@ export class DecisionProxyService {
         clearTimeout(timer);
         input.signal?.removeEventListener('abort', forwardAbort);
       }
+      if (recordedHops && egressScope.hops.length > 0) recordedHops.push(...egressScope.hops);
 
       // Check Bedrock Runtime HTTP 200 UnknownOperationException
       if (res.ok && isBedrockUnknownOperationBody(rawText)) {
@@ -1144,59 +1365,217 @@ export class DecisionProxyService {
     candidate: CandidateRoute,
     apiKey: string,
     baseUrlOverride: string | null,
+    baseUrlAllowsPrivate?: boolean,
+    connectionId: string | null = null,
+    region: string | null = null,
+    requestId = '',
+    attemptId = '',
+    recordedHops?: EgressHop[],
+    accumulatedUsage: DecisionIrUsage = emptyUsage(),
+    timeoutMs: number = DEFAULT_EMULATED_DECISION_TIMEOUT_MS,
   ): Promise<DecisionIrResponse> {
     const isCustom = candidate.provider.startsWith('custom:');
-    const template = PROVIDER_ENDPOINTS[candidate.provider.toLowerCase()];
+    const baseEndpointKey = isCustom ? null : resolveEndpointKey(candidate.provider);
+    const endpointKey =
+      baseEndpointKey && candidate.authType === 'subscription'
+        ? (resolveSubscriptionEndpointKey(baseEndpointKey) ?? baseEndpointKey)
+        : baseEndpointKey;
+    const template = endpointKey ? PROVIDER_ENDPOINTS[endpointKey] : undefined;
+
+    let format: EmulationWireFormat;
+    if (isCustom) {
+      const apiKind = candidate.customProvider?.api_kind;
+      if (apiKind === 'responses' || apiKind === 'azure') {
+        throw new DecisionHttpError({
+          status: 400,
+          detail: `Cannot emulate decision on custom provider "${candidate.provider}": unsupported api_kind "${apiKind}".`,
+          code: 'M305',
+          noCooldown: true,
+        });
+      }
+      format = apiKind === 'anthropic' ? 'anthropic' : apiKind === 'google' ? 'google' : 'openai';
+    } else if (!template) {
+      throw new DecisionHttpError({
+        status: 400,
+        detail: `Cannot emulate decision on provider "${candidate.provider}": no chat endpoint configured.`,
+        code: 'M305',
+        noCooldown: true,
+      });
+    } else if (
+      template.codeAssistEnvelope ||
+      (template.format !== 'openai' &&
+        template.format !== 'anthropic' &&
+        template.format !== 'google')
+    ) {
+      throw new DecisionHttpError({
+        status: 400,
+        detail: `Cannot emulate decision on provider "${candidate.provider}" (${candidate.authType}): unsupported chat format "${template.format}".`,
+        code: 'M305',
+        noCooldown: true,
+      });
+    } else {
+      format = template.format;
+    }
+
+    const wireModel = isCustom
+      ? rawCustomModel(candidate.provider, candidate.model)
+      : stripModelPrefix(candidate.model, endpointKey ?? candidate.provider);
+    const path = template
+      ? template.buildPath(wireModel)
+      : format === 'anthropic'
+        ? '/v1/messages'
+        : format === 'google'
+          ? `/v1beta/models/${wireModel}:generateContent`
+          : '/v1/chat/completions';
+
     let baseUrl = (baseUrlOverride ?? template?.baseUrl ?? '').replace(/\/+$/, '');
-    if (isCustom) baseUrl = baseUrl.replace(/\/v1$/, '');
+    if (path.startsWith('/v1/') && baseUrl.endsWith('/v1')) {
+      baseUrl = baseUrl.slice(0, -3);
+    } else if (
+      path.startsWith('/v1beta/') &&
+      (baseUrl.endsWith('/v1beta') || baseUrl.endsWith('/v1'))
+    ) {
+      baseUrl = baseUrl.replace(/\/v1(?:beta)?$/, '');
+    }
     if (!baseUrl) {
       throw new DecisionHttpError({
         status: 400,
         detail: `Cannot emulate decision on provider "${candidate.provider}": no chat endpoint configured.`,
         code: 'M305',
+        noCooldown: true,
       });
     }
-    const wireModel = isCustom
-      ? rawCustomModel(candidate.provider, candidate.model)
-      : stripModelPrefix(candidate.model, candidate.provider);
-    const path = template ? template.buildPath(wireModel) : '/v1/chat/completions';
+
     const url = `${baseUrl}${path}`;
     const headers = template
       ? template.buildHeaders(apiKey, candidate.authType)
-      : {
-          ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
-          'Content-Type': 'application/json',
-        };
+      : format === 'anthropic'
+        ? {
+            ...(apiKey
+              ? customAuthHeaders(candidate.customProvider?.auth_header || 'x-api-key', apiKey)
+              : {}),
+            'anthropic-version': '2023-06-01',
+            'Content-Type': 'application/json',
+          }
+        : format === 'google'
+          ? {
+              ...(apiKey
+                ? customAuthHeaders(
+                    candidate.customProvider?.auth_header || 'x-goog-api-key',
+                    apiKey,
+                  )
+                : {}),
+              'Content-Type': 'application/json',
+            }
+          : {
+              ...(apiKey
+                ? customAuthHeaders(candidate.customProvider?.auth_header || 'bearer', apiKey)
+                : {}),
+              'Content-Type': 'application/json',
+            };
 
-    const allowPrivate = candidate.customProvider?.allow_private_destination !== false;
-    if (isCustom) await assertCustomUrlAllowed(url, allowPrivate);
+    const needsSsrf = isCustom || Boolean(baseUrlOverride);
+    const allowPrivate = allowsPrivateDestination(
+      isCustom ? candidate.customProvider?.allow_private_destination : baseUrlAllowsPrivate,
+    );
+    if (needsSsrf) await assertCustomUrlAllowed(url, allowPrivate);
 
-    const mode: 'json_schema' | 'tool_call' =
-      candidate.provider.toLowerCase() === 'anthropic' ? 'tool_call' : 'json_schema';
+    const mode: 'json_schema' | 'tool_call' = format === 'anthropic' ? 'tool_call' : 'json_schema';
+
+    const baseEgressScope = await this.resolveEgressScope(
+      input.tenantId,
+      candidate.provider,
+      connectionId,
+      candidate.authType,
+      requestId || input.requestId,
+      attemptId,
+    );
 
     let correctiveError: string | undefined;
     let previousRawText: string | undefined;
 
     for (let attempt = 0; attempt <= 1; attempt += 1) {
+      if (input.signal?.aborted) {
+        throw new DOMException('Aborted', 'AbortError');
+      }
       const chatBody = buildEmulationChatBody(
         input.ir,
         wireModel,
         mode,
         correctiveError,
         previousRawText,
+        format,
       );
-      const res = await outboundFetch(
-        url,
-        {
-          method: 'POST',
-          headers,
-          body: JSON.stringify(chatBody),
-          signal: input.signal,
-          ...(isCustom ? { redirect: 'error' as const } : {}),
-        },
-        isCustom ? { pinDestination: true, allowPrivateDestination: allowPrivate } : {},
-      );
-      const rawText = await res.text();
+      applyParamPolicy(chatBody, {
+        endpointKey: endpointKey ?? candidate.provider,
+        format,
+        model: wireModel,
+      });
+      const attemptScope = childScope(baseEgressScope);
+      const bodyStr = JSON.stringify(chatBody);
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      timer.unref?.();
+      const forwardAbort = () => controller.abort();
+      input.signal?.addEventListener('abort', forwardAbort, { once: true });
+
+      let res: Response;
+      let rawText: string;
+      try {
+        res = await runWithOutboundScope(attemptScope, async () => {
+          const signedHeaders = await authorizeCloudRequest(apiKey, {
+            method: 'POST',
+            url,
+            headers,
+            body: bodyStr,
+            region,
+          });
+          return outboundFetch(
+            url,
+            {
+              method: 'POST',
+              headers: signedHeaders,
+              body: bodyStr,
+              signal: controller.signal,
+              ...(needsSsrf ? { redirect: 'error' as const } : {}),
+            },
+            needsSsrf ? { pinDestination: true, allowPrivateDestination: allowPrivate } : {},
+          );
+        });
+        rawText = await res.text();
+      } catch (err) {
+        if (recordedHops && attemptScope.hops.length > 0) recordedHops.push(...attemptScope.hops);
+        if (input.signal?.aborted) throw err;
+        if (isProviderProxyFailedError(err)) {
+          this.logger.warn(
+            `Decision request to ${candidate.provider} proxy failed: ${err.message}`,
+          );
+          throw new DecisionHttpError({
+            status: 502,
+            detail: PROVIDER_PROXY_FAILED_MESSAGE,
+            code: PROVIDER_PROXY_FAILED_CODE,
+          });
+        }
+        if (err instanceof CloudCredentialError) {
+          throw new DecisionHttpError({
+            status: err.status,
+            detail: err.message,
+            code: 'authentication_error',
+          });
+        }
+        if (controller.signal.aborted || isAbortError(err)) {
+          throw new DecisionHttpError({
+            status: 504,
+            detail: `Upstream emulated decision request timed out after ${timeoutMs}ms.`,
+            code: 'timeout',
+          });
+        }
+        throw err;
+      } finally {
+        clearTimeout(timer);
+        input.signal?.removeEventListener('abort', forwardAbort);
+      }
+      if (recordedHops && attemptScope.hops.length > 0) recordedHops.push(...attemptScope.hops);
       if (!res.ok) {
         const classified = classifyUpstreamDecisionError(
           candidate.provider,
@@ -1212,14 +1591,30 @@ export class DecisionProxyService {
         });
       }
 
-      const chatJson = JSON.parse(rawText) as Record<string, unknown>;
-      const parsed = parseEmulatedChatResponse(chatJson, input.ir, wireModel, mode);
-      if (parsed.ok) {
-        return parsed.response;
+      let chatJson: Record<string, unknown>;
+      try {
+        const rawParsed: unknown = JSON.parse(rawText);
+        if (!rawParsed || typeof rawParsed !== 'object' || Array.isArray(rawParsed)) {
+          throw new Error('Not a JSON object');
+        }
+        chatJson = rawParsed as Record<string, unknown>;
+      } catch {
+        throw new DecisionHttpError({
+          status: 502,
+          detail: 'Upstream emulated decision response was not valid JSON.',
+          code: 'invalid_upstream_response',
+        });
       }
+
+      const parsed = parseEmulatedChatResponse(chatJson, input.ir, wireModel, mode, format);
+      if (parsed.ok) {
+        addUsage(accumulatedUsage, parsed.response.usage);
+        return { ...parsed.response, usage: { ...accumulatedUsage } };
+      }
+      addUsage(accumulatedUsage, parsed.usage);
       if (!parsed.retryable || attempt === 1) {
         throw new DecisionHttpError({
-          status: 500,
+          status: 502,
           detail: parsed.error,
           code: 'emulation_parse_failed',
         });
@@ -1229,7 +1624,7 @@ export class DecisionProxyService {
     }
 
     throw new DecisionHttpError({
-      status: 500,
+      status: 502,
       detail: 'Emulated decision failed.',
       code: 'emulation_parse_failed',
     });

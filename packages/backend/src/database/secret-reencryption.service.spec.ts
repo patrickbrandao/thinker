@@ -147,6 +147,7 @@ describe('SecretReencryptionService', () => {
     await new SecretReencryptionService(ds.dataSource).run();
     expect(ds.query).toHaveBeenCalledTimes(1);
     expect(ds.query.mock.calls[0][0]).toContain('pg_try_advisory_lock');
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('advisory lock'));
     expect(ds.release).toHaveBeenCalled();
   });
 

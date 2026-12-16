@@ -51,4 +51,18 @@ describe('passthrough routes', () => {
       ),
     ).toEqual({ model: 'claude-opus-5-5', messages: [], system: 's' });
   });
+
+  it('applies baseUrlOverride without duplicating /v1', () => {
+    const claude = resolvePassthroughTarget('claude-opus-5-5')!;
+    expect(passthroughUrl(claude, 'count_tokens', 'https://gw.example.com')).toBe(
+      'https://gw.example.com/v1/messages/count_tokens',
+    );
+    expect(passthroughUrl(claude, 'count_tokens', 'https://gw.example.com/v1/')).toBe(
+      'https://gw.example.com/v1/messages/count_tokens',
+    );
+    const openai = resolvePassthroughTarget('openai/gpt-5')!;
+    expect(passthroughUrl(openai, 'input_tokens', 'https://gw.example.com/v1')).toBe(
+      'https://gw.example.com/v1/responses/input_tokens',
+    );
+  });
 });

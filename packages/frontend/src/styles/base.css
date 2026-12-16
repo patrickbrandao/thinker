@@ -198,6 +198,10 @@
     padding: 8px 10px;
     resize: vertical;
   }
+  .provider-detail__input--masked {
+    -webkit-text-security: disc;
+    text-security: disc;
+  }
   .field:focus {
     outline: none;
     border-color: var(--accent);

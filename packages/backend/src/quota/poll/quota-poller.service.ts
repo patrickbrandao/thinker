@@ -17,6 +17,7 @@ import { defaultProviderUrl } from '../../routing/provider-urls/provider-url-def
 import {
   builtInProviderUrl,
   fetchProviderUrl,
+  runWithProviderUrls,
 } from '../../routing/provider-urls/provider-url-scope';
 import { connectionUrls, resolveProviderUrl } from '../../routing/provider-urls/provider-urls';
 import { resolveApiKey } from '../../routing/proxy/oauth-credentials';
@@ -272,16 +273,18 @@ export class QuotaPollerService implements OnModuleInit, OnModuleDestroy {
       // The stored snapshot is loaded first, so a poll adds to it instead of
       // replacing what an earlier run persisted.
       await this.snapshots.get(row.tenant_id, row.id);
-      const conn = await this.pollConnection(row);
-      if (!conn || !adapter.supports(conn)) {
-        result = { status: 'unavailable', message: 'no usable credential' };
-      } else {
-        const http = this.httpFor(row, !!adapter.usesAdminKey);
-        const run = () => adapter.poll(conn, http, Date.now());
-        result = this.egress
-          ? await this.egress.runForConnection(row.tenant_id, row.provider, row.id, run)
-          : await run();
-      }
+      const execute = (): Promise<QuotaPollResult> =>
+        runWithProviderUrls(connectionUrls(row), async (): Promise<QuotaPollResult> => {
+          const conn = await this.pollConnection(row);
+          if (!conn || !adapter.supports(conn)) {
+            return { status: 'unavailable', message: 'no usable credential' };
+          }
+          const http = this.httpFor(row, !!adapter.usesAdminKey);
+          return adapter.poll(conn, http, Date.now());
+        });
+      result = this.egress
+        ? await this.egress.runForConnection(row.tenant_id, row.provider, row.id, execute)
+        : await execute();
     } catch (err) {
       result =
         err instanceof QuotaPollUnavailable
@@ -322,6 +325,7 @@ export class QuotaPollerService implements OnModuleInit, OnModuleDestroy {
   private releaseQuotaCooldowns(row: TenantProvider): void {
     try {
       const cleared = this.fallback()?.clearConnectionCooldowns({
+        tenantId: row.tenant_id,
         provider: row.provider,
         authType: row.auth_type ?? 'api_key',
         providerKeyLabel: row.label,

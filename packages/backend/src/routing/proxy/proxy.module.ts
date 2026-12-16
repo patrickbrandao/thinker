@@ -23,7 +23,7 @@ import { ProxyController } from './proxy.controller';
 import { ProxyService } from './proxy.service';
 import { ProxyFallbackService } from './proxy-fallback.service';
 import { ProviderClient } from './provider-client';
-import { ProxyRateLimiter } from './proxy-rate-limiter';
+import { ProxyRateLimiter, ProxyRateLimitGuard } from './proxy-rate-limiter';
 import { ProxyMessageRecorder } from './proxy-message-recorder';
 import { CopilotTokenService } from './copilot-token.service';
 import { ThoughtSignatureCache } from './thought-signature-cache';
@@ -81,6 +81,7 @@ import { ResponsesStoreService } from '../responses-state/responses-store.servic
     ProxyFallbackService,
     ProviderClient,
     ProxyRateLimiter,
+    ProxyRateLimitGuard,
     ProxyMessageRecorder,
     CopilotTokenService,
     ThoughtSignatureCache,

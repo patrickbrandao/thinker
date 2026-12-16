@@ -57,6 +57,7 @@ export default function IpPrefixLists() {
     res.setData((prev) => {
       const items = prev?.lists ?? [];
       return {
+        ...prev,
         lists: items.some((x) => x.id === saved.id)
           ? items.map((x) => (x.id === saved.id ? saved : x))
           : [...items, saved],
@@ -67,7 +68,10 @@ export default function IpPrefixLists() {
   };
 
   const handleDeleted = (id: string) => {
-    res.setData((prev) => ({ lists: (prev?.lists ?? []).filter((x) => x.id !== id) }));
+    res.setData((prev) => ({
+      ...prev,
+      lists: (prev?.lists ?? []).filter((x) => x.id !== id),
+    }));
     openEditor(null);
     void res.reload();
   };
@@ -105,6 +109,11 @@ export default function IpPrefixLists() {
               {t('ipLists.create')}
             </Button>
           </div>
+          {res.data?.trustedProxiesMode === 'default' && (
+            <div className="notice is-warn" role="alert">
+              <span>{t('ipLists.trustedProxiesDefaultWarning')}</span>
+            </div>
+          )}
           {res.error ? (
             <ErrorState error={res.error} onRetry={() => void res.reload()} />
           ) : !res.loading && lists.length === 0 ? (

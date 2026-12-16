@@ -4787,4 +4787,71 @@ describe('ProxyController', () => {
     expect(res.status).toHaveBeenCalledWith(200);
     expect(headers['X-Thinker-Fallback-Exhausted']).toBeUndefined();
   });
+
+  it('starts routing without waiting for recordPendingRequest while preserving parent->attempt write order (task 156)', async () => {
+    const events: string[] = [];
+    let finishPendingRequest!: () => void;
+    const pendingGate = new Promise<void>((resolve) => {
+      finishPendingRequest = () => {
+        events.push('pending_request_done');
+        resolve();
+      };
+    });
+    jest.spyOn(recorder, 'recordPendingRequest').mockImplementationOnce(() => {
+      events.push('pending_request_started');
+      return pendingGate;
+    });
+    jest.spyOn(recorder, 'recordPendingProviderAttempt').mockImplementationOnce(async () => {
+      events.push('pending_attempt_written');
+      return true;
+    });
+
+    proxyService.proxyRequest.mockImplementationOnce(
+      async (opts: {
+        startProviderAttempt?: (start: unknown) => { pendingWrite: Promise<boolean> };
+      }) => {
+        events.push('routing_started');
+        const attempt = opts.startProviderAttempt?.({
+          provider: 'openai',
+          model: 'gpt-4o',
+          authType: 'api_key',
+        });
+        // Routing started while recordPendingRequest is still in flight;
+        // pending attempt write must NOT have executed yet.
+        expect(events).toEqual(['pending_request_started', 'routing_started']);
+        finishPendingRequest();
+        await attempt?.pendingWrite;
+        expect(events).toEqual([
+          'pending_request_started',
+          'routing_started',
+          'pending_request_done',
+          'pending_attempt_written',
+        ]);
+        return {
+          forward: {
+            response: new Response(JSON.stringify({ choices: [{ message: { content: 'ok' } }] }), {
+              status: 200,
+              headers: { 'Content-Type': 'application/json' },
+            }),
+            attempt,
+            isGoogle: false,
+            isAnthropic: false,
+          },
+          meta: {
+            tier: 'default',
+            model: 'gpt-4o',
+            provider: 'OpenAI',
+            confidence: 0.9,
+            reason: 'default',
+          },
+        };
+      },
+    );
+
+    const req = mockRequest({ messages: [{ role: 'user', content: 'hi' }] });
+    const { res } = mockResponse();
+
+    await controller.chatCompletions(req as never, res as never);
+    expect(res.status).toHaveBeenCalledWith(200);
+  });
 });

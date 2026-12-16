@@ -2,6 +2,7 @@ import { randomUUID } from 'crypto';
 import type { NextFunction, Request, Response } from 'express';
 import * as zlib from 'node:zlib';
 import type { MultipartImagePart } from '../../routing/decisions/decision-dialects/systemone.codec';
+import { proxyPreAuth } from './body-parser-limits';
 
 export const SYSTEMONE_MAX_BODY_BYTES = 32 * 1024 * 1024; // 32 MiB compressed & decompressed
 export const SYSTEMONE_MAX_IMAGE_BYTES = 16 * 1024 * 1024; // 16 MiB per image part
@@ -27,9 +28,25 @@ function sendSystemOneMiddlewareError(
 
 function readRawBodyWithLimit(req: Request, maxBytes: number): Promise<Buffer> {
   return new Promise((resolve, reject) => {
+    if (req.readableAborted || (req.destroyed && !req.readableEnded)) {
+      reject(new Error('CLIENT_ABORTED'));
+      return;
+    }
+    if (req.readableEnded) {
+      resolve(Buffer.alloc(0));
+      return;
+    }
     const chunks: Buffer[] = [];
     let total = 0;
     let settled = false;
+
+    const cleanup = () => {
+      req.removeListener('data', onData);
+      req.removeListener('end', onEnd);
+      req.removeListener('error', onError);
+      req.removeListener('close', onClose);
+      req.removeListener('aborted', onClose);
+    };
 
     const onData = (chunk: Buffer | string) => {
       if (settled) return;
@@ -37,9 +54,7 @@ function readRawBodyWithLimit(req: Request, maxBytes: number): Promise<Buffer> {
       total += buf.length;
       if (total > maxBytes) {
         settled = true;
-        req.removeListener('data', onData);
-        req.removeListener('end', onEnd);
-        req.removeListener('error', onError);
+        cleanup();
         req.resume();
         const err = new Error('PAYLOAD_TOO_LARGE');
         reject(err);
@@ -51,18 +66,29 @@ function readRawBodyWithLimit(req: Request, maxBytes: number): Promise<Buffer> {
     const onEnd = () => {
       if (settled) return;
       settled = true;
+      cleanup();
       resolve(Buffer.concat(chunks, total));
     };
 
     const onError = (err: Error) => {
       if (settled) return;
       settled = true;
+      cleanup();
       reject(err);
+    };
+
+    const onClose = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(new Error('CLIENT_ABORTED'));
     };
 
     req.on('data', onData);
     req.on('end', onEnd);
     req.on('error', onError);
+    req.on('close', onClose);
+    req.on('aborted', onClose);
   });
 }
 
@@ -209,6 +235,12 @@ export function createSystemOneBodyMiddleware(
       return;
     }
 
+    // Never read or validate the body of a request already refused by pre-auth.
+    if (proxyPreAuth(req)?.ok === false) {
+      next();
+      return;
+    }
+
     const reqId = req.systemOneRequestId ?? randomUUID();
     req.systemOneRequestId = reqId;
     res.setHeader('x-typesafe-request-id', reqId);
@@ -337,6 +369,9 @@ export function createSystemOneBodyMiddleware(
         }
       } catch (err) {
         const msg = (err as Error)?.message ?? '';
+        if (msg === 'CLIENT_ABORTED') {
+          return;
+        }
         if (msg === 'PAYLOAD_TOO_LARGE') {
           sendSystemOneMiddlewareError(req, res, 413, 'Request body exceeds 32 MiB limit.');
           return;

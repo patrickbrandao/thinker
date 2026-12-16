@@ -42,6 +42,17 @@ function stripBrackets(hostname: string): string {
   return hostname.replace(/^\[|\]$/g, '');
 }
 
+function isLocalOnlyHostname(host: string): boolean {
+  const lower = host.toLowerCase().replace(/\.$/, '');
+  return (
+    lower === 'localhost' ||
+    lower.endsWith('.localhost') ||
+    lower === 'host.docker.internal' ||
+    lower === 'gateway.docker.internal' ||
+    lower === 'host.containers.internal'
+  );
+}
+
 /** Throws when the host is a metadata name or a metadata IP literal (or private, when refused). */
 export function assertConnectableHost(hostname: string, opts: SsrfFetchOptions = {}): void {
   const host = stripBrackets(hostname);
@@ -51,8 +62,13 @@ export function assertConnectableHost(hostname: string, opts: SsrfFetchOptions =
   if (isIP(host) !== 0 && isCloudMetadataIp(host)) {
     throw new SsrfBlockedError(`Refusing to connect to cloud metadata address ${host}`);
   }
-  if (opts.allowPrivate === false && isIP(host) !== 0 && isPrivateIp(host)) {
-    throw new SsrfBlockedError(`Refusing to connect to private address ${host}`);
+  if (opts.allowPrivate === false) {
+    if (isLocalOnlyHostname(host)) {
+      throw new SsrfBlockedError(`Refusing to connect to local host ${host}`);
+    }
+    if (isIP(host) !== 0 && isPrivateIp(host)) {
+      throw new SsrfBlockedError(`Refusing to connect to private address ${host}`);
+    }
   }
 }
 
@@ -130,7 +146,8 @@ function makeSsrfSafeLookup(opts: SsrfFetchOptions): LookupFunction {
 /** `net.connect`-compatible lookup that only ever yields validated addresses. */
 export const ssrfSafeLookup: LookupFunction = makeSsrfSafeLookup({});
 
-const publicOnlyLookup: LookupFunction = makeSsrfSafeLookup({ allowPrivate: false });
+/** `net.connect`-compatible lookup that refuses private, LAN, loopback and metadata addresses. */
+export const publicOnlyLookup: LookupFunction = makeSsrfSafeLookup({ allowPrivate: false });
 
 let dispatcher: Agent | undefined;
 let publicOnlyDispatcher: Agent | undefined;
@@ -158,8 +175,10 @@ export async function pinnedDirectFetch(
   opts: SsrfFetchOptions = {},
 ): Promise<Response> {
   assertConnectableHost(new URL(url).hostname, opts);
+  const safeRedirect: 'error' | 'manual' = init.redirect === 'manual' ? 'manual' : 'error';
   const response = await undiciFetch(url, {
     ...(init as unknown as UndiciRequestInit),
+    redirect: safeRedirect,
     dispatcher: getSsrfSafeDispatcher(opts),
   });
   // undici's Response is not the global `Response` class (`instanceof Response`
@@ -171,7 +190,8 @@ export async function pinnedDirectFetch(
 /**
  * `fetch` for operator- or tenant-supplied URLs. Goes out through the active
  * outbound proxy chain or the global proxy (common/outbound/outbound-proxy.ts);
- * direct connections are pinned to validated addresses.
+ * direct connections are pinned to validated addresses. Redirects are refused by
+ * default so a 3xx cannot pivot onto an internal or cloud-metadata address.
  */
 export async function ssrfSafeFetch(
   url: string,
@@ -179,7 +199,9 @@ export async function ssrfSafeFetch(
   opts: SsrfFetchOptions = {},
 ): Promise<Response> {
   assertConnectableHost(new URL(url).hostname, opts);
-  return outboundFetch(url, init, {
+  const safeRedirect: 'error' | 'manual' = init.redirect === 'manual' ? 'manual' : 'error';
+  const safeInit: RequestInit = { ...init, redirect: safeRedirect };
+  return outboundFetch(url, safeInit, {
     pinDestination: true,
     ...(opts.allowPrivate === false ? { allowPrivateDestination: false } : {}),
   });

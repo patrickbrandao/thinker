@@ -24,8 +24,10 @@ describe('ProxyMessageRecorder request parents', () => {
     }
     const requestRepo = { createQueryBuilder: jest.fn(() => requestQb) };
     const insert = jest.fn().mockResolvedValue(undefined);
+    const update = jest.fn().mockResolvedValue({ affected: 1 });
     const messageRepo = {
       insert,
+      update,
       manager: { getRepository: jest.fn(() => requestRepo) },
     };
     const recorder = new ProxyMessageRecorder(
@@ -42,7 +44,7 @@ describe('ProxyMessageRecorder request parents', () => {
       } as never,
       { costInputs: async () => null } as never,
     );
-    return { recorder, insert, requestValues, execute, requestQb };
+    return { recorder, insert, update, requestValues, execute, requestQb };
   }
 
   it('creates a terminal request before its provider attempt', async () => {
@@ -426,6 +428,41 @@ describe('ProxyMessageRecorder request parents', () => {
         status: 'failed',
         superseded: true,
         error_http_status: null,
+      }),
+    );
+    recorder.onModuleDestroy();
+  });
+
+  it('closes orphan pending provider attempts as failed while guarding status=pending (task 052)', async () => {
+    const { recorder, update } = setup();
+    await recorder.failPendingProviderAttempts(
+      [
+        {
+          id: 'att-orphan-1',
+          attemptNumber: 1,
+          startedAt: new Date().toISOString(),
+          startedAtMs: Date.now() - 25,
+          pendingWrite: Promise.resolve(true),
+        },
+        {
+          id: 'att-never-written',
+          attemptNumber: 2,
+          startedAt: new Date().toISOString(),
+          startedAtMs: Date.now(),
+          pendingWrite: Promise.resolve(false),
+        },
+      ],
+      502,
+      'unexpected failure',
+    );
+
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(update).toHaveBeenCalledWith(
+      { id: 'att-orphan-1', status: 'pending' },
+      expect.objectContaining({
+        status: 'failed',
+        error_http_status: 502,
+        error_message: 'unexpected failure',
       }),
     );
     recorder.onModuleDestroy();

@@ -15,6 +15,7 @@ import { isCatalogSyncEnabled } from '../common/utils/catalog-sync';
 import { outboundFetch } from '../common/outbound/outbound-proxy';
 import { OPENCODE_USER_AGENT } from '../common/constants/subscription-clients';
 import type { PricingEntry, PricingTimeTier } from '../model-prices/model-pricing-cache.service';
+import { MAX_MODELS_BODY_BYTES, readJsonCapped, readTextCapped } from './read-capped-body';
 
 export type OpencodeCatalogProvider = 'opencode' | 'opencode-go';
 
@@ -376,7 +377,10 @@ export class OpencodeCatalogService implements OnModuleInit, OnModuleDestroy {
           this.markSharedCurrent(etag);
           return true;
         }
-        if (response.ok) return this.applyShared(await response.text(), response);
+        if (response.ok) {
+          const text = await readTextCapped(response, MAX_MODELS_BODY_BYTES, { signal });
+          return this.applyShared(text, response);
+        }
         void response.body?.cancel().catch(() => undefined);
         if (!TRANSIENT_STATUSES.has(response.status) || attempt >= FETCH_RETRIES) {
           throw new Error(`returned ${response.status}`);
@@ -456,15 +460,18 @@ export class OpencodeCatalogService implements OnModuleInit, OnModuleDestroy {
     const state = this.states[provider];
     const now = Date.now();
     try {
+      const signal = AbortSignal.timeout(FETCH_TIMEOUT_MS);
       const response = await outboundFetch(OPENCODE_CATALOG_URLS[provider], {
         headers: { 'user-agent': OPENCODE_USER_AGENT },
-        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+        signal,
       });
       if (!response.ok) {
         this.logger.warn(`${provider} catalog fetch returned ${response.status}`);
         return this.cacheFallback(state, now);
       }
-      const entries = parseOpencodeCatalog(await response.json());
+      const entries = parseOpencodeCatalog(
+        await readJsonCapped(response, MAX_MODELS_BODY_BYTES, signal),
+      );
       if (entries.length === 0) {
         this.logger.warn(`${provider} catalog parsed zero models — format may have changed`);
         return this.cacheFallback(state, now);

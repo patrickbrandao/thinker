@@ -1,16 +1,27 @@
 import { randomUUID } from 'node:crypto';
-import type { IncomingMessage } from 'node:http';
+import type { ClientRequestArgs, IncomingMessage } from 'node:http';
 import { Injectable, Logger, OnModuleInit, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { CANCELLED_STATUS, FAILED_STATUS, SUCCESS_STATUS } from 'thinker-shared';
 import type { Repository } from 'typeorm';
-import { type RawData, WebSocket } from 'ws';
+import type { Request } from 'express';
+import { type ClientOptions, type RawData, WebSocket } from 'ws';
 import { formatThinkerError } from '../../common/errors/error-codes';
+import { ThinkerError } from '../../common/errors/thinker-error';
 import { getGlobalProxyConfig } from '../../common/outbound/outbound-proxy';
 import { toSqlTimestamp } from '../../common/utils/postgres-sql';
+import { allowsPrivateDestination } from '../../common/utils/private-url-policy';
+import {
+  assertConnectableHost,
+  publicOnlyLookup,
+  ssrfSafeLookup,
+} from '../../common/utils/ssrf-safe-fetch';
+import { validatePublicUrl } from '../../common/utils/url-validation';
 import { AgentMessage } from '../../entities/agent-message.entity';
 import { ThinkerRequest } from '../../entities/request.entity';
 import { LimitCheckService } from '../../notifications/services/limit-check.service';
+import { AgentKeyAuthGuard } from '../../otlp/guards/agent-key-auth.guard';
+import { isRateLimitChecked, ProxyRateLimiter } from '../proxy/proxy-rate-limiter';
 import { ResponsesSocketService } from '../responses-state/responses-socket.service';
 import { isRecord, type Json } from '../responses-state/responses-items';
 import type { ProxyRequest } from '../responses-state/responses-state.service';
@@ -24,6 +35,10 @@ import {
 } from './realtime-dialects';
 
 const OPEN_TIMEOUT_MS = 15_000;
+/** Timeout waiting for Gemini Live's initial setup message before closing an idle socket. */
+export const GEMINI_SETUP_TIMEOUT_MS = 15_000;
+/** Interval between background credential/org revalidations on open realtime sessions. */
+const REVALIDATE_INTERVAL_MS = 30_000;
 /** What a client may send before the provider accepted the session. */
 const MAX_HELD_BYTES = 4 * 1024 * 1024;
 const TRANSCRIPTION_MODEL = 'gpt-realtime-whisper';
@@ -84,6 +99,8 @@ export class RealtimeRelayService implements OnModuleInit {
     @InjectRepository(ThinkerRequest) private readonly requests: Repository<ThinkerRequest>,
     @InjectRepository(AgentMessage) private readonly messages: Repository<AgentMessage>,
     @Optional() private readonly limits?: LimitCheckService,
+    @Optional() private readonly rateLimiter?: ProxyRateLimiter,
+    @Optional() private readonly agentKeyGuard?: AgentKeyAuthGuard,
   ) {}
 
   onModuleInit(): void {
@@ -104,10 +121,19 @@ export class RealtimeRelayService implements OnModuleInit {
   }
 
   /** Gemini names the model in its first message. */
-  private async gemini(client: WebSocket, req: ProxyRequest): Promise<void> {
+  private async gemini(
+    client: WebSocket,
+    req: ProxyRequest,
+    setupTimeoutMs = GEMINI_SETUP_TIMEOUT_MS,
+  ): Promise<void> {
     const held = hold(client);
-    const first = await held.next();
-    if (!first) return;
+    const first = await held.next(setupTimeoutMs);
+    if (!first) {
+      if (client.readyState === WebSocket.OPEN) {
+        client.close(1008, 'Timed out waiting for setup message.');
+      }
+      return;
+    }
     const setup = parse(first.data)?.setup;
     const named = isRecord(setup) && typeof setup.model === 'string' ? setup.model : '';
     const model = named.replace(/^.*models\//, '');
@@ -131,10 +157,37 @@ export class RealtimeRelayService implements OnModuleInit {
       startedAt: Date.now(),
       transcriptionModel: null,
     };
+    const tenantId = req.ingestionContext.tenantId;
+    let slotAcquired = false;
+    const releaseSlot = () => {
+      if (!slotAcquired) return;
+      slotAcquired = false;
+      this.rateLimiter?.releaseSlot(tenantId);
+    };
     try {
-      if (!model) return this.refuse(session, 'Name a model.', 'missing_model');
+      if (client.readyState !== WebSocket.OPEN) return;
+      if (this.rateLimiter) {
+        if (!isRateLimitChecked(req)) {
+          this.rateLimiter.checkLimit(tenantId);
+          this.rateLimiter.checkIpLimit(req.ip ?? '');
+        }
+        this.rateLimiter.acquireSlot(tenantId);
+        slotAcquired = true;
+        client.once('close', releaseSlot);
+        if (client.readyState !== WebSocket.OPEN) {
+          releaseSlot();
+          return;
+        }
+      }
+      if (!model) {
+        releaseSlot();
+        return this.refuse(session, 'Name a model.', 'missing_model');
+      }
       const limit = await this.exceeded(session);
-      if (limit) return this.refuse(session, limit, 'M200');
+      if (limit) {
+        releaseSlot();
+        return this.refuse(session, limit, 'M200');
+      }
       const { hops, virtualModel } = await this.services.hops(req.ingestionContext, model);
       session.virtualModel = virtualModel;
       let failure = formatThinkerError('M302', { model, dashboardUrl: '/providers' });
@@ -143,14 +196,30 @@ export class RealtimeRelayService implements OnModuleInit {
       for (const hop of hops) {
         const problem = this.unusable(hop, dialect);
         const result = problem ?? (await this.connect(session, hop, query, held));
-        if (typeof result !== 'string') return this.relay(session, hop, result, held);
+        if (typeof result !== 'string') {
+          if (client.readyState !== WebSocket.OPEN) {
+            result.socket.close();
+            releaseSlot();
+            return;
+          }
+          return this.relay(session, hop, result, held);
+        }
         failure = result;
         code = 'provider_error';
         failed = hop;
-        if (client.readyState !== WebSocket.OPEN) return;
+        if (client.readyState !== WebSocket.OPEN) {
+          releaseSlot();
+          return;
+        }
       }
+      releaseSlot();
       this.refuse(session, failure, code, failed);
     } catch (err) {
+      releaseSlot();
+      if (err instanceof ThinkerError) {
+        this.refuse(session, err.message, err.code);
+        return;
+      }
       this.logger.error(`Realtime session failed: ${String(err)}`);
       this.refuse(session, 'Thinker encountered an internal error.', 'server_error');
     }
@@ -168,7 +237,7 @@ export class RealtimeRelayService implements OnModuleInit {
   }
 
   /** The provider's socket once it accepted the session, or why it did not. */
-  private connect(
+  private async connect(
     session: Session,
     hop: ServiceHop,
     query: URLSearchParams,
@@ -181,11 +250,31 @@ export class RealtimeRelayService implements OnModuleInit {
     }
     const beta = req.headers['openai-beta'];
     if (typeof beta === 'string') headers['OpenAI-Beta'] = beta;
-    const socket = new WebSocket(dialect.url(hop.target, query), {
+    const upstreamUrl = dialect.url(hop.target, query);
+    const wsOptions: ClientOptions & ClientRequestArgs = {
       headers,
       handshakeTimeout: OPEN_TIMEOUT_MS,
       followRedirects: false,
-    });
+    };
+    if (hop.urlSecurity?.overridden) {
+      const allowPrivate = allowsPrivateDestination(hop.urlSecurity.allowPrivate);
+      try {
+        const parsed = new URL(upstreamUrl);
+        if (parsed.protocol !== 'ws:' && parsed.protocol !== 'wss:') {
+          throw new Error(`Unsupported WebSocket protocol: ${parsed.protocol}`);
+        }
+        assertConnectableHost(parsed.hostname, { allowPrivate });
+        const httpEquivalent = `${parsed.protocol === 'wss:' ? 'https:' : 'http:'}//${parsed.host}${parsed.pathname}${parsed.search}`;
+        await validatePublicUrl(httpEquivalent, { allowPrivate });
+      } catch (err) {
+        this.logger.warn(
+          `Blocked realtime upstream URL for ${hop.route.provider}: ${err instanceof Error ? err.message : String(err)}`,
+        );
+        return `Provider ${hop.route.provider} URL is not allowed.`;
+      }
+      wsOptions.lookup = allowPrivate ? ssrfSafeLookup : publicOnlyLookup;
+    }
+    const socket = new WebSocket(upstreamUrl, wsOptions);
     const first: Held[] = [];
     return new Promise((resolve) => {
       let reason = `Provider ${hop.route.provider} did not accept the session.`;
@@ -212,7 +301,8 @@ export class RealtimeRelayService implements OnModuleInit {
       socket.on('close', onClose);
       session.client.once('close', onGone);
       socket.on('error', (err) => {
-        reason = `Provider ${hop.route.provider} did not answer: ${err.message}`;
+        this.logger.warn(`Realtime upstream error for ${hop.route.provider}: ${err.message}`);
+        reason = `Provider ${hop.route.provider} did not answer.`;
       });
       socket.once('unexpected-response', (_req: unknown, res: IncomingMessage) => {
         let text = '';
@@ -230,20 +320,55 @@ export class RealtimeRelayService implements OnModuleInit {
   private relay(session: Session, hop: ServiceHop, upstream: Upstream, held: ClientQueue): void {
     const { client, dialect } = session;
     const { socket } = upstream;
+    if (client.readyState !== WebSocket.OPEN) {
+      socket.close();
+      return;
+    }
     if (dialect === geminiLive) held.shift();
     held.drain((message) => this.toProvider(session, hop, socket, message));
-    client.on('close', () => socket.close());
+
+    // Re-validate credential/org periodically while the realtime socket stays open.
+    const revalidate = async () => {
+      if (!this.agentKeyGuard || client.readyState !== WebSocket.OPEN) return;
+      try {
+        await this.agentKeyGuard.authenticate(session.req as Request);
+      } catch {
+        socket.close();
+        if (client.readyState === WebSocket.OPEN) {
+          client.close(1008, 'Credential no longer valid');
+        }
+      }
+    };
+    const revalidateTimer = this.agentKeyGuard
+      ? setInterval(() => void revalidate(), REVALIDATE_INTERVAL_MS)
+      : null;
+    revalidateTimer?.unref?.();
+
+    client.on('close', () => {
+      if (revalidateTimer) clearInterval(revalidateTimer);
+      socket.close();
+    });
     const fromProvider = (message: Held) => {
       if (client.readyState === WebSocket.OPEN) {
         client.send(message.data, { binary: message.binary });
       }
       const text = message.data.toString('latin1');
-      if (FROM_PROVIDER.test(text)) void this.follow(session, hop, message.data);
+      if (FROM_PROVIDER.test(text)) {
+        void this.follow(session, hop, message.data, socket).catch((err) => {
+          this.logger.warn(`Realtime turn follow failed: ${String(err)}`);
+        });
+      }
     };
     upstream.first.forEach(fromProvider);
     socket.on('message', (data, binary) => fromProvider({ data: toBuffer(data), binary }));
-    socket.on('close', (code, reason) => client.close(closeCode(code), reason));
-    if (socket.readyState !== WebSocket.OPEN) client.close(1011);
+    socket.on('close', (code, reason) => {
+      if (revalidateTimer) clearInterval(revalidateTimer);
+      client.close(closeCode(code), reason);
+    });
+    if (socket.readyState !== WebSocket.OPEN) {
+      if (revalidateTimer) clearInterval(revalidateTimer);
+      client.close(1011);
+    }
   }
 
   private toProvider(session: Session, hop: ServiceHop, socket: WebSocket, message: Held): void {
@@ -259,7 +384,12 @@ export class RealtimeRelayService implements OnModuleInit {
     socket.send(data, { binary: message.binary });
   }
 
-  private async follow(session: Session, hop: ServiceHop, data: Buffer): Promise<void> {
+  private async follow(
+    session: Session,
+    hop: ServiceHop,
+    data: Buffer,
+    upstreamSocket?: WebSocket,
+  ): Promise<void> {
     const event = parse(data);
     if (!event) return;
     if (event.type === 'response.created') session.startedAt = Date.now();
@@ -268,8 +398,32 @@ export class RealtimeRelayService implements OnModuleInit {
     const startedAt = session.startedAt;
     session.startedAt = Date.now();
     await this.record(session, hop, turn, startedAt);
+    if (this.agentKeyGuard && session.client.readyState === WebSocket.OPEN) {
+      try {
+        await this.agentKeyGuard.authenticate(session.req as Request);
+      } catch {
+        upstreamSocket?.close();
+        session.client.close(1008, 'Credential no longer valid');
+        return;
+      }
+    }
+    if (this.rateLimiter && session.client.readyState === WebSocket.OPEN) {
+      try {
+        this.rateLimiter.checkLimit(session.req.ingestionContext.tenantId);
+        this.rateLimiter.checkIpLimit(session.req.ip ?? '');
+      } catch (err) {
+        if (err instanceof ThinkerError) {
+          upstreamSocket?.close();
+          session.client.send(JSON.stringify(session.dialect.error(err.message, err.code)));
+          session.client.close(1008);
+          return;
+        }
+        throw err;
+      }
+    }
     const limit = await this.exceeded(session);
     if (!limit || session.client.readyState !== WebSocket.OPEN) return;
+    upstreamSocket?.close();
     session.client.send(JSON.stringify(session.dialect.error(limit, 'M200')));
     session.client.close(1008);
   }
@@ -315,6 +469,8 @@ export class RealtimeRelayService implements OnModuleInit {
     const ctx = req.ingestionContext;
     const requestId = randomUUID();
     const failed = turn.status === 'failed';
+    const isRateLimit =
+      errorCode === 'M200' || errorCode === 'M201' || errorCode === 'M202' || errorCode === 'M203';
     const common = {
       tenant_id: ctx.tenantId,
       agent_id: ctx.agentId,
@@ -330,7 +486,7 @@ export class RealtimeRelayService implements OnModuleInit {
             error_message: (turn.error ?? 'The turn failed.').slice(0, 500),
             error_code: errorCode,
             error_origin: hop ? ('provider' as const) : ('request' as const),
-            error_http_status: errorCode === 'M200' ? 429 : hop ? 502 : 400,
+            error_http_status: isRateLimit ? 429 : hop ? 502 : 400,
           }
         : {}),
     };
@@ -390,7 +546,7 @@ class ClientQueue {
   private sink: ((message: Held) => void) | null = null;
   private waiting: ((message: Held | null) => void) | null = null;
 
-  constructor(client: WebSocket) {
+  constructor(private readonly client: WebSocket) {
     client.on('message', (data, binary) => {
       const message = { data: toBuffer(data), binary };
       if (this.sink) return this.sink(message);
@@ -403,10 +559,23 @@ class ClientQueue {
     client.once('close', () => this.waiting?.(null));
   }
 
-  /** The first message, without taking it; null when the client left. */
-  next(): Promise<Held | null> {
+  /** The first message, without taking it; null when the client left or timed out. */
+  next(timeoutMs?: number): Promise<Held | null> {
     if (this.items[0]) return Promise.resolve(this.items[0]);
-    return new Promise((resolve) => (this.waiting = resolve));
+    if (this.client.readyState !== WebSocket.OPEN) return Promise.resolve(null);
+    return new Promise((resolve) => {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const done = (msg: Held | null) => {
+        if (timer) clearTimeout(timer);
+        if (this.waiting === done) this.waiting = null;
+        resolve(msg);
+      };
+      this.waiting = done;
+      if (timeoutMs && timeoutMs > 0) {
+        timer = setTimeout(() => done(null), timeoutMs);
+        timer.unref?.();
+      }
+    });
   }
 
   peek(): Held | null {

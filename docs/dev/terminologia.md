@@ -8,7 +8,7 @@ A terminologia do Thinker tem direção:
 
 - **Thinker Request** (Requisição): uma requisição lógica de um agente ao Thinker. Fica em `requests`.
 - **Provider Attempt** (Tentativa): uma requisição do Thinker a um provedor de IA. Fica em `agent_messages`.
-- **Tenant**: a fronteira de dados de um usuário. É criado a partir de `user.id` na primeira criação de agente.
+- **Tenant**: organização (`tenants`, [ADR 0006](../adr/0006-organizacoes-e-papeis.md)) — a fronteira de dados compartilhada pelos seus membros (`organization_members`).
 - **Agent** (agente): um agente de IA pertencente a um tenant. O dashboard o chama de **Harness** (navegação em `/harnesses`; as URLs antigas `/agents/*` redirecionam). É só texto de interface: código, tabelas e rotas de API continuam dizendo *agent*.
 - **Global virtual model** (modelo virtual global): modelo virtual definido uma vez para o tenant, em `global_virtual_models` ([ADR 0019](../adr/0019-modelos-virtuais-globais.md)). O modelo virtual criado dentro de um harness é o **local** (ou "do harness").
 - **Link** (vínculo, modelo virtual **vinculado**): linha de `virtual_models` com `global_id`; publica um global num harness, com cadeia só leitura.
@@ -42,7 +42,7 @@ Toda chamada a um provedor conta como Tentativa, inclusive as que falham e as de
 
 ### Trigger (Gatilho)
 
-Destino de entrega de eventos do workspace: e-mail (Resend, Mailgun, SendGrid), webhook HTTP, Telegram ou log remoto (Syslog). O harness aponta para os gatilhos e escolhe quais eventos manda para cada um; o gatilho não guarda nada de harness.
+Destino de entrega de eventos do workspace: e-mail (Resend, Mailgun, SendGrid), webhook HTTP, Telegram ou log remoto (Syslog, GELF, RELP). O harness aponta para os gatilhos e escolhe quais eventos manda para cada um; o gatilho não guarda nada de harness.
 
 - Tabelas: `triggers` (cadastro), `agent_triggers` (vínculo harness → gatilho com os eventos), `trigger_events` (fila, uma linha por evento e gatilho) e `trigger_event_logs` (uma linha por tentativa de entrega).
 - Uma **entrega** (`trigger_events`) não é uma Tentativa (`agent_messages`): nada aqui fala com provedor de IA.

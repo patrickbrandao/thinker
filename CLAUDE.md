@@ -56,7 +56,7 @@ The gateway experts (`litellm-expert`, `omniroute-expert`, `portkey-expert`, `bi
 
 ## Ground rules
 
-- **Language:** code, identifiers, comments and commits in English. Documentation under `docs/` and release notes in Portuguese (PT-BR). The dashboard UI stays in English.
+- **Language:** code, identifiers, comments and commits in English. Documentation under `docs/` in Portuguese (PT-BR); `scripts/ship.sh` generates release notes from Conventional Commit subjects under a PT-BR heading. Dashboard UI: English is the reference and every key also needs `pt-BR` (verified by `check:i18n`).
 - **Windows:** every dashboard window is floating, never modal: no blocking backdrop, and it closes only on an explicit user action (the X, Cancel/Save/Confirm, or Esc), never on a click outside. Use `<Modal>` (floating by default) or `FloatingWindow`; `<Modal modal>` only when a case explicitly asks for a modal ([ADR 0015](docs/adr/0015-janelas-flutuantes.md)).
 - **Naming:** the product is Thinker. Env vars `THINKER_*`, key prefix `thk_`, CLI `thinker`, Docker image `tmsoftbrasil/thinker`, default port `2099`. Never add new `manifest`/`mnfst` identifiers.
 - **No phone-home:** the product makes no outbound calls of its own. Outbound traffic goes only to configured providers, plus the public catalogs of [ADR 0003](docs/adr/0003-excecao-catalogos-publicos.md) (openrouter.ai and models.dev), both disabled by `THINKER_CATALOG_SYNC=false`. OpenCode's own catalog on opencode.ai is provider traffic, fetched only with an OpenCode provider registered ([ADR 0009](docs/adr/0009-opencode-catalogo-proprio-e-modelos-gratuitos.md)).

@@ -52,8 +52,13 @@ const ipPrefixListPath = (id: string) => `/ip-prefix-lists/${encodeURIComponent(
 /** The IP ACL page with the editor window open on one list ('new' to create). */
 export const ipAclEditPath = (id: string) => `/ip-prefix-lists?edit=${encodeURIComponent(id)}`;
 
+export type TrustedProxiesMode = 'default' | 'env' | 'none';
+
 export function listIpPrefixLists() {
-  return fetchJson<{ lists: IpPrefixListView[] }>('/ip-prefix-lists');
+  return fetchJson<{
+    lists: IpPrefixListView[];
+    trustedProxiesMode?: TrustedProxiesMode;
+  }>('/ip-prefix-lists');
 }
 
 export function getIpPrefixList(id: string) {
