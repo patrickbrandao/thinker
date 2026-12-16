@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { useParams } from 'react-router';
 import FrameworkSnippets from '../components/FrameworkSnippets.js';
 import RichText from '../components/RichText.js';
 import SetupStepAddProvider, { PLATFORM_TO_TOOLKIT } from '../components/SetupStepAddProvider.js';
@@ -13,6 +12,7 @@ import { agentDisplayName } from '../services/agent-display-name.js';
 import { agentPlatformSignal } from '../services/agent-platform-store.js';
 import { useSignal } from '../lib/signal.js';
 import { useResource } from '../lib/use-resource.js';
+import { useAgentNameParam } from '../lib/route-params.js';
 import { t } from '../i18n/index.js';
 
 /**
@@ -22,8 +22,7 @@ import { t } from '../i18n/index.js';
  * themselves are managed in the API Keys tab.
  */
 export default function AgentConnection() {
-  const params = useParams<{ agentName: string }>();
-  const agentName = decodeURIComponent(params.agentName ?? '');
+  const agentName = useAgentNameParam();
   const name = agentDisplayName() ?? agentName;
   const { platform } = useSignal(agentPlatformSignal);
 

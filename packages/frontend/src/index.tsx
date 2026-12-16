@@ -18,6 +18,7 @@ import AuthGuard from './components/AuthGuard.jsx';
 import GuestGuard from './components/GuestGuard.jsx';
 import MeGate from './components/MeGate.jsx';
 import ToastContainer from './components/ToastContainer.jsx';
+import { RouteErrorBoundary } from './components/AppErrorBoundary.jsx';
 import NotFound from './pages/NotFound.jsx';
 import { lazyReload } from './services/lazy-reload.js';
 import { RightSidebarProvider } from './services/right-sidebar.jsx';
@@ -615,7 +616,9 @@ function Root() {
     <BrowserRouter key={locale}>
       <title>Thinker</title>
       <ToastContainer />
-      <AppRoutes />
+      <RouteErrorBoundary>
+        <AppRoutes />
+      </RouteErrorBoundary>
     </BrowserRouter>
   );
 }

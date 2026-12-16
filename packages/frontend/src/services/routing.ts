@@ -1,12 +1,13 @@
 import { useLocation } from 'react-router';
 import { t, tMaybe } from '../i18n/index.js';
+import { safeDecodeURIComponent } from '../lib/route-params.js';
 import type { StageDef } from './providers.js';
 
 /** Name of the harness in the current `/harnesses/:agentName/...` URL, or null. */
 export function useAgentName(): string | null {
   const location = useLocation();
   const match = location.pathname.match(/^\/harnesses\/([^/]+)/);
-  return match?.[1] ? decodeURIComponent(match[1]) : null;
+  return match?.[1] ? safeDecodeURIComponent(match[1]) : null;
 }
 
 /** Translated label of a routing stage (falls back to the English definition). */

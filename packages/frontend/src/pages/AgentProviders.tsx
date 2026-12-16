@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { useParams } from 'react-router';
 import {
   disableProviderForAgent,
   enableProviderForAgent,
@@ -18,6 +17,7 @@ import { providerIcon } from '../components/ProviderIcon.jsx';
 import NoConnectionsPrompt from '../components/NoConnectionsPrompt.jsx';
 import { Switch, cx } from '../components/ui.js';
 import { useResource } from '../lib/use-resource.js';
+import { useAgentNameParam } from '../lib/route-params.js';
 import { useSignal } from '../lib/signal.js';
 import { SortableTh, useTableSort } from '../lib/table-sort.js';
 
@@ -31,8 +31,7 @@ interface AgentProviderConnection {
 
 export default function AgentProviders() {
   useSignal(me);
-  const params = useParams<{ agentName: string }>();
-  const agentName = decodeURIComponent(params.agentName ?? '');
+  const agentName = useAgentNameParam();
 
   const providers = useResource(async () => {
     try {

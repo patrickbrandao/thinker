@@ -7,6 +7,7 @@ import { setAgentDisplayName } from '../services/agent-display-name.js';
 import { setAgentPlatform } from '../services/agent-platform-store.js';
 import { isRecentlyCreated, clearRecentAgent } from '../services/recent-agents.js';
 import { useResource } from '../lib/use-resource.js';
+import { safeDecodeURIComponent } from '../lib/route-params.js';
 
 interface Agent {
   agent_name: string;
@@ -27,7 +28,7 @@ interface AgentsData {
  */
 export default function AgentGuard() {
   const { agentName = '' } = useParams<{ agentName: string }>();
-  const decoded = decodeURIComponent(agentName);
+  const decoded = safeDecodeURIComponent(agentName);
   const data = useResource(() => getAgents() as Promise<AgentsData>, [agentName]);
   const list = data.data?.agents;
   const agent = list?.find((a) => a.agent_name === decoded);
