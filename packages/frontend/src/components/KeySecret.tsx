@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Eye, EyeOff } from 'lucide-react';
 import CopyButton from './CopyButton.js';
 import { IconButton, cx } from './ui.js';
@@ -26,6 +26,14 @@ export default function KeySecret({
   const [secret, setSecret] = useState<string | null>(null);
   const [revealed, setRevealed] = useState(false);
   const [loading, setLoading] = useState(false);
+  const reqGen = useRef(0);
+
+  useEffect(() => {
+    reqGen.current += 1;
+    setSecret(null);
+    setRevealed(false);
+    setLoading(false);
+  }, [agentName, keyId, keyPrefix]);
 
   const reveal = async () => {
     if (revealed) {
@@ -33,15 +41,16 @@ export default function KeySecret({
       return;
     }
     if (!secret) {
+      const gen = ++reqGen.current;
       setLoading(true);
       try {
         const res = await getAgentKeySecret(agentName, keyId);
-        if (!res.apiKey) return;
+        if (reqGen.current !== gen || !res.apiKey) return;
         setSecret(res.apiKey);
       } catch {
         return;
       } finally {
-        setLoading(false);
+        if (reqGen.current === gen) setLoading(false);
       }
     }
     setRevealed(true);
