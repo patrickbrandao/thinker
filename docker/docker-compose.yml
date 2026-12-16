@@ -13,9 +13,10 @@
 #
 # Connecting local LLM servers (Ollama, LM Studio, or any OpenAI-compatible server):
 # Install your server on the host, bind it to 0.0.0.0, and point Thinker
-# at `http://host.docker.internal:<port>/v1`. Thinker auto-allows private
-# and http URLs in the self-hosted version. See DOCKER_README.md for the
-# full flow. Requires Docker Engine 20.10+.
+# at `http://host.docker.internal:<port>/v1`. Private/LAN/http destinations are
+# governed by THINKER_PROVIDER_PRIVATE_URLS (default `admin-only`: instance
+# admins and organization owners; set `allow` to permit organization admins too).
+# See DOCKER_README.md for the full flow. Requires Docker Engine 20.10+.
 #
 # Before exposing this instance beyond localhost:
 #   - Set real BETTER_AUTH_SECRET and THINKER_ENCRYPTION_KEY values in .env
