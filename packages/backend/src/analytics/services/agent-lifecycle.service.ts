@@ -135,6 +135,7 @@ export class AgentLifecycleService {
           .set({ display_name: displayName })
           .where('id = :id', { id: agent.id })
           .execute();
+        this.resolveAgent.invalidate(agent.tenant_id, currentName);
       }
       return;
     }
@@ -161,8 +162,8 @@ export class AgentLifecycleService {
         .where('id = :id', { id: agent.id })
         .execute();
 
-      // Scope all denormalised agent_name columns by tenant_id so we don't
-      // rewrite rows belonging to other tenants that happen to share the slug.
+      // Scope all denormalised agent_name columns by tenant_id + agent_id so
+      // we never touch rows of other tenants OR soft-deleted homonym agents.
       const tenantScoped = ['agent_messages', 'requests', 'notification_rules'] as const;
       await Promise.all(
         tenantScoped.map((table) =>
@@ -170,25 +171,29 @@ export class AgentLifecycleService {
             .createQueryBuilder()
             .update(table)
             .set({ agent_name: newName })
-            .where('tenant_id = :tenantId AND agent_name = :currentName', {
+            .where('tenant_id = :tenantId AND agent_id = :agentId', {
               tenantId: agent.tenant_id,
-              currentName,
+              agentId: agent.id,
             })
             .execute(),
         ),
       );
 
-      // notification_logs has no tenant_id; scope by rule_id of rules that
-      // belong to this tenant. notification_rules were already renamed above,
-      // so we still match the target rules via tenant_id + the NEW name.
+      // notification_logs has no tenant_id; scope by rule_id of this agent's
+      // rules so soft-deleted homonyms are never touched either.
       await manager.query(
         `UPDATE notification_logs SET agent_name = $1
          WHERE rule_id IN (
            SELECT id FROM notification_rules
-           WHERE tenant_id = $2 AND agent_name = $1
+           WHERE tenant_id = $2 AND agent_id = $3
          )`,
-        [newName, agent.tenant_id],
+        [newName, agent.tenant_id, agent.id],
       );
     });
+
+    this.resolveAgent.invalidate(agent.tenant_id, currentName);
+    this.resolveAgent.invalidate(agent.tenant_id, newName);
+    this.routingCache.invalidateAgent(agent.id);
+    this.otlpAuthGuard.clearCache();
   }
 }

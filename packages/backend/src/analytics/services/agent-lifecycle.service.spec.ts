@@ -321,15 +321,21 @@ describe('AgentLifecycleService', () => {
       );
       expect(tenantScopedWhereCalls.length).toBe(3);
       for (const call of tenantScopedWhereCalls) {
-        expect(call[1]).toEqual({ tenantId: 'tenant-1', currentName: 'old-agent' });
+        expect(call[1]).toEqual({ tenantId: 'tenant-1', agentId: 'agent-id-1' });
       }
 
       expect(mockManagerQuery).toHaveBeenCalledTimes(1);
       const [logsSql, logsParams] = mockManagerQuery.mock.calls[0];
       expect(logsSql).toContain('UPDATE notification_logs');
       expect(logsSql).toContain('notification_rules');
-      expect(logsSql).toContain('tenant_id');
-      expect(logsParams).toEqual(['new-agent', 'tenant-1']);
+      expect(logsSql).toContain('agent_id');
+      expect(logsParams).toEqual(['new-agent', 'tenant-1', 'agent-id-1']);
+
+      // Auth, routing, and agent-resolution caches must be invalidated on rename (093).
+      expect(mockResolveInvalidate).toHaveBeenCalledWith('tenant-1', 'old-agent');
+      expect(mockResolveInvalidate).toHaveBeenCalledWith('tenant-1', 'new-agent');
+      expect(mockRoutingInvalidate).toHaveBeenCalledWith('agent-id-1');
+      expect(mockOtlpClearCache).toHaveBeenCalledTimes(1);
     });
 
     it('should short-circuit when slug is unchanged and only update display_name', async () => {
