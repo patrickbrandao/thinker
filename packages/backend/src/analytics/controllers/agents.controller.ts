@@ -6,6 +6,7 @@ import {
   Controller,
   Delete,
   Get,
+  Header,
   Logger,
   NotFoundException,
   Optional,
@@ -239,6 +240,7 @@ export class AgentsController {
   // The full key is a live inference credential: revealing it is a member
   // action (ADR 0006), like the MCP tool that needs the write scope.
   @MinRole('member', { includeReads: true })
+  @Header('Cache-Control', 'no-store')
   @Get('agents/:agentName/key')
   async getAgentKey(@TenantCtx() ctx: TenantContext, @Param('agentName') agentName: string) {
     // Guard: playground agents cannot expose their API key through the user-facing
@@ -248,6 +250,9 @@ export class AgentsController {
     if (!info || !ctx.tenantId) throw new NotFoundException(`Agent "${agentName}" not found`);
     const keyData = await this.apiKeyGenerator.getKeyForAgent(ctx.tenantId, agentName);
     const apiKey = keyData.fullKey ?? undefined;
+    this.logger.log(
+      `Harness key revealed: user=${ctx.userId ?? 'api-key'} tenant=${ctx.tenantId} agent=${agentName} key=primary`,
+    );
     return {
       keyPrefix: keyData.keyPrefix,
       tenantId: ctx.tenantId,
@@ -305,6 +310,7 @@ export class AgentsController {
 
   /** Full secret of one key (member action, like GET .../key); absent when not recoverable. */
   @MinRole('member', { includeReads: true })
+  @Header('Cache-Control', 'no-store')
   @Get('agents/:agentName/keys/:keyId/secret')
   async getAgentKeySecret(
     @TenantCtx() ctx: TenantContext,
@@ -313,7 +319,11 @@ export class AgentsController {
   ) {
     const info = await this.lifecycle.findAgentInfo(ctx.tenantId, agentName);
     if (!info || !ctx.tenantId) throw new NotFoundException(`Agent "${agentName}" not found`);
-    return this.apiKeyGenerator.getKeySecret(ctx.tenantId, agentName, keyId);
+    const secret = await this.apiKeyGenerator.getKeySecret(ctx.tenantId, agentName, keyId);
+    this.logger.log(
+      `Harness key revealed: user=${ctx.userId ?? 'api-key'} tenant=${ctx.tenantId} agent=${agentName} key=${keyId}`,
+    );
+    return secret;
   }
 
   /** New secret for one key (primary or extra); everything else is kept. */

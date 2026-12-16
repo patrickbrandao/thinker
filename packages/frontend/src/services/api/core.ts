@@ -25,6 +25,12 @@ export interface FetchJsonOptions {
    * leaves the redirect, and the preserved requested path, to the auth guard.
    */
   loginRedirect?: boolean;
+  /**
+   * Fetch HTTP cache mode (`RequestInit.cache`). Defaults to `'default'`.
+   * Pass `'no-store'` for secret-reveal GETs so the browser never keeps the
+   * payload in its HTTP cache.
+   */
+  httpCache?: RequestCache;
 }
 
 export async function fetchJson<T>(
@@ -44,21 +50,26 @@ export async function fetchJson<T>(
   // the always-fresh deny-list (sessions, key reveal/rotate, SSE, health).
   const useCache = options?.cache !== false && isCacheable(key);
   const loginRedirect = options?.loginRedirect !== false;
+  const httpCache = options?.httpCache ?? 'default';
   if (useCache) {
-    return cachedFetch<T>(key, () => doFetchJson<T>(key, loginRedirect));
+    return cachedFetch<T>(key, () => doFetchJson<T>(key, loginRedirect, httpCache));
   }
-  return doFetchJson<T>(key, loginRedirect);
+  return doFetchJson<T>(key, loginRedirect, httpCache);
 }
 
 /** Performs the raw GET + error handling. Kept separate so the cache wraps only the network. */
-async function doFetchJson<T>(url: string, loginRedirect = true): Promise<T> {
+async function doFetchJson<T>(
+  url: string,
+  loginRedirect = true,
+  httpCache: RequestCache = 'default',
+): Promise<T> {
   // 'default' lets the browser revalidate via ETag / Cache-Control. Backend
   // analytics endpoints set short max-age=10 which keeps stale UI bounded;
   // SSE-driven refetches still bypass cache because they pass a unique signal.
   const headers = withOrganizationHeader();
   const res = await fetch(url, {
     credentials: 'include',
-    cache: 'default',
+    cache: httpCache,
     ...(headers ? { headers } : {}),
   });
   if (res.status === 401) {
