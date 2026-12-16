@@ -858,6 +858,55 @@ describe('kiro-adapter', () => {
     expect(await response.text()).toContain('"content":"hello"');
   });
 
+  it('clears the header timeout once a streaming Kiro response opens (078)', async () => {
+    let capturedSignal: AbortSignal | undefined;
+    mockFetch.mockImplementation(async (_url: string, init: RequestInit) => {
+      capturedSignal = init.signal ?? undefined;
+      return new Response(
+        new ReadableStream<Uint8Array>({
+          start(controller) {
+            setTimeout(() => {
+              controller.enqueue(eventFrame('assistantResponseEvent', { content: 'still-alive' }));
+              controller.close();
+            }, 60);
+          },
+        }),
+        { status: 200 },
+      );
+    });
+
+    const response = await forwardKiroChat({
+      apiKey: 'ksk_test',
+      model: 'auto',
+      body: { messages: [{ role: 'user', content: 'Hello' }] },
+      stream: true,
+      timeoutMs: 20,
+    });
+
+    const text = await response.text();
+    expect(text).toContain('"content":"still-alive"');
+    expect(capturedSignal?.aborted).toBe(false);
+  });
+
+  it('still aborts a streaming Kiro call when headers never arrive before timeoutMs (078)', async () => {
+    mockFetch.mockImplementation(
+      (_url: string, init: RequestInit) =>
+        new Promise((_resolve, reject) => {
+          init.signal?.addEventListener('abort', () => reject(init.signal?.reason));
+        }),
+    );
+
+    await expect(
+      forwardKiroChat({
+        apiKey: 'ksk_test',
+        model: 'auto',
+        body: { messages: [{ role: 'user', content: 'Hello' }] },
+        stream: true,
+        timeoutMs: 20,
+      }),
+    ).rejects.toMatchObject({ name: 'TimeoutError' });
+  });
+
   it('never lets extra headers replace or duplicate the Kiro adapter headers', async () => {
     mockFetch.mockResolvedValue(
       new Response(streamFrom([eventFrame('assistantResponseEvent', { content: 'hi' })]), {
