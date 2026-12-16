@@ -1,9 +1,10 @@
-import { Outlet, useLocation, useParams } from 'react-router';
+import { Outlet, useLocation } from 'react-router';
 import { Tabs, type TabItem } from '../components/ui.js';
 import { agentPath } from '../services/routing.js';
 import { agentDisplayName, agentDisplayNameSignal } from '../services/agent-display-name.js';
 import { agentPlatformSignal } from '../services/agent-platform-store.js';
 import { useSignal } from '../lib/signal.js';
+import { useAgentNameParam } from '../lib/route-params.js';
 import { t } from '../i18n/index.js';
 
 type TabKey =
@@ -17,27 +18,18 @@ type TabKey =
   | 'keys'
   | 'settings';
 
-function safeDecode(value: string): string {
-  try {
-    return decodeURIComponent(value);
-  } catch {
-    return value;
-  }
-}
-
 /**
  * AgentDetail — the tabbed shell of a harness (the top bar already shows
  * Harnesses › icon › name): Overview / Routing / Models / Providers / Limits / Triggers / Connection / API Keys / Settings tabs. The tab
  * content is the nested route, rendered through <Outlet />.
  */
 export default function AgentDetail() {
-  const params = useParams<{ agentName: string }>();
+  const agentName = useAgentNameParam();
   const location = useLocation();
   // Re-render when the guard resolves the display name or the platform.
   useSignal(agentDisplayNameSignal);
   useSignal(agentPlatformSignal);
 
-  const agentName = safeDecode(params.agentName ?? '');
   const path = (sub: string) => agentPath(agentName, sub);
   const name = agentDisplayName() ?? agentName;
 
