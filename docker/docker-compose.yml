@@ -180,6 +180,8 @@ services:
       # the defaults shipped with Thinker.
       - OPENAI_OAUTH_CLIENT_ID=${OPENAI_OAUTH_CLIENT_ID:-}
       - MINIMAX_OAUTH_CLIENT_ID=${MINIMAX_OAUTH_CLIENT_ID:-}
+      - KIRO_OIDC_REGION=${KIRO_OIDC_REGION:-}
+      - KIRO_START_URL=${KIRO_START_URL:-}
       # Programmatic API access via the X-API-Key header. Optional — the
       # dashboard uses cookie sessions and agents use their own thk_* keys.
       - API_KEY=${API_KEY:-}

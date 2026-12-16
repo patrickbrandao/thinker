@@ -59,3 +59,10 @@ test('every env var documented in docs/usuario/configuracao.md is referenced by 
     `Variables documented in docs/usuario/configuracao.md but missing from docker/docker-compose.yml: ${missing.join(', ')}`,
   );
 });
+
+test('env-registry.ts matches backend code, docker-compose.yml, and docs/usuario/configuracao.md', async () => {
+  const { checkEnvRegistry } = await import('./check-env-registry.mjs');
+  const result = checkEnvRegistry();
+  assert.deepEqual(result.errors, []);
+  assert.ok(result.count >= 100);
+});

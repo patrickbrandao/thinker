@@ -41,9 +41,10 @@
     "start": "node packages/backend/dist/main.js",
     "design:registry": "node design-system/generate-registry.mjs",
     "design:registry:check": "node design-system/generate-registry.mjs --check",
+    "docs:env": "node scripts/check-env-registry.mjs",
     "test:scripts": "node --test scripts/*.test.js",
     "test:full": "scripts/test-full.sh",
-    "lint": "eslint packages/shared/src packages/backend/src packages/backend/test packages/backend/scripts packages/frontend/src packages/cli/src",
+    "lint": "eslint packages/shared/src packages/backend/src packages/backend/test packages/backend/scripts packages/frontend/src packages/cli/src && node scripts/check-env-registry.mjs --check",
     "format": "prettier --write 'packages/*/src/**/*.{ts,tsx,css}'",
     "prepare": "husky"
   },

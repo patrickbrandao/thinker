@@ -136,6 +136,7 @@ Sem provedor de e-mail, a verificação de cadastro é dispensada e a redefiniç
 | `EMAIL_FROM` | Remetente. Obrigatório quando `EMAIL_PROVIDER` está definido: sem ele o Thinker não sobe e a mensagem de erro cita a variável. `NOTIFICATION_FROM_EMAIL` ainda é aceita como nome antigo. |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET`, `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET`, `DISCORD_CLIENT_ID` / `DISCORD_CLIENT_SECRET` | Login social; cada um liga quando o par está completo. A URL de callback é `${BETTER_AUTH_URL}/api/auth/callback/<provedor>`. O login social só entra em contas que já existem. |
 | `OPENAI_OAUTH_CLIENT_ID`, `MINIMAX_OAUTH_CLIENT_ID` | Substituem o cliente OAuth embutido, se você registrou o seu. |
+| `KIRO_OIDC_REGION` / `KIRO_START_URL` | Região AWS (padrão `us-east-1`) e URL do IAM Identity Center para autenticação OAuth do Kiro. |
 
 ## Banco de dados e operação
 
@@ -145,6 +146,7 @@ Sem provedor de e-mail, a verificação de cadastro é dispensada e a redefiniç
 | --- | --- | --- |
 | `POSTGRES_PASSWORD` | `thinker` | Senha do PostgreSQL embutido. Se mudar, mude também `DATABASE_URL` (caracteres especiais em percent-encoding). |
 | `DB_POOL_MAX` / `AUTH_DB_POOL_MAX` | `10` / `5` | Tamanho dos pools de conexão (aplicação e Better Auth). |
+| `DB_TUNE_SESSION` | `true` | Ajusta parâmetros do planejador de sessão do PostgreSQL no boot (`random_page_cost`). Defina `false` em bancos gerenciados sem permissão `ALTER ROLE`. |
 | `RUN_MIGRATIONS_ON_BOOT` | `true` | `false` em réplicas que não devem migrar. |
 | `SHUTDOWN_DRAIN_MS` | `10000` | Prazo, em ms, para terminar requisições em andamento ao receber SIGTERM. |
 | `THINKER_VERSION` | `latest` | Tag da imagem usada pelo compose (por exemplo `<X.Y em uso>`; voltar de versão exige restaurar backup do banco). |
