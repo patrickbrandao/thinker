@@ -493,4 +493,68 @@ describe('MessageDetailsService', () => {
       }),
     );
   });
+
+  it('strips network origin and userAgent from caller_attribution when includeHeaders is false', async () => {
+    const fullAttribution = {
+      sdk: 'openai-node',
+      sdkVersion: '4.0.0',
+      appName: 'my-app',
+      clientIp: '203.0.113.7',
+      clientIpSource: 'x-forwarded-for' as const,
+      peerIp: '172.30.0.2',
+      peerPort: 54321,
+      userAgent: 'OpenAI/JS 4.0.0',
+    };
+    const requestAware = new MessageDetailsService(
+      { find: jest.fn().mockResolvedValue([]) } as never,
+      {
+        findOne: jest.fn().mockResolvedValue({
+          id: 'req-attr',
+          tenant_id: 't1',
+          timestamp: '2026-07-14T10:00:00Z',
+          agent_name: 'agent-1',
+          requested_model: 'gpt-4o',
+          status: 'ok',
+          duration_ms: 10,
+          caller_attribution: fullAttribution,
+        }),
+      } as never,
+    );
+
+    const forMember = await requestAware.getDetails('req-attr', 't1', { includeHeaders: false });
+    expect(forMember.message.caller_attribution).toEqual({
+      sdk: 'openai-node',
+      sdkVersion: '4.0.0',
+      appName: 'my-app',
+    });
+
+    const forAdmin = await requestAware.getDetails('req-attr', 't1', { includeHeaders: true });
+    expect(forAdmin.message.caller_attribution).toEqual(fullAttribution);
+  });
+
+  it('returns null caller_attribution for non-admins when only network fields were recorded', async () => {
+    const requestAware = new MessageDetailsService(
+      { find: jest.fn().mockResolvedValue([]) } as never,
+      {
+        findOne: jest.fn().mockResolvedValue({
+          id: 'req-ip-only',
+          tenant_id: 't1',
+          timestamp: '2026-07-14T10:00:00Z',
+          agent_name: 'agent-1',
+          requested_model: 'gpt-4o',
+          status: 'ok',
+          duration_ms: 10,
+          caller_attribution: {
+            clientIp: '203.0.113.7',
+            peerIp: '10.0.0.2',
+            peerPort: 443,
+            userAgent: 'curl/8.0',
+          },
+        }),
+      } as never,
+    );
+
+    const forViewer = await requestAware.getDetails('req-ip-only', 't1', { includeHeaders: false });
+    expect(forViewer.message.caller_attribution).toBeNull();
+  });
 });

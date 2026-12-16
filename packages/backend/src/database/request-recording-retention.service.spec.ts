@@ -133,15 +133,21 @@ describe('RequestRecordingRetentionService', () => {
     expect(requestBatches).toBe(2);
     const strip = query.mock.calls.find(([sql]) => String(sql).includes('UPDATE requests'));
     expect(strip![0]).toContain(
-      'SET request_headers = NULL, request_params = NULL, timeline = NULL',
+      'SET request_headers = NULL, request_params = NULL, timeline = NULL, caller_attribution =',
     );
+    for (const key of ['clientIp', 'clientIpSource', 'peerIp', 'peerPort', 'userAgent']) {
+      expect(strip![0]).toContain(`'${key}'`);
+    }
     expect(strip![0]).not.toMatch(/DELETE/);
     expect(strip![1]).toEqual([30]);
-    expect(
-      query.mock.calls.some(([sql]) =>
-        String(sql).includes('UPDATE agent_messages SET request_headers = NULL'),
-      ),
-    ).toBe(true);
+    const attemptStrip = query.mock.calls.find(([sql]) =>
+      String(sql).includes('UPDATE agent_messages SET request_headers = NULL'),
+    );
+    expect(attemptStrip).toBeDefined();
+    expect(attemptStrip![0]).toContain('caller_attribution =');
+    for (const key of ['clientIp', 'clientIpSource', 'peerIp', 'peerPort', 'userAgent']) {
+      expect(attemptStrip![0]).toContain(`'${key}'`);
+    }
   });
 
   it('does no work when another replica owns the advisory lock', async () => {

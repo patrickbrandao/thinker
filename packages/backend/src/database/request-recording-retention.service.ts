@@ -43,18 +43,36 @@ const LOG_PURGE_BATCH = 5000;
 const RECORDING_PURGE_BATCH = 1000;
 
 /**
+ * Network origin and user-agent keys inside `caller_attribution` (JSON text)
+ * expire on the same schedule as `request_headers` and `timeline`.
+ */
+const STRIP_CALLER_ATTRIBUTION_SQL = `
+  CASE
+    WHEN caller_attribution IS NOT NULL AND caller_attribution LIKE '{%'
+    THEN NULLIF(
+      (caller_attribution::jsonb - 'clientIp' - 'clientIpSource' - 'peerIp' - 'peerPort' - 'userAgent'),
+      '{}'::jsonb
+    )::text
+    ELSE caller_attribution
+  END
+`.trim();
+
+const HAS_CALLER_NETWORK_FIELDS_SQL = (alias: string) =>
+  `(${alias}.caller_attribution IS NOT NULL AND ${alias}.caller_attribution LIKE '{%' AND ${alias}.caller_attribution::jsonb ?| ARRAY['clientIp','clientIpSource','peerIp','peerPort','userAgent'])`;
+
+/**
  * Expired logs are stripped, not deleted: the row keeps its status, tokens and
  * cost so dashboards and totals stay whole, and loses the captured headers,
- * parameters and timeline. Batched so a first run over a long history never
- * holds one huge transaction.
+ * parameters, timeline, and client network/user-agent attribution. Batched so a
+ * first run over a long history never holds one huge transaction.
  */
 const STRIP_REQUEST_LOGS_SQL = `
-  UPDATE requests SET request_headers = NULL, request_params = NULL, timeline = NULL
+  UPDATE requests SET request_headers = NULL, request_params = NULL, timeline = NULL, caller_attribution = ${STRIP_CALLER_ATTRIBUTION_SQL}
   WHERE id IN (
     SELECT r.id FROM requests r
     LEFT JOIN agents a ON a.id = r.agent_id
     LEFT JOIN tenants t ON t.id = r.tenant_id
-    WHERE (r.request_headers IS NOT NULL OR r.request_params IS NOT NULL OR r.timeline IS NOT NULL)
+    WHERE (r.request_headers IS NOT NULL OR r.request_params IS NOT NULL OR r.timeline IS NOT NULL OR ${HAS_CALLER_NETWORK_FIELDS_SQL('r')})
       AND r.timestamp < CURRENT_TIMESTAMP - (${RETENTION_DAYS_SQL} * INTERVAL '1 day')
     LIMIT ${LOG_PURGE_BATCH}
   )
@@ -62,12 +80,12 @@ const STRIP_REQUEST_LOGS_SQL = `
 `;
 
 const STRIP_ATTEMPT_LOGS_SQL = `
-  UPDATE agent_messages SET request_headers = NULL, request_params = NULL
+  UPDATE agent_messages SET request_headers = NULL, request_params = NULL, caller_attribution = ${STRIP_CALLER_ATTRIBUTION_SQL}
   WHERE id IN (
     SELECT m.id FROM agent_messages m
     LEFT JOIN agents a ON a.id = m.agent_id
     LEFT JOIN tenants t ON t.id = m.tenant_id
-    WHERE (m.request_headers IS NOT NULL OR m.request_params IS NOT NULL)
+    WHERE (m.request_headers IS NOT NULL OR m.request_params IS NOT NULL OR ${HAS_CALLER_NETWORK_FIELDS_SQL('m')})
       AND m.timestamp < CURRENT_TIMESTAMP - (${RETENTION_DAYS_SQL} * INTERVAL '1 day')
     LIMIT ${LOG_PURGE_BATCH}
   )

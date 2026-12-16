@@ -64,6 +64,7 @@ function listFilters(query: MessagesQueryDto, ctx: TenantContext): RequestExport
     routing_tier: query.routing_tier,
     served_provider: query.served_provider,
     exclude_playground: query.exclude_playground,
+    include_client_ip: canViewRequestHeaders(ctx),
   };
 }
 

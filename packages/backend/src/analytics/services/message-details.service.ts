@@ -106,6 +106,31 @@ export interface AttemptRecordingDetail {
   wire_format: string;
 }
 
+const NETWORK_ATTRIBUTION_KEYS = [
+  'clientIp',
+  'clientIpSource',
+  'peerIp',
+  'peerPort',
+  'userAgent',
+] as const;
+
+/**
+ * Strips network origin and user-agent fields from `caller_attribution` when
+ * the caller does not have permission to view request headers (same admin/owner
+ * gate as `request_headers`).
+ */
+export function sanitizeCallerAttribution(
+  attribution: CallerAttribution | null,
+  includeHeaders: boolean,
+): CallerAttribution | null {
+  if (!attribution || includeHeaders) return attribution;
+  const sanitized: Record<string, unknown> = { ...attribution };
+  for (const key of NETWORK_ATTRIBUTION_KEYS) {
+    delete sanitized[key];
+  }
+  return Object.keys(sanitized).length > 0 ? (sanitized as CallerAttribution) : null;
+}
+
 @Injectable()
 export class MessageDetailsService {
   private readonly logger = new Logger(MessageDetailsService.name);
@@ -247,7 +272,10 @@ export class MessageDetailsService {
           : null,
         request_params: (request?.request_params ??
           message?.request_params) as RequestParamDefaults | null,
-        caller_attribution: request?.caller_attribution ?? message?.caller_attribution ?? null,
+        caller_attribution: sanitizeCallerAttribution(
+          request?.caller_attribution ?? message?.caller_attribution ?? null,
+          includeHeaders,
+        ),
         timeline: request?.timeline ?? null,
         virtual_model_id: message?.virtual_model_id ?? null,
         virtual_model_name: message?.virtual_model_name ?? null,

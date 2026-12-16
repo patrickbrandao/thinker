@@ -82,6 +82,7 @@ describe('MessagesController', () => {
       include_total: undefined,
       cache_total: undefined,
       include_filter_options: undefined,
+      include_client_ip: true,
     });
   });
 
@@ -146,6 +147,7 @@ describe('MessagesController', () => {
       include_total: false,
       cache_total: true,
       include_filter_options: false,
+      include_client_ip: true,
     });
   });
 
@@ -271,5 +273,18 @@ describe('MessagesController', () => {
     );
     expect(res.write).toHaveBeenCalledTimes(2);
     expect(res.end).toHaveBeenCalled();
+  });
+
+  it.each([
+    ['owner', true],
+    ['admin', true],
+    ['member', false],
+    ['viewer', false],
+  ])('gates client_ip in GET /messages for %s role: %s', async (role, includeClientIp) => {
+    await controller.getMessages({} as never, { ...ctx, role } as never);
+
+    expect(mockGetMessages).toHaveBeenCalledWith(
+      expect.objectContaining({ include_client_ip: includeClientIp }),
+    );
   });
 });
