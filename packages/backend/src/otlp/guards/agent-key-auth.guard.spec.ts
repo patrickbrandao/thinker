@@ -290,11 +290,16 @@ describe('AgentKeyAuthGuard', () => {
     await guard.canActivate(ctx2);
 
     expect(mockCreateQueryBuilder).not.toHaveBeenCalled();
-    expect(mockExistsBy).toHaveBeenCalledWith({
-      id: 'key-4',
-      is_active: true,
-      tenant: { is_active: true },
-    });
+    expect(mockExistsBy).toHaveBeenCalledWith(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: 'key-4',
+          key_hash: expect.any(String),
+          is_active: true,
+          tenant: { is_active: true },
+        }),
+      ]),
+    );
   });
 
   it('rejects a cached key deactivated by another replica', async () => {
@@ -1371,11 +1376,16 @@ describe('AgentKeyAuthGuard', () => {
       const { ctx: viaHeader, req } = makeContext({ 'x-api-key': VALID });
       await expect(guard.canActivate(viaHeader)).resolves.toBe(true);
       expect(mockGetMany).not.toHaveBeenCalled();
-      expect(mockExistsBy).toHaveBeenCalledWith({
-        id: 'key-xak',
-        is_active: true,
-        tenant: { is_active: true },
-      });
+      expect(mockExistsBy).toHaveBeenCalledWith(
+        expect.arrayContaining([
+          expect.objectContaining({
+            id: 'key-xak',
+            key_hash: expect.any(String),
+            is_active: true,
+            tenant: { is_active: true },
+          }),
+        ]),
+      );
       expect(req.ingestionContext).toMatchObject(EXPECTED_CONTEXT);
     });
 
@@ -1577,5 +1587,55 @@ describe('AgentKeyAuthGuard', () => {
         g.onModuleDestroy();
       }
     });
+  });
+
+  it('rechecks key_hash and expires_at on cache hit so in-place rotation takes effect across replicas', async () => {
+    const token = 'thk_cross-replica-rotate-key';
+    const keyHash = hashKey(token);
+    mockGetMany.mockResolvedValue([
+      {
+        id: 'key-rot',
+        tenant_id: 'tenant-1',
+        agent_id: 'agent-1',
+        key_hash: keyHash,
+        expires_at: null,
+        is_active: true,
+        is_primary: false,
+        agent: { name: 'test-agent' },
+        tenant: { owner_user_id: 'user-1' },
+      },
+    ]);
+
+    const first = makeContext({ authorization: `Bearer ${token}` });
+    expect(await guard.canActivate(first.ctx)).toBe(true);
+
+    // Second call hits cache and must verify both key_hash and non-expired status.
+    mockExistsBy.mockResolvedValueOnce(true);
+    const second = makeContext({ authorization: `Bearer ${token}` });
+    expect(await guard.canActivate(second.ctx)).toBe(true);
+    expect(mockExistsBy).toHaveBeenCalledWith(
+      expect.arrayContaining([
+        expect.objectContaining({ id: 'key-rot', key_hash: keyHash, is_active: true }),
+      ]),
+    );
+
+    // Simulate in-place rotation on another replica: existsBy returns false for the old key_hash
+    // and DB lookup finds only the new hash.
+    mockExistsBy.mockResolvedValueOnce(false);
+    mockGetMany.mockResolvedValueOnce([
+      {
+        id: 'key-rot',
+        tenant_id: 'tenant-1',
+        agent_id: 'agent-1',
+        key_hash: hashKey('thk_brand-new-rotated-secret'),
+        expires_at: null,
+        is_active: true,
+        is_primary: false,
+        agent: { name: 'test-agent' },
+        tenant: { owner_user_id: 'user-1' },
+      },
+    ]);
+    const third = makeContext({ authorization: `Bearer ${token}` });
+    await expect(guard.canActivate(third.ctx)).rejects.toThrow('Invalid API key');
   });
 });

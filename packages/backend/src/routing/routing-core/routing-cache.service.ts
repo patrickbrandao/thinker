@@ -1,4 +1,5 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, OnModuleDestroy, Optional } from '@nestjs/common';
+import { ReplicaInvalidationService } from '../../common/services/replica-invalidation.service';
 import { TenantProvider } from '../../entities/tenant-provider.entity';
 import { TierAssignment } from '../../entities/tier-assignment.entity';
 import { CustomProvider } from '../../entities/custom-provider.entity';
@@ -60,13 +61,28 @@ export type AgentInvalidationListener = (agentId: string) => void;
 export type TenantInvalidationListener = (tenantId: string) => void;
 
 @Injectable()
-export class RoutingCacheService {
+export class RoutingCacheService implements OnModuleDestroy {
   private readonly tiers = new Map<string, CachedEntry<TierAssignment[]>>();
   private readonly providers = new Map<string, CachedEntry<TenantProvider[]>>();
   private readonly customProviders = new Map<string, CachedEntry<CustomProvider[]>>();
   private readonly providerKeys = new Map<string, CachedEntry<CachedProviderKey[]>>();
   private readonly virtualModels = new Map<string, CachedEntry<VirtualModel[]>>();
   private readonly modelParams = new Map<string, CachedEntry<AgentModelParams[]>>();
+  private readonly unsubscribeInvalidation: (() => void) | null = null;
+
+  constructor(@Optional() private readonly replicaInvalidation?: ReplicaInvalidationService) {
+    if (this.replicaInvalidation) {
+      this.unsubscribeInvalidation = this.replicaInvalidation.subscribe((msg) => {
+        if (msg.kind === 'routing_agent') this.invalidateAgentLocal(msg.agentId);
+        else if (msg.kind === 'routing_tenant') this.invalidateTenantLocal(msg.tenantId);
+        else if (msg.kind === 'routing_model_params') this.modelParams.delete(msg.agentId);
+      });
+    }
+  }
+
+  onModuleDestroy(): void {
+    this.unsubscribeInvalidation?.();
+  }
 
   // External caches keyed by agentId that must be dropped alongside the routing
   // cache. Kept as plain callbacks (not DI) so dependents in other modules can
@@ -160,6 +176,7 @@ export class RoutingCacheService {
 
   invalidateModelParams(agentId: string): void {
     this.modelParams.delete(agentId);
+    this.replicaInvalidation?.publish({ kind: 'routing_model_params', agentId });
   }
 
   /**
@@ -182,6 +199,11 @@ export class RoutingCacheService {
   }
 
   invalidateAgent(agentId: string): void {
+    this.invalidateAgentLocal(agentId);
+    this.replicaInvalidation?.publish({ kind: 'routing_agent', agentId });
+  }
+
+  private invalidateAgentLocal(agentId: string): void {
     this.tiers.delete(agentId);
     // Virtual models read the default tier's chain (continue_on_default), and
     // every tier write funnels through here, so they drop together.
@@ -208,6 +230,11 @@ export class RoutingCacheService {
    * rename, reorder).
    */
   invalidateTenant(tenantId: string): void {
+    this.invalidateTenantLocal(tenantId);
+    this.replicaInvalidation?.publish({ kind: 'routing_tenant', tenantId });
+  }
+
+  private invalidateTenantLocal(tenantId: string): void {
     this.providers.delete(tenantId);
     this.customProviders.delete(tenantId);
     // Clears both tenant-global and agent-scoped key chains: every entry for
