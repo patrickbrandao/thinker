@@ -423,4 +423,35 @@ describe('AgentUsageDailyService', () => {
     expect(manager.query.mock.calls[3][1][1]).toBe('UTC');
     expect(manager.query.mock.calls[3][1][0]).toBe(250);
   });
+
+  it('keeps equal current and previous spans across UTC hours for 7d windows', async () => {
+    for (const iso of [
+      '2026-09-21T00:05:00.000Z',
+      '2026-09-21T12:00:00.000Z',
+      '2026-09-21T23:55:00.000Z',
+    ]) {
+      jest.useFakeTimers().setSystemTime(new Date(iso));
+      const query = jest.fn().mockResolvedValue([]);
+      const service = new AgentUsageDailyService({ query } as never);
+
+      await service.getRangeRows('tenant-a', '7d');
+      await service.getRangeRows('tenant-a', '7d', { previous: true });
+
+      const [, currParams] = query.mock.calls[0] as [string, unknown[]];
+      const [, prevParams] = query.mock.calls[1] as [string, unknown[]];
+      const [, partialParams] = query.mock.calls[2] as [string, unknown[]];
+      // Current starts 6 days ago (6 full days + today elapsed); previous covers
+      // 6 full rollup days [today-13d, today-7d) plus the matching elapsed slice on today-7d.
+      expect(currParams[1]).toBe('2026-09-15');
+      expect(currParams[2]).toBeNull();
+      expect(prevParams[1]).toBe('2026-09-08');
+      expect(prevParams[2]).toBe('2026-09-14');
+      const sliceStart = new Date(String(partialParams[1]).replace(' ', 'T')).getTime();
+      const sliceEnd = new Date(String(partialParams[2]).replace(' ', 'T')).getTime();
+      const elapsedToday =
+        new Date(iso).getTime() - new Date(`${iso.slice(0, 10)}T00:00:00.000Z`).getTime();
+      expect(sliceEnd - sliceStart).toBe(elapsedToday);
+      jest.useRealTimers();
+    }
+  });
 });
