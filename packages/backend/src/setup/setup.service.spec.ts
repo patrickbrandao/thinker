@@ -367,17 +367,19 @@ describe('SetupService', () => {
     });
 
     describe('recovery branch', () => {
-      it('completes verification when the only existing user is unverified and matches the DTO email', async () => {
+      it('completes verification, promotes to instance admin, and consumes token when setup was interrupted (096)', async () => {
         runnerQuery
           .mockResolvedValueOnce(undefined) // lock
           .mockResolvedValueOnce([{ count: '1' }]) // count = 1
-          .mockResolvedValueOnce([{ email: 'founder@example.com' }]) // unverified match
+          .mockResolvedValueOnce([{ email: 'founder@example.com' }]) // incomplete match
           .mockResolvedValueOnce(undefined) // UPDATE emailVerified
+          .mockResolvedValueOnce(undefined) // INSERT/UPDATE user_profiles is_instance_admin
           .mockResolvedValueOnce(undefined); // unlock
 
         await service.createFirstAdmin(dto);
 
         expect(auth.api.signUpEmail).not.toHaveBeenCalled();
+        expect(setupToken.consume).toHaveBeenCalledTimes(1);
         const updateCall = runnerQuery.mock.calls.find(
           (c) =>
             typeof c[0] === 'string' &&
@@ -386,6 +388,15 @@ describe('SetupService', () => {
         );
         expect(updateCall).toBeDefined();
         expect(updateCall?.[1]).toEqual(['founder@example.com']);
+
+        const adminCall = runnerQuery.mock.calls.find(
+          (c) =>
+            typeof c[0] === 'string' &&
+            c[0].includes('INSERT INTO user_profiles') &&
+            c[0].includes('is_instance_admin'),
+        );
+        expect(adminCall).toBeDefined();
+        expect(adminCall?.[1]).toEqual(['founder@example.com']);
       });
 
       it('requires the setup token before completing a half-created admin', async () => {
