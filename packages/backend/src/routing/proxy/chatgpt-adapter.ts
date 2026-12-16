@@ -10,6 +10,7 @@ import { randomUUID } from 'crypto';
 import {
   convertAssistantToolCalls,
   convertContent,
+  convertToolOutput,
   convertTools,
   extractInstructions,
   extractTextContent,
@@ -156,7 +157,7 @@ export function toResponsesRequest(
           ? 'custom_tool_call_output'
           : 'function_call_output',
         call_id: typeof message.tool_call_id === 'string' ? message.tool_call_id : randomUUID(),
-        output: extractTextContent(message.content) ?? JSON.stringify(message.content ?? ''),
+        output: convertToolOutput(message.content),
       });
       continue;
     }
