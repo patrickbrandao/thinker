@@ -185,10 +185,12 @@ services:
       # Extra browser origins allowed to call the gateway (comma-separated).
       # None by default: the dashboard is same-origin.
       - THINKER_CORS_ORIGINS=${THINKER_CORS_ORIGINS:-}
-      # Public model/price catalogs (ADR 0003): openrouter.ai and models.dev at
-      # boot and daily, plus the OpenCode Go doc only when an OpenCode Go
-      # provider exists. Set false for air-gapped installs; costs then come
-      # from the bundled data only and most models show $0.
+      # Public model/price catalogs (ADR 0003 / ADR 0009): openrouter.ai and
+      # models.dev at boot and daily, plus models.opencode.ai (boot + every 5m,
+      # conditional) only while an active OpenCode or OpenCode Go account exists.
+      # Set false for air-gapped installs; costs then use the build-time pricing
+      # snapshot bundled in the image, and OpenCode uses its inference host on
+      # first use.
       - THINKER_CATALOG_SYNC=${THINKER_CATALOG_SYNC:-true}
       - THINKER_DISCOVERY_INTERVAL_HOURS=${THINKER_DISCOVERY_INTERVAL_HOURS:-6}
       - THINKER_QUOTA_POLLING=${THINKER_QUOTA_POLLING:-true}

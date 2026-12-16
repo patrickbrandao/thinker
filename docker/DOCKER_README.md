@@ -139,10 +139,10 @@ O container não faz nenhuma chamada de saída por conta própria: sem telemetri
 | --- | --- |
 | `openrouter.ai` (`/api/v1/models`) | No boot e uma vez por dia |
 | `models.dev` (`/api.json`) | No boot e uma vez por dia |
-| `opencode.ai` (catálogo do OpenCode e do OpenCode Go) | Só com um provedor OpenCode cadastrado; cache de 1 hora |
+| `models.opencode.ai` (catálogo do OpenCode e do OpenCode Go) | Só enquanto existe uma conta OpenCode ou OpenCode Go ativa: no boot e a cada 5 minutos (busca condicional) |
 | URL de metadados do cliente MCP (CIMD) | Quando um cliente MCP faz login por OAuth: o servidor busca o documento na URL HTTPS que o cliente informa como `client_id`. Só endereços públicos, salvo `THINKER_CIMD_ALLOW_PRIVATE=true`. Desligue o MCP com `MCP_ENABLED=false`. |
 
-`THINKER_CATALOG_SYNC=false` desliga os três primeiros, por exemplo num host isolado da internet; os preços passam a vir só dos dados embutidos, e a maioria dos modelos aparece com `$0`. Lista completa em [privacidade](https://github.com/patrickbrandao/thinker/blob/main/docs/usuario/privacidade.md).
+`THINKER_CATALOG_SYNC=false` desliga as buscas nos três primeiros destinos (indicado para hosts isolados da internet): os custos passam a vir do snapshot de preços embutido na imagem (OpenRouter e models.dev capturados no dia do build), e o catálogo do OpenCode/OpenCode Go vem do host de inferência do próprio provedor no primeiro uso. Lista completa em [privacidade](https://github.com/patrickbrandao/thinker/blob/main/docs/usuario/privacidade.md).
 
 ## Links
 

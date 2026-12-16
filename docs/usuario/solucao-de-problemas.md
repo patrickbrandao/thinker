@@ -44,7 +44,7 @@ Quando todos os modelos do tier falham, o cliente recebe o erro do provedor da �
 
 **Modelo local não aparece.** O servidor precisa escutar em `0.0.0.0` (não `127.0.0.1`) e responder em `host.docker.internal:<porta>`. Veja [Modelos locais](provedores-e-roteamento.md#modelos-locais).
 
-**Custos aparecem como `$0`.** Com `THINKER_CATALOG_SYNC=false` os preços vêm só dos dados embutidos, que cobrem poucos modelos. Religue a sincronização ou aceite os custos zerados. Veja [Privacidade](privacidade.md).
+**Custos aparecem como `$0`.** Com `THINKER_CATALOG_SYNC=false`, os preços vêm do snapshot embutido na imagem (OpenRouter e models.dev do dia do build); modelos lançados depois do build ou não presentes no snapshot ficam sem preço (`$0`). Religue a sincronização ou atualize a imagem para renovar o snapshot. Veja [Privacidade](privacidade.md).
 
 **Gravações antigas indisponíveis.** A chave de cifragem mudou: as gravações feitas com a chave antiga não são regravadas e ficam ilegíveis até a retenção apagá-las.
 
