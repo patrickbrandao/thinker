@@ -79,7 +79,32 @@ const DEFAULT_LABEL = 'Default';
 // wait for the row lock; idle_in_transaction caps how long a hung refresh pins
 // the pooled connection.
 const SUBSCRIPTION_LOCK_TIMEOUT = '5s';
-const SUBSCRIPTION_REFRESH_IDLE_TIMEOUT = '20s';
+// Strictly greater than OAUTH_REFRESH_TIMEOUT_MS (30s) so a slow provider
+// refresh completes before PostgreSQL terminates the idle-in-transaction session.
+const SUBSCRIPTION_REFRESH_IDLE_TIMEOUT = '60s';
+
+function isTerminatedSessionError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const code =
+    (err as { code?: unknown; driverError?: { code?: unknown } }).code ??
+    (err as { driverError?: { code?: unknown } }).driverError?.code;
+  if (
+    code === '25P03' || // idle_in_transaction_session_timeout
+    code === '57P01' || // admin_shutdown
+    code === '57P02' || // crash_shutdown
+    code === '08003' || // connection_does_not_exist
+    code === '08006' // connection_failure
+  ) {
+    return true;
+  }
+  const msg = String((err as { message?: unknown }).message ?? '').toLowerCase();
+  return (
+    msg.includes('idle-in-transaction') ||
+    msg.includes('connection terminated') ||
+    msg.includes('client has encountered a connection error') ||
+    msg.includes('query runner already released')
+  );
+}
 
 interface ProviderRouteReference {
   agentId: string;
@@ -342,6 +367,9 @@ export class ProviderService {
     // discarded (bricking it).
     const wantedLabel = (label ?? DEFAULT_LABEL).trim().toLowerCase();
     let didWrite = false;
+    let fallbackSaved = false;
+    let fnCompleted = false;
+    let fnResult!: T;
     let lockedRowId = null as string | null;
     const run = this.providerRepo.manager.transaction(async (manager) => {
       const repo = manager.getRepository(TenantProvider);
@@ -362,7 +390,7 @@ export class ProviderService {
           .getOne()) ?? null;
       lockedRowId = row?.id ?? null;
 
-      return fn({
+      const out = await fn({
         reconnectRequired: () => !!row?.reconnect_required_at,
         readFreshRaw: async () => {
           if (!row?.api_key_encrypted) return null;
@@ -383,18 +411,30 @@ export class ProviderService {
           const updatedAt = new Date().toISOString();
           // Write inside a SAVEPOINT (nested transaction) so a transient save
           // failure rolls back only this statement, not the whole locked
-          // transaction. A bare save on the outer tx would abort it, and the
-          // coordinator's persist retry — running on the same held lock — would
-          // then fail every attempt with "current transaction is aborted",
-          // silently discarding the already-rotated token (a brick).
-          await manager.transaction(async (sub) => {
-            await sub
-              .getRepository(TenantProvider)
-              .update(
-                { id: row.id },
-                { api_key_encrypted: encrypted, key_prefix: keyPrefix, updated_at: updatedAt },
-              );
-          });
+          // transaction. If the outer session was terminated while waiting on
+          // the provider (e.g. idle_in_transaction_session_timeout), persist
+          // via a fresh connection on providerRepo so a rotated refresh token
+          // is never discarded (075).
+          try {
+            await manager.transaction(async (sub) => {
+              await sub
+                .getRepository(TenantProvider)
+                .update(
+                  { id: row.id },
+                  { api_key_encrypted: encrypted, key_prefix: keyPrefix, updated_at: updatedAt },
+                );
+            });
+          } catch (saveErr) {
+            if (!isTerminatedSessionError(saveErr)) throw saveErr;
+            this.logger.warn(
+              `Locked OAuth refresh session died for ${provider}/${wantedLabel}; persisting rotated credential out-of-transaction`,
+            );
+            await this.providerRepo.update(
+              { id: row.id },
+              { api_key_encrypted: encrypted, key_prefix: keyPrefix, updated_at: updatedAt },
+            );
+            fallbackSaved = true;
+          }
           // Keep the in-memory row consistent for any subsequent readFreshRaw.
           row.api_key_encrypted = encrypted;
           row.key_prefix = keyPrefix;
@@ -406,11 +446,18 @@ export class ProviderService {
           // which would then be refreshed again on the next hop.
         },
       });
+      fnResult = out;
+      fnCompleted = true;
+      return out;
     });
     let result: T;
     try {
       result = await run;
     } catch (err) {
+      if (fallbackSaved && fnCompleted) {
+        this.routingCache.invalidateTenant(tenantId);
+        return fnResult;
+      }
       // The provider refused the refresh token for good (#757): the locked
       // transaction rolled back, so the mark is its own write.
       if (isReconnectRequiredError(err) && lockedRowId) {

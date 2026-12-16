@@ -20,6 +20,7 @@ export {
   __resetOAuthRefreshCoordinator,
   REFRESH_EXPIRY_SKEW_MS,
   PERSIST_MAX_ATTEMPTS,
+  OAUTH_REFRESH_TIMEOUT_MS,
   type RefreshableBlob,
   type CoordinatedRefreshParams,
   type CredentialLockOps,

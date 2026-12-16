@@ -6,6 +6,7 @@ import { ModelDiscoveryService } from '../../../model-discovery/model-discovery.
 import { scrubSecrets } from '../../../common/utils/secret-scrub';
 import {
   coordinateOAuthRefresh,
+  OAUTH_REFRESH_TIMEOUT_MS,
   oauthRefreshKey,
   subscriptionCredentialLock,
   throwIfReconnectRequired,
@@ -292,6 +293,7 @@ export class MinimaxOauthService {
         refresh_token: refreshToken,
         client_id: this.clientId,
       }),
+      signal: AbortSignal.timeout(OAUTH_REFRESH_TIMEOUT_MS),
     });
     if (!response.ok) {
       const text = await response.text();

@@ -142,6 +142,13 @@ const inFlight = new Map<string, Promise<RefreshableBlob>>();
  * be persisted after retries — callers keep their provider-specific fallback
  * behaviour in a `catch`.
  */
+/**
+ * Upper bound for an upstream OAuth token-refresh HTTP call. Strictly below
+ * `SUBSCRIPTION_REFRESH_IDLE_TIMEOUT` (60s) so a slow refresh aborts cleanly
+ * before PostgreSQL kills the locked transaction.
+ */
+export const OAUTH_REFRESH_TIMEOUT_MS = 30_000;
+
 export async function coordinateOAuthRefresh<T extends RefreshableBlob>(
   params: CoordinatedRefreshParams<T>,
 ): Promise<T> {
