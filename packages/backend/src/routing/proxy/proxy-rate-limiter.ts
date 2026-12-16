@@ -1,6 +1,14 @@
-import { Injectable, OnModuleDestroy, HttpStatus } from '@nestjs/common';
+import {
+  type CanActivate,
+  type ExecutionContext,
+  HttpStatus,
+  Injectable,
+  OnModuleDestroy,
+} from '@nestjs/common';
+import type { Request } from 'express';
 import { ThinkerError } from '../../common/errors/thinker-error';
 import { optionalPositiveInteger } from '../../config/env.util';
+import type { IngestionContext } from '../../otlp/interfaces/ingestion-context.interface';
 
 const RATE_WINDOW_MS = 60_000;
 const DEFAULT_RATE_MAX_REQUESTS = 200;
@@ -148,5 +156,28 @@ export class ProxyRateLimiter implements OnModuleDestroy {
       const oldest = this.ipRates.keys().next().value as string;
       this.ipRates.delete(oldest);
     }
+  }
+}
+
+/**
+ * Guard that runs after `AgentKeyAuthGuard` and BEFORE route interceptors
+ * (such as Multer file upload interceptors), enforcing M201/M202 before any
+ * multipart payload is buffered in RAM and marking the request so downstream
+ * handlers do not double-charge.
+ */
+@Injectable()
+export class ProxyRateLimitGuard implements CanActivate {
+  constructor(private readonly rateLimiter: ProxyRateLimiter) {}
+
+  canActivate(context: ExecutionContext): boolean {
+    const req = context
+      .switchToHttp()
+      .getRequest<Request & { ingestionContext?: IngestionContext }>();
+    const tenantId = req.ingestionContext?.tenantId;
+    if (!tenantId || isRateLimitChecked(req)) return true;
+    this.rateLimiter.checkLimit(tenantId);
+    this.rateLimiter.checkIpLimit(req.ip ?? '');
+    markRateLimitChecked(req);
+    return true;
   }
 }

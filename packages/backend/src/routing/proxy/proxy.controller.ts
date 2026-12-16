@@ -32,7 +32,12 @@ import { Public } from '../../common/decorators/public.decorator';
 import { AgentKeyAuthGuard } from '../../otlp/guards/agent-key-auth.guard';
 import { IngestionContext } from '../../otlp/interfaces/ingestion-context.interface';
 import { ProxyService, type RoutingMeta } from './proxy.service';
-import { isRateLimitChecked, ProxyRateLimiter } from './proxy-rate-limiter';
+import {
+  isRateLimitChecked,
+  markRateLimitChecked,
+  ProxyRateLimiter,
+  ProxyRateLimitGuard,
+} from './proxy-rate-limiter';
 import { ProviderClient } from './provider-client';
 import { ProxyMessageRecorder, type ThinkerBlockedRequestReason } from './proxy-message-recorder';
 import { ThoughtSignatureCache } from './thought-signature-cache';
@@ -648,8 +653,10 @@ export class ProxyController {
       return;
     }
     const { tenantId, agentId, agentName, userId } = req.ingestionContext;
-    this.rateLimiter.checkLimit(tenantId);
-    this.rateLimiter.checkIpLimit(req.ip ?? '');
+    if (!isRateLimitChecked(req)) {
+      this.rateLimiter.checkLimit(tenantId);
+      this.rateLimiter.checkIpLimit(req.ip ?? '');
+    }
     this.rateLimiter.acquireSlot(tenantId);
     const abort = passthroughAbort(res);
     try {
@@ -691,8 +698,10 @@ export class ProxyController {
       return;
     }
     const { tenantId, agentId, agentName, userId } = req.ingestionContext;
-    this.rateLimiter.checkLimit(tenantId);
-    this.rateLimiter.checkIpLimit(req.ip ?? '');
+    if (!isRateLimitChecked(req)) {
+      this.rateLimiter.checkLimit(tenantId);
+      this.rateLimiter.checkIpLimit(req.ip ?? '');
+    }
     this.rateLimiter.acquireSlot(tenantId);
     const abort = passthroughAbort(res);
     try {
@@ -981,11 +990,9 @@ export class ProxyController {
       onChunk: (chunk) => (text += chunk),
     });
     res.on('close', () => answer.cancel());
-    await this.handleProxyRequest(
-      detachedRequest(req, chat),
-      answer.asExpress(),
-      'chat_completions',
-    );
+    const chatReq = detachedRequest(req, chat);
+    if (isRateLimitChecked(req)) markRateLimitChecked(chatReq);
+    await this.handleProxyRequest(chatReq, answer.asExpress(), 'chat_completions');
     if (res.writableEnded || res.destroyed) return;
     let completion: Record<string, unknown> | null = null;
     try {
@@ -1080,15 +1087,31 @@ export class ProxyController {
    * is read later (`GET /v1/async/<route>/<id>` or `x-thinker-webhook`).
    */
   @Post('async/*path')
-  @UseInterceptors(AnyFilesInterceptor({ limits: { fileSize: 100 * 1024 * 1024 } }))
+  @UseGuards(ProxyRateLimitGuard)
+  @UseInterceptors(AnyFilesInterceptor({ limits: { fileSize: 100 * 1024 * 1024, files: 17 } }))
   asyncRequest(
     @Req() req: ProxyRequest,
     @Res() res: ExpressResponse,
     @Param('path') path: string[],
     @UploadedFiles() files?: Array<UploadedAudio & UploadedImage & { fieldname: string }>,
   ): void {
-    const named = (...names: string[]) =>
-      (files ?? []).filter((file) => names.includes(file.fieldname));
+    const { tenantId } = req.ingestionContext;
+    if (!isRateLimitChecked(req)) {
+      this.rateLimiter.checkLimit(tenantId);
+      this.rateLimiter.checkIpLimit(req.ip ?? '');
+      markRateLimitChecked(req);
+    }
+    const route = path.join('/');
+    const acceptsFiles =
+      route === 'audio/transcriptions' ||
+      route === 'audio/translations' ||
+      route === 'images/edits';
+    // Clear Multer's req.files on JSON-only routes so detachedRequest(req) never
+    // retains uploaded buffers across the async job's lifetime.
+    if (!acceptsFiles) {
+      files = undefined;
+      delete (req as { files?: unknown }).files;
+    }
     const routes: Record<string, ProxyRunner> = {
       'chat/completions': (rq, rs) => this.chatCompletions(rq, rs),
       responses: (rq, rs) => this.runResponses(rq, rs),
@@ -1101,19 +1124,36 @@ export class ProxyController {
       classify: (rq, rs) => this.classify(rq, rs),
       extraction: (rq, rs) => this.extraction(rq, rs),
       'audio/speech': (rq, rs) => this.audioSpeech(rq, rs),
-      'audio/transcriptions': (rq, rs) => this.transcriptions(rq, rs, named('file')[0]),
-      'audio/translations': (rq, rs) => this.audioTranslations(rq, rs, named('file')[0]),
+      'audio/transcriptions': (rq, rs) =>
+        this.transcriptions(
+          rq,
+          rs,
+          (files ?? []).find((file) => file.fieldname === 'file'),
+        ),
+      'audio/translations': (rq, rs) =>
+        this.audioTranslations(
+          rq,
+          rs,
+          (files ?? []).find((file) => file.fieldname === 'file'),
+        ),
       'images/generations': (rq, rs) => this.imageGenerations(rq, rs),
       'images/edits': (rq, rs) =>
-        this.imageEdits(rq, rs, { image: named('image', 'image[]'), mask: named('mask') }),
+        this.imageEdits(rq, rs, {
+          image: (files ?? []).filter(
+            (file) => file.fieldname === 'image' || file.fieldname === 'image[]',
+          ),
+          mask: (files ?? []).filter((file) => file.fieldname === 'mask'),
+        }),
     };
-    const route = path.join('/');
     const run = Object.hasOwn(routes, route) ? routes[route] : undefined;
     if (!run || !this.asyncJobs) {
       res.status(404).json(passthroughError(`No async route for /v1/${route}.`, 404));
       return;
     }
-    this.asyncJobs.start(req, res, route, run);
+    const uploadBytes = acceptsFiles
+      ? (files ?? []).reduce((sum, f) => sum + (f.buffer?.length ?? 0), 0)
+      : 0;
+    this.asyncJobs.start(req, res, route, run, uploadBytes);
   }
 
   @Post('messages')

@@ -5,6 +5,7 @@ import type { Response } from 'express';
 import { Public } from '../../common/decorators/public.decorator';
 import { EgressAffinityInterceptor } from '../../proxy-servers/egress-affinity.interceptor';
 import { AgentKeyAuthGuard } from '../../otlp/guards/agent-key-auth.guard';
+import { ProxyRateLimitGuard } from '../proxy/proxy-rate-limiter';
 import type { IngestionContext } from '../../otlp/interfaces/ingestion-context.interface';
 import type { SystemOneRequestWithParts } from '../../common/middleware/systemone-body.middleware';
 import { classifyCaller } from '../proxy/caller-classifier';
@@ -29,7 +30,7 @@ type AuthenticatedDecisionRequest = SystemOneRequestWithParts & {
 @Controller()
 @Public()
 @SkipThrottle()
-@UseGuards(AgentKeyAuthGuard)
+@UseGuards(AgentKeyAuthGuard, ProxyRateLimitGuard)
 @UseInterceptors(EgressAffinityInterceptor)
 export class DecisionsController {
   constructor(private readonly decisionProxy: DecisionProxyService) {}
