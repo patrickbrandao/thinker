@@ -351,17 +351,25 @@ function parseUsageTokens(
 
 function readReportedCostUsd(usage: Record<string, unknown>): number | undefined {
   const direct = readNonNegativeFiniteNumber(usage.cost);
+  const details =
+    typeof usage.cost_details === 'object' && usage.cost_details !== null
+      ? (usage.cost_details as Record<string, unknown>)
+      : undefined;
+  const upstreamCost = readNonNegativeFiniteNumber(details?.upstream_inference_cost);
+
+  // OpenRouter / Kilo BYOK: usage.cost is only the gateway fee (0 or 5%),
+  // while the provider inference cost lives in cost_details.upstream_inference_cost.
+  if (usage.is_byok === true && upstreamCost !== undefined) {
+    return (direct ?? 0) + upstreamCost;
+  }
+
   if (direct !== undefined) return direct;
 
   // xAI: integer ticks, 1e10 per USD (api-xai, cost tracking).
   const ticks = readNonNegativeFiniteNumber(usage.cost_in_usd_ticks);
   if (ticks !== undefined) return ticks / XAI_TICKS_PER_USD;
 
-  const details =
-    typeof usage.cost_details === 'object' && usage.cost_details !== null
-      ? (usage.cost_details as Record<string, unknown>)
-      : undefined;
-  return readNonNegativeFiniteNumber(details?.upstream_inference_cost);
+  return upstreamCost;
 }
 
 const XAI_TICKS_PER_USD = 1e10;

@@ -1354,6 +1354,40 @@ describe('parseUsageObject', () => {
     });
   });
 
+  it('sums gateway fee and upstream_inference_cost when usage.is_byok is true (074)', () => {
+    expect(
+      parseUsageObject({
+        prompt_tokens: 100,
+        completion_tokens: 50,
+        is_byok: true,
+        cost: 0,
+        cost_details: { upstream_inference_cost: 0.12 },
+      }),
+    ).toEqual({
+      prompt_tokens: 100,
+      completion_tokens: 50,
+      cache_read_tokens: undefined,
+      cache_creation_tokens: undefined,
+      reported_cost_usd: 0.12,
+    });
+
+    expect(
+      parseUsageObject({
+        prompt_tokens: 100,
+        completion_tokens: 50,
+        is_byok: true,
+        cost: 0.006,
+        cost_details: { upstream_inference_cost: 0.12 },
+      }),
+    ).toEqual({
+      prompt_tokens: 100,
+      completion_tokens: 50,
+      cache_read_tokens: undefined,
+      cache_creation_tokens: undefined,
+      reported_cost_usd: 0.126,
+    });
+  });
+
   it('ignores non-object prompt_tokens_details', () => {
     expect(
       parseUsageObject({ prompt_tokens: 7, completion_tokens: 1, prompt_tokens_details: null }),
