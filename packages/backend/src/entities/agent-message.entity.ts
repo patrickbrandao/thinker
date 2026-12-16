@@ -98,7 +98,7 @@ export class AgentMessage {
   @Column('boolean', { default: false })
   cost_estimated!: boolean;
 
-  @Column('varchar', { default: 'pending' })
+  @Column('varchar', { default: 'ok' })
   status!: string;
 
   /** Set after this completed Provider Attempt has been added to agent_usage_daily. */

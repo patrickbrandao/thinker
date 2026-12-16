@@ -207,16 +207,16 @@ O esquema é gerenciado só por migrações TypeORM em `packages/backend/src/dat
 
 ```bash
 cd packages/backend
-npm run migration:generate -- src/database/migrations/NomeDescritivo
+npm run migration:create -- src/database/migrations/NomeDescritivo
 npm run migration:run
 npm run migration:revert
 npm run migration:show
-npm run migration:create -- src/database/migrations/Nome
 ```
 
 Regras:
 
 - Migração antiga é **imutável**. Para remover algo, crie uma migração nova (como `DropBillingSchema`, `DropAutofixSchema`).
+- Migrações são **escritas à mão** (`migration:create`), nunca geradas automaticamente pelo TypeORM (`migration:generate` foi removido), porque o banco mantém índices nomeados, parciais e com `INCLUDE` nas tabelas quentes que não são modelados nos decoradores de entidade.
 - Use um timestamp único; nunca reaproveite o de outra migração.
 - Importe a nova migração em `database/data-source-definitions.ts` e inclua-a no array `migrations` (o spec `data-source-definitions.spec.ts` falha se faltar). Entidades novas entram no array `entities` do mesmo arquivo, no `TypeOrmModule.forFeature` de `database.module.ts` e na lista de `test/helpers.ts`.
 - O modo de transação é `each` (uma transação por migração), porque algumas migrações de índice usam `CONCURRENTLY`.
