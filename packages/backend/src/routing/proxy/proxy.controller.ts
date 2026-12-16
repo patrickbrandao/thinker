@@ -1271,24 +1271,10 @@ export class ProxyController {
     const startTime = Date.now();
     const timelineAttempts: TimelineAttempt[] = [];
     const timelineRouting: { limitSkippedModels?: string[] } = {};
-    const saveTimeline = this.trackTimeline(
-      req,
-      res,
-      requestId,
-      tenantId,
-      startTime,
-      timelineAttempts,
-      timelineRouting,
-    );
-    const clientAbort = new AbortController();
-    res.once('close', () => {
-      clientAbort.abort();
-      saveTimeline();
-    });
-
-    // The Request exists as pending from ingress, before Thinker routes it or
-    // starts any provider call. A recording failure must not reject user traffic.
-    await this.recorder
+    // Kick off the pending Request write in parallel with routing so it does
+    // not add a DB round-trip before the first token. Every child/terminal
+    // writer chains on `pendingRequestWrite` to keep parent -> attempt order.
+    const pendingRequestWrite: Promise<void> = this.recorder
       .recordPendingRequest(req.ingestionContext, {
         requestId,
         timestamp: new Date(startTime).toISOString(),
@@ -1299,7 +1285,25 @@ export class ProxyController {
         requestHeaders,
         apiMode,
       })
-      .catch((e) => this.logger.warn(`Failed to record pending Request: ${e}`));
+      .catch((e) => {
+        this.logger.warn(`Failed to record pending Request: ${e}`);
+      });
+
+    const saveTimeline = this.trackTimeline(
+      req,
+      res,
+      requestId,
+      tenantId,
+      startTime,
+      timelineAttempts,
+      timelineRouting,
+      pendingRequestWrite,
+    );
+    const clientAbort = new AbortController();
+    res.once('close', () => {
+      clientAbort.abort();
+      saveTimeline();
+    });
 
     if (this.recordingConfig && this.attemptRecording) {
       try {
@@ -1395,12 +1399,14 @@ export class ProxyController {
           return finishRecording(response);
         };
       }
-      attempt.pendingWrite = this.recorder
-        .recordPendingProviderAttempt(req.ingestionContext, requestId, attempt, start)
-        .catch((e) => {
-          this.logger.warn(`Failed to record pending Provider Attempt: ${e}`);
-          return false;
-        });
+      attempt.pendingWrite = pendingRequestWrite.then(() =>
+        this.recorder
+          .recordPendingProviderAttempt(req.ingestionContext, requestId, attempt, start)
+          .catch((e) => {
+            this.logger.warn(`Failed to record pending Provider Attempt: ${e}`);
+            return false;
+          }),
+      );
       startedAttempts.push(attempt);
       attempt.completeFailure = ({ status, errorBody, superseded }) =>
         this.recorder
@@ -1464,6 +1470,7 @@ export class ProxyController {
           metaHeaders,
         );
         headersSent = true;
+        await pendingRequestWrite;
         this.recordThinkerStub(
           req,
           meta,
@@ -1483,6 +1490,7 @@ export class ProxyController {
         const errorBody = await providerResponse.text();
         await forward.attempt?.finishRecording?.(recordingResponseFromText(errorBody));
         live?.failed(forward.attempt ?? meta.attempt, providerResponse.status, errorBody);
+        await pendingRequestWrite;
         await handleProviderError(
           res,
           req.ingestionContext,
@@ -1502,6 +1510,7 @@ export class ProxyController {
         return;
       }
 
+      if (meta.fallbackFromModel) await pendingRequestWrite;
       const fallbackSuccessTs = recordFallbackFailures(
         req.ingestionContext,
         meta,
@@ -1572,6 +1581,7 @@ export class ProxyController {
       // A friendly stub (no provider key, no providers, usage limit) leaves the
       // proxy as an HTTP 200 assistant message, so it lands here — but it is a
       // Thinker failure, not a completion. Record it as one.
+      await pendingRequestWrite;
       if (meta.thinker_error_code) {
         this.recordThinkerStub(
           req,
@@ -1608,6 +1618,7 @@ export class ProxyController {
         if (clientAbort.signal.aborted) live.cancelled(ref, partialUsageOf(err));
         else live.failed(ref, this.errorStatusOf(err), this.extractErrorMessage(err));
       }
+      await pendingRequestWrite;
       await this.handleProxyError(
         err,
         req,
@@ -1671,6 +1682,7 @@ export class ProxyController {
     startTime: number,
     attempts: TimelineAttempt[],
     routing: { limitSkippedModels?: string[] } = {},
+    pendingRequestWrite: Promise<void> = Promise.resolve(),
   ): () => void {
     let responseStartedAtMs: number | undefined;
     let responseCompletedAtMs: number | undefined;
@@ -1692,8 +1704,8 @@ export class ProxyController {
         responseCompletedAtMs,
         limitSkippedModels: routing.limitSkippedModels,
       });
-      void this.recorder
-        .recordRequestTimeline(tenantId, requestId, timeline)
+      void pendingRequestWrite
+        .then(() => this.recorder.recordRequestTimeline(tenantId, requestId, timeline))
         .catch((e) => this.logger.warn(`Failed to record Request timeline: ${e}`));
     };
   }
