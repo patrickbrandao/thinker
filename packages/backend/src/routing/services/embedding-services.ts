@@ -137,7 +137,7 @@ export const embeddingsService: ServiceDefinition<EmbeddingsRequest> = {
         const model = `models/${target.model}`;
         const taskType = purposeFor('google', body);
         return {
-          url: `${target.base}/v1beta/${model}:batchEmbedContents`,
+          url: `${target.base}/v1beta/models/${encodeURIComponent(target.model).replace(/%40/gi, '@')}:batchEmbedContents`,
           body: JSON.stringify({
             requests: texts.map((text) => ({
               model,
