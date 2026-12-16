@@ -112,11 +112,14 @@ describe('upstream retry', () => {
       THINKER_UPSTREAM_RETRY_STATUSES: '502,503',
     });
 
-    it('reads the env defaults', () => {
+    it('reads the env defaults and treats blank THINKER_UPSTREAM_RETRY_STATUSES as default', () => {
       expect(base.mode).toBe('last-route');
       expect([...base.statuses]).toEqual([502, 503]);
       expect(base.maxWaitMs).toBe(5000);
       expect(parseUpstreamRetryPolicy({ THINKER_UPSTREAM_RETRY_MODE: 'off' }).mode).toBe('off');
+      expect([
+        ...parseUpstreamRetryPolicy({ THINKER_UPSTREAM_RETRY_STATUSES: '' }).statuses,
+      ]).toEqual([500, 502, 503]);
     });
 
     it('applies the instance override, then the connection mode', () => {
