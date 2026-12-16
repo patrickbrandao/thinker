@@ -1,4 +1,4 @@
-import { Controller, Get, NotFoundException, Param, Post, Query } from '@nestjs/common';
+import { Controller, Get, NotFoundException, Optional, Param, Post, Query } from '@nestjs/common';
 import { TenantCtx, TenantContext } from '../common/decorators/tenant-context.decorator';
 import { ResolveAgentService } from './routing-core/resolve-agent.service';
 import { CustomProviderService } from './custom-provider/custom-provider.service';
@@ -8,6 +8,7 @@ import { OpencodeCatalogService } from '../model-discovery/opencode-catalog.serv
 import { OllamaSyncService } from '../database/ollama-sync.service';
 import { PricingSyncService } from '../database/pricing-sync.service';
 import { ModelsDevSyncService } from '../database/models-dev-sync.service';
+import { ModelPricingCacheService } from '../model-prices/model-pricing-cache.service';
 import { RoutingCacheService } from './routing-core/routing-cache.service';
 import { isCatalogSyncEnabled } from '../common/utils/catalog-sync';
 import { resolveProviderMetadataIdentity } from 'thinker-shared';
@@ -70,6 +71,7 @@ export class ModelController {
     private readonly modelsDevSync: ModelsDevSyncService,
     private readonly opencodeCatalog: OpencodeCatalogService,
     private readonly routingCache: RoutingCacheService,
+    @Optional() private readonly pricingCache?: ModelPricingCacheService,
   ) {}
 
   @Get('pricing-health')
@@ -86,6 +88,9 @@ export class ModelController {
   async refreshPricing() {
     // With THINKER_CATALOG_SYNC=false this reaches nothing and reports ok: false.
     const modelCount = await this.pricingSync.refreshCache();
+    if (modelCount > 0) {
+      await this.pricingCache?.reload();
+    }
     return {
       ok: modelCount > 0,
       model_count: modelCount,

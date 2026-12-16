@@ -94,6 +94,10 @@ export class PricingSyncService implements OnModuleInit {
       return 0;
     }
     const count = this.applyModels(data, new Date());
+    if (count === 0) {
+      if (this.cache.size === 0) this.loadSnapshot();
+      return 0;
+    }
     this.logger.log(`OpenRouter pricing cache loaded: ${count} models`);
     return count;
   }
@@ -137,6 +141,17 @@ export class PricingSyncService implements OnModuleInit {
       // All OpenRouter models are stored under provider "OpenRouter".
       newCache.set(model.id, entry);
       count++;
+    }
+
+    if (count === 0 && this.cache.size > 0) {
+      this.logger.warn(
+        `OpenRouter pricing response yielded 0 chat-compatible models; keeping existing ${this.cache.size}-model cache`,
+      );
+      alertCatalogFailure(
+        'openrouter',
+        'OpenRouter API returned 0 usable chat models; previous cache preserved',
+      );
+      return 0;
     }
 
     this.cache = newCache;

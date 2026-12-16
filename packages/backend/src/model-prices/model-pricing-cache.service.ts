@@ -88,7 +88,7 @@ export type PricingEndpointKind = 'chat' | 'decisions';
 @Injectable()
 export class ModelPricingCacheService implements OnApplicationBootstrap {
   private readonly logger = new Logger(ModelPricingCacheService.name);
-  private readonly cache = new Map<string, PricingEntry>();
+  private cache = new Map<string, PricingEntry>();
   /**
    * Price per (provider, model), which is what a bill actually depends on.
    *
@@ -100,10 +100,11 @@ export class ModelPricingCacheService implements OnApplicationBootstrap {
    * the provider and get its own rates, including any peak-hour schedule that
    * belongs to that seller and to no other.
    */
-  private readonly providerScoped = new Map<string, PricingEntry>();
+  private providerScoped = new Map<string, PricingEntry>();
   /** Decision-endpoint rates keyed by `(providerId, model)` (input-only). */
-  private readonly decisionScoped = new Map<string, PricingEntry>();
+  private decisionScoped = new Map<string, PricingEntry>();
   private aliasMap = new Map<string, string>();
+  private reloadChain: Promise<void> = Promise.resolve();
 
   /** Key for `providerScoped`. `::` cannot collide with the `vendor/model` keys in `cache`. */
   private static scopedKey(providerId: string, modelName: string): string {
@@ -193,10 +194,19 @@ export class ModelPricingCacheService implements OnApplicationBootstrap {
     await this.reload();
   }
 
-  async reload(): Promise<void> {
-    this.cache.clear();
-    this.providerScoped.clear();
-    this.decisionScoped.clear();
+  reload(): Promise<void> {
+    const next = this.reloadChain.then(
+      () => this.runReload(),
+      () => this.runReload(),
+    );
+    this.reloadChain = next;
+    return next;
+  }
+
+  private async runReload(): Promise<void> {
+    const nextCache = new Map<string, PricingEntry>();
+    const nextProviderScoped = new Map<string, PricingEntry>();
+    const nextDecisionScoped = new Map<string, PricingEntry>();
 
     // Load OpenRouter data first (broad coverage, will be overridden by models.dev)
     const orCache = this.pricingSync.getAll();
@@ -214,11 +224,11 @@ export class ModelPricingCacheService implements OnApplicationBootstrap {
       };
 
       // Store under full OpenRouter ID (e.g. "anthropic/claude-opus-4-6")
-      this.cache.set(fullId, pricingEntry);
+      nextCache.set(fullId, pricingEntry);
 
       // OpenRouter's own rate, scoped to OpenRouter: a request that rode
       // through the gateway is billed by the gateway, never by the lab.
-      this.providerScoped.set(
+      nextProviderScoped.set(
         ModelPricingCacheService.scopedKey('openrouter', fullId),
         pricingEntry,
       );
@@ -226,30 +236,37 @@ export class ModelPricingCacheService implements OnApplicationBootstrap {
       // recognised vendor prefixes can reduce to the same bare name, and the
       // two maps disagreeing about which variant won helps nobody.
       const bareKey = ModelPricingCacheService.scopedKey('openrouter', canonical);
-      if (canonical !== fullId && !this.providerScoped.has(bareKey)) {
-        this.providerScoped.set(bareKey, pricingEntry);
+      if (canonical !== fullId && !nextProviderScoped.has(bareKey)) {
+        nextProviderScoped.set(bareKey, pricingEntry);
       }
 
       // For supported providers, also store under canonical name (e.g. "claude-opus-4-6")
       // so cost lookups work when ingested messages use bare model names
-      if (canonical !== fullId && !this.cache.has(canonical)) {
-        this.cache.set(canonical, pricingEntry);
+      if (canonical !== fullId && !nextCache.has(canonical)) {
+        nextCache.set(canonical, pricingEntry);
       }
     }
 
     // Overlay models.dev entries (curated, native IDs — preferred source)
-    this.loadModelsDevEntries();
+    this.loadModelsDevEntries(nextCache, nextProviderScoped);
 
     // Overlay the curated per-provider seeds (prices the catalogs lack or get
     // wrong: long-context bands, dated price changes), scoped to their seller.
-    this.loadPriceSeeds();
+    this.loadPriceSeeds(nextProviderScoped, nextDecisionScoped);
 
     // Overlay user-defined custom provider pricing (from the custom_providers
     // table). Keyed by `custom:<uuid>/<model_name>` — the same identifier
     // written to agent_messages.model, so cost lookups hit.
-    await this.loadCustomProviderEntries();
+    await this.loadCustomProviderEntries(nextCache);
 
-    this.aliasMap = buildAliasMap([...this.cache.keys()]);
+    const nextAliasMap = buildAliasMap([...nextCache.keys()]);
+
+    // Atomic swap: readers never observe a half-populated cache (e.g. missing
+    // custom providers during the DB await above).
+    this.cache = nextCache;
+    this.providerScoped = nextProviderScoped;
+    this.decisionScoped = nextDecisionScoped;
+    this.aliasMap = nextAliasMap;
     this.logger.log(`Loaded ${this.cache.size} pricing entries`);
   }
 
@@ -504,11 +521,14 @@ export class ModelPricingCacheService implements OnApplicationBootstrap {
    * for the same model. models.dev uses native provider IDs so bare model
    * names match directly without prefix stripping.
    */
-  private loadPriceSeeds(): void {
+  private loadPriceSeeds(
+    providerScoped: Map<string, PricingEntry>,
+    decisionScoped: Map<string, PricingEntry>,
+  ): void {
     for (const [providerId, models] of Object.entries(PROVIDER_PRICE_SEEDS)) {
       const displayName = PROVIDER_BY_ID.get(providerId)?.displayName ?? providerId;
       for (const [modelId, seed] of Object.entries(models)) {
-        this.providerScoped.set(
+        providerScoped.set(
           ModelPricingCacheService.scopedKey(providerId, modelId),
           priceSeedEntry(modelId, displayName, seed),
         );
@@ -518,15 +538,18 @@ export class ModelPricingCacheService implements OnApplicationBootstrap {
       const displayName = PROVIDER_BY_ID.get(providerId)?.displayName ?? providerId;
       for (const [modelId, seed] of Object.entries(models)) {
         const entry = priceSeedEntry(modelId, displayName, seed);
-        this.decisionScoped.set(ModelPricingCacheService.scopedKey(providerId, modelId), entry);
-        if (modelId !== '*' && !this.decisionScoped.has(modelId)) {
-          this.decisionScoped.set(modelId, entry);
+        decisionScoped.set(ModelPricingCacheService.scopedKey(providerId, modelId), entry);
+        if (modelId !== '*' && !decisionScoped.has(modelId)) {
+          decisionScoped.set(modelId, entry);
         }
       }
     }
   }
 
-  private loadModelsDevEntries(): void {
+  private loadModelsDevEntries(
+    cache: Map<string, PricingEntry>,
+    providerScoped: Map<string, PricingEntry>,
+  ): void {
     if (!this.modelsDevSync) return;
 
     let count = 0;
@@ -559,21 +582,18 @@ export class ModelPricingCacheService implements OnApplicationBootstrap {
         // below protects the shared bare key, but a provider that really does
         // charge nothing for a model (Copilot on a subscription) is telling
         // the truth about itself and must keep that under its own key.
-        this.providerScoped.set(
-          ModelPricingCacheService.scopedKey(providerId, model.id),
-          pricingEntry,
-        );
+        providerScoped.set(ModelPricingCacheService.scopedKey(providerId, model.id), pricingEntry);
 
         // Override both bare and prefixed keys so getAll() dedup works.
         // Don't overwrite real pricing with zero-pricing entries (e.g. Copilot
         // lists models like gemini-2.5-pro as free, which would erase Google's
         // actual pricing that was set by an earlier provider in the loop).
-        const existing = this.cache.get(model.id);
+        const existing = cache.get(model.id);
         const hasRealPricing = existing && (existing.input_price_per_token ?? 0) > 0;
         const isZeroPricing =
           (model.inputPricePerToken ?? 0) === 0 && (model.outputPricePerToken ?? 0) === 0;
         if (!hasRealPricing || !isZeroPricing) {
-          this.cache.set(model.id, pricingEntry);
+          cache.set(model.id, pricingEntry);
         }
         // The OpenRouter-prefixed key keeps OpenRouter's own entry: pricing
         // follows transport, and OpenRouter bills its flat rate regardless of
@@ -581,9 +601,9 @@ export class ModelPricingCacheService implements OnApplicationBootstrap {
         // along, never overwrite the OR prices with the lab's.
         for (const prefix of registryEntry.openRouterPrefixes) {
           const prefixedKey = `${prefix}/${model.id}`;
-          const orEntry = this.cache.get(prefixedKey);
+          const orEntry = cache.get(prefixedKey);
           if (orEntry) {
-            this.cache.set(prefixedKey, { ...orEntry, time_tiers: null });
+            cache.set(prefixedKey, { ...orEntry, time_tiers: null });
           }
         }
         count++;
@@ -606,7 +626,7 @@ export class ModelPricingCacheService implements OnApplicationBootstrap {
    * Prices are stored per million tokens in the entity; divide by 1e6 to
    * match PricingEntry's per-token contract.
    */
-  private async loadCustomProviderEntries(): Promise<void> {
+  private async loadCustomProviderEntries(cache: Map<string, PricingEntry>): Promise<void> {
     if (!this.customProviderRepo) return;
 
     let rows: CustomProvider[];
@@ -634,7 +654,7 @@ export class ModelPricingCacheService implements OnApplicationBootstrap {
         if (inputPerToken === null && outputPerToken === null) continue;
 
         const key = `custom:${cp.id}/${model.model_name}`;
-        this.cache.set(key, {
+        cache.set(key, {
           model_name: key,
           provider: CUSTOM_PROVIDER_LABEL,
           input_price_per_token: inputPerToken,
