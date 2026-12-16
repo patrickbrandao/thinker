@@ -954,6 +954,12 @@ export class CustomProviderService {
    * could point the probe at their own server and receive the key.
    * Returns undefined on any miss so the caller probes without a key.
    */
+  /** Primary `tenant_providers.id` for an existing custom provider, or null when missing. */
+  async primaryConnectionId(tenantId: string, providerId: string): Promise<string | null> {
+    const row = await this.primaryConnection(tenantId, providerId);
+    return row?.id ?? null;
+  }
+
   async loadStoredApiKey(
     tenantId: string,
     providerId: string,
