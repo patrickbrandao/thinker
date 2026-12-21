@@ -36,7 +36,7 @@ export class ProxyServersController {
   @Post('proxy-servers')
   async create(@TenantCtx() ctx: TenantContext, @Body() body: ProxyServerInput) {
     const tenantId = ctx.tenantId ?? (await this.tenantCache.ensureForUser(ctx.userId!));
-    return this.proxies.create(tenantId, ctx.userId, body ?? {});
+    return this.proxies.create(tenantId, ctx.userId, body ?? {}, ctx);
   }
 
   @Audit({
@@ -46,7 +46,7 @@ export class ProxyServersController {
   })
   @Patch('proxy-servers/:id')
   update(@TenantCtx() ctx: TenantContext, @Param('id') id: string, @Body() body: ProxyServerInput) {
-    return this.proxies.update(ctx.tenantId, id, body ?? {});
+    return this.proxies.update(ctx.tenantId, id, body ?? {}, ctx);
   }
 
   /** 409 with the bindings unless `mode` is `remove` or `replace` (+ `replace_with`). */
@@ -71,7 +71,7 @@ export class ProxyServersController {
     @Param('id') id: string,
     @Body() body: { url?: unknown } | undefined,
   ) {
-    return this.proxies.test(ctx.tenantId, id, body);
+    return this.proxies.test(ctx.tenantId, id, body, ctx);
   }
 
   @Get('proxy-servers/:id/logs')
@@ -152,7 +152,7 @@ export class ProxyServersController {
     return this.proxies.getAssignment(ctx.tenantId, targetType, targetId);
   }
 
-  /** Body `{ mode: 'inherit' | 'global' | 'direct' | 'profile', profile_id? }`. */
+  /** Body `{ mode: 'inherit' | 'global' | 'direct' | 'profile' | 'proxy', profile_id?, proxy_id? }`. */
   @Audit({
     entity: 'proxy_assignment',
     action: 'updated',

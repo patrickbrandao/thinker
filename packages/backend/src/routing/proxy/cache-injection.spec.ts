@@ -196,4 +196,48 @@ describe('injectOpenRouterCacheControl', () => {
       { type: 'text', text: 'Large reference block', cache_control: EPHEMERAL },
     ]);
   });
+
+  it('does not mutate shared message content blocks or tool definitions across attempts (090)', () => {
+    const deepFreeze = <T>(obj: T): T => {
+      if (obj && typeof obj === 'object') {
+        Object.freeze(obj);
+        for (const v of Object.values(obj as Record<string, unknown>)) deepFreeze(v);
+      }
+      return obj;
+    };
+
+    const sharedMessages = deepFreeze([
+      { role: 'system', content: [{ type: 'text', text: 'System prompt' }] },
+      { role: 'user', content: [{ type: 'text', text: 'User prompt' }] },
+    ]);
+    const sharedTools = deepFreeze([{ type: 'function', function: { name: 'search' } }]);
+
+    const anthropicAttempt: Record<string, unknown> = {
+      messages: sharedMessages,
+      tools: sharedTools,
+    };
+    injectOpenRouterCacheControl(anthropicAttempt, 'anthropic');
+
+    expect(
+      (sharedMessages[0].content as Array<Record<string, unknown>>)[0].cache_control,
+    ).toBeUndefined();
+    expect((sharedTools[0] as Record<string, unknown>).cache_control).toBeUndefined();
+    expect(
+      (anthropicAttempt.messages as Array<{ content: Array<Record<string, unknown>> }>)[0]
+        .content[0].cache_control,
+    ).toEqual(EPHEMERAL);
+    expect((anthropicAttempt.tools as Array<Record<string, unknown>>)[0].cache_control).toEqual(
+      EPHEMERAL,
+    );
+
+    const messageAttempt: Record<string, unknown> = { messages: sharedMessages };
+    injectOpenAiMessageCacheControl(messageAttempt);
+    expect(
+      (sharedMessages[1].content as Array<Record<string, unknown>>)[0].cache_control,
+    ).toBeUndefined();
+    expect(
+      (messageAttempt.messages as Array<{ content: Array<Record<string, unknown>> }>)[1].content[0]
+        .cache_control,
+    ).toEqual(EPHEMERAL);
+  });
 });

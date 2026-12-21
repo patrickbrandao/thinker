@@ -17,6 +17,14 @@ vi.mock('../../src/services/api/organizations.js', () => ({
   listAdminUsers: vi.fn(),
 }));
 
+const mockListApiKeys = vi.fn();
+const mockCreateApiKey = vi.fn();
+vi.mock('../../src/services/api/api-keys.js', () => ({
+  listApiKeys: (...a: unknown[]) => mockListApiKeys(...a),
+  createApiKey: (...a: unknown[]) => mockCreateApiKey(...a),
+  revokeApiKey: vi.fn(),
+}));
+
 import { setMe } from '../../src/services/session-store';
 import Organization from '../../src/pages/Organization';
 import type { OrgRole } from '../../src/services/api/organizations';
@@ -45,6 +53,7 @@ describe('Organization page', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockListMembers.mockResolvedValue({ members });
+    mockListApiKeys.mockResolvedValue({ keys: [] });
   });
 
   const renderAt = (tab?: string) =>
@@ -120,5 +129,33 @@ describe('Organization page', () => {
       ),
     );
     expect(screen.queryByTestId('temporary-password')).toBeNull();
+  });
+
+  it('keeps a newly created API key visible across tab switches until dismissed', async () => {
+    asRole('owner');
+    mockCreateApiKey.mockResolvedValue({
+      id: 'k-1',
+      name: 'CI Token',
+      key: 'tk_org_SECRET_ONE_TIME_VALUE',
+      key_prefix: 'tk_org_SEC',
+      kind: 'api',
+      expires_at: null,
+      created_at: '2026-05-01T00:00:00Z',
+    });
+    renderAt('apiKeys');
+
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'CI Token' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create key' }));
+
+    await screen.findByTestId('created-api-key');
+    expect(screen.getByTestId('created-api-key').textContent).toBe('tk_org_SECRET_ONE_TIME_VALUE');
+
+    // Switch to another tab and back — the one-time secret must still be shown.
+    fireEvent.click(screen.getByRole('tab', { name: 'General' }));
+    expect(screen.queryByTestId('created-api-key')).toBeNull();
+    fireEvent.click(screen.getByRole('tab', { name: 'API keys' }));
+    expect((await screen.findByTestId('created-api-key')).textContent).toBe(
+      'tk_org_SECRET_ONE_TIME_VALUE',
+    );
   });
 });

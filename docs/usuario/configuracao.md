@@ -51,6 +51,7 @@ O Thinker grava o corpo das requisições e respostas dos provedores (por harnes
 | `THINKER_WEBHOOK_ALLOW_PRIVATE` | `false` | `true` deixa o cabeçalho `x-thinker-webhook` apontar para a rede interna. Qualquer chave de harness escolhe esse endereço, então só ligue onde todas são de confiança. |
 | `THINKER_INVALID_KEY_MAX_ROWS_PER_HOUR` | `20` | Linhas distintas (chave e código) que um IP pode criar por hora (1 a 1000); o excedente vira um contador numa linha só, para um cliente mal configurado não encher o banco. As três variáveis `THINKER_INVALID_KEY_*` são o padrão; o superusuário pode mudá-las no painel. |
 | `THINKER_RECORDING_STORAGE` | `auto` | `auto` (= `postgres`), `postgres`, `s3`, `filesystem` ou `disabled`. Disco e S3 só são usados quando escolhidos pelo nome. |
+| `THINKER_RECORDING_MAX_BYTES` | `2097152` (2 MiB) | Teto em bytes para o corpo de resposta gravado por tentativa (streams SSE ou JSON). O excedente é truncado com marcador; mídias inline em base64 (`image/*`, `application/pdf`, `audio/*`, `file_data`, `b64_json`) são substituídas por marcadores antes de gravar. |
 | `THINKER_RECORDING_FILESYSTEM_PATH` | `/data/request-recordings` | Diretório local de `filesystem` (o compose monta o volume `thinker_request_recordings` ali). Com `postgres`, é de onde as gravações antigas são movidas. |
 | `THINKER_RECORDING_S3_BUCKET`, `_ENDPOINT`, `_REGION`, `_ACCESS_KEY_ID`, `_SECRET_ACCESS_KEY` | vazio | Armazenamento compatível com S3, para `s3`. Com `postgres`, é de onde as gravações antigas são movidas. |
 | `THINKER_RECORDING_S3_FORCE_PATH_STYLE` | `false` | `true` para S3 com endereçamento por caminho (MinIO e similares). |
@@ -80,7 +81,7 @@ O Thinker grava o corpo das requisições e respostas dos provedores (por harnes
 
 | Variável | Padrão | Descrição |
 | --- | --- | --- |
-| `THINKER_PROVIDER_PRIVATE_URLS` | `admin-only` | Quem pode cadastrar provedor custom com URL privada/LAN e conectar servidores locais: `allow` (quem conecta provedores), `admin-only` (admin da instância e owner da organização) ou `deny` (ninguém). Também vale para a URL de gatilhos webhook: fora da política, ela precisa ser `https` em endereço público. Metadados de nuvem ficam bloqueados em qualquer modo, inclusive na entrega dos webhooks. A regra vale em toda requisição, não só no cadastro: uma URL salva por quem não podia usar destino privado nunca chega à rede interna, mesmo que o DNS dela mude depois. Veja [Organizações](organizacoes.md). |
+| `THINKER_PROVIDER_PRIVATE_URLS` | `admin-only` | Quem pode cadastrar provedor custom com URL privada/LAN, conectar servidores locais e cadastrar/testar servidores proxy de saída em rede privada: `allow` (quem conecta provedores), `admin-only` (admin da instância e owner da organização) ou `deny` (ninguém). Também vale para a URL de gatilhos webhook e de teste de proxy: fora da política, ela precisa ser pública. Metadados de nuvem ficam bloqueados em qualquer modo, inclusive na entrega dos webhooks e túneis de proxy. A regra vale em toda requisição, não só no cadastro: uma URL ou host de proxy salvo por quem não podia usar destino privado nunca chega à rede interna, mesmo que o DNS mude depois (proxies existentes antes da migração mantêm a permissão). Veja [Organizações](organizacoes.md). |
 | `OLLAMA_HOST` | `http://host.docker.internal:11434` (compose) | Pré-preenche esquema, host e porta de um **novo** servidor Ollama (aceita `host`, `host:porta` ou URL; `0.0.0.0` vira o host do container). Na atualização para a versão com servidores locais, as conexões Ollama existentes viram um servidor neste endereço. |
 | `THINKER_LMSTUDIO_BASE_URL` | vazio | Pré-preenche um novo servidor LM Studio (URL `http(s)` absoluta, com ou sem `/v1`). Valor inválido é ignorado. |
 | `THINKER_LLAMACPP_BASE_URL` | vazio | Pré-preenche um novo servidor llama.cpp, com as mesmas regras (padrão sem a variável: porta 9931). |
@@ -135,6 +136,7 @@ Sem provedor de e-mail, a verificação de cadastro é dispensada e a redefiniç
 | `EMAIL_FROM` | Remetente. Obrigatório quando `EMAIL_PROVIDER` está definido: sem ele o Thinker não sobe e a mensagem de erro cita a variável. `NOTIFICATION_FROM_EMAIL` ainda é aceita como nome antigo. |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET`, `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET`, `DISCORD_CLIENT_ID` / `DISCORD_CLIENT_SECRET` | Login social; cada um liga quando o par está completo. A URL de callback é `${BETTER_AUTH_URL}/api/auth/callback/<provedor>`. O login social só entra em contas que já existem. |
 | `OPENAI_OAUTH_CLIENT_ID`, `MINIMAX_OAUTH_CLIENT_ID` | Substituem o cliente OAuth embutido, se você registrou o seu. |
+| `KIRO_OIDC_REGION` / `KIRO_START_URL` | Região AWS (padrão `us-east-1`) e URL do IAM Identity Center para autenticação OAuth do Kiro. |
 
 ## Banco de dados e operação
 
@@ -144,9 +146,12 @@ Sem provedor de e-mail, a verificação de cadastro é dispensada e a redefiniç
 | --- | --- | --- |
 | `POSTGRES_PASSWORD` | `thinker` | Senha do PostgreSQL embutido. Se mudar, mude também `DATABASE_URL` (caracteres especiais em percent-encoding). |
 | `DB_POOL_MAX` / `AUTH_DB_POOL_MAX` | `10` / `5` | Tamanho dos pools de conexão (aplicação e Better Auth). |
+| `DB_TUNE_SESSION` | `true` | Ajusta parâmetros do planejador de sessão do PostgreSQL no boot (`random_page_cost`). Defina `false` em bancos gerenciados sem permissão `ALTER ROLE`. |
 | `RUN_MIGRATIONS_ON_BOOT` | `true` | `false` em réplicas que não devem migrar. |
 | `SHUTDOWN_DRAIN_MS` | `10000` | Prazo, em ms, para terminar requisições em andamento ao receber SIGTERM. |
-| `THINKER_VERSION` | `latest` | Tag da imagem usada pelo compose (por exemplo `0.1`). |
+| `THINKER_METRICS_ENABLED` | `false` | `true` liga o endpoint local `GET /metrics` (formato texto Prometheus, sem chamadas externas), acessível por administradores da instância (sessão, chave de API de admin ou token root). Desligado por padrão (responde 404). |
+| `THINKER_METRICS_TOKEN` | vazio | Token Bearer opcional para coletas do Prometheus em `GET /metrics` (`Authorization: Bearer <token>`). Quando definido, liga `GET /metrics` automaticamente. |
+| `THINKER_VERSION` | `latest` | Tag da imagem usada pelo compose (por exemplo `<X.Y em uso>`; voltar de versão exige restaurar backup do banco). |
 | `AGENT_USAGE_DAILY_WORKER`, `_READS`, `_READ_TENANTS`, `_BATCH_SIZE`, `_RUN_BUDGET_MS` | automático | Agregação diária de uso por harness. Os padrões servem; veja o `.env.example`. |
 
 `NODE_ENV=production` e `SEED_DATA=false` são fixos no compose. A imagem é um artefato de produção e o gerador de dados de demonstração se recusa a rodar nela.

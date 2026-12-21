@@ -9,6 +9,7 @@ import { randomUUID } from 'node:crypto';
 import type { IpPrefixEntry } from '../entities/ip-prefix-list.entity';
 import { MAX_ENTRIES_PER_LIST, normalizePrefix } from './ip-prefix-matcher';
 import { clearIpRestrictionCache } from './ip-restriction-cache';
+import { trustedProxies, type TrustedProxiesMode } from '../common/utils/client-ip';
 
 export interface IpPrefixListInput {
   name?: unknown;
@@ -114,15 +115,21 @@ export function parseEntries(raw: unknown): Array<{ prefix: string; label: strin
 export class IpPrefixesService {
   constructor(private readonly ds: DataSource) {}
 
-  async list(tenantId: string | null): Promise<{ lists: IpPrefixListView[] }> {
-    if (!tenantId) return { lists: [] };
+  async list(
+    tenantId: string | null,
+  ): Promise<{ lists: IpPrefixListView[]; trustedProxiesMode: TrustedProxiesMode }> {
+    const trustedProxiesMode = trustedProxies().mode;
+    if (!tenantId) return { lists: [], trustedProxiesMode };
     const rows = (await this.ds.query(
       `SELECT id, name, description, entries, created_at, updated_at
          FROM ip_prefix_lists WHERE tenant_id = $1 ORDER BY lower(name)`,
       [tenantId],
     )) as ListRow[];
     const usage = await this.keysByList(this.ds.manager, tenantId);
-    return { lists: rows.map((r) => this.view(r, usage.get(r.id) ?? [])) };
+    return {
+      lists: rows.map((r) => this.view(r, usage.get(r.id) ?? [])),
+      trustedProxiesMode,
+    };
   }
 
   async get(tenantId: string | null, id: string): Promise<IpPrefixListView> {

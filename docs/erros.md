@@ -54,7 +54,7 @@ Toda falha gerada pelo próprio Thinker (e não pelo provedor) traz um código `
 
 ## M201
 
-**Limite de requisições por usuário excedido.** Aguarde alguns segundos e tente de novo.
+**Limite de requisições por organização (tenant) excedido.** Aguarde alguns segundos e tente de novo.
 
 ## M202
 

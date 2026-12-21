@@ -46,6 +46,7 @@ describe('LiveSessionController', () => {
         session: { sessionId: 's', agentName: null, harness: null },
         events: [],
         next_after: null,
+        snapshot: 'snap-1',
       })),
     } as never;
     controller = new LiveSessionController(hub, history as unknown as LiveSessionHistoryService);
@@ -121,24 +122,32 @@ describe('LiveSessionController', () => {
     expect(res.end).toHaveBeenCalled();
   });
 
-  it('history: bodies for every member, headers only for admins', async () => {
+  it('history: bodies for every member, headers only for admins, and forwards snapshot token', async () => {
     await controller.events(
       's',
-      { after: '5', limit: '10' },
+      { after: '5', limit: '10', snapshot: 'snap-abc' },
       { tenantId: 't1', userId: 'u', role: 'member' },
     );
     expect(history.events).toHaveBeenCalledWith(
       't1',
       's',
       { bodies: true, headers: false },
-      { after: 5, until: null, limit: 10 },
+      { after: 5, until: null, limit: 10, snapshot: 'snap-abc' },
     );
     await controller.events('s', {}, { tenantId: 't1', userId: 'u', role: 'admin' });
     expect(history.events).toHaveBeenLastCalledWith(
       't1',
       's',
       { bodies: true, headers: true },
-      { after: 0, until: null, limit: 1000 },
+      { after: 0, until: null, limit: 1000, snapshot: undefined },
     );
+  });
+
+  it('applies @SkipThrottle only to SSE/glance endpoints and keeps /events throttled', () => {
+    const metaKey = 'THROTTLER:SKIPdefault';
+    expect(Reflect.getMetadata(metaKey, LiveSessionController)).toBeUndefined();
+    expect(Reflect.getMetadata(metaKey, LiveSessionController.prototype.events)).toBeUndefined();
+    expect(Reflect.getMetadata(metaKey, LiveSessionController.prototype.live)).toBe(true);
+    expect(Reflect.getMetadata(metaKey, LiveSessionController.prototype.glance)).toBe(true);
   });
 });

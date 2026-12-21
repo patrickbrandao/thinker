@@ -30,6 +30,7 @@ describe('SessionsController.list', () => {
     expect(controller.list(query(), ctx({ tenantId: null }))).toEqual({
       items: [],
       has_more: false,
+      next_cursor: null,
     });
     expect(sessions.list).not.toHaveBeenCalled();
   });

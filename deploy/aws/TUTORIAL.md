@@ -39,7 +39,7 @@ The deploy script exposes the common settings as environment variables:
 STACK_NAME=thinker \
 SERVICE_NAME=thinker \
 AWS_REGION=us-east-1 \
-IMAGE_URL=docker.io/tmsoftbrasil/thinker:0.61 \
+IMAGE_URL=docker.io/tmsoftbrasil/thinker:0.62 \
 DATABASE_INSTANCE_CLASS=db.t4g.micro \
 DESIRED_COUNT=1 \
 ./deploy/aws/deploy.sh
@@ -76,7 +76,7 @@ aws cloudformation describe-stacks \
   --output table
 ```
 
-Open `ServiceUrl` and create the first account. The first account becomes the admin.
+Open `ServiceUrl` (which redirects to `/setup`) and create the first admin account. The setup wizard requires the one-time setup token printed in the App Runner service logs — or set `THINKER_SETUP_TOKEN` (16+ characters) in the service environment variables beforehand (see [Primeiro acesso](../../docs/usuario/instalacao-docker.md#primeiro-acesso-o-token-de-setup)).
 
 To verify the deployment:
 

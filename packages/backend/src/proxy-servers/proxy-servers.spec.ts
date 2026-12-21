@@ -117,24 +117,27 @@ describe('ProxyEgressService.record (daily rollup)', () => {
     const query = jest.fn().mockResolvedValue([]);
     const service = new ProxyEgressService({ query } as never);
     await service.record(event('ok'));
+    await service.flush();
     expect(query).toHaveBeenCalledTimes(1);
     const [sql, params] = query.mock.calls[0]!;
     expect(sql).toContain('INSERT INTO proxy_usage_daily');
-    expect(params.slice(0, 9)).toEqual([
-      't1',
-      'p1',
-      'A',
-      '2026-11-01',
-      'connection',
-      'c1',
-      1,
-      0,
-      '{}',
+    expect(params.slice(0, 10)).toEqual([
+      ['t1'],
+      ['p1'],
+      ['A'],
+      ['2026-11-01'],
+      ['connection'],
+      ['c1'],
+      [1],
+      [1],
+      [0],
+      ['{}'],
     ]);
-    expect(params.slice(9, 15)).toEqual([5, 5, 1, 100, 200, 0]);
+    expect(params.slice(10, 16)).toEqual([[5], [5], [1], [100], [200], [0]]);
 
     query.mockClear();
     await service.record(event('ok', true));
+    await service.flush();
     expect(query.mock.calls[0]![0]).toContain('INSERT INTO proxy_logs');
   });
 
@@ -142,11 +145,11 @@ describe('ProxyEgressService.record (daily rollup)', () => {
     const query = jest.fn().mockResolvedValue([]);
     const service = new ProxyEgressService({ query } as never);
     await service.record(event('auth_407', false, 2));
+    await service.flush();
     expect(query.mock.calls[0]![0]).toContain('INSERT INTO proxy_logs');
     const params = query.mock.calls[1]![1] as unknown[];
-    expect(params.slice(6, 9)).toEqual([0, 1, JSON.stringify({ auth_407: 1 })]);
-    expect(params[14]).toBe(1);
-    expect(params[15]).toBe('auth_407');
+    expect(params.slice(6, 10)).toEqual([[1], [0], [1], [JSON.stringify({ auth_407: 1 })]]);
+    expect(params[15]).toEqual([1]);
   });
 });
 

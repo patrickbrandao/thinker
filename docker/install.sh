@@ -14,6 +14,7 @@
 #   bash install.sh --dir /opt/thinker # install into a custom directory
 #   bash install.sh --port 8080        # serve the dashboard on a different port
 #   bash install.sh --upgrade          # safely upgrade $HOME/thinker
+#   bash install.sh --upgrade --no-backup  # skip pre-upgrade pg_dump
 #   bash install.sh --upgrade --dir /opt/thinker
 #   bash install.sh --dry-run          # print what would happen, do nothing
 #   bash install.sh --yes              # skip confirmation prompt (non-interactive)
@@ -49,8 +50,11 @@ HOST_PORT=2099
 DRY_RUN=0
 ASSUME_YES=0
 UPGRADE=0
+SKIP_BACKUP=0
 NEW_COMPOSE_PATH=""
 BACKUP_PATH=""
+ROLLBACK_TAG=""
+DB_BACKUP_PATH=""
 
 log()  { printf '\033[1;34m==>\033[0m %s\n' "$*"; }
 warn() { printf '\033[1;33m!!\033[0m  %s\n' "$*" >&2; }
@@ -84,8 +88,9 @@ while [[ $# -gt 0 ]]; do
   case "$1" in
     --dir)     INSTALL_DIR="${2:?--dir requires a path}"; shift 2 ;;
     --port)    HOST_PORT="${2:?--port requires a port number}"; shift 2 ;;
-    --upgrade) UPGRADE=1; shift ;;
-    --dry-run) DRY_RUN=1; shift ;;
+    --upgrade)    UPGRADE=1; shift ;;
+    --no-backup)  SKIP_BACKUP=1; shift ;;
+    --dry-run)    DRY_RUN=1; shift ;;
     --yes|-y)  ASSUME_YES=1; shift ;;
     -h|--help) usage ;;
     *)         die "Unknown flag: $1 (use --help)" ;;
@@ -225,8 +230,21 @@ restore_previous_compose() {
   fi
   warn "Restoring the previous Compose configuration."
   cp -p "$BACKUP_PATH" "$COMPOSE_PATH"
-  if [[ "$restart" -eq 1 ]] && ! (cd "$INSTALL_DIR" && docker compose up -d); then
-    warn "The previous Compose file was restored, but its containers did not restart."
+  if [[ "$restart" -eq 1 ]]; then
+    if [[ -n "$ROLLBACK_TAG" ]]; then
+      warn "Restarting with the previous image tag (tmsoftbrasil/thinker:${ROLLBACK_TAG})."
+      if ! (cd "$INSTALL_DIR" && THINKER_VERSION="$ROLLBACK_TAG" docker compose up -d); then
+        warn "The previous Compose file was restored, but containers did not restart on ${ROLLBACK_TAG}."
+      fi
+    elif ! (cd "$INSTALL_DIR" && docker compose up -d); then
+      warn "The previous Compose file was restored, but its containers did not restart."
+    fi
+    if [[ -n "$DB_BACKUP_PATH" && -f "$DB_BACKUP_PATH" ]]; then
+      warn "Database migrations are NOT reverted automatically. A pre-upgrade backup was saved at:"
+      warn "  $DB_BACKUP_PATH"
+      warn "Restoring it will DISCARD any data written after the backup:"
+      warn "  (cd \"$INSTALL_DIR\" && docker compose exec -T postgres pg_restore -U thinker -d thinker --clean --if-exists < \"$DB_BACKUP_PATH\")"
+    fi
   fi
 }
 
@@ -247,6 +265,33 @@ if [[ "$UPGRADE" -eq 1 ]]; then
 
     timestamp="$(date -u +%Y%m%dT%H%M%SZ)"
     BACKUP_PATH="${COMPOSE_PATH}.backup.${timestamp}"
+
+    # Tag the currently installed thinker image before pulling so a failed
+    # upgrade can actually restart the previous binary even when using :latest.
+    prev_image_id="$(cd "$INSTALL_DIR" && docker compose images -q thinker 2>/dev/null | head -n 1 || true)"
+    if [[ -n "$prev_image_id" ]]; then
+      ROLLBACK_TAG="rollback-${timestamp}"
+      if ! docker tag "$prev_image_id" "tmsoftbrasil/thinker:${ROLLBACK_TAG}" >/dev/null 2>&1; then
+        ROLLBACK_TAG=""
+      fi
+    fi
+
+    if [[ "$SKIP_BACKUP" -eq 0 ]]; then
+      pg_cid="$(cd "$INSTALL_DIR" && docker compose ps --status running -q postgres 2>/dev/null | head -n 1 || true)"
+      if [[ -n "$pg_cid" ]]; then
+        DB_BACKUP_PATH="${INSTALL_DIR}/backup-pre-upgrade-${timestamp}.dump"
+        log "Backing up PostgreSQL database before upgrade"
+        if ! (umask 077 && cd "$INSTALL_DIR" && docker compose exec -T postgres pg_dump -U thinker -d thinker -Fc > "$DB_BACKUP_PATH"); then
+          rm -f "$DB_BACKUP_PATH"
+          DB_BACKUP_PATH=""
+          die "Pre-upgrade database backup failed. Pass --no-backup to skip."
+        fi
+        printf '    Database backup:  %s\n' "$DB_BACKUP_PATH"
+      else
+        warn "Skipping automatic pg_dump: embedded postgres container is not running (external DB or stopped stack)."
+      fi
+    fi
+
     cp -p "$COMPOSE_PATH" "$BACKUP_PATH"
     mv "$NEW_COMPOSE_PATH" "$COMPOSE_PATH"
     NEW_COMPOSE_PATH=""
@@ -276,10 +321,16 @@ else
 
   log "Downloading .env.example"
   if [[ "$DRY_RUN" -eq 1 ]]; then
-    printf '    \033[2m$ curl -sSLf %s/.env.example -o %s\033[0m\n' "$REPO_RAW" "$ENV_PATH"
+    printf '    \033[2m$ (umask 077 && curl -sSLf %s/.env.example -o %s)\033[0m\n' "$REPO_RAW" "$ENV_PATH"
   else
-    curl -sSLf "$REPO_RAW/.env.example" -o "$ENV_PATH" \
-      || die "Failed to download .env.example"
+    # Create .env with 0600 permissions before writing any bytes so secrets are
+    # never momentarily readable by other users on multi-user hosts.
+    (
+      umask 077
+      : > "$ENV_PATH"
+      chmod 600 "$ENV_PATH"
+      curl -sSLf "$REPO_RAW/.env.example" -o "$ENV_PATH"
+    ) || die "Failed to download .env.example"
   fi
 
   log "Generating BETTER_AUTH_SECRET and THINKER_ENCRYPTION_KEY"
@@ -321,14 +372,14 @@ else
         new_content+="$line"$'\n'
       fi
     done < "$ENV_PATH"
-    printf '%s' "$new_content" > "$ENV_PATH"
+    (umask 077 && printf '%s' "$new_content" > "$ENV_PATH")
 
     # The compose file reads ${PORT:-2099} for both the published host port and
     # the backend's own listener, and BETTER_AUTH_URL defaults to
     # http://localhost:${PORT:-2099} — so pinning PORT is the whole job. Only
     # written when it differs from the default, to keep .env close to stock.
     if [[ "$HOST_PORT" -ne 2099 ]]; then
-      printf 'PORT=%s\n' "$HOST_PORT" >> "$ENV_PATH"
+      (umask 077 && printf 'PORT=%s\n' "$HOST_PORT" >> "$ENV_PATH")
     fi
 
     chmod 600 "$ENV_PATH"
@@ -360,6 +411,9 @@ fi
 if ! (cd "$INSTALL_DIR" && docker compose up -d); then
   if [[ "$UPGRADE" -eq 1 ]]; then
     restore_previous_compose 1
+    if [[ -n "$ROLLBACK_TAG" ]]; then
+      die "Upgrade failed. The previous Compose file and image (tmsoftbrasil/thinker:${ROLLBACK_TAG}) were restored."
+    fi
     die "Upgrade failed. The previous Compose configuration was restored."
   fi
   die "docker compose up failed"
@@ -396,9 +450,11 @@ EOF
   Verify: curl -sSf http://localhost:${HOST_PORT}/api/v1/health
 
   Note:   Port ${HOST_PORT} is bound to 127.0.0.1 only. To expose it on your LAN,
-          set HOST_BIND_ADDRESS=0.0.0.0 in $INSTALL_DIR/.env, then set
-          BETTER_AUTH_URL there to the host you'll reach it on
-          (e.g. http://192.168.1.20:${HOST_PORT}) — it must match the browser URL.
+          set HOST_BIND_ADDRESS=0.0.0.0, TRUSTED_PROXIES=none (or your reverse
+          proxy's exact IP), and BETTER_AUTH_URL in $INSTALL_DIR/.env to the
+          host you'll reach it on (e.g. http://192.168.1.20:${HOST_PORT}) — it
+          must match the browser URL. Without TRUSTED_PROXIES set, LAN peers can
+          spoof X-Forwarded-For and bypass IP ACLs.
           Run the installer again (or docker compose up -d) to apply.
 
   Stop:  (cd $INSTALL_DIR && docker compose down)
@@ -411,6 +467,9 @@ done
 
 if [[ "$UPGRADE" -eq 1 ]]; then
   restore_previous_compose 1
+  if [[ -n "$ROLLBACK_TAG" ]]; then
+    die "Thinker did not become healthy after the upgrade. The previous Compose file and image (tmsoftbrasil/thinker:${ROLLBACK_TAG}) were restored."
+  fi
   die "Thinker did not become healthy after the upgrade. The previous Compose configuration was restored."
 fi
 

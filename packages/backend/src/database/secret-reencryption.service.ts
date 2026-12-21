@@ -8,13 +8,10 @@ import {
   getEncryptionSecret,
   isEncrypted,
 } from '../common/utils/crypto.util';
+import { ADVISORY_LOCK_KEYS } from './advisory-locks';
 
-/**
- * Advisory-lock key for the boot-time re-encryption pass. Distinct from the
- * migration lock (4011985) and the recording-retention lock (4011986) so the
- * three never block each other.
- */
-export const REENCRYPTION_ADVISORY_LOCK_KEY = 4011987;
+/** Advisory-lock key for the boot-time re-encryption pass. */
+export const REENCRYPTION_ADVISORY_LOCK_KEY = ADVISORY_LOCK_KEYS.secretReencryption;
 
 const TRY_LOCK_SQL = `SELECT pg_try_advisory_lock(${REENCRYPTION_ADVISORY_LOCK_KEY}::bigint) AS acquired`;
 const UNLOCK_SQL = `SELECT pg_advisory_unlock(${REENCRYPTION_ADVISORY_LOCK_KEY}::bigint)`;
@@ -118,7 +115,12 @@ export class SecretReencryptionService implements OnApplicationBootstrap {
       // rather than blocking boot behind a lock they don't need.
       const lockRows = (await queryRunner.query(TRY_LOCK_SQL)) as Array<{ acquired?: boolean }>;
       acquired = lockRows[0]?.acquired === true;
-      if (!acquired) return;
+      if (!acquired) {
+        this.logger.warn(
+          'Skipping secret re-encryption: another process holds the re-encryption advisory lock.',
+        );
+        return;
+      }
 
       const summary: string[] = [];
       let totalRewritten = 0;
@@ -147,6 +149,14 @@ export class SecretReencryptionService implements OnApplicationBootstrap {
       if (totalRewritten === 0 && totalSkipped === 0 && !failed) {
         this.logger.log(
           'Nothing left under an older secret — THINKER_ENCRYPTION_KEY_PREVIOUS can be removed.',
+        );
+        const matchesAuthSecret =
+          Boolean(process.env['BETTER_AUTH_SECRET']) &&
+          previous === process.env['BETTER_AUTH_SECRET'];
+        this.logger.warn(
+          matchesAuthSecret
+            ? 'THINKER_ENCRYPTION_KEY_PREVIOUS is still set after re-encryption finished and equals BETTER_AUTH_SECRET. Remove THINKER_ENCRYPTION_KEY_PREVIOUS so the session secret can no longer decrypt stored credentials or sign root tokens.'
+            : 'THINKER_ENCRYPTION_KEY_PREVIOUS is still set after re-encryption finished. Remove it from the environment now that every row uses THINKER_ENCRYPTION_KEY.',
         );
       }
     } catch (err) {

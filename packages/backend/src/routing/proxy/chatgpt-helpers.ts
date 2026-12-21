@@ -135,6 +135,63 @@ export function extractTextContent(content: unknown): string | null {
   return text || null;
 }
 
+/**
+ * Convert a Chat Completions tool message `content` into a Responses API
+ * `function_call_output.output` value.
+ * - Strings and null/undefined stay plain strings (never `'""'` for `''`).
+ * - Text-only arrays collapse to a plain string.
+ * - Multimodal arrays containing images or files become Responses input items
+ *   (`input_text`, `input_image`, `input_file`) instead of JSON-stringified base64.
+ */
+export function convertToolOutput(content: unknown): string | Record<string, unknown>[] {
+  if (content === null || content === undefined) return '';
+  if (typeof content === 'string') return content;
+  if (!Array.isArray(content)) return JSON.stringify(content);
+
+  const hasMultimodal = content.some(
+    (part) =>
+      isObjectRecord(part) &&
+      (part.type === 'image_url' ||
+        part.type === 'input_image' ||
+        part.type === 'file' ||
+        part.type === 'input_file'),
+  );
+  if (!hasMultimodal) {
+    const text = extractTextContent(content);
+    if (text !== null) return text;
+    if (
+      content.length === 0 ||
+      content.every((part) => isObjectRecord(part) && isTextPart(part.type))
+    ) {
+      return '';
+    }
+    return JSON.stringify(content);
+  }
+
+  const items: Record<string, unknown>[] = [];
+  for (const part of content) {
+    if (!isObjectRecord(part)) continue;
+    if (isTextPart(part.type) && typeof part.text === 'string') {
+      items.push({ type: 'input_text', text: part.text });
+    } else if (part.type === 'image_url') {
+      const imageUrl = extractImageUrl(part.image_url);
+      if (imageUrl) {
+        items.push({ type: 'input_image', image_url: imageUrl, ...extractImageDetail(part) });
+      }
+    } else if (part.type === 'input_image') {
+      const imageUrl = extractImageUrl(part.image_url);
+      if (imageUrl) {
+        items.push({ type: 'input_image', image_url: imageUrl, ...extractImageDetail(part) });
+      }
+    } else if (part.type === 'file') {
+      items.push(fileToInputFile(part) ?? { type: 'input_text', text: omittedFileNote(null) });
+    } else if (part.type === 'input_file') {
+      items.push(part);
+    }
+  }
+  return items.length > 0 ? items : '';
+}
+
 export function isObjectRecord(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value);
 }

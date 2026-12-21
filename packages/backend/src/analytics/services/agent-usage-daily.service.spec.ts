@@ -205,14 +205,40 @@ describe('AgentUsageDailyService', () => {
     expect(query.mock.calls[1][1][4]).toEqual(expect.any(String));
   });
 
-  it('uses the preceding calendar window for trend totals', async () => {
-    jest.useFakeTimers().setSystemTime(new Date('2026-09-21T12:00:00.000Z'));
+  it('matches the current window duration in previous-window trend totals across hours of day (051)', async () => {
+    for (const [iso, expectedEndIso] of [
+      ['2026-09-21T00:05:00.000Z', '2026-09-14T00:05:00.000Z'],
+      ['2026-09-21T12:00:00.000Z', '2026-09-14T12:00:00.000Z'],
+      ['2026-09-21T23:55:00.000Z', '2026-09-14T23:55:00.000Z'],
+    ] as const) {
+      jest.useFakeTimers().setSystemTime(new Date(iso));
+      const query = jest.fn().mockResolvedValueOnce([]).mockResolvedValueOnce([]);
+      const service = new AgentUsageDailyService({ query } as never);
+
+      await service.getRangeRows('tenant-a', '7d', { previous: true });
+
+      // Full UTC days: 6 complete days [2026-09-08, 2026-09-14)
+      expect(query.mock.calls[0][1]).toEqual(['tenant-a', '2026-09-08', '2026-09-14', null]);
+      // Partial boundary day: 2026-09-14 from 00:00Z to the exact matching time of day
+      expect(query.mock.calls[1][1]).toEqual([
+        'tenant-a',
+        toLocalSqlTimestamp(new Date('2026-09-14T00:00:00.000Z')),
+        toLocalSqlTimestamp(new Date(expectedEndIso)),
+        null,
+        '2026-09-14',
+      ]);
+    }
+  });
+
+  it('skips the partial-day query at exact UTC midnight (051)', async () => {
+    jest.useFakeTimers().setSystemTime(new Date('2026-09-21T00:00:00.000Z'));
     const query = jest.fn().mockResolvedValue([]);
     const service = new AgentUsageDailyService({ query } as never);
 
     await service.getRangeRows('tenant-a', '7d', { previous: true });
 
-    expect(query.mock.calls[0][1]).toEqual(['tenant-a', '2026-09-08', '2026-09-15', null]);
+    expect(query).toHaveBeenCalledTimes(1);
+    expect(query.mock.calls[0][1]).toEqual(['tenant-a', '2026-09-08', '2026-09-14', null]);
   });
 
   it('skips scheduled work when disabled or already running', async () => {
@@ -354,6 +380,11 @@ describe('AgentUsageDailyService', () => {
     expect(sql).toContain('ON CONFLICT ("tenant_id", "agent_id", "day") DO UPDATE');
     expect(sql).toContain('FROM "agent_messages" pa');
     expect(sql).toContain('pa."agent_usage_rolled_up_at" IS NULL');
+    // Cancelled attempts carry partial tokens/cost and must be rolled up
+    // without inflating request_count or failed_request_count (063).
+    expect(sql).toContain(`pa."status" <> 'pending'`);
+    expect(sql).toContain(`pa."status" <> 'cancelled'`);
+    expect(sql).toContain(`pa."status" NOT IN ('ok', 'success', 'cancelled')`);
     expect(sql).toContain('pa."request_id" IS NULL');
     expect(sql).toContain('EXISTS (SELECT 1 FROM "agents"');
     // The harness check gates the increments, not the selection: rows whose
@@ -391,5 +422,72 @@ describe('AgentUsageDailyService', () => {
     });
     expect(manager.query.mock.calls[3][1][1]).toBe('UTC');
     expect(manager.query.mock.calls[3][1][0]).toBe(250);
+  });
+
+  it('keeps equal current and previous spans across UTC hours for 7d windows', async () => {
+    for (const iso of [
+      '2026-09-21T00:05:00.000Z',
+      '2026-09-21T12:00:00.000Z',
+      '2026-09-21T23:55:00.000Z',
+    ]) {
+      jest.useFakeTimers().setSystemTime(new Date(iso));
+      const query = jest.fn().mockResolvedValue([]);
+      const service = new AgentUsageDailyService({ query } as never);
+
+      await service.getRangeRows('tenant-a', '7d');
+      await service.getRangeRows('tenant-a', '7d', { previous: true });
+
+      const [, currParams] = query.mock.calls[0] as [string, unknown[]];
+      const [, prevParams] = query.mock.calls[1] as [string, unknown[]];
+      const [, partialParams] = query.mock.calls[2] as [string, unknown[]];
+      // Current starts 6 days ago (6 full days + today elapsed); previous covers
+      // 6 full rollup days [today-13d, today-7d) plus the matching elapsed slice on today-7d.
+      expect(currParams[1]).toBe('2026-09-15');
+      expect(currParams[2]).toBeNull();
+      expect(prevParams[1]).toBe('2026-09-08');
+      expect(prevParams[2]).toBe('2026-09-14');
+      const sliceStart = new Date(String(partialParams[1]).replace(' ', 'T')).getTime();
+      const sliceEnd = new Date(String(partialParams[2]).replace(' ', 'T')).getTime();
+      const elapsedToday =
+        new Date(iso).getTime() - new Date(`${iso.slice(0, 10)}T00:00:00.000Z`).getTime();
+      expect(sliceEnd - sliceStart).toBe(elapsedToday);
+      jest.useRealTimers();
+    }
+  });
+
+  it('logs batch count, duration, and oldest pending row age, and alerts when stalled', async () => {
+    const query = jest.fn().mockResolvedValue([{ age_seconds: 1200 }]);
+    const alerts = { record: jest.fn() };
+    const service = new AgentUsageDailyService({ query } as never, alerts as never);
+    jest.spyOn(service, 'refreshAutomaticReads').mockResolvedValue();
+    jest
+      .spyOn(service, 'processBatch')
+      .mockResolvedValueOnce({ acquired: true, processed: 4, rollups: 2 })
+      .mockResolvedValueOnce({ acquired: true, processed: 0, rollups: 0 });
+    const logger = (
+      service as unknown as { logger: { log: (m: string) => void; warn: (m: string) => void } }
+    ).logger;
+    const log = jest.spyOn(logger, 'log').mockImplementation();
+    const warn = jest.spyOn(logger, 'warn').mockImplementation();
+
+    await service.runScheduled();
+    expect(log).toHaveBeenCalledWith(
+      expect.stringMatching(
+        /processed 4 request\(s\), wrote 2 daily row\(s\) in 1 batch\(es\) \(\d+ms, oldest_pending_age=1200s\)/,
+      ),
+    );
+    expect(alerts.record).not.toHaveBeenCalled();
+
+    // Second run makes zero progress while the oldest pending row is 1200s old -> stall alert.
+    await service.runScheduled();
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('made no progress'));
+    expect(alerts.record).toHaveBeenCalledWith(
+      expect.objectContaining({
+        tenantId: null,
+        level: 'warning',
+        type: 'maintenance.stalled',
+        dedupeKey: 'maintenance.stalled:agent-usage-daily',
+      }),
+    );
   });
 });

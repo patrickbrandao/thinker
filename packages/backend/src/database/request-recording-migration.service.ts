@@ -1,8 +1,9 @@
 import { Injectable, Logger, OnApplicationBootstrap, OnApplicationShutdown } from '@nestjs/common';
 import { DataSource, QueryRunner } from 'typeorm';
 import { RequestRecordingStorageService } from '../common/services/request-recording-storage.service';
+import { ADVISORY_LOCK_KEYS } from './advisory-locks';
 
-const MOVE_LOCK_KEY = 4011987;
+const MOVE_LOCK_KEY = ADVISORY_LOCK_KEYS.recordingMigration;
 const TRY_LOCK_SQL = `SELECT pg_try_advisory_lock(${MOVE_LOCK_KEY}::bigint) AS acquired`;
 const UNLOCK_SQL = `SELECT pg_advisory_unlock(${MOVE_LOCK_KEY}::bigint)`;
 const MOVE_BATCH = 200;

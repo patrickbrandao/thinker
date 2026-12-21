@@ -3,15 +3,18 @@ import { ConfigService } from '@nestjs/config';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { DataSource, QueryRunner } from 'typeorm';
 import { RequestRecordingStorageService } from '../common/services/request-recording-storage.service';
+import { SystemEventsService } from '../common/services/system-events.service';
 import {
   DEFAULT_RECORDING_RETENTION_DAYS,
   legacyRecordingEnvWarning,
 } from '../config/recording-retention';
 import { InstanceSettingsService } from '../instance-settings/instance-settings.service';
 import { parseInvalidKeyPolicy } from '../instance-settings/invalid-key-settings';
-const RETENTION_LOCK_KEY = 4011986;
+import { ADVISORY_LOCK_KEYS } from './advisory-locks';
+
+const RETENTION_LOCK_KEY = ADVISORY_LOCK_KEYS.recordingRetention;
 /** Separate lock, so the hourly invalid-key purge never waits on the daily run. */
-const INVALID_KEY_LOCK_KEY = 4011987;
+const INVALID_KEY_LOCK_KEY = ADVISORY_LOCK_KEYS.invalidKeyRetention;
 
 const TRY_LOCK_SQL = `
   SELECT pg_try_advisory_lock(${RETENTION_LOCK_KEY}::bigint) AS acquired
@@ -26,14 +29,16 @@ const UNLOCK_SQL = `SELECT pg_advisory_unlock(${RETENTION_LOCK_KEY}::bigint)`;
 const RETENTION_DAYS_SQL = `COALESCE(a.log_retention_days, t.log_retention_days, $1)`;
 
 const SELECT_EXPIRED_SQL = `
-  SELECT m.id AS attempt_id, m.recording_key AS storage_key
+  SELECT m.id AS attempt_id, m.recording_key AS storage_key, m.timestamp AS attempt_timestamp
   FROM agent_messages m
   LEFT JOIN agents a ON a.id = m.agent_id
   LEFT JOIN tenants t ON t.id = m.tenant_id
   WHERE m.recording_key IS NOT NULL
+    AND m.timestamp < CURRENT_TIMESTAMP - ($2 * INTERVAL '1 day')
     AND m.timestamp < CURRENT_TIMESTAMP - (${RETENTION_DAYS_SQL} * INTERVAL '1 day')
-  ORDER BY m.timestamp ASC
-  LIMIT $2
+    AND ($4::timestamp IS NULL OR (m.timestamp, m.id) > ($4::timestamp, $5::varchar))
+  ORDER BY m.timestamp ASC, m.id ASC
+  LIMIT $3
 `;
 
 const LOG_PURGE_BATCH = 5000;
@@ -41,32 +46,68 @@ const LOG_PURGE_BATCH = 5000;
 const RECORDING_PURGE_BATCH = 1000;
 
 /**
+ * Network origin and user-agent keys inside `caller_attribution` (JSON text)
+ * expire on the same schedule as `request_headers` and `timeline`.
+ */
+const STRIP_CALLER_ATTRIBUTION_SQL = `
+  CASE
+    WHEN caller_attribution IS NOT NULL AND caller_attribution LIKE '{%'
+    THEN NULLIF(
+      (caller_attribution::jsonb - 'clientIp' - 'clientIpSource' - 'peerIp' - 'peerPort' - 'userAgent'),
+      '{}'::jsonb
+    )::text
+    ELSE caller_attribution
+  END
+`.trim();
+
+const HAS_CALLER_NETWORK_FIELDS_SQL = (alias: string) =>
+  `(${alias}.caller_attribution IS NOT NULL AND ${alias}.caller_attribution LIKE '{%' AND ${alias}.caller_attribution::jsonb ?| ARRAY['clientIp','clientIpSource','peerIp','peerPort','userAgent'])`;
+
+const MIN_RETENTION_DAYS_SQL = `
+  SELECT LEAST(
+    $1::int,
+    COALESCE((SELECT MIN(log_retention_days) FROM tenants WHERE log_retention_days IS NOT NULL), $1::int),
+    COALESCE((SELECT MIN(log_retention_days) FROM agents WHERE log_retention_days IS NOT NULL), $1::int)
+  )::int AS min_days
+`;
+
+/**
  * Expired logs are stripped, not deleted: the row keeps its status, tokens and
  * cost so dashboards and totals stay whole, and loses the captured headers,
- * parameters and timeline. Batched so a first run over a long history never
- * holds one huge transaction.
+ * parameters, timeline, and client network/user-agent attribution. Batched so a
+ * first run over a long history never holds one huge transaction.
+ *
+ * The explicit IS NOT NULL disjunct and `$2` (minimum effective retention)
+ * match `IDX_requests_logs_unstripped` so each batch uses an index scan
+ * instead of sequentially scanning the whole table.
  */
 const STRIP_REQUEST_LOGS_SQL = `
-  UPDATE requests SET request_headers = NULL, request_params = NULL, timeline = NULL
+  UPDATE requests SET request_headers = NULL, request_params = NULL, timeline = NULL, caller_attribution = ${STRIP_CALLER_ATTRIBUTION_SQL}
   WHERE id IN (
     SELECT r.id FROM requests r
     LEFT JOIN agents a ON a.id = r.agent_id
     LEFT JOIN tenants t ON t.id = r.tenant_id
-    WHERE (r.request_headers IS NOT NULL OR r.request_params IS NOT NULL OR r.timeline IS NOT NULL)
+    WHERE (r.request_headers IS NOT NULL OR r.request_params IS NOT NULL OR r.timeline IS NOT NULL OR r.caller_attribution IS NOT NULL)
+      AND (r.request_headers IS NOT NULL OR r.request_params IS NOT NULL OR r.timeline IS NOT NULL OR ${HAS_CALLER_NETWORK_FIELDS_SQL('r')})
+      AND r.timestamp < CURRENT_TIMESTAMP - ($2 * INTERVAL '1 day')
       AND r.timestamp < CURRENT_TIMESTAMP - (${RETENTION_DAYS_SQL} * INTERVAL '1 day')
+    ORDER BY r.timestamp ASC
     LIMIT ${LOG_PURGE_BATCH}
   )
   RETURNING id
 `;
 
 const STRIP_ATTEMPT_LOGS_SQL = `
-  UPDATE agent_messages SET request_headers = NULL, request_params = NULL
+  UPDATE agent_messages SET request_headers = NULL, request_params = NULL, caller_attribution = ${STRIP_CALLER_ATTRIBUTION_SQL}
   WHERE id IN (
     SELECT m.id FROM agent_messages m
     LEFT JOIN agents a ON a.id = m.agent_id
     LEFT JOIN tenants t ON t.id = m.tenant_id
-    WHERE (m.request_headers IS NOT NULL OR m.request_params IS NOT NULL)
+    WHERE (m.request_headers IS NOT NULL OR m.request_params IS NOT NULL OR m.caller_attribution IS NOT NULL)
+      AND (m.request_headers IS NOT NULL OR m.request_params IS NOT NULL OR ${HAS_CALLER_NETWORK_FIELDS_SQL('m')})
+      AND m.timestamp < CURRENT_TIMESTAMP - ($2 * INTERVAL '1 day')
       AND m.timestamp < CURRENT_TIMESTAMP - (${RETENTION_DAYS_SQL} * INTERVAL '1 day')
+    ORDER BY m.timestamp ASC
     LIMIT ${LOG_PURGE_BATCH}
   )
   RETURNING id
@@ -161,7 +202,21 @@ const DELETE_METADATA_SQL = `
 interface ExpiredRecording {
   attempt_id: string;
   storage_key: string;
+  attempt_timestamp?: string | Date;
 }
+
+interface PurgeCursor {
+  timestamp: string | Date;
+  id: string;
+}
+
+interface StageStats {
+  count: number;
+  batches: number;
+  durationMs: number;
+}
+
+const STALL_ALERT_WINDOW_MS = 60 * 60_000;
 
 /** Rows returned by an UPDATE ... RETURNING, whichever shape the driver uses. */
 function affectedRows(result: unknown): number {
@@ -180,6 +235,7 @@ export class RequestRecordingRetentionService implements OnApplicationBootstrap 
     config: ConfigService,
     private readonly storage: RequestRecordingStorageService,
     @Optional() private readonly instanceSettings?: InstanceSettingsService,
+    @Optional() private readonly alerts?: SystemEventsService,
   ) {
     this.retentionDays =
       config.get<number>('app.requestRecordingRetentionDays') ?? DEFAULT_RECORDING_RETENTION_DAYS;
@@ -209,41 +265,98 @@ export class RequestRecordingRetentionService implements OnApplicationBootstrap 
       acquired = lockRows[0]?.acquired === true;
       if (!acquired) return 0;
 
+      const runStartedAt = Date.now();
+      const minRetentionDays = await this.resolveMinRetentionDays(queryRunner);
+      const recordingsStartedAt = Date.now();
       let deleted = 0;
+      let recordingBatches = 0;
+      let stalledRecordingBatches = 0;
+      let cursor: PurgeCursor | null = null;
       for (;;) {
-        const recordings = await this.findExpiredBatch(queryRunner, this.retentionDays);
+        const recordings = await this.findExpiredBatch(
+          queryRunner,
+          this.retentionDays,
+          minRetentionDays,
+          cursor,
+        );
+        recordingBatches++;
         const batchDeleted = await this.deleteRecordings(queryRunner, recordings);
         deleted += batchDeleted;
-        // A failed delete keeps its row, so a batch with no progress means
-        // only failures are left: stop instead of retrying them forever.
-        if (recordings.length < RECORDING_PURGE_BATCH || batchDeleted === 0) break;
+        if (recordings.length > 0 && batchDeleted === 0) {
+          stalledRecordingBatches++;
+        }
+        if (recordings.length < RECORDING_PURGE_BATCH) break;
+        const last = recordings[recordings.length - 1]!;
+        if (!last.attempt_timestamp) break;
+        cursor = { timestamp: last.attempt_timestamp, id: last.attempt_id };
+      }
+      const recordingsDurationMs = Date.now() - recordingsStartedAt;
+
+      if (stalledRecordingBatches > 0) {
+        const msg = `Recording retention had ${stalledRecordingBatches} stalled batch(es) with zero deletions (deleted=${deleted}, batches=${recordingBatches}, duration=${recordingsDurationMs}ms)`;
+        this.logger.warn(msg);
+        this.alerts?.record({
+          tenantId: null,
+          level: 'warning',
+          type: 'maintenance.stalled',
+          title: 'Recording retention batch made no progress',
+          message: msg,
+          entityType: 'maintenance',
+          entityId: 'request-recording-retention',
+          entityName: 'Request recording retention',
+          dedupeKey: 'maintenance.stalled:recording-retention',
+          dedupeWindowMs: STALL_ALERT_WINDOW_MS,
+          metadata: {
+            stage: 'recordings',
+            stalled_batches: stalledRecordingBatches,
+            batches: recordingBatches,
+            deleted,
+            duration_ms: recordingsDurationMs,
+          },
+        });
       }
 
       if (deleted > 0) {
-        this.logger.log(`Deleted ${deleted} expired Provider Attempt recording(s)`);
-      }
-      const requests = await this.stripLogs(queryRunner, STRIP_REQUEST_LOGS_SQL);
-      const attempts = await this.stripLogs(queryRunner, STRIP_ATTEMPT_LOGS_SQL);
-      if (requests + attempts > 0) {
         this.logger.log(
-          `Cleared expired logs of ${requests} Request(s) and ${attempts} Provider Attempt(s)`,
+          `Deleted ${deleted} expired Provider Attempt recording(s) in ${recordingBatches} batch(es) (${recordingsDurationMs}ms)`,
+        );
+      }
+      const requests = await this.stripLogs(queryRunner, STRIP_REQUEST_LOGS_SQL, [
+        this.retentionDays,
+        minRetentionDays,
+      ]);
+      const attempts = await this.stripLogs(queryRunner, STRIP_ATTEMPT_LOGS_SQL, [
+        this.retentionDays,
+        minRetentionDays,
+      ]);
+      if (requests.count + attempts.count > 0) {
+        this.logger.log(
+          `Cleared expired logs of ${requests.count} Request(s) (${requests.batches} batch(es), ${requests.durationMs}ms) and ${attempts.count} Provider Attempt(s) (${attempts.batches} batch(es), ${attempts.durationMs}ms)`,
         );
       }
       const triggerEvents = await this.stripLogs(queryRunner, DELETE_TRIGGER_EVENTS_SQL);
-      if (triggerEvents > 0) {
-        this.logger.log(`Deleted ${triggerEvents} expired trigger delivery event(s)`);
+      if (triggerEvents.count > 0) {
+        this.logger.log(
+          `Deleted ${triggerEvents.count} expired trigger delivery event(s) in ${triggerEvents.batches} batch(es) (${triggerEvents.durationMs}ms)`,
+        );
       }
       const proxyLogs = await this.stripLogs(queryRunner, DELETE_PROXY_LOGS_SQL);
-      if (proxyLogs > 0) {
-        this.logger.log(`Deleted ${proxyLogs} expired proxy log(s)`);
+      if (proxyLogs.count > 0) {
+        this.logger.log(
+          `Deleted ${proxyLogs.count} expired proxy log(s) in ${proxyLogs.batches} batch(es) (${proxyLogs.durationMs}ms)`,
+        );
       }
       const responses = await this.stripLogs(queryRunner, DELETE_STORED_RESPONSES_SQL);
       const conversations = await this.stripLogs(queryRunner, DELETE_CONVERSATIONS_SQL);
-      if (responses + conversations > 0) {
+      if (responses.count + conversations.count > 0) {
         this.logger.log(
-          `Deleted ${responses} expired stored response(s) and ${conversations} conversation(s)`,
+          `Deleted ${responses.count} expired stored response(s) (${responses.batches} batch(es), ${responses.durationMs}ms) and ${conversations.count} conversation(s) (${conversations.batches} batch(es), ${conversations.durationMs}ms)`,
         );
       }
+      const totalDurationMs = Date.now() - runStartedAt;
+      this.logger.log(
+        `Retention run finished in ${totalDurationMs}ms (recordings=${deleted}/${recordingBatches}b, requests=${requests.count}/${requests.batches}b, attempts=${attempts.count}/${attempts.batches}b, triggers=${triggerEvents.count}/${triggerEvents.batches}b, proxyLogs=${proxyLogs.count}/${proxyLogs.batches}b, responses=${responses.count}/${responses.batches}b, conversations=${conversations.count}/${conversations.batches}b)`,
+      );
       return deleted;
     } catch (error) {
       this.logger.error(
@@ -275,16 +388,21 @@ export class RequestRecordingRetentionService implements OnApplicationBootstrap 
       )) as Array<{ acquired?: boolean }>;
       acquired = lockRows[0]?.acquired === true;
       if (!acquired) return 0;
+      const startedAt = Date.now();
       let total = 0;
+      let batches = 0;
       for (;;) {
         const count = affectedRows(
           await queryRunner.query(DELETE_INVALID_KEY_REQUESTS_SQL, [hours]),
         );
+        batches++;
         total += count;
         if (count < LOG_PURGE_BATCH) break;
       }
       if (total > 0) {
-        this.logger.log(`Deleted ${total} expired invalid-key request row(s)`);
+        this.logger.log(
+          `Deleted ${total} expired invalid-key request row(s) in ${batches} batch(es) (${Date.now() - startedAt}ms)`,
+        );
       }
       return total;
     } catch (error) {
@@ -307,18 +425,43 @@ export class RequestRecordingRetentionService implements OnApplicationBootstrap 
   private async findExpiredBatch(
     queryRunner: QueryRunner,
     retentionDays: number,
+    minRetentionDays: number,
+    cursor: PurgeCursor | null,
   ): Promise<ExpiredRecording[]> {
-    return queryRunner.query(SELECT_EXPIRED_SQL, [retentionDays, RECORDING_PURGE_BATCH]) as Promise<
-      ExpiredRecording[]
-    >;
+    return queryRunner.query(SELECT_EXPIRED_SQL, [
+      retentionDays,
+      minRetentionDays,
+      RECORDING_PURGE_BATCH,
+      cursor?.timestamp ?? null,
+      cursor?.id ?? null,
+    ]) as Promise<ExpiredRecording[]>;
   }
 
-  private async stripLogs(queryRunner: QueryRunner, sql: string): Promise<number> {
-    let total = 0;
+  private async resolveMinRetentionDays(queryRunner: QueryRunner): Promise<number> {
+    const rows = (await queryRunner.query(MIN_RETENTION_DAYS_SQL, [this.retentionDays])) as Array<{
+      min_days?: number | string | null;
+    }>;
+    const parsed = Number(rows?.[0]?.min_days);
+    return Number.isFinite(parsed) && parsed > 0
+      ? Math.min(parsed, this.retentionDays)
+      : this.retentionDays;
+  }
+
+  private async stripLogs(
+    queryRunner: QueryRunner,
+    sql: string,
+    params: unknown[] = [this.retentionDays],
+  ): Promise<StageStats> {
+    const startedAt = Date.now();
+    let count = 0;
+    let batches = 0;
     for (;;) {
-      const count = affectedRows(await queryRunner.query(sql, [this.retentionDays]));
-      total += count;
-      if (count < LOG_PURGE_BATCH) return total;
+      const batchCount = affectedRows(await queryRunner.query(sql, params));
+      batches++;
+      count += batchCount;
+      if (batchCount < LOG_PURGE_BATCH) {
+        return { count, batches, durationMs: Date.now() - startedAt };
+      }
     }
   }
 

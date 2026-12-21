@@ -179,4 +179,22 @@ describe('IP ACL page', () => {
       expect(api.deleteIpPrefixList).toHaveBeenCalledWith('l1', { silent: true }, true),
     );
   });
+
+  it('warns when TRUSTED_PROXIES is on default private ranges and hides warning when configured', async () => {
+    api.listIpPrefixLists.mockResolvedValueOnce({
+      lists: [office],
+      trustedProxiesMode: 'default',
+    });
+    const first = renderAt('/ip-prefix-lists');
+    expect(await screen.findByText(/TRUSTED_PROXIES is not set/)).toBeTruthy();
+    first.unmount();
+
+    api.listIpPrefixLists.mockResolvedValueOnce({
+      lists: [office],
+      trustedProxiesMode: 'none',
+    });
+    renderAt('/ip-prefix-lists');
+    await screen.findByText('Office');
+    expect(screen.queryByText(/TRUSTED_PROXIES is not set/)).toBeNull();
+  });
 });

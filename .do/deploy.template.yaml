@@ -9,7 +9,7 @@ spec:
         registry_type: DOCKER_HUB
         registry: tmsoftbrasil
         repository: thinker
-        tag: "0.1"
+        tag: "0.62"
       instance_count: 1
       instance_size_slug: apps-s-1vcpu-1gb
       http_port: 2099

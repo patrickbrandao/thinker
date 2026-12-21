@@ -62,7 +62,7 @@ Segundo laboratório, também só em desenvolvimento: `/lab/live-agents` (por ex
 
 **Regra de portabilidade:** o laboratório não muda o produto. Uma decisão tomada nele (anotada em Decisões, com o JSON das configurações) é portada **à mão** para `src/pages/LiveAgents.tsx`, com os testes em `tests/pages/LiveAgents.test.tsx` atualizados. Altura do quadro e barra de replay são sobrepostas por CSS no laboratório; no produto viram propriedades do `LiveSessionWindow`.
 
-**A portar para a página oficial**, se aprovado: (1) a cascata com a faixa livre no topo, ordem z e arraste no lugar da grade (`cascadePosition`/`freeSlot` e o `WallWindow` do mural); (2) o fechamento automático pelo último item com os dois tempos, pausa ao passar o mouse e a regra de volta por atividade nova, substituindo `graceMs` do `reconcileWall` (`AutoCloser`, `lastItemKind`); (3) o rodapé com modelo final e esforço (`finalAttempt`, `effortOf`), que pede um rodapé opcional no `LiveSessionWindow` ou uma janela própria do mural; (4) o visual hex, se adotado no produto, vira tokens no `tokens.css` (ADR 0007) em vez do escopo `.lab-hex`, e os textos novos ("closes in Ns", "tool calls", "Reasoning effort") entram no i18n.
+**Mural de produção (`/live-agents`, `pages/LiveAgents.tsx`):** porta o layout em cascata com faixa de chips no topo (incluindo vínculo com subagentes), o orçamento de conexões (3 em HTTP/1.1, 16 em HTTP/2, `autoShow` opcional), o visual hex (`HexLiveWindow`) e o fechamento automático configurável (`closeAfterAnswerSec: 10`, `closeAfterToolSec: 60`, pausa no hover e desativação ao fixar, exceção registrada na ADR 0015). O estado do mural é isolado da lista de janelas flutuantes do shell e reinicia caso a organização ativa mude.
 
 ## Experiência
 
@@ -75,10 +75,9 @@ Segundo laboratório, também só em desenvolvimento: `/lab/live-agents` (por ex
 ### Janela
 
 - Flutuante, sobre qualquer página do dashboard; continua aberta ao navegar (o gerenciador de janelas fica no shell, não na página).
-- Arrastar pelo título, redimensionar pelo canto, duplo clique no título maximiza.
-- Botões no título, da esquerda para a direita: **modo curto**, **minimizar**, **maximizar**, **fechar**.
-- **Modo curto**: janela estreita que mostra só os 3 últimos itens (prompt, thinking, texto, ferramenta, falha), atualizando ao vivo, com o status e o custo. Serve para deixar várias sessões à vista num canto da tela.
-- **Várias janelas**: até 4 abertas ao mesmo tempo (uma por sessão; abrir de novo a mesma sessão traz a janela para a frente). Abrem em cascata; clicar numa janela a traz para a frente. Posição, tamanho, modo e aba de cada sessão ficam no `localStorage` (`thinker.liveWindows`), e as janelas abertas voltam depois de recarregar a página.
+- Arrastar pelo título e redimensionar pelo canto.
+- Botões no título, da esquerda para a direita: **minimizar** e **fechar** (modo curto e maximizar foram removidos). A tecla `Esc` fecha a janela ao vivo no topo da pilha quando não há modal, menu ou `FloatingWindow` acima dela.
+- **Várias janelas**: até 4 abertas ao mesmo tempo (uma por sessão; abrir de novo a mesma sessão traz a janela para a frente). Abrem em cascata; clicar numa janela a traz para a frente. Posição, tamanho, modo e aba de cada sessão ficam no `localStorage` por organização (`thinker.liveWindows.<orgId>`), e as janelas abertas voltam depois de recarregar a página.
 - Indicador no título: vermelho pulsando enquanto o provedor está respondendo, verde quando parado, amarelo quando a conexão caiu, roxo durante o replay.
 - Status da sessão (chip): `Waiting for provider`, `Streaming`, `Retrying`, `Harness running tools`, `Turn finished`, `Cancelled`, `Failed`, `Waiting for request`.
 - Rolagem: acompanha o fim enquanto o usuário está no fim; se ele rolar para cima, para de seguir e mostra "Follow live" / "Jump to latest".
@@ -140,12 +139,14 @@ No rodapé da janela, em todas as abas:
 - Primeira linha `retry: 3000`. Heartbeat: comentário `: hb` a cada 15 s.
 - Sem `Last-Event-ID`: o primeiro evento é `snapshot`. Com `Last-Event-ID` ainda no buffer: só os eventos depois dele. Com um id que saiu do buffer: `snapshot`.
 - Limite de 20 conexões ao vivo por organização (a 21ª recebe 429 com mensagem clara). Cliente lento: se o buffer de saída de uma conexão passar de 1 MB, o servidor fecha a conexão e o navegador reconecta com `Last-Event-ID`.
+- **HTTP/1.1 e múltiplas abas**: em HTTP/1.1 (navegadores limitam a 6 conexões por host entre todas as abas), o `LiveSessionWindowsProvider` limita a restauração automática a no máximo 2 janelas ao vivo somadas entre abas (coordenadas via `localStorage`), restaura janelas minimizadas ou já conectadas em outra aba em modo pausado (botão *Retomar*), e o mural embutido desconta o SSE do shell e as janelas flutuantes do orçamento. Em produção, recomenda-se terminar TLS com HTTP/2 no proxy reverso.
 
 ### Histórico (replay)
 
-`GET /api/v1/sessions/:id/events?after=<id>&until=<id>&limit=<n>`
+`GET /api/v1/sessions/:id/events?after=<id>&until=<id>&limit=<n>&snapshot=<id>`
 
-- JSON `{ events: WireEvent[], next_after: number | null }`, mesmo escopo do endpoint ao vivo.
+- JSON `{ session, events: WireEvent[], next_after: number | null, snapshot: string }`, mesmo escopo do endpoint ao vivo, sujeito ao `ThrottlerGuard` padrão (somente `/live` e `/glance` usam `@SkipThrottle()`).
+- A primeira página retorna um token `snapshot` (cache em memória por 5 min, teto de 32 snapshots, isolado por organização/sessão/nível de cabeçalhos) que o cliente reenvia nas páginas seguintes para evitar ressíntese enquanto a sessão segue ativa; os corpos (`withBodies`) são carregados em sequência e interrompidos assim que o orçamento de 8 MB da página se esgota.
 - Do buffer em memória quando a sessão está nele; senão, sintetizado a partir de `requests` (mais `requests.timeline`) e das gravações das tentativas, com o mesmo normalizador do ao vivo (ver [Replay de sessões terminadas](#replay-de-sessões-terminadas)).
 
 ### Formato do evento
@@ -245,7 +246,7 @@ O código do laboratório vira o produto assim:
 | `applyEvent`, tipos `Live*` (`live-session-sim.ts`) | `packages/shared/src/live-session/` (redutor e tipos, usados também pelo backend) |
 | `SimServer` | removido; o servidor real |
 | `FeedClient` (`live-session-feed.ts`) | `src/services/live-session-feed.ts`, sobre `EventSource` e `GET /sessions/:id/events` |
-| `LiveSessionViews.tsx` | `src/components/live-session/` (Chat, Details, Inspector, Compact, RequestTimeline) |
+| `LiveSessionViews.tsx` | `src/components/live-session/` (Chat, Details, Inspector, RequestTimeline) |
 | `LiveSessionWindow.tsx` | `src/components/live-session/LiveSessionWindow.tsx` |
 | controle de janelas da página do lab | `LiveSessionWindowsProvider` no shell (`App.tsx`), com `openLiveSession(id)` |
 
@@ -258,7 +259,7 @@ O código do laboratório vira o produto assim:
 
 1. **Ao vivo básico**: hub, captura no proxy (Anthropic, Responses, Chat Completions), reconstrução da conversa, `GET /sessions/:id/live`, janela com Chat e Details, um "Watch live" em Sessões e no detalhe da sessão.
 2. **Inspector e replay**: `headers`/`body` no `request.started`, aba Inspector, `GET /sessions/:id/events` (buffer e síntese a partir do banco), barra de replay, Gemini.
-3. **Várias janelas e modo curto**: gerenciador no shell, persistência no `localStorage`, modo curto, "Open session" a partir de uma requisição.
+3. **Várias janelas e mural**: gerenciador no shell, persistência por organização no `localStorage`, "Open session" a partir de uma requisição e mural `/live-agents`.
 
 Cada entrega sai com `scripts/ship.sh`. A 1 mexe no hot path do proxy: roda a suíte e2e e o `qa-docker` (ADR 0005).
 
@@ -268,7 +269,7 @@ Cada entrega sai com `scripts/ship.sh`. A 1 mexe no hot path do proxy: roda a su
 - **Redutor** (`packages/shared`): sequência de eventos → estado, snapshot no meio de um bloco, replay com `Last-Event-ID`, `conversation.reset`.
 - **Reconstrução da conversa**: prefixo, resultados de ferramenta, compactação, subagente na mesma sessão.
 - **Endpoint**: escopo de organização, 404 de sessão de outra organização, snapshot, retomada, limite de conexões, que o tap não altera os bytes repassados ao harness.
-- **Frontend**: Chat esconde tentativas com falha, timeline por tentativa, modo curto mostra os 3 últimos itens.
+- **Frontend**: Chat esconde tentativas com falha, timeline por tentativa, Esc fecha a janela do topo e janelas ficam isoladas por organização.
 
 ## Questões em aberto
 

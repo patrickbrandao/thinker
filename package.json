@@ -23,7 +23,7 @@
     "cost-tracking",
     "token-tracking",
     "nestjs",
-    "solidjs"
+    "react"
   ],
   "packageManager": "npm@11.19.0",
   "workspaces": [
@@ -41,9 +41,11 @@
     "start": "node packages/backend/dist/main.js",
     "design:registry": "node design-system/generate-registry.mjs",
     "design:registry:check": "node design-system/generate-registry.mjs --check",
+    "docs:env": "node scripts/check-env-registry.mjs",
+    "docs:sync": "node scripts/sync-docs-from-code.mjs",
     "test:scripts": "node --test scripts/*.test.js",
     "test:full": "scripts/test-full.sh",
-    "lint": "eslint packages/shared/src packages/backend/src packages/backend/test packages/backend/scripts packages/frontend/src packages/cli/src",
+    "lint": "eslint packages/shared/src packages/backend/src packages/backend/test packages/backend/scripts packages/frontend/src packages/cli/src && node scripts/check-env-registry.mjs --check && node scripts/check-doc-links.mjs && node scripts/sync-docs-from-code.mjs --check",
     "format": "prettier --write 'packages/*/src/**/*.{ts,tsx,css}'",
     "prepare": "husky"
   },
@@ -57,7 +59,6 @@
     ]
   },
   "overrides": {
-    "lodash": "^4.18.0",
     "nanoid": "^3.3.19",
     "defu": "^6.1.5",
     "picomatch": "^4.0.4",
@@ -66,8 +67,7 @@
     "@istanbuljs/load-nyc-config": {
       "js-yaml": "^4.1.0"
     },
-    "form-data": "^4.0.6",
-    "ws": "^8.21.0"
+    "form-data": "^4.0.6"
   },
   "devDependencies": {
     "@typescript-eslint/eslint-plugin": "^8.72.2",

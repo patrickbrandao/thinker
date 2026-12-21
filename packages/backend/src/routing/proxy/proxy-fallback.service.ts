@@ -1,6 +1,7 @@
 import { isRequestRefusal } from './request-refusal';
 import { ModelsDevSyncService } from '../../database/models-dev-sync.service';
-import { Injectable, Logger, Optional } from '@nestjs/common';
+import { Injectable, Logger, OnModuleDestroy, Optional } from '@nestjs/common';
+import { proxyMetrics } from '../../metrics/proxy-metrics';
 import { runWithOutboundScope } from '../../common/outbound/outbound-proxy';
 import { ProxyEgressService } from '../../proxy-servers/proxy-egress.service';
 import { QuotaSnapshotService } from '../../quota/quota-snapshot.service';
@@ -64,6 +65,7 @@ interface ForwardProviderOptions {
   providerBaseUrlAllowsPrivate?: boolean;
   /** The connection's URL overrides (`tenant_providers.url_overrides`, ADR 0012). */
   providerUrlOverrides?: Record<string, string> | null;
+  providerUrlOverridesPrivate?: Record<string, boolean> | null;
   apiMode?: ProxyApiMode;
   signatureLookup?: SignatureLookup;
   thinkingLookup?: ThinkingBlockLookup;
@@ -120,6 +122,7 @@ function forwardUrlConnection(opts: {
   authType?: string;
   providerRegion?: string | null;
   providerUrlOverrides?: Record<string, string> | null;
+  providerUrlOverridesPrivate?: Record<string, boolean> | null;
   providerBaseUrl?: string | null;
   providerBaseUrlAllowsPrivate?: boolean;
 }): ProviderUrlConnection {
@@ -128,6 +131,7 @@ function forwardUrlConnection(opts: {
     authType: opts.authType ?? 'api_key',
     region: opts.providerRegion ?? null,
     urlOverrides: opts.providerUrlOverrides ?? null,
+    urlOverridesPrivate: opts.providerUrlOverridesPrivate ?? null,
     baseUrl: opts.providerBaseUrl ?? null,
     allowPrivate: opts.providerBaseUrlAllowsPrivate !== false,
   };
@@ -273,10 +277,11 @@ export interface FailedFallback {
 }
 
 @Injectable()
-export class ProxyFallbackService {
+export class ProxyFallbackService implements OnModuleDestroy {
   private readonly logger = new Logger(ProxyFallbackService.name);
   private readonly rateLimitCooldowns = new Map<string, number>();
   private readonly credentialRejections = new CredentialRejectionCooldown();
+  private readonly unregisterMetrics: () => void;
 
   constructor(
     private readonly providerKeyService: ProviderKeyService,
@@ -300,7 +305,26 @@ export class ProxyFallbackService {
     @Optional() private readonly modelsDev?: ModelsDevSyncService,
     @Optional() private readonly providerService?: ProviderService,
     @Optional() private readonly instanceSettings?: InstanceSettingsService,
-  ) {}
+  ) {
+    this.unregisterMetrics = proxyMetrics.registerGaugeCollector('proxy_fallback', () => [
+      {
+        name: 'thinker_memory_cache_entries',
+        help: 'Current entry count of in-memory backend caches and maps.',
+        labels: { cache: 'rate_limit_cooldowns' },
+        value: this.rateLimitCooldowns.size,
+      },
+      {
+        name: 'thinker_memory_cache_entries',
+        help: 'Current entry count of in-memory backend caches and maps.',
+        labels: { cache: 'credential_rejections' },
+        value: this.credentialRejections.size,
+      },
+    ]);
+  }
+
+  onModuleDestroy(): void {
+    this.unregisterMetrics();
+  }
 
   /** The model's max output from the models.dev catalog, when known (#753). */
   private modelMaxOutputTokens(provider: string, model: string): number | undefined {
@@ -396,6 +420,11 @@ export class ProxyFallbackService {
       Array.isArray(fallbackRoutes) && fallbackRoutes.length === fallbackModels.length;
 
     for (let i = 0; i < fallbackModels.length; i++) {
+      if (signal?.aborted) {
+        throw signal.reason instanceof Error
+          ? signal.reason
+          : new DOMException('Client disconnected', 'AbortError');
+      }
       const requestedModel = fallbackModels[i];
       const route = useStructuredRoutes ? fallbackRoutes![i] : null;
       let provider: string | undefined;
@@ -502,6 +531,7 @@ export class ProxyFallbackService {
         providerBaseUrl: credentials.providerBaseUrl,
         providerBaseUrlAllowsPrivate: credentials.providerBaseUrlAllowsPrivate,
         providerUrlOverrides: credentials.providerUrlOverrides,
+        providerUrlOverridesPrivate: credentials.providerUrlOverridesPrivate,
         signatureLookup,
         thinkingLookup,
         clientAnthropicBeta,
@@ -762,6 +792,7 @@ export class ProxyFallbackService {
         providerBaseUrl: k.baseUrl ?? null,
         providerBaseUrlAllowsPrivate: k.baseUrlAllowsPrivate !== false,
         providerUrlOverrides: k.urlOverrides ?? null,
+        providerUrlOverridesPrivate: k.urlOverridesPrivate ?? null,
       })),
     ];
   }
@@ -930,7 +961,14 @@ export class ProxyFallbackService {
       };
     }
     if (attempt) attempt.completedAtMs = Date.now();
+    if (peek.reason === 'aborted') {
+      forward.onStreamFailure?.();
+      throw opts.signal?.reason instanceof Error
+        ? opts.signal.reason
+        : new DOMException(peek.message || 'Client disconnected', 'AbortError');
+    }
     if (peek.reason === 'upstream_error') {
+      proxyMetrics.recordWarmupFailure('upstream_error');
       noteServedFromBody(attempt, peek.body);
       this.logger.warn(
         `Provider stream error before the first content: provider=${opts.provider} model=${opts.model} status=${peek.status}`,
@@ -944,6 +982,7 @@ export class ProxyFallbackService {
         providerCallStarted: true,
       };
     }
+    proxyMetrics.recordWarmupFailure(peek.reason);
     this.logger.warn(
       `Stream warmup failed: provider=${opts.provider} model=${opts.model} reason=${peek.reason} message=${peek.message}`,
     );
@@ -996,6 +1035,43 @@ export class ProxyFallbackService {
           response: embeddedErrorResponse(embedded, response.headers),
           providerCallStarted: true,
         };
+      }
+      // Non-streaming routes that call `.json()` (or non-SSE Responses/ChatGPT)
+      // must validate JSON here while the fallback chain can still recover;
+      // otherwise an HTML gateway page or truncated payload blows up later as M500.
+      const decodedText = new TextDecoder().decode(body);
+      const trimmedText = decodedText.trimStart();
+      const contentType = (response.headers.get('content-type') ?? '').toLowerCase();
+      const isExpectedSse =
+        (forward.isChatGpt || forward.isResponses) &&
+        (contentType.includes('text/event-stream') ||
+          trimmedText.startsWith('event:') ||
+          trimmedText.startsWith('data:'));
+      if (!isExpectedSse) {
+        try {
+          JSON.parse(decodedText);
+        } catch {
+          this.logger.warn(
+            `Provider returned invalid JSON body on 200: provider=${opts.provider} model=${opts.model} content_type=${contentType || 'none'}`,
+          );
+          return {
+            ...forward,
+            response: embeddedErrorResponse(
+              {
+                status: 502,
+                body: JSON.stringify({
+                  error: {
+                    message: 'Provider returned invalid JSON body',
+                    type: 'upstream_invalid_json',
+                  },
+                }),
+                contextLength: false,
+              },
+              response.headers,
+            ),
+            providerCallStarted: true,
+          };
+        }
       }
       const repaired = this.repairNonStreamBody(forward, body, opts);
       if (repaired instanceof Response) {
@@ -1147,6 +1223,7 @@ export class ProxyFallbackService {
    * scopes), for example after a quota poll shows it is usable again.
    */
   clearConnectionCooldowns(ref: {
+    tenantId?: string;
     agentId?: string;
     provider: string;
     authType?: string;
@@ -1154,11 +1231,14 @@ export class ProxyFallbackService {
     /** Keep per-model cooldowns: drop only the family and connection ones. */
     quotaScopesOnly?: boolean;
   }): number {
+    // Require a tenant or agent scope so a call can never clear cooldowns across tenants.
+    if (!ref.tenantId && !ref.agentId) return 0;
     let cleared = 0;
     const provider = ref.provider.toLowerCase();
     for (const key of [...this.rateLimitCooldowns.keys()]) {
-      const [agentId, keyProvider, authType, label] = key.split('\u0000');
+      const [tenantId, agentId, keyProvider, authType, label] = key.split('\u0000');
       if (keyProvider !== provider) continue;
+      if (ref.tenantId && tenantId !== ref.tenantId) continue;
       if (ref.agentId && agentId !== ref.agentId) continue;
       if (ref.authType && authType !== ref.authType) continue;
       if (ref.providerKeyLabel !== undefined && label !== ref.providerKeyLabel) continue;
@@ -1355,6 +1435,7 @@ export class ProxyFallbackService {
   }
 
   private rateLimitCooldownPrefix(opts: {
+    tenantId?: string;
     agentId?: string;
     authType?: string;
     provider: string;
@@ -1362,6 +1443,7 @@ export class ProxyFallbackService {
   }): string | null {
     if (!opts.agentId || !opts.authType) return null;
     return [
+      opts.tenantId ?? '',
       opts.agentId,
       opts.provider.toLowerCase(),
       opts.authType,
@@ -1376,6 +1458,7 @@ export class ProxyFallbackService {
    */
   private rateLimitCooldownKey(
     opts: {
+      tenantId?: string;
       agentId?: string;
       authType?: string;
       provider: string;
@@ -1538,8 +1621,31 @@ export class ProxyFallbackService {
           resolveProviderUrl(urls, 'token_exchange') ?? undefined,
         );
       } catch (err) {
-        if (!isReconnectRequiredError(err)) throw err;
-        return this.buildReconnectRequiredForward(opts, err);
+        if (isReconnectRequiredError(err)) {
+          return this.buildReconnectRequiredForward(opts, err);
+        }
+        if (opts.signal?.aborted) throw err;
+        const msg = err instanceof Error ? err.message : String(err);
+        const statusMatch = /\b([45]\d{2})\b/.exec(msg);
+        const status = statusMatch ? Number(statusMatch[1]) : 502;
+        this.logger.warn(
+          `Copilot token exchange failed (falling back): model=${opts.model} status=${status} message=${msg}`,
+        );
+        return {
+          response: new Response(
+            JSON.stringify({
+              error: {
+                message: msg,
+                type: 'copilot_token_exchange_error',
+              },
+            }),
+            { status, headers: { 'content-type': 'application/json' } },
+          ),
+          isGoogle: false,
+          isAnthropic: false,
+          isChatGpt: false,
+          providerCallStarted: false,
+        };
       }
     }
 

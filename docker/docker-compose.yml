@@ -13,9 +13,10 @@
 #
 # Connecting local LLM servers (Ollama, LM Studio, or any OpenAI-compatible server):
 # Install your server on the host, bind it to 0.0.0.0, and point Thinker
-# at `http://host.docker.internal:<port>/v1`. Thinker auto-allows private
-# and http URLs in the self-hosted version. See DOCKER_README.md for the
-# full flow. Requires Docker Engine 20.10+.
+# at `http://host.docker.internal:<port>/v1`. Private/LAN/http destinations are
+# governed by THINKER_PROVIDER_PRIVATE_URLS (default `admin-only`: instance
+# admins and organization owners; set `allow` to permit organization admins too).
+# See DOCKER_README.md for the full flow. Requires Docker Engine 20.10+.
 #
 # Before exposing this instance beyond localhost:
 #   - Set real BETTER_AUTH_SECRET and THINKER_ENCRYPTION_KEY values in .env
@@ -105,6 +106,21 @@ services:
       - THINKER_LOCAL_STREAM_WARMUP_MS=${THINKER_LOCAL_STREAM_WARMUP_MS:-}
       # false disables falling back on a 200 with no content and zero tokens.
       - THINKER_EMPTY_RESPONSE_FALLBACK=${THINKER_EMPTY_RESPONSE_FALLBACK:-}
+      - THINKER_EMBEDDED_ERROR_CHECK=${THINKER_EMBEDDED_ERROR_CHECK:-}
+      - THINKER_STREAM_ERROR_PEEK=${THINKER_STREAM_ERROR_PEEK:-}
+      - THINKER_STREAM_PEEK_MS=${THINKER_STREAM_PEEK_MS:-}
+      - THINKER_STREAM_PEEK_MAX_BYTES=${THINKER_STREAM_PEEK_MAX_BYTES:-}
+      - THINKER_UPSTREAM_RETRY_MODE=${THINKER_UPSTREAM_RETRY_MODE:-}
+      - THINKER_UPSTREAM_RETRIES=${THINKER_UPSTREAM_RETRIES:-}
+      - THINKER_UPSTREAM_RETRY_DELAY_MS=${THINKER_UPSTREAM_RETRY_DELAY_MS:-}
+      - THINKER_UPSTREAM_RETRY_STATUSES=${THINKER_UPSTREAM_RETRY_STATUSES:-}
+      - THINKER_UPSTREAM_RETRY_MAX_WAIT_MS=${THINKER_UPSTREAM_RETRY_MAX_WAIT_MS:-}
+      - THINKER_LIVE_CONTEXT=${THINKER_LIVE_CONTEXT:-}
+      - THINKER_LIVE_CONTEXT_TTL_MS=${THINKER_LIVE_CONTEXT_TTL_MS:-}
+      - THINKER_LIVE_CONTEXT_FAIL_TTL_MS=${THINKER_LIVE_CONTEXT_FAIL_TTL_MS:-}
+      - THINKER_LIVE_CONTEXT_TIMEOUT_MS=${THINKER_LIVE_CONTEXT_TIMEOUT_MS:-}
+      - THINKER_LIVE_CONTEXT_STALE_MS=${THINKER_LIVE_CONTEXT_STALE_MS:-}
+      - THINKER_SERVED_PROVIDER_CAPTURE=${THINKER_SERVED_PROVIDER_CAPTURE:-}
       - THINKER_COMPLETION_REPAIR=${THINKER_COMPLETION_REPAIR:-}
       - THINKER_JSON_FAILOVER=${THINKER_JSON_FAILOVER:-}
       - THINKER_SERVED_MODEL_CHECK=${THINKER_SERVED_MODEL_CHECK:-}
@@ -130,20 +146,24 @@ services:
       # The volume below holds recordings from older versions, which are moved
       # into PostgreSQL at boot, and is used again only with STORAGE=filesystem.
       - THINKER_RECORDING_STORAGE=${THINKER_RECORDING_STORAGE:-auto}
+      - THINKER_RECORDING_MAX_BYTES=${THINKER_RECORDING_MAX_BYTES:-}
       - THINKER_RECORDING_FILESYSTEM_PATH=/data/request-recordings
       - THINKER_RECORDING_RETENTION_DAYS=${THINKER_RECORDING_RETENTION_DAYS:-}
       - THINKER_INVALID_KEY_RECORD=${THINKER_INVALID_KEY_RECORD:-}
       - THINKER_INVALID_KEY_RETENTION_HOURS=${THINKER_INVALID_KEY_RETENTION_HOURS:-}
       - THINKER_INVALID_KEY_MAX_ROWS_PER_HOUR=${THINKER_INVALID_KEY_MAX_ROWS_PER_HOUR:-}
+      - THINKER_WEBHOOK_ALLOW_PRIVATE=${THINKER_WEBHOOK_ALLOW_PRIVATE:-}
       - THINKER_RECORDING_S3_BUCKET=${THINKER_RECORDING_S3_BUCKET:-}
       - THINKER_RECORDING_S3_ENDPOINT=${THINKER_RECORDING_S3_ENDPOINT:-}
       - THINKER_RECORDING_S3_REGION=${THINKER_RECORDING_S3_REGION:-}
       - THINKER_RECORDING_S3_ACCESS_KEY_ID=${THINKER_RECORDING_S3_ACCESS_KEY_ID:-}
       - THINKER_RECORDING_S3_SECRET_ACCESS_KEY=${THINKER_RECORDING_S3_SECRET_ACCESS_KEY:-}
       - THINKER_RECORDING_S3_FORCE_PATH_STYLE=${THINKER_RECORDING_S3_FORCE_PATH_STYLE:-false}
-      # Email provider (optional). Covers both login/verification emails
-      # and threshold alert notifications. Set one provider block — see
-      # DOCKER_README.md "Email setup". Supports resend, mailgun, sendgrid.
+      # Email provider (optional). Used ONLY for authentication emails
+      # (signup verification and password reset). Supports resend, mailgun,
+      # sendgrid (see docs/usuario/configuracao.md). Alert notifications use
+      # triggers configured in the dashboard at /triggers (only EMAIL_FROM is
+      # reused as the default sender address).
       - EMAIL_PROVIDER=${EMAIL_PROVIDER:-}
       - EMAIL_API_KEY=${EMAIL_API_KEY:-}
       - EMAIL_DOMAIN=${EMAIL_DOMAIN:-}
@@ -160,9 +180,13 @@ services:
       # the defaults shipped with Thinker.
       - OPENAI_OAUTH_CLIENT_ID=${OPENAI_OAUTH_CLIENT_ID:-}
       - MINIMAX_OAUTH_CLIENT_ID=${MINIMAX_OAUTH_CLIENT_ID:-}
+      - KIRO_OIDC_REGION=${KIRO_OIDC_REGION:-}
+      - KIRO_START_URL=${KIRO_START_URL:-}
       # Programmatic API access via the X-API-Key header. Optional — the
       # dashboard uses cookie sessions and agents use their own thk_* keys.
       - API_KEY=${API_KEY:-}
+      - CLI_TOKEN_TTL_DAYS=${CLI_TOKEN_TTL_DAYS:-}
+      - CLI_TOKEN_ABSOLUTE_TTL_DAYS=${CLI_TOKEN_ABSOLUTE_TTL_DAYS:-}
       # Rate limiting. Window in ms + max requests per window per client.
       - THROTTLE_TTL=${THROTTLE_TTL:-60000}
       - THROTTLE_LIMIT=${THROTTLE_LIMIT:-100}
@@ -185,10 +209,12 @@ services:
       # Extra browser origins allowed to call the gateway (comma-separated).
       # None by default: the dashboard is same-origin.
       - THINKER_CORS_ORIGINS=${THINKER_CORS_ORIGINS:-}
-      # Public model/price catalogs (ADR 0003): openrouter.ai and models.dev at
-      # boot and daily, plus the OpenCode Go doc only when an OpenCode Go
-      # provider exists. Set false for air-gapped installs; costs then come
-      # from the bundled data only and most models show $0.
+      # Public model/price catalogs (ADR 0003 / ADR 0009): openrouter.ai and
+      # models.dev at boot and daily, plus models.opencode.ai (boot + every 5m,
+      # conditional) only while an active OpenCode or OpenCode Go account exists.
+      # Set false for air-gapped installs; costs then use the build-time pricing
+      # snapshot bundled in the image, and OpenCode uses its inference host on
+      # first use.
       - THINKER_CATALOG_SYNC=${THINKER_CATALOG_SYNC:-true}
       - THINKER_DISCOVERY_INTERVAL_HOURS=${THINKER_DISCOVERY_INTERVAL_HOURS:-6}
       - THINKER_QUOTA_POLLING=${THINKER_QUOTA_POLLING:-true}
@@ -202,6 +228,9 @@ services:
       # Global outbound proxy (fails closed) and its bypass list.
       - THINKER_HTTP_PROXY=${THINKER_HTTP_PROXY:-}
       - THINKER_NO_PROXY=${THINKER_NO_PROXY:-}
+      # Optional local Prometheus metrics endpoint (GET /metrics), off by default.
+      - THINKER_METRICS_ENABLED=${THINKER_METRICS_ENABLED:-false}
+      - THINKER_METRICS_TOKEN=${THINKER_METRICS_TOKEN:-}
       # Daily Harness usage rollup. Reads stay off until backfill parity passes.
       - AGENT_USAGE_DAILY_WORKER=${AGENT_USAGE_DAILY_WORKER:-}
       - AGENT_USAGE_DAILY_READS=${AGENT_USAGE_DAILY_READS:-}

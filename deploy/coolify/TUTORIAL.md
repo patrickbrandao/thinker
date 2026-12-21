@@ -28,7 +28,7 @@ The Compose file uses Coolify magic environment variables so the app URL, Postgr
 
 ## Open Thinker
 
-After deployment, open the generated Thinker URL and create the first admin account. Fresh installs redirect to `/setup`; the first account you create becomes the admin.
+After deployment, open the generated Thinker URL and create the first admin account. Fresh installs redirect to `/setup`, which requires the one-time setup token printed in Coolify's container logs — or set `THINKER_SETUP_TOKEN` (16+ characters) in the service environment variables beforehand (see [Primeiro acesso](../../docs/usuario/instalacao-docker.md#primeiro-acesso-o-token-de-setup)).
 
 To verify the deployment:
 
@@ -38,7 +38,7 @@ curl -sSf https://<your-coolify-domain>/api/v1/health
 
 ## What Gets Provisioned
 
-- Thinker Docker image `tmsoftbrasil/thinker:0.61`.
+- Thinker Docker image `tmsoftbrasil/thinker:0.62`.
 - PostgreSQL 18 container.
 - Persistent Docker volume for PostgreSQL data.
 - Persistent Docker volume for compressed request recordings at `/data/request-recordings`.

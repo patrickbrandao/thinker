@@ -376,6 +376,27 @@ describe('PricingSyncService', () => {
       expect(service.lookupPricing('openai/old-model')).toBeNull();
       expect(service.lookupPricing('openai/new-model')).not.toBeNull();
     });
+
+    it('preserves existing cache and lastFetchedAt when API returns an empty list (040)', async () => {
+      fetchSpy.mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          data: [{ id: 'openai/gpt-4o', pricing: { prompt: '0.001', completion: '0.002' } }],
+        }),
+      });
+      await service.refreshCache();
+      const previousFetchedAt = service.getLastFetchedAt();
+      expect(service.lookupPricing('openai/gpt-4o')).not.toBeNull();
+
+      fetchSpy.mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ data: [] }),
+      });
+      const count = await service.refreshCache();
+      expect(count).toBe(0);
+      expect(service.lookupPricing('openai/gpt-4o')).not.toBeNull();
+      expect(service.getLastFetchedAt()).toBe(previousFetchedAt);
+    });
   });
 
   describe('lookupPricing', () => {
@@ -479,6 +500,35 @@ describe('PricingSyncService', () => {
 
       await service.refreshCache();
       expect(service.getLastFetchedAt()).toBeNull();
+    });
+
+    it('deduplicates concurrent refreshCache calls into a single outbound fetch (086)', async () => {
+      let resolveFetch!: (value: unknown) => void;
+      fetchSpy.mockReturnValue(
+        new Promise((resolve) => {
+          resolveFetch = resolve;
+        }),
+      );
+
+      const first = service.refreshCache();
+      const second = service.refreshCache();
+      resolveFetch({
+        ok: true,
+        json: async () => ({
+          data: [
+            {
+              id: 'openai/gpt-4o',
+              name: 'OpenAI: GPT-4o',
+              pricing: { prompt: '0.0000025', completion: '0.00001' },
+            },
+          ],
+        }),
+      });
+
+      const [c1, c2] = await Promise.all([first, second]);
+      expect(c1).toBe(1);
+      expect(c2).toBe(1);
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
     });
   });
 

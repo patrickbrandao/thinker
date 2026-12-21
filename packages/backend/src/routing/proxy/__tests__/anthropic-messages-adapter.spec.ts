@@ -1638,4 +1638,44 @@ describe('empty upstream tool_call ids', () => {
     const data = JSON.parse(start.split('\n')[1].replace('data: ', ''));
     expect(data.content_block.id).toMatch(/^toolu_[0-9a-f]{32}$/);
   });
+
+  it('maps sensitive/truncation finish_reason and preserves tool_use when finish_reason is stop (077)', () => {
+    const sensitive = chatCompletionsResponseToMessages(
+      { choices: [{ message: { content: '' }, finish_reason: 'sensitive' }] },
+      'glm-4.5',
+    );
+    expect(sensitive.stop_reason).toBe('refusal');
+
+    const truncated = chatCompletionsResponseToMessages(
+      { choices: [{ message: { content: 'hi' }, finish_reason: 'model_context_window_exceeded' }] },
+      'glm-4.5',
+    );
+    expect(truncated.stop_reason).toBe('max_tokens');
+
+    const withTools = chatCompletionsResponseToMessages(
+      {
+        choices: [
+          {
+            message: {
+              content: null,
+              tool_calls: [{ id: 'call_1', function: { name: 'Read', arguments: '{}' } }],
+            },
+            finish_reason: 'stop',
+          },
+        ],
+      },
+      'mimo-v2',
+    );
+    expect(withTools.stop_reason).toBe('tool_use');
+
+    const t = createMessagesStreamTransformer('mimo-v2');
+    const out =
+      [
+        'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c1","function":{"name":"Read","arguments":"{}"}}]}}]}\n\n',
+        'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n\n',
+      ]
+        .map((c) => t.transform(c) ?? '')
+        .join('') + (t.finalize() ?? '');
+    expect(out).toContain('"stop_reason":"tool_use"');
+  });
 });

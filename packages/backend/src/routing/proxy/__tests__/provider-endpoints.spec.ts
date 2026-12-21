@@ -2,6 +2,7 @@ import { PROVIDER_REGISTRY } from '../../../common/constants/providers';
 import {
   buildCustomEndpoint,
   buildEndpointOverride,
+  encodeModelPathSegment,
   resolveBedrockEndpointKey,
   resolveEndpointKey,
   PROVIDER_ENDPOINTS,
@@ -1181,5 +1182,41 @@ describe('buildProviderExtraHeaders', () => {
   it('returns undefined for opencode without any key', () => {
     expect(buildProviderExtraHeaders('opencode-go')).toBeUndefined();
     expect(buildProviderExtraHeaders('opencode')).toBeUndefined();
+  });
+});
+
+describe('Google and Vertex model path encoding (114)', () => {
+  it('encodes traversal, query, fragment, and colon characters while keeping @ version separators', () => {
+    expect(encodeModelPathSegment('claude-sonnet-4@20250514')).toBe('claude-sonnet-4@20250514');
+    expect(encodeModelPathSegment('../../admin?key=evil#frag')).toBe(
+      '..%2F..%2Fadmin%3Fkey%3Devil%23frag',
+    );
+    expect(encodeModelPathSegment('gemini:batchEmbedContents')).toBe('gemini%3AbatchEmbedContents');
+  });
+
+  it.each(['google', 'vertex', 'vertex-anthropic', 'vertex-mistral', 'opencode-google'])(
+    'percent-encodes untrusted model IDs in %s buildPath and buildStreamPath',
+    (key) => {
+      const ep = PROVIDER_ENDPOINTS[key]!;
+      const malicious = '../other/path?alt=json#frag';
+      const path = ep.buildPath(malicious);
+      const streamPath = ep.buildStreamPath!(malicious);
+      for (const p of [path, streamPath]) {
+        expect(p).not.toContain('../');
+        expect(p).not.toContain('?');
+        expect(p).not.toContain('#');
+        expect(p).toContain('..%2Fother%2Fpath%3Falt%3Djson%23frag');
+      }
+    },
+  );
+
+  it('percent-encodes untrusted model IDs in custom Google endpoints', () => {
+    const ep = buildCustomEndpoint('https://generativelanguage.googleapis.com', 'google');
+    expect(ep.buildPath('../escape?x=1')).toBe(
+      '/v1beta/models/..%2Fescape%3Fx%3D1:generateContent',
+    );
+    expect(ep.buildStreamPath!('../escape?x=1')).toBe(
+      '/v1beta/models/..%2Fescape%3Fx%3D1:streamGenerateContent',
+    );
   });
 });

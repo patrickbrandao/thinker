@@ -254,7 +254,7 @@ describe('CustomProviderController', () => {
         'tenant-1',
         body,
         'user-1',
-        { allowPrivate: true },
+        { allowPrivate: true, canRedirectCredential: true },
       );
       expect(result.id).toBe('cp-1');
       expect(result.name).toBe('Updated Groq');

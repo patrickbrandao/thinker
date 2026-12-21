@@ -7,6 +7,7 @@ import {
   SOURCE_IP_NOT_ALLOWED,
 } from './agent-key-auth.guard';
 import { clearIpRestrictionCache } from '../../ip-prefixes/ip-restriction-cache';
+import { loadTrustedProxies, setTrustedProxies, clientIpInfo } from '../../common/utils/client-ip';
 import { hashKey } from '../../common/utils/hash.util';
 import { scryptFingerprint } from '../../common/utils/crypto.util';
 
@@ -45,6 +46,7 @@ function createMockConfig(overrides: Record<string, string> = {}): ConfigService
 describe('AgentKeyAuthGuard', () => {
   let guard: AgentKeyAuthGuard;
   let mockGetMany: jest.Mock;
+  let mockGetOne: jest.Mock;
   let mockCreateQueryBuilder: jest.Mock;
   let mockExecute: jest.Mock;
   let mockFindOne: jest.Mock;
@@ -53,6 +55,7 @@ describe('AgentKeyAuthGuard', () => {
 
   function buildMockRepo() {
     mockGetMany = jest.fn().mockResolvedValue([]);
+    mockGetOne = jest.fn().mockResolvedValue(null);
     const mockSelectQb = {
       select: jest.fn().mockReturnThis(),
       leftJoin: jest.fn().mockReturnThis(),
@@ -61,9 +64,7 @@ describe('AgentKeyAuthGuard', () => {
       andWhere: jest.fn().mockReturnThis(),
       getCount: jest.fn().mockResolvedValue(0),
       getMany: mockGetMany,
-      // resolveDevContext seeds-tenant lookup; default to no row so it falls
-      // back to repo.findOne — preserves existing test scenarios.
-      getOne: jest.fn().mockResolvedValue(null),
+      getOne: mockGetOne,
     };
     mockExecute = jest.fn().mockResolvedValue({});
     const mockUpdateQb = {
@@ -289,11 +290,16 @@ describe('AgentKeyAuthGuard', () => {
     await guard.canActivate(ctx2);
 
     expect(mockCreateQueryBuilder).not.toHaveBeenCalled();
-    expect(mockExistsBy).toHaveBeenCalledWith({
-      id: 'key-4',
-      is_active: true,
-      tenant: { is_active: true },
-    });
+    expect(mockExistsBy).toHaveBeenCalledWith(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: 'key-4',
+          key_hash: expect.any(String),
+          is_active: true,
+          tenant: { is_active: true },
+        }),
+      ]),
+    );
   });
 
   it('rejects a cached key deactivated by another replica', async () => {
@@ -444,14 +450,26 @@ describe('AgentKeyAuthGuard', () => {
   });
 
   describe('dev loopback bypass in development mode', () => {
+    const originalNodeEnv = process.env['NODE_ENV'];
+    const originalLoopbackFlag = process.env['THINKER_DEV_LOOPBACK_AUTH'];
+
     beforeEach(() => {
+      process.env['NODE_ENV'] = 'development';
+      process.env['THINKER_DEV_LOOPBACK_AUTH'] = '1';
       guard.onModuleDestroy();
       guard = createGuard({ 'app.nodeEnv': 'development' });
     });
 
-    it('allows loopback with non-thk token in dev mode by resolving first active key', async () => {
-      mockFindOne.mockResolvedValue({
-        tenant_id: 'dev-tenant',
+    afterEach(() => {
+      if (originalNodeEnv === undefined) delete process.env['NODE_ENV'];
+      else process.env['NODE_ENV'] = originalNodeEnv;
+      if (originalLoopbackFlag === undefined) delete process.env['THINKER_DEV_LOOPBACK_AUTH'];
+      else process.env['THINKER_DEV_LOOPBACK_AUTH'] = originalLoopbackFlag;
+    });
+
+    it('allows loopback with non-thk token when NODE_ENV=development and THINKER_DEV_LOOPBACK_AUTH=1 for seed tenant', async () => {
+      mockGetOne.mockResolvedValue({
+        tenant_id: 'seed-tenant-001',
         agent_id: 'dev-agent',
         agent: { name: 'demo-agent' },
         tenant: { owner_user_id: 'dev-user' },
@@ -461,20 +479,17 @@ describe('AgentKeyAuthGuard', () => {
 
       expect(result).toBe(true);
       expect(req.ingestionContext).toMatchObject({
-        tenantId: 'dev-tenant',
+        tenantId: 'seed-tenant-001',
         agentId: 'dev-agent',
         agentName: 'demo-agent',
         userId: 'dev-user',
       });
-      expect(mockFindOne).toHaveBeenCalledWith({
-        where: { is_active: true },
-        relations: { agent: true, tenant: true },
-      });
+      expect(mockFindOne).not.toHaveBeenCalled();
     });
 
-    it('allows loopback without auth header in dev mode', async () => {
-      mockFindOne.mockResolvedValue({
-        tenant_id: 'dev-tenant',
+    it('allows loopback without auth header when opt-in is enabled and seed tenant key exists', async () => {
+      mockGetOne.mockResolvedValue({
+        tenant_id: 'seed-tenant-001',
         agent_id: 'dev-agent',
         agent: { name: 'demo-agent' },
         tenant: { owner_user_id: 'dev-user' },
@@ -484,21 +499,58 @@ describe('AgentKeyAuthGuard', () => {
 
       expect(result).toBe(true);
       expect(req.ingestionContext).toMatchObject({
-        tenantId: 'dev-tenant',
+        tenantId: 'seed-tenant-001',
         agentId: 'dev-agent',
         agentName: 'demo-agent',
         userId: 'dev-user',
       });
     });
 
-    it('rejects loopback without auth when no active keys exist in DB', async () => {
-      mockFindOne.mockResolvedValue(null);
+    it('rejects loopback when NODE_ENV=development but THINKER_DEV_LOOPBACK_AUTH is unset', async () => {
+      delete process.env['THINKER_DEV_LOOPBACK_AUTH'];
+      mockGetOne.mockResolvedValue({
+        tenant_id: 'seed-tenant-001',
+        agent_id: 'dev-agent',
+        agent: { name: 'demo-agent' },
+        tenant: { owner_user_id: 'dev-user' },
+      });
       const { ctx } = makeContext({}, '127.0.0.1');
       await expect(guard.canActivate(ctx)).rejects.toThrow('Authorization header required');
     });
 
-    it('rejects non-thk token when no active keys exist in DB', async () => {
-      mockFindOne.mockResolvedValue(null);
+    it('rejects loopback when NODE_ENV is unset even if app.nodeEnv defaults to development', async () => {
+      delete process.env['NODE_ENV'];
+      mockGetOne.mockResolvedValue({
+        tenant_id: 'seed-tenant-001',
+        agent_id: 'dev-agent',
+        agent: { name: 'demo-agent' },
+        tenant: { owner_user_id: 'dev-user' },
+      });
+      const { ctx } = makeContext({}, '127.0.0.1');
+      await expect(guard.canActivate(ctx)).rejects.toThrow('Authorization header required');
+    });
+
+    it('does not fall back to another organization key when seed-tenant-001 is absent', async () => {
+      mockGetOne.mockResolvedValue(null);
+      mockFindOne.mockResolvedValue({
+        tenant_id: 'real-org-tenant',
+        agent_id: 'real-agent',
+        agent: { name: 'prod-agent' },
+        tenant: { owner_user_id: 'real-user' },
+      });
+      const { ctx } = makeContext({}, '127.0.0.1');
+      await expect(guard.canActivate(ctx)).rejects.toThrow('Authorization header required');
+      expect(mockFindOne).not.toHaveBeenCalled();
+    });
+
+    it('rejects loopback without auth when no seed tenant key exists in DB', async () => {
+      mockGetOne.mockResolvedValue(null);
+      const { ctx } = makeContext({}, '127.0.0.1');
+      await expect(guard.canActivate(ctx)).rejects.toThrow('Authorization header required');
+    });
+
+    it('rejects non-thk token when no seed tenant key exists in DB', async () => {
+      mockGetOne.mockResolvedValue(null);
       const { ctx } = makeContext({ authorization: 'Bearer dev-no-auth' }, '127.0.0.1');
       await expect(guard.canActivate(ctx)).rejects.toThrow('Invalid API key format');
     });
@@ -509,6 +561,7 @@ describe('AgentKeyAuthGuard', () => {
     });
 
     it('rejects loopback with non-thk token in production mode', async () => {
+      process.env['NODE_ENV'] = 'production';
       guard.onModuleDestroy();
       guard = createGuard({ 'app.nodeEnv': 'production' });
       const { ctx } = makeContext({ authorization: 'Bearer dev-no-auth' }, '127.0.0.1');
@@ -516,6 +569,7 @@ describe('AgentKeyAuthGuard', () => {
     });
 
     it('rejects loopback with non-thk token in test mode', async () => {
+      process.env['NODE_ENV'] = 'test';
       guard.onModuleDestroy();
       guard = createGuard({ 'app.nodeEnv': 'test' });
       const { ctx } = makeContext({ authorization: 'Bearer dev-no-auth' }, '127.0.0.1');
@@ -523,8 +577,8 @@ describe('AgentKeyAuthGuard', () => {
     });
 
     it('caches dev context and reuses it on subsequent calls', async () => {
-      mockFindOne.mockResolvedValue({
-        tenant_id: 'dev-tenant',
+      mockGetOne.mockResolvedValue({
+        tenant_id: 'seed-tenant-001',
         agent_id: 'dev-agent',
         agent: { name: 'demo-agent' },
         tenant: { owner_user_id: 'dev-user' },
@@ -532,12 +586,12 @@ describe('AgentKeyAuthGuard', () => {
 
       const { ctx: ctx1 } = makeContext({ authorization: 'Bearer dev-no-auth' }, '127.0.0.1');
       await guard.canActivate(ctx1);
-      expect(mockFindOne).toHaveBeenCalledTimes(1);
+      expect(mockGetOne).toHaveBeenCalledTimes(1);
 
-      mockFindOne.mockClear();
+      mockGetOne.mockClear();
       const { ctx: ctx2 } = makeContext({ authorization: 'Bearer dev-no-auth' }, '::1');
       await guard.canActivate(ctx2);
-      expect(mockFindOne).not.toHaveBeenCalled();
+      expect(mockGetOne).not.toHaveBeenCalled();
     });
   });
 
@@ -1322,11 +1376,16 @@ describe('AgentKeyAuthGuard', () => {
       const { ctx: viaHeader, req } = makeContext({ 'x-api-key': VALID });
       await expect(guard.canActivate(viaHeader)).resolves.toBe(true);
       expect(mockGetMany).not.toHaveBeenCalled();
-      expect(mockExistsBy).toHaveBeenCalledWith({
-        id: 'key-xak',
-        is_active: true,
-        tenant: { is_active: true },
-      });
+      expect(mockExistsBy).toHaveBeenCalledWith(
+        expect.arrayContaining([
+          expect.objectContaining({
+            id: 'key-xak',
+            key_hash: expect.any(String),
+            is_active: true,
+            tenant: { is_active: true },
+          }),
+        ]),
+      );
       expect(req.ingestionContext).toMatchObject(EXPECTED_CONTEXT);
     });
 
@@ -1359,24 +1418,35 @@ describe('AgentKeyAuthGuard', () => {
     });
 
     describe('dev loopback', () => {
+      const originalNodeEnv = process.env['NODE_ENV'];
+      const originalLoopbackFlag = process.env['THINKER_DEV_LOOPBACK_AUTH'];
       const DEV_KEY_ROW = {
-        tenant_id: 'dev-tenant',
+        tenant_id: 'seed-tenant-001',
         agent_id: 'dev-agent',
         agent: { name: 'demo-agent' },
         tenant: { owner_user_id: 'dev-user' },
       };
 
       beforeEach(() => {
+        process.env['NODE_ENV'] = 'development';
+        process.env['THINKER_DEV_LOOPBACK_AUTH'] = '1';
         guard.onModuleDestroy();
         guard = createGuard({ 'app.nodeEnv': 'development' });
       });
 
+      afterEach(() => {
+        if (originalNodeEnv === undefined) delete process.env['NODE_ENV'];
+        else process.env['NODE_ENV'] = originalNodeEnv;
+        if (originalLoopbackFlag === undefined) delete process.env['THINKER_DEV_LOOPBACK_AUTH'];
+        else process.env['THINKER_DEV_LOOPBACK_AUTH'] = originalLoopbackFlag;
+      });
+
       it('allows a non-thk x-api-key from loopback, like Bearer', async () => {
-        mockFindOne.mockResolvedValue(DEV_KEY_ROW);
+        mockGetOne.mockResolvedValue(DEV_KEY_ROW);
         const { ctx, req } = makeContext({ 'x-api-key': 'dev-no-auth' }, '127.0.0.1');
         await expect(guard.canActivate(ctx)).resolves.toBe(true);
         expect(req.ingestionContext).toMatchObject({
-          tenantId: 'dev-tenant',
+          tenantId: 'seed-tenant-001',
           agentId: 'dev-agent',
           agentName: 'demo-agent',
           userId: 'dev-user',
@@ -1384,25 +1454,26 @@ describe('AgentKeyAuthGuard', () => {
       });
 
       it('rejects a non-thk x-api-key from a non-loopback peer', async () => {
-        mockFindOne.mockResolvedValue(DEV_KEY_ROW);
+        mockGetOne.mockResolvedValue(DEV_KEY_ROW);
         const { ctx } = makeContext({ 'x-api-key': 'dev-no-auth' }, '192.168.1.100');
         await expect(guard.canActivate(ctx)).rejects.toThrow('Invalid API key format');
       });
 
       it('still rejects conflicting headers from loopback', async () => {
-        mockFindOne.mockResolvedValue(DEV_KEY_ROW);
+        mockGetOne.mockResolvedValue(DEV_KEY_ROW);
         const { ctx } = makeContext(
           { authorization: 'Bearer dev-a', 'x-api-key': 'dev-b' },
           '127.0.0.1',
         );
         await expect(guard.canActivate(ctx)).rejects.toThrow(CONFLICTING_API_KEY_HEADERS);
-        expect(mockFindOne).not.toHaveBeenCalled();
+        expect(mockGetOne).not.toHaveBeenCalled();
       });
 
       it('rejects a non-thk x-api-key from loopback outside development', async () => {
+        process.env['NODE_ENV'] = 'production';
         guard.onModuleDestroy();
         guard = createGuard({ 'app.nodeEnv': 'production' });
-        mockFindOne.mockResolvedValue(DEV_KEY_ROW);
+        mockGetOne.mockResolvedValue(DEV_KEY_ROW);
         const { ctx } = makeContext({ 'x-api-key': 'dev-no-auth' }, '127.0.0.1');
         await expect(guard.canActivate(ctx)).rejects.toThrow('Invalid API key format');
       });
@@ -1490,5 +1561,244 @@ describe('AgentKeyAuthGuard', () => {
       await expect(g.canActivate(ctx)).rejects.toThrow(SOURCE_IP_NOT_ALLOWED);
       g.onModuleDestroy();
     });
+
+    it('rejects forged X-Forwarded-For from a LAN peer when TRUSTED_PROXIES=none', async () => {
+      setTrustedProxies(loadTrustedProxies('none'));
+      const { g } = guardWithLists(true, ['198.51.100.0/24']);
+      try {
+        mockGetMany.mockResolvedValue([keyRow()]);
+        const request: Record<string, unknown> = {
+          headers: {
+            authorization: `Bearer ${token}`,
+            'x-forwarded-for': '198.51.100.9',
+          },
+          headersDistinct: {
+            'x-forwarded-for': ['198.51.100.9'],
+          },
+          socket: { remoteAddress: '192.168.1.50' },
+        };
+        request.ip = clientIpInfo(request as never).clientIp;
+        const ctx = {
+          switchToHttp: () => ({ getRequest: () => request }),
+        } as unknown as ExecutionContext;
+        await expect(g.canActivate(ctx)).rejects.toThrow(SOURCE_IP_NOT_ALLOWED);
+      } finally {
+        setTrustedProxies(loadTrustedProxies(undefined));
+        g.onModuleDestroy();
+      }
+    });
+    it('caches the verified key on first M008 rejection and does not update last_used_at', async () => {
+      const hashUtil = await import('../../common/utils/hash.util');
+      const verifySpy = jest.spyOn(hashUtil, 'verifyKeyAsync');
+      const { g } = guardWithLists(true, ['198.51.100.0/24']);
+      mockGetMany.mockResolvedValue([keyRow()]);
+      try {
+        for (let i = 0; i < 5; i++) {
+          const { req, ctx } = makeContext({ authorization: `Bearer ${token}` }, '203.0.113.50');
+          await expect(g.canActivate(ctx)).rejects.toThrow(SOURCE_IP_NOT_ALLOWED);
+          expect(
+            (req as { thinkerErrorContext?: { agentId: string } }).thinkerErrorContext?.agentId,
+          ).toBe('agent-r');
+        }
+        // Only the first request ran candidate lookup + verifyKey; repeats used the cache.
+        expect(mockGetMany).toHaveBeenCalledTimes(1);
+        expect(verifySpy).toHaveBeenCalledTimes(1);
+        expect(mockExecute).not.toHaveBeenCalled();
+      } finally {
+        verifySpy.mockRestore();
+        g.onModuleDestroy();
+      }
+    });
+
+    it('ignores forged X-Forwarded-For from a public peer in default TRUSTED_PROXIES mode and trusts loopback', async () => {
+      setTrustedProxies(loadTrustedProxies(undefined));
+      const { g } = guardWithLists(true, ['198.51.100.0/24']);
+      try {
+        mockGetMany.mockResolvedValue([keyRow()]);
+        const makeXffCtx = (remoteAddress: string, xff: string) => {
+          const request: Record<string, unknown> = {
+            headers: {
+              authorization: `Bearer ${token}`,
+              'x-forwarded-for': xff,
+            },
+            headersDistinct: { 'x-forwarded-for': [xff] },
+            socket: { remoteAddress },
+          };
+          request.ip = clientIpInfo(request as never).clientIp;
+          return {
+            switchToHttp: () => ({ getRequest: () => request }),
+          } as unknown as ExecutionContext;
+        };
+
+        // Public peer (outside DEFAULT_TRUSTED_PROXIES, unlike RFC 5737 TEST-NET)
+        // forging an allowed IP in XFF is ignored -> peer IP rejected (M008).
+        await expect(g.canActivate(makeXffCtx('1.2.3.4', '198.51.100.9'))).rejects.toThrow(
+          SOURCE_IP_NOT_ALLOWED,
+        );
+
+        // Loopback proxy forwarding an allowed client IP is accepted in default mode.
+        await expect(g.canActivate(makeXffCtx('127.0.0.1', '198.51.100.9'))).resolves.toBe(true);
+      } finally {
+        setTrustedProxies(loadTrustedProxies(undefined));
+        g.onModuleDestroy();
+      }
+    });
+
+    it('honors TRUSTED_PROXIES CIDR env mode for X-Forwarded-For and rejects untrusted proxies', async () => {
+      setTrustedProxies(loadTrustedProxies('10.0.0.0/8'));
+      const { g } = guardWithLists(true, ['198.51.100.0/24']);
+      try {
+        mockGetMany.mockResolvedValue([keyRow()]);
+        const makeXffCtx = (remoteAddress: string, xff: string) => {
+          const request: Record<string, unknown> = {
+            headers: {
+              authorization: `Bearer ${token}`,
+              'x-forwarded-for': xff,
+            },
+            headersDistinct: { 'x-forwarded-for': [xff] },
+            socket: { remoteAddress },
+          };
+          request.ip = clientIpInfo(request as never).clientIp;
+          return {
+            switchToHttp: () => ({ getRequest: () => request }),
+          } as unknown as ExecutionContext;
+        };
+
+        // Untrusted LAN peer forging XFF -> rejected.
+        await expect(g.canActivate(makeXffCtx('192.168.1.50', '198.51.100.9'))).rejects.toThrow(
+          SOURCE_IP_NOT_ALLOWED,
+        );
+
+        // Trusted proxy forwarding disallowed client -> rejected.
+        await expect(g.canActivate(makeXffCtx('10.0.0.5', '203.0.113.50'))).rejects.toThrow(
+          SOURCE_IP_NOT_ALLOWED,
+        );
+
+        // Trusted proxy forwarding allowed client -> accepted.
+        await expect(g.canActivate(makeXffCtx('10.0.0.5', '198.51.100.9'))).resolves.toBe(true);
+      } finally {
+        setTrustedProxies(loadTrustedProxies(undefined));
+        g.onModuleDestroy();
+      }
+    });
+
+    it('fails closed outside NODE_ENV=test when DataSource is not injected', async () => {
+      const originalNodeEnv = process.env['NODE_ENV'];
+      process.env['NODE_ENV'] = 'production';
+      const prodGuard = createGuard({ 'app.nodeEnv': 'production' });
+      try {
+        await expect(prodGuard.onModuleInit()).rejects.toThrow(/requires DataSource/i);
+
+        mockGetMany.mockResolvedValue([keyRow()]);
+        const { ctx } = makeContext({ authorization: `Bearer ${token}` }, '198.51.100.9');
+        await expect(prodGuard.canActivate(ctx)).rejects.toThrow(SOURCE_IP_NOT_ALLOWED);
+      } finally {
+        if (originalNodeEnv === undefined) delete process.env['NODE_ENV'];
+        else process.env['NODE_ENV'] = originalNodeEnv;
+        prodGuard.onModuleDestroy();
+      }
+    });
+  });
+
+  it('negative-caches expired keys (M004) while preserving thinkerErrorContext on hits', async () => {
+    const token = 'thk_expired-cached-key';
+    mockGetMany.mockResolvedValue([
+      {
+        id: 'key-exp',
+        tenant_id: 'tenant-1',
+        agent_id: 'agent-1',
+        key_hash: hashKey(token),
+        expires_at: new Date(Date.now() - 60_000),
+        is_active: true,
+        is_primary: false,
+        agent: { name: 'exp-agent' },
+        tenant: { owner_user_id: 'user-1' },
+      },
+    ]);
+
+    for (let i = 0; i < 3; i++) {
+      const { req, ctx } = makeContext({ authorization: `Bearer ${token}` });
+      await expect(guard.canActivate(ctx)).rejects.toThrow('API key expired');
+      expect(
+        (req as { thinkerErrorContext?: { agentId: string } }).thinkerErrorContext?.agentId,
+      ).toBe('agent-1');
+    }
+    expect(mockGetMany).toHaveBeenCalledTimes(1);
+  });
+
+  it('preserves thinkerErrorContext on negative-cache hits for disabled keys (M007)', async () => {
+    const token = 'thk_disabled-cached-key';
+    mockGetMany.mockResolvedValue([
+      {
+        id: 'key-dis',
+        tenant_id: 'tenant-1',
+        agent_id: 'agent-1',
+        key_hash: hashKey(token),
+        expires_at: null,
+        is_active: false,
+        is_primary: false,
+        agent: { name: 'dis-agent' },
+        tenant: { owner_user_id: 'user-1' },
+      },
+    ]);
+
+    for (let i = 0; i < 2; i++) {
+      const { req, ctx } = makeContext({ authorization: `Bearer ${token}` });
+      await expect(guard.canActivate(ctx)).rejects.toThrow('API key disabled');
+      expect(
+        (req as { thinkerErrorContext?: { agentId: string } }).thinkerErrorContext?.agentId,
+      ).toBe('agent-1');
+    }
+    expect(mockGetMany).toHaveBeenCalledTimes(1);
+  });
+
+  it('rechecks key_hash and expires_at on cache hit so in-place rotation takes effect across replicas', async () => {
+    const token = 'thk_cross-replica-rotate-key';
+    const keyHash = hashKey(token);
+    mockGetMany.mockResolvedValue([
+      {
+        id: 'key-rot',
+        tenant_id: 'tenant-1',
+        agent_id: 'agent-1',
+        key_hash: keyHash,
+        expires_at: null,
+        is_active: true,
+        is_primary: false,
+        agent: { name: 'test-agent' },
+        tenant: { owner_user_id: 'user-1' },
+      },
+    ]);
+
+    const first = makeContext({ authorization: `Bearer ${token}` });
+    expect(await guard.canActivate(first.ctx)).toBe(true);
+
+    // Second call hits cache and must verify both key_hash and non-expired status.
+    mockExistsBy.mockResolvedValueOnce(true);
+    const second = makeContext({ authorization: `Bearer ${token}` });
+    expect(await guard.canActivate(second.ctx)).toBe(true);
+    expect(mockExistsBy).toHaveBeenCalledWith(
+      expect.arrayContaining([
+        expect.objectContaining({ id: 'key-rot', key_hash: keyHash, is_active: true }),
+      ]),
+    );
+
+    // Simulate in-place rotation on another replica: existsBy returns false for the old key_hash
+    // and DB lookup finds only the new hash.
+    mockExistsBy.mockResolvedValueOnce(false);
+    mockGetMany.mockResolvedValueOnce([
+      {
+        id: 'key-rot',
+        tenant_id: 'tenant-1',
+        agent_id: 'agent-1',
+        key_hash: hashKey('thk_brand-new-rotated-secret'),
+        expires_at: null,
+        is_active: true,
+        is_primary: false,
+        agent: { name: 'test-agent' },
+        tenant: { owner_user_id: 'user-1' },
+      },
+    ]);
+    const third = makeContext({ authorization: `Bearer ${token}` });
+    await expect(guard.canActivate(third.ctx)).rejects.toThrow('Invalid API key');
   });
 });

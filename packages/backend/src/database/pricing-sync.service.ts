@@ -43,6 +43,7 @@ export class PricingSyncService implements OnModuleInit {
   private cache = new Map<string, OpenRouterPricingEntry>();
   private lastFetchedAt: Date | null = null;
   private initialLoad: Promise<void> | null = null;
+  private inFlightRefresh: Promise<number> | null = null;
 
   onModuleInit(): void {
     // Once per boot: this service always loads, and it is the first of the
@@ -78,6 +79,14 @@ export class PricingSyncService implements OnModuleInit {
   async refreshCache(): Promise<number> {
     // Gates the boot fetch, the daily cron and POST /routing/pricing/refresh.
     if (!isCatalogSyncEnabled()) return 0;
+    if (this.inFlightRefresh) return this.inFlightRefresh;
+    this.inFlightRefresh = this.runRefreshCache().finally(() => {
+      this.inFlightRefresh = null;
+    });
+    return this.inFlightRefresh;
+  }
+
+  private async runRefreshCache(): Promise<number> {
     this.logger.log('Refreshing OpenRouter pricing cache...');
     const data = await this.fetchOpenRouterModels();
     if (!data) {
@@ -85,6 +94,10 @@ export class PricingSyncService implements OnModuleInit {
       return 0;
     }
     const count = this.applyModels(data, new Date());
+    if (count === 0) {
+      if (this.cache.size === 0) this.loadSnapshot();
+      return 0;
+    }
     this.logger.log(`OpenRouter pricing cache loaded: ${count} models`);
     return count;
   }
@@ -128,6 +141,17 @@ export class PricingSyncService implements OnModuleInit {
       // All OpenRouter models are stored under provider "OpenRouter".
       newCache.set(model.id, entry);
       count++;
+    }
+
+    if (count === 0 && this.cache.size > 0) {
+      this.logger.warn(
+        `OpenRouter pricing response yielded 0 chat-compatible models; keeping existing ${this.cache.size}-model cache`,
+      );
+      alertCatalogFailure(
+        'openrouter',
+        'OpenRouter API returned 0 usable chat models; previous cache preserved',
+      );
+      return 0;
     }
 
     this.cache = newCache;

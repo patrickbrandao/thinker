@@ -4,7 +4,10 @@ import type { DataSource } from 'typeorm';
 import {
   applyLiveEvent,
   emptyLiveState,
+  LIVE_STATE_BODIES_KEPT,
+  LIVE_STATE_MAX_ITEMS,
   liveGlance,
+  trimLiveState,
   type LiveGlance,
   type LiveAttempt,
   type LiveEvent,
@@ -16,13 +19,13 @@ import { detectHarnessSession } from '../routing/proxy/harness-session';
 import type { ProxyApiMode } from '../routing/proxy/proxy-types';
 import { ConversationTracker } from './live-conversation';
 import { LiveRequestCapture } from './live-request-capture';
+import { proxyMetrics } from '../metrics/proxy-metrics';
 import {
   accessKey,
   eventForViewer,
   fillTitle,
   harnessName,
   sseFrame,
-  type LiveAccessKey,
   type LiveViewerAccess,
 } from './live-wire';
 
@@ -34,16 +37,45 @@ export const LIVE_MAX_CONNECTIONS_PER_TENANT = 20;
 export const LIVE_MAX_ENTRIES = 1000;
 export const LIVE_MAX_TOTAL_BYTES = 256 * 1024 * 1024;
 /** Attempts whose headers/body stay in the snapshot state (older ones drop them). */
-const STATE_BODIES_KEPT = 10;
+const STATE_BODIES_KEPT = LIVE_STATE_BODIES_KEPT;
 /** Items kept in the snapshot state; older ones fall out first. */
-const STATE_MAX_ITEMS = 3000;
+const STATE_MAX_ITEMS = LIVE_STATE_MAX_ITEMS;
+/** Max estimated bytes kept in a single entry's reducer state. */
+export const STATE_MAX_BYTES = 4 * 1024 * 1024;
 const SWEEP_INTERVAL_MS = 60 * 1000;
 const CUSTOM_NAMES_TTL_MS = 60 * 1000;
 
 export interface StoredLiveEvent {
   event: LiveEvent;
   size: number;
-  json: Partial<Record<LiveAccessKey, string>>;
+  /** Lazily serialized full event (admin view); populated only when a subscriber reads it. */
+  fullJson: string | null;
+}
+
+const ESTIMATE_DEPTH_LIMIT = 12;
+
+function estimateValueBytes(value: unknown, budget: number, depth = 0): number {
+  if (budget <= 0 || value === null || value === undefined) return 4;
+  const t = typeof value;
+  if (t === 'string') return (value as string).length + 2;
+  if (t === 'number' || t === 'boolean') return 8;
+  if (depth >= ESTIMATE_DEPTH_LIMIT || t !== 'object') return 16;
+  let total = 2;
+  if (Array.isArray(value)) {
+    for (let i = 0; i < value.length && total < budget; i++) {
+      total += estimateValueBytes(value[i], budget - total, depth + 1) + 1;
+    }
+    return total;
+  }
+  for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+    total += k.length + 4 + estimateValueBytes(v, budget - total, depth + 1);
+    if (total >= budget) break;
+  }
+  return total;
+}
+
+function estimateEventBytes(event: LiveEvent): number {
+  return 96 + estimateValueBytes(event.data, LIVE_BUFFER_MAX_BYTES * 2);
 }
 
 export interface LiveSubscriber {
@@ -74,6 +106,8 @@ export class LiveSessionEntry {
   nextId = Date.now();
   readonly events: StoredLiveEvent[] = [];
   bytes = 0;
+  /** Estimated bytes retained by `this.state` (bodies, headers, messages, blocks). */
+  stateBytes = 0;
   /** True once the buffer dropped its oldest events. */
   dropped = false;
   readonly state: LiveState = emptyLiveState();
@@ -130,18 +164,55 @@ export class LiveSessionHubService implements OnModuleDestroy {
   private readonly customNames = new Map<string, { at: number; names: Map<string, string> }>();
   private totalBytes = 0;
   private readonly sweepTimer: ReturnType<typeof setInterval>;
+  private readonly unregisterMetrics: () => void;
 
   constructor(@Optional() @InjectDataSource() private readonly ds?: DataSource) {
     this.sweepTimer = setInterval(() => this.sweep(), SWEEP_INTERVAL_MS);
     this.sweepTimer.unref?.();
+    this.unregisterMetrics = proxyMetrics.registerGaugeCollector('live_session_hub', () => {
+      let activeConnections = 0;
+      for (const count of this.connections.values()) activeConnections += count;
+      return [
+        {
+          name: 'thinker_memory_cache_entries',
+          help: 'Current entry count of in-memory backend caches and maps.',
+          labels: { cache: 'live_session_entries' },
+          value: this.entries.size,
+        },
+        {
+          name: 'thinker_memory_cache_entries',
+          help: 'Current entry count of in-memory backend caches and maps.',
+          labels: { cache: 'live_session_connections' },
+          value: activeConnections,
+        },
+        {
+          name: 'thinker_memory_cache_entries',
+          help: 'Current entry count of in-memory backend caches and maps.',
+          labels: { cache: 'live_session_custom_names' },
+          value: this.customNames.size,
+        },
+        {
+          name: 'thinker_live_session_hub_bytes',
+          help: 'Estimated memory bytes currently retained by the live session hub.',
+          value: this.totalBytes,
+        },
+      ];
+    });
   }
 
   onModuleDestroy(): void {
     clearInterval(this.sweepTimer);
+    this.unregisterMetrics();
     for (const entry of this.entries.values()) {
       for (const sub of entry.subscribers) sub.close();
     }
     this.entries.clear();
+    this.totalBytes = 0;
+  }
+
+  /** Total bytes currently accounted across all live entries (event buffers + reducer state). */
+  get memoryBytes(): number {
+    return this.totalBytes;
   }
 
   // ------------------------------------------------------------ proxy side
@@ -166,7 +237,7 @@ export class LiveSessionHubService implements OnModuleDestroy {
       entry.lastActivityMs = Date.now();
       this.refreshCustomNames(input.tenantId);
       const capture = new LiveRequestCapture(this, entry, input, this.logger);
-      capture.recordConversation(input.body, input.apiMode);
+      capture.scheduleConversation(input.body, input.apiMode);
       return capture;
     } catch (error) {
       this.logger.warn(
@@ -200,8 +271,13 @@ export class LiveSessionHubService implements OnModuleDestroy {
   /** Appends one event to the session: id, buffer, state, subscribers. */
   emit(entry: LiveSessionEntry, type: LiveEventType, data: Record<string, unknown>): LiveEvent {
     const event: LiveEvent = { id: entry.nextId++, type, ts: Date.now(), data };
-    const full = JSON.stringify(event);
-    const stored: StoredLiveEvent = { event, size: full.length, json: { full } };
+    // An evicted entry may still be referenced by an in-flight capture; ignore
+    // it so orphan events never leak into `totalBytes` or drive cascading evictions.
+    if (this.entries.get(entry.key) !== entry) {
+      return event;
+    }
+    const size = estimateEventBytes(event);
+    const stored: StoredLiveEvent = { event, size, fullJson: null };
     entry.events.push(stored);
     entry.bytes += stored.size;
     this.totalBytes += stored.size;
@@ -222,8 +298,27 @@ export class LiveSessionHubService implements OnModuleDestroy {
       fillTitle(entry.meta, [data as { role: string; text: string }]);
     }
     applyLiveEvent(entry.state, event);
-    if (type === 'request.started' || entry.state.items.length > STATE_MAX_ITEMS) {
-      trimState(entry.state);
+    const stateDelta =
+      type === 'block.delta' && typeof data.delta === 'string'
+        ? data.delta.length * 2
+        : type === 'message.appended'
+          ? String(data.text ?? '').length + 128
+          : type === 'request.started'
+            ? stored.size
+            : 0;
+    if (stateDelta > 0) {
+      entry.stateBytes += stateDelta;
+      this.totalBytes += stateDelta;
+    }
+    if (
+      type === 'request.started' ||
+      type === 'conversation.reset' ||
+      entry.state.items.length > STATE_MAX_ITEMS ||
+      entry.stateBytes > STATE_MAX_BYTES
+    ) {
+      const nextStateBytes = trimState(entry.state);
+      this.totalBytes += nextStateBytes - entry.stateBytes;
+      entry.stateBytes = nextStateBytes;
     }
     for (const sub of entry.subscribers) {
       try {
@@ -238,12 +333,10 @@ export class LiveSessionHubService implements OnModuleDestroy {
 
   /** The SSE frame of a stored event for a viewer's access. */
   frame(stored: StoredLiveEvent, access: LiveViewerAccess): string {
-    const key = accessKey(access);
-    let json = stored.json[key];
-    if (json === undefined) {
-      json = JSON.stringify(eventForViewer(stored.event, access));
-      stored.json[key] = json;
-    }
+    const json =
+      accessKey(access) === 'full'
+        ? (stored.fullJson ??= JSON.stringify(stored.event))
+        : JSON.stringify(eventForViewer(stored.event, access));
     return sseFrame(stored.event, json);
   }
 
@@ -304,15 +397,12 @@ export class LiveSessionHubService implements OnModuleDestroy {
     access: LiveViewerAccess,
     seed?: LiveState | null,
   ): LiveState {
-    const state = JSON.parse(JSON.stringify(entry.state)) as LiveState;
+    const state = structuredClone(entry.state);
     if (seed && seed.items.length > 0) {
       const seedItems = entry.hadReset
         ? seed.items.filter((i) => i.kind === 'attempt')
         : seed.items;
-      state.items = [
-        ...(JSON.parse(JSON.stringify(seedItems)) as LiveState['items']),
-        ...state.items,
-      ];
+      state.items = [...structuredClone(seedItems), ...state.items];
       state.totals = {
         requests: state.totals.requests + seed.totals.requests,
         input: state.totals.input + seed.totals.input,
@@ -364,44 +454,42 @@ export class LiveSessionHubService implements OnModuleDestroy {
     }
   }
 
-  /** Memory pressure: unwatched entries leave first, oldest activity first. */
+  /**
+   * Memory pressure: idle entries leave before in-flight entries, unwatched
+   * before watched, oldest activity first.
+   */
   private evict(forEntryCount = false): void {
     const over = () =>
       forEntryCount
         ? this.entries.size >= LIVE_MAX_ENTRIES
         : this.totalBytes > LIVE_MAX_TOTAL_BYTES;
     const byAge = [...this.entries].sort((a, b) => a[1].lastActivityMs - b[1].lastActivityMs);
-    for (const watched of [false, true]) {
-      for (const [key, entry] of byAge) {
-        if (!over()) return;
-        if (entry.subscribers.size > 0 !== watched) continue;
-        for (const sub of entry.subscribers) sub.close();
-        this.drop(key, entry);
+    for (const busy of [false, true]) {
+      for (const watched of [false, true]) {
+        for (const [key, entry] of byAge) {
+          if (!over()) return;
+          if (entry.inFlight > 0 !== busy) continue;
+          if (entry.subscribers.size > 0 !== watched) continue;
+          for (const sub of entry.subscribers) sub.close();
+          this.drop(key, entry);
+        }
       }
     }
   }
 
   private drop(key: string, entry: LiveSessionEntry): void {
-    this.entries.delete(key);
-    this.totalBytes -= entry.bytes;
+    if (!this.entries.delete(key)) return;
+    this.totalBytes = Math.max(0, this.totalBytes - entry.bytes - entry.stateBytes);
   }
 }
 
-/** Keeps the snapshot state bounded: fewer bodies, fewer items. */
-function trimState(state: LiveState): void {
-  if (state.items.length > STATE_MAX_ITEMS) {
-    state.items.splice(0, state.items.length - STATE_MAX_ITEMS);
-  }
-  let kept = 0;
-  for (let i = state.items.length - 1; i >= 0; i--) {
-    const item = state.items[i]!;
-    if (item.kind !== 'attempt' || (item.body === undefined && item.headers === undefined))
-      continue;
-    if (++kept > STATE_BODIES_KEPT) {
-      delete item.body;
-      delete item.headers;
-    }
-  }
+/** Keeps the snapshot state bounded by item count, body count, and estimated bytes. */
+function trimState(state: LiveState, maxBytes = STATE_MAX_BYTES): number {
+  return trimLiveState(state, {
+    maxItems: STATE_MAX_ITEMS,
+    bodiesKept: STATE_BODIES_KEPT,
+    maxBytes,
+  });
 }
 
 function stripStateForViewer(state: LiveState, access: LiveViewerAccess): void {

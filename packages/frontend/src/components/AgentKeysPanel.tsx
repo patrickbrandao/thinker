@@ -213,6 +213,7 @@ export default function AgentKeysPanel({
     try {
       const out = await revokeAgentKey(agentName, revoking.id);
       replace(out.key);
+      if (editing?.id === revoking.id) setEditing(null);
       toast.success(t('harnessKeys.toast.revoked'));
       setRevoking(null);
     } catch {
@@ -228,6 +229,8 @@ export default function AgentKeysPanel({
     setBusy(true);
     try {
       const out = await rotateOneAgentKey(agentName, target.id);
+      replace(out.key);
+      if (editing?.id === target.id) setEditing(out.key);
       toast.success(t('harnessKeys.toast.rotated'));
       setRotating(null);
       setSecret({ title: t('harnessKeys.rotate.newTitle'), key: out.apiKey });

@@ -1,4 +1,5 @@
 import { clientIpLogFields } from '../utils/client-ip';
+import { redactQuery } from '../utils/redact-query';
 import {
   CanActivate,
   ExecutionContext,
@@ -35,8 +36,9 @@ export function logManagementRequest(
   auth: ManagementAuth,
   surface: string,
 ): void {
+  const safeUrl = redactQuery(request.originalUrl ?? request.url ?? '');
   const line = (status: number | string) =>
-    `Management ${surface} request: ${request.method} ${request.originalUrl ?? request.url} ` +
+    `Management ${surface} request: ${request.method} ${safeUrl} ` +
     `status=${status} credential=${auth.kind} key=${auth.keyName}` +
     `${auth.keyId ? ` key_id=${auth.keyId}` : ''} user=${auth.ctx.userId ?? '-'} ` +
     `tenant=${auth.ctx.tenantId ?? '-'} ${clientIpLogFields(request)}`;
@@ -124,7 +126,7 @@ export class ApiKeyGuard implements CanActivate {
     if (validKey && this.safeCompare(apiKey, validKey)) {
       request.authMethod = 'env_api_key';
       this.auditLogger.log(
-        `Management API request: ${request.method} ${request.originalUrl ?? request.url} credential=env_api_key ${clientIpLogFields(request)}`,
+        `Management API request: ${request.method} ${redactQuery(request.originalUrl ?? request.url ?? '')} credential=env_api_key ${clientIpLogFields(request)}`,
       );
       return true;
     }

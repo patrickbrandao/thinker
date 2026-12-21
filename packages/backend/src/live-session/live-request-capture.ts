@@ -54,6 +54,9 @@ export class LiveRequestCapture {
   private attemptCount = 0;
   private disabled = false;
   private closed = false;
+  private pendingConversation: { body: Record<string, unknown>; apiMode: ProxyApiMode } | null =
+    null;
+  private conversationScheduled: ReturnType<typeof setImmediate> | null = null;
 
   constructor(
     private readonly hub: LiveSessionHubService,
@@ -79,6 +82,11 @@ export class LiveRequestCapture {
       return fn();
     } catch (error) {
       this.disabled = true;
+      if (this.conversationScheduled) {
+        clearImmediate(this.conversationScheduled);
+        this.conversationScheduled = null;
+      }
+      this.pendingConversation = null;
       for (const tap of this.taps.values()) tap.dispose();
       this.logger.warn(
         `Live session capture disabled for request ${this.input.requestId}: ${
@@ -91,6 +99,32 @@ export class LiveRequestCapture {
 
   emit(type: Parameters<LiveSessionHubService['emit']>[1], data: Record<string, unknown>): void {
     this.hub.emit(this.entry, type, data);
+  }
+
+  /**
+   * Defers conversation normalization off the synchronous proxy hot path via
+   * `setImmediate`. `flushConversation()` ensures `conversation.reset` /
+   * `message.appended` still precede `request.started` in all cases.
+   */
+  scheduleConversation(body: Record<string, unknown>, apiMode: ProxyApiMode): void {
+    if (this.disabled) return;
+    this.pendingConversation = { body, apiMode };
+    this.conversationScheduled = setImmediate(() => {
+      this.conversationScheduled = null;
+      this.flushConversation();
+    });
+  }
+
+  /** Runs any deferred conversation diff synchronously before attempt events. */
+  flushConversation(): void {
+    if (this.conversationScheduled) {
+      clearImmediate(this.conversationScheduled);
+      this.conversationScheduled = null;
+    }
+    const pending = this.pendingConversation;
+    if (!pending) return;
+    this.pendingConversation = null;
+    this.recordConversation(pending.body, pending.apiMode);
   }
 
   /** Messages new in this request's history (attempt 1 only, inbound body). */
@@ -200,6 +234,7 @@ export class LiveRequestCapture {
     this.closed = true;
     this.entry.inFlight = Math.max(0, this.entry.inFlight - 1);
     this.guard(() => {
+      this.flushConversation();
       for (const tap of this.taps.values()) tap.fail(null, null, 'give_up');
     });
   }
@@ -262,6 +297,7 @@ export class LiveAttemptTap {
       clearImmediate(this.startScheduled);
       this.startScheduled = null;
     }
+    this.capture.flushConversation();
     this.state = 'started';
     const request = this.request;
     const wireFormat = (request?.wireFormat ?? null) as LiveWireFormat | null;
@@ -491,16 +527,71 @@ export class LiveAttemptTap {
   }
 }
 
+/**
+ * Single-pass deep clone with an estimated byte cap: avoids `JSON.stringify` +
+ * `JSON.parse` on the live capture path while isolating the buffer from later
+ * mutations to the proxy's object and aborting early on oversized bodies.
+ */
+function cloneWithByteCap(
+  value: unknown,
+  limit: number,
+  state: { bytes: number; exceeded: boolean },
+  seen: WeakSet<object>,
+): unknown {
+  if (state.exceeded) return undefined;
+  if (value === null || value === undefined) {
+    state.bytes += 4;
+    return value;
+  }
+  const t = typeof value;
+  if (t === 'string') {
+    state.bytes += (value as string).length + 2;
+    if (state.bytes > limit) state.exceeded = true;
+    return value;
+  }
+  if (t === 'number' || t === 'boolean') {
+    state.bytes += 8;
+    if (state.bytes > limit) state.exceeded = true;
+    return value;
+  }
+  if (t !== 'object') return undefined;
+  if (seen.has(value as object)) return '[circular]';
+  seen.add(value as object);
+  try {
+    if (Array.isArray(value)) {
+      state.bytes += 2;
+      const out: unknown[] = [];
+      for (let i = 0; i < value.length; i++) {
+        out.push(cloneWithByteCap(value[i], limit, state, seen));
+        state.bytes += 1;
+        if (state.exceeded) return undefined;
+      }
+      return out;
+    }
+    state.bytes += 2;
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      if (v === undefined || typeof v === 'function' || typeof v === 'symbol') continue;
+      state.bytes += k.length + 4;
+      out[k] = cloneWithByteCap(v, limit, state, seen);
+      if (state.exceeded) return undefined;
+    }
+    return out;
+  } finally {
+    seen.delete(value as object);
+  }
+}
+
 /** The provider-facing body for the Inspector: images redacted, size capped. */
 function liveBody(body: Record<string, unknown>): unknown {
   const redacted = redactInlineImageDataUrls(body);
-  const json = JSON.stringify(redacted);
-  if (json.length > LIVE_MAX_BODY_BYTES) {
+  const state = { bytes: 0, exceeded: false };
+  const cloned = cloneWithByteCap(redacted, LIVE_MAX_BODY_BYTES, state, new WeakSet());
+  if (state.exceeded) {
     return {
       _thinker: 'Body too large for the live view; see the attempt recording.',
-      bytes: json.length,
+      bytes: state.bytes,
     };
   }
-  // A copy, so later changes to the proxy's object never reach the buffer.
-  return JSON.parse(json) as unknown;
+  return cloned;
 }

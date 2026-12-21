@@ -22,6 +22,8 @@ import { ModelDiscoveryService } from './model-discovery.service';
 export const DEFAULT_DISCOVERY_INTERVAL_HOURS = 6;
 /** Minimum time between two rediscoveries of one connection after a model error. */
 export const MODEL_ERROR_REDISCOVERY_COOLDOWN_MS = 5 * 60_000;
+/** Maximum wall-clock time a single connection may hold a periodic refresh round. */
+export const PER_CONNECTION_DISCOVERY_TIMEOUT_MS = 30_000;
 /** Lets the server finish starting before it calls out. */
 const LOCAL_BOOT_DELAY_MS = 15_000;
 const LOCAL_REFRESH_CONCURRENCY = 4;
@@ -81,6 +83,30 @@ export class DiscoveryRefreshService implements OnApplicationBootstrap, OnModule
     return Date.now();
   }
 
+  /** Per-connection wall-clock cap for periodic discovery, overridable in tests. */
+  protected connectionTimeoutMs(): number {
+    return PER_CONNECTION_DISCOVERY_TIMEOUT_MS;
+  }
+
+  private async discoverWithTimeout(provider: TenantProvider): Promise<unknown> {
+    const limitMs = this.connectionTimeoutMs();
+    const task = this.discovery.discoverModels(provider);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        // Avoid unhandled rejection if the slow discovery settles after we moved on.
+        void task.catch(() => undefined);
+        reject(new Error(`discovery timed out after ${limitMs}ms`));
+      }, limitMs);
+      timer.unref?.();
+    });
+    try {
+      return await Promise.race([task, timeout]);
+    } finally {
+      if (timer !== undefined) clearTimeout(timer);
+    }
+  }
+
   onApplicationBootstrap(): void {
     const interval = discoveryIntervalMs();
     if (interval > 0) {
@@ -109,7 +135,7 @@ export class DiscoveryRefreshService implements OnApplicationBootstrap, OnModule
       const providers = await this.providerRepo.find({ where: { is_active: true } });
       for (const provider of providers) {
         if (provider.provider.startsWith('custom:')) continue;
-        await this.discovery.discoverModels(provider).catch((err) => {
+        await this.discoverWithTimeout(provider).catch((err) => {
           this.logger.warn(`Periodic discovery failed for ${provider.provider}: ${String(err)}`);
         });
       }

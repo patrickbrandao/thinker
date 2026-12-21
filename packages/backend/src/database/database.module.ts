@@ -71,6 +71,7 @@ import { SecretReencryptionService } from './secret-reencryption.service';
           // of truth for the pool size.
           max: config.get<number>('app.dbPoolMax'),
           idleTimeoutMillis: 30000,
+          connectionTimeoutMillis: 10000,
           // Every session in UTC, like the process (#58): NOW() and
           // CURRENT_TIMESTAMP then agree with the timestamps Node writes.
           onConnect: pinSessionTimeZoneToUtc,

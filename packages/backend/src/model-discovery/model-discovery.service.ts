@@ -63,6 +63,7 @@ import {
 } from './model-capabilities';
 import { LiveContextService } from './live-context';
 import { LocalServerRefreshService } from './local-server-refresh.service';
+import { ModelPricingCacheService } from '../model-prices/model-pricing-cache.service';
 import { localServerRootUrl, type LocalServerType } from '../common/constants/local-servers';
 // Import static helpers directly to avoid circular dependency with RoutingModule
 /** What a local server said its model does; null = it did not say. */
@@ -164,6 +165,9 @@ export class ModelDiscoveryService {
     @Optional()
     @Inject(LocalServerRefreshService)
     private readonly localRefresh: LocalServerRefreshService | null = null,
+    @Optional()
+    @Inject(ModelPricingCacheService)
+    private readonly pricingCache: ModelPricingCacheService | null = null,
   ) {}
 
   /** Discovery goes out through the connection's outbound proxy chain. */
@@ -472,7 +476,10 @@ export class ModelDiscoveryService {
   private async refreshModelsDevCache(): Promise<void> {
     if (!this.modelsDevSync) return;
     try {
-      await this.modelsDevSync.refreshCache();
+      const total = await this.modelsDevSync.refreshCache();
+      if (total > 0) {
+        await this.pricingCache?.reload();
+      }
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       this.logger.warn(`models.dev refresh failed during manual model discovery: ${message}`);

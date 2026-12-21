@@ -6,10 +6,12 @@
  */
 
 import { randomUUID } from 'crypto';
+import { parseSseFrames, parseTransformerPayload } from './sse-parser';
 
 import {
   convertAssistantToolCalls,
   convertContent,
+  convertToolOutput,
   convertTools,
   extractInstructions,
   extractTextContent,
@@ -156,7 +158,7 @@ export function toResponsesRequest(
           ? 'custom_tool_call_output'
           : 'function_call_output',
         call_id: typeof message.tool_call_id === 'string' ? message.tool_call_id : randomUUID(),
-        output: extractTextContent(message.content) ?? JSON.stringify(message.content ?? ''),
+        output: convertToolOutput(message.content),
       });
       continue;
     }
@@ -529,21 +531,11 @@ export function transformResponsesStreamChunk(
   model: string,
   state?: ReasoningStreamState,
 ): string | null {
-  const lines = chunk.split('\n');
-  let eventType = '';
-  let dataStr = '';
+  const frame = parseTransformerPayload(chunk);
+  if (!frame) return null;
+  let eventType = frame.event ?? '';
+  const dataStr = frame.data;
 
-  for (const line of lines) {
-    if (line.startsWith('event: ')) {
-      eventType = line.slice(7).trim();
-    } else if (line.startsWith('data: ')) {
-      dataStr = line.slice(6);
-    } else if (line.trim()) {
-      dataStr = line.trim();
-    }
-  }
-
-  if (!eventType && !dataStr) return null;
   // Bedrock Runtime sends frames with no `event:` line; the name is only in `data.type`.
   if (!eventType) {
     const type = safeParse(dataStr)?.type;
@@ -699,7 +691,7 @@ function handleCompletedEvent(
     model,
     extractResponseUsage(response),
   );
-  return `${reasoningBackfillFrame(response, state, model)}${finish}\ndata: [DONE]\n\n`;
+  return `${reasoningBackfillFrame(response, state, model)}${finish}`;
 }
 
 /**
@@ -722,7 +714,7 @@ function handleIncompleteEvent(
     model,
     extractResponseUsage(response),
   );
-  return `${reasoningBackfillFrame(response, state, model)}${finish}\ndata: [DONE]\n\n`;
+  return `${reasoningBackfillFrame(response, state, model)}${finish}`;
 }
 
 function incompleteFinishReason(response: Record<string, unknown> | undefined): string {
@@ -781,7 +773,7 @@ function handleStreamErrorEvent(dataStr: string): string {
       ...(code ? { code } : {}),
     },
   };
-  return `data: ${JSON.stringify(payload)}\n\ndata: [DONE]\n\n`;
+  return `data: ${JSON.stringify(payload)}\n\n`;
 }
 
 /* ── Non-streaming SSE collection ── */
@@ -809,19 +801,11 @@ export function collectChatGptSseResponse(
   let finishReasonOverride: string | undefined;
   let reasoningContent = '';
 
-  const events = sseText.split('\n\n');
-  for (const event of events) {
-    const lines = event.split('\n');
-    let eventType = '';
-    let dataStr = '';
-    for (const line of lines) {
-      if (line.startsWith('event: ')) eventType = line.slice(7).trim();
-      else if (line.startsWith('data: ')) dataStr = line.slice(6);
-    }
-    if (!eventType || !dataStr) continue;
-
-    const data = safeParse(dataStr);
+  for (const frame of parseSseFrames(sseText)) {
+    const data = safeParse(frame.data);
     if (!data) continue;
+    const eventType = frame.event || (typeof data.type === 'string' ? data.type : '');
+    if (!eventType) continue;
 
     if (eventType === 'error' || eventType === 'response.failed') {
       throw buildResponsesSseError(data);

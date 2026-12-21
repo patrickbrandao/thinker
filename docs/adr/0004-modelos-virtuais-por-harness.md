@@ -1,6 +1,6 @@
 # ADR 0004 — Modelos virtuais por harness
 
-- **Status:** aceito
+- **Status:** aceito (alterado pelos ADRs [0008](0008-descontinuar-tiers-por-cabecalho.md), [0011](0011-status-de-rota-e-fora-de-servico.md) e [0014](0014-cadeias-com-ate-10-modelos.md))
 - **Data:** 2026-10-25
 - **Issue:** #176
 

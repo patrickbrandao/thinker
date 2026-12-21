@@ -1,4 +1,4 @@
-import { oneHourCacheCreation } from './anthropic-adapter';
+import { readUsageTotals } from './usage-normalizer';
 import { Response as ExpressResponse } from 'express';
 import type { EventSourceMessage } from 'eventsource-parser';
 import {
@@ -136,25 +136,51 @@ export function lastSseEventBoundary(text: string): number {
 }
 
 /**
+ * Writes a chunk to `dest` and honors Node stream backpressure: if `write()`
+ * explicitly returns `false` (buffer full), waits until `drain`, `close`, or
+ * `error` before returning so a slow client cannot grow process memory
+ * unboundedly while the upstream keeps producing chunks.
+ */
+async function writeWithBackpressure(dest: ExpressResponse, chunk: string | Buffer): Promise<void> {
+  if (dest.destroyed) return;
+  const ok = dest.write(chunk);
+  if (ok !== false || dest.writableEnded || dest.destroyed) return;
+  if (typeof dest.once !== 'function') return;
+  await new Promise<void>((resolve) => {
+    const done = () => {
+      dest.off?.('drain', done);
+      dest.off?.('close', done);
+      dest.off?.('error', done);
+      resolve();
+    };
+    dest.once('drain', done);
+    dest.once('close', done);
+    dest.once('error', done);
+  });
+}
+
+/**
  * Holds back a partial trailing event so a loop-guarded relay can stop
  * between two events. Cost per chunk: the chunk plus one partial event.
  */
 class EventAlignedOutput {
   private pending = '';
-  constructor(private readonly write: (text: string) => void) {}
+  constructor(private readonly write: (text: string) => Promise<void>) {}
 
-  push(text: string): void {
+  async push(text: string): Promise<void> {
     this.pending += text;
     const end = lastSseEventBoundary(this.pending);
     if (end === 0) return;
-    this.write(this.pending.slice(0, end));
+    const ready = this.pending.slice(0, end);
     this.pending = this.pending.slice(end);
+    await this.write(ready);
   }
 
   /** Writes what is left once the provider stream ended normally. */
-  flush(): void {
-    if (this.pending) this.write(this.pending);
+  async flush(): Promise<void> {
+    const rest = this.pending;
     this.pending = '';
+    if (rest) await this.write(rest);
   }
 }
 
@@ -175,10 +201,10 @@ function usageAtLoopCut(
 async function endAtLoopCut(
   reader: ReadableStreamDefaultReader<Uint8Array>,
   dest: ExpressResponse,
-  write: (text: string) => void,
+  write: (text: string) => Promise<void>,
   options: StreamRelayOptions,
 ): Promise<void> {
-  if (!dest.writableEnded) write(options.loopGuard!.termination());
+  if (!dest.writableEnded) await write(options.loopGuard!.termination());
   await reader.cancel().catch(() => undefined);
 }
 
@@ -236,106 +262,39 @@ function parseUsageTokens(
   u: Record<string, unknown>,
   reportedCostUsd: number | undefined,
 ): StreamUsage | null {
-  if (typeof u.prompt_tokens === 'number') {
-    const promptDetails =
-      typeof u.prompt_tokens_details === 'object' && u.prompt_tokens_details !== null
-        ? (u.prompt_tokens_details as Record<string, unknown>)
-        : undefined;
-    const cacheRead =
-      typeof u.cache_read_tokens === 'number'
-        ? u.cache_read_tokens
-        : typeof u.prompt_cache_hit_tokens === 'number'
-          ? u.prompt_cache_hit_tokens
-          : typeof u.cached_tokens === 'number'
-            ? u.cached_tokens
-            : typeof promptDetails?.cached_tokens === 'number'
-              ? promptDetails.cached_tokens
-              : undefined;
-    const cacheCreation =
-      typeof u.cache_creation_tokens === 'number'
-        ? u.cache_creation_tokens
-        : typeof u.cache_creation_input_tokens === 'number'
-          ? u.cache_creation_input_tokens
-          : typeof promptDetails?.cache_write_tokens === 'number'
-            ? promptDetails.cache_write_tokens
-            : typeof promptDetails?.cache_creation_input_tokens === 'number'
-              ? promptDetails.cache_creation_input_tokens
-              : // Requesty names cache writes `caching_tokens` (api-requesty).
-                typeof promptDetails?.caching_tokens === 'number'
-                ? promptDetails.caching_tokens
-                : undefined;
-    return {
-      prompt_tokens: u.prompt_tokens,
-      completion_tokens: typeof u.completion_tokens === 'number' ? u.completion_tokens : 0,
-      cache_read_tokens: cacheRead,
-      cache_creation_tokens: cacheCreation,
-      ...(typeof u.cache_creation_1h_tokens === 'number' && u.cache_creation_1h_tokens > 0
-        ? { cache_creation_1h_tokens: u.cache_creation_1h_tokens }
-        : {}),
-      ...(reportedCostUsd !== undefined ? { reported_cost_usd: reportedCostUsd } : {}),
-    };
-  }
-
-  if (typeof u.input_tokens === 'number') {
-    // Two shapes share this branch:
-    //   - Anthropic native (`POST /v1/messages` passthrough): cache reads
-    //     and creations live at the top of the usage object as
-    //     `cache_read_input_tokens` / `cache_creation_input_tokens`, and
-    //     `input_tokens` is the non-cached portion. Total prompt tokens =
-    //     input + cache_read + cache_creation, matching what the converted
-    //     `fromAnthropicResponse` path used to record.
-    //   - OpenAI Responses API: cached count nests under
-    //     `input_tokens_details.cached_tokens`, and `input_tokens` is
-    //     already the total. No summing here or we'd double-count cache.
-    const inputDetails =
-      typeof u.input_tokens_details === 'object' && u.input_tokens_details !== null
-        ? (u.input_tokens_details as Record<string, unknown>)
-        : undefined;
-    const nativeCacheRead =
-      typeof u.cache_read_input_tokens === 'number' ? u.cache_read_input_tokens : 0;
-    const nativeCacheCreation =
-      typeof u.cache_creation_input_tokens === 'number' ? u.cache_creation_input_tokens : 0;
-    const isAnthropicNative = nativeCacheRead > 0 || nativeCacheCreation > 0;
-    const nestedCacheRead =
-      typeof inputDetails?.cached_tokens === 'number' ? inputDetails.cached_tokens : 0;
-    const nestedCacheCreation =
-      typeof inputDetails?.cache_write_tokens === 'number'
-        ? inputDetails.cache_write_tokens
-        : typeof inputDetails?.cache_creation_input_tokens === 'number'
-          ? inputDetails.cache_creation_input_tokens
-          : 0;
-    const promptTokens = isAnthropicNative
-      ? u.input_tokens + nativeCacheRead + nativeCacheCreation
-      : u.input_tokens;
-    const cacheRead = nativeCacheRead || nestedCacheRead;
-    return {
-      prompt_tokens: promptTokens,
-      completion_tokens: typeof u.output_tokens === 'number' ? u.output_tokens : 0,
-      cache_read_tokens: isAnthropicNative ? nativeCacheRead : cacheRead || undefined,
-      cache_creation_tokens: isAnthropicNative ? nativeCacheCreation : nestedCacheCreation,
-      ...(isAnthropicNative && oneHourCacheCreation(u) > 0
-        ? { cache_creation_1h_tokens: oneHourCacheCreation(u) }
-        : {}),
-      ...(reportedCostUsd !== undefined ? { reported_cost_usd: reportedCostUsd } : {}),
-    };
-  }
-
-  return null;
+  const totals = readUsageTotals(u);
+  if (!totals) return null;
+  return {
+    prompt_tokens: totals.promptTokens,
+    completion_tokens: totals.completionTokens,
+    cache_read_tokens: totals.cacheRead,
+    cache_creation_tokens: totals.cacheCreation,
+    ...(totals.cacheCreation1h > 0 ? { cache_creation_1h_tokens: totals.cacheCreation1h } : {}),
+    ...(reportedCostUsd !== undefined ? { reported_cost_usd: reportedCostUsd } : {}),
+  };
 }
 
 function readReportedCostUsd(usage: Record<string, unknown>): number | undefined {
   const direct = readNonNegativeFiniteNumber(usage.cost);
+  const details =
+    typeof usage.cost_details === 'object' && usage.cost_details !== null
+      ? (usage.cost_details as Record<string, unknown>)
+      : undefined;
+  const upstreamCost = readNonNegativeFiniteNumber(details?.upstream_inference_cost);
+
+  // OpenRouter / Kilo BYOK: usage.cost is only the gateway fee (0 or 5%),
+  // while the provider inference cost lives in cost_details.upstream_inference_cost.
+  if (usage.is_byok === true && upstreamCost !== undefined) {
+    return (direct ?? 0) + upstreamCost;
+  }
+
   if (direct !== undefined) return direct;
 
   // xAI: integer ticks, 1e10 per USD (api-xai, cost tracking).
   const ticks = readNonNegativeFiniteNumber(usage.cost_in_usd_ticks);
   if (ticks !== undefined) return ticks / XAI_TICKS_PER_USD;
 
-  const details =
-    typeof usage.cost_details === 'object' && usage.cost_details !== null
-      ? (usage.cost_details as Record<string, unknown>)
-      : undefined;
-  return readNonNegativeFiniteNumber(details?.upstream_inference_cost);
+  return upstreamCost;
 }
 
 const XAI_TICKS_PER_USD = 1e10;
@@ -484,8 +443,8 @@ export async function pipePassthrough(
   });
   const idleTimeoutMs = options.idleTimeoutMs ?? parseStreamIdleTimeoutMs();
   const guard = options.loopGuard?.guard;
-  const writeText = (text: string): void => {
-    dest.write(text);
+  const writeText = async (text: string): Promise<void> => {
+    await writeWithBackpressure(dest, text);
     if (onClientChunk) onClientChunk(text);
   };
   const aligned = guard ? new EventAlignedOutput(writeText) : null;
@@ -493,7 +452,7 @@ export async function pipePassthrough(
   try {
     let done = false;
     while (!done) {
-      if (dest.writableEnded) break;
+      if (dest.writableEnded || dest.destroyed) break;
       const result = await readUpstreamChunk(reader, idleTimeoutMs);
       done = result.done;
       if (result.value) {
@@ -504,9 +463,9 @@ export async function pipePassthrough(
         // then emits one normalized error event in the caller's API format.
         if (aligned && guard) {
           for (const event of events) guard.observeClientEvent(event);
-          aligned.push(text);
+          await aligned.push(text);
         } else {
-          dest.write(Buffer.from(result.value));
+          await writeWithBackpressure(dest, Buffer.from(result.value));
           if (onClientChunk) onClientChunk(text);
         }
         for (const event of events) {
@@ -522,7 +481,7 @@ export async function pipePassthrough(
         }
       }
     }
-    aligned?.flush();
+    await aligned?.flush();
     const finalText = decoder.decode();
     if (finalText) {
       options.onUpstreamChunk?.(finalText);
@@ -571,16 +530,24 @@ export async function pipeStream(
   const protocol = createProtocolParser(options);
   const idleTimeoutMs = options.idleTimeoutMs ?? parseStreamIdleTimeoutMs();
 
-  const writeOut = (s: string): void => {
-    dest.write(s);
+  const writeOut = async (s: string): Promise<void> => {
+    await writeWithBackpressure(dest, s);
     if (onClientChunk) onClientChunk(s);
+  };
+  const pendingComments: string[] = [];
+  const flushComments = async (): Promise<void> => {
+    if (pendingComments.length === 0) return;
+    const batch = pendingComments.splice(0, pendingComments.length);
+    for (const comment of batch) {
+      if (!dest.writableEnded && !dest.destroyed) await writeOut(comment);
+    }
   };
   const transformParser = transform
     ? createSsePayloadParser({
         maxBufferSize: options.maxEventSize ?? MAX_SSE_BUFFER_SIZE,
         ...protocol.parserOptions,
         onComment: (comment) => {
-          if (!dest.writableEnded) writeOut(formatSseComment(comment));
+          if (!dest.writableEnded) pendingComments.push(formatSseComment(comment));
         },
       })
     : null;
@@ -594,12 +561,13 @@ export async function pipeStream(
   const guard = options.loopGuard?.guard;
   const aligned = guard && !transform ? new EventAlignedOutput(writeOut) : null;
 
-  const applyTransformedEvents = (events: string[]): void => {
+  const applyTransformedEvents = async (events: string[]): Promise<void> => {
+    await flushComments();
     if (!transform) return;
     for (const event of events) {
       const transformed = transform(event);
       if (transformed) {
-        writeOut(transformed);
+        await writeOut(transformed);
         const usage = extractUsageFromSse(transformed);
         if (usage) capturedUsage = usage;
       }
@@ -616,21 +584,21 @@ export async function pipeStream(
     }
   };
 
-  const consumeText = (text: string): void => {
+  const consumeText = async (text: string): Promise<void> => {
     if (!text) return;
     if (transform && transformParser) {
-      applyTransformedEvents(transformParser.feed(text));
+      await applyTransformedEvents(transformParser.feed(text));
       return;
     }
     if (passthroughParser) capturePassthroughUsage(passthroughParser.feed(text));
-    if (aligned) aligned.push(text);
-    else writeOut(text);
+    if (aligned) await aligned.push(text);
+    else await writeOut(text);
   };
 
   try {
     let done = false;
     while (!done) {
-      if (dest.writableEnded) break;
+      if (dest.writableEnded || dest.destroyed) break;
 
       const result = await readUpstreamChunk(reader, idleTimeoutMs);
       done = result.done;
@@ -638,7 +606,7 @@ export async function pipeStream(
       if (result.value) {
         const text = decoder.decode(result.value, { stream: !done });
         options.onUpstreamChunk?.(text);
-        consumeText(text);
+        await consumeText(text);
         if (guard?.tripped) {
           await endAtLoopCut(reader, dest, writeOut, options);
           return usageAtLoopCut(capturedUsage, options);
@@ -648,10 +616,10 @@ export async function pipeStream(
 
     const finalText = decoder.decode();
     if (finalText) options.onUpstreamChunk?.(finalText);
-    consumeText(finalText);
-    aligned?.flush();
+    await consumeText(finalText);
+    await aligned?.flush();
     if (transform && transformParser) {
-      applyTransformedEvents(transformParser.flush());
+      await applyTransformedEvents(transformParser.flush());
     } else if (passthroughParser) {
       capturePassthroughUsage(passthroughParser.flush());
     }
@@ -661,12 +629,12 @@ export async function pipeStream(
       if (finalize) {
         const trailing = finalize();
         if (trailing && !dest.writableEnded) {
-          writeOut(trailing);
+          await writeOut(trailing);
           const usage = extractUsageFromSse(trailing);
           if (usage) capturedUsage = usage;
         }
       } else if (!dest.writableEnded) {
-        writeOut('data: [DONE]\n\n');
+        await writeOut('data: [DONE]\n\n');
       }
     }
   } catch (error) {

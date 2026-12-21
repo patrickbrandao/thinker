@@ -124,13 +124,18 @@ describe('virtual models API client', () => {
     });
     fetchMock = setupFetch({});
     await api.setVirtualModelOverride('a', 'vm-1', 'gpt-x', 'openai');
-    expect(call(fetchMock).body).toEqual({ model: 'gpt-x', provider: 'openai' });
+    expect(call(fetchMock).body).toEqual({
+      model: 'gpt-x',
+      provider: 'openai',
+      providerKeyLabel: null,
+    });
     fetchMock = setupFetch({});
     await api.setVirtualModelOverride('a', 'vm-1', 'gpt-x', 'openai', 'api_key');
     expect(call(fetchMock).body.route).toEqual({
       provider: 'openai',
       authType: 'api_key',
       model: 'gpt-x',
+      keyLabel: null,
     });
     fetchMock = setupFetch('');
     await api.clearVirtualModelOverride('a', 'vm-1');

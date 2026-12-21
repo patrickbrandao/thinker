@@ -2,6 +2,7 @@ import { useCallback, useState, type FormEvent } from 'react';
 import { useSearchParams } from 'react-router';
 import ErrorState from '../components/ErrorState.js';
 import ApiKeysPanel from '../components/ApiKeysPanel.js';
+import type { CreatedApiKey } from '../services/api/api-keys.js';
 import { ApiError } from '../services/api/core.js';
 import { Badge, Button, Field, Modal, Panel, Tabs, type TabItem } from '../components/ui.js';
 import { retentionOptions } from '../components/LogRetentionSelect.js';
@@ -73,6 +74,13 @@ export default function Organization() {
       },
       { replace: true },
     );
+
+  // Hold the one-time API key at the page level so switching tabs and back
+  // does not discard it before the user finishes copying it (scoped per orgId).
+  const [createdApiKey, setCreatedApiKey] = useState<{
+    orgId: string;
+    key: CreatedApiKey;
+  } | null>(null);
 
   // ── Rename ───────────────────────────────────────────
   const [name, setName] = useState(org?.name ?? '');
@@ -260,7 +268,13 @@ export default function Organization() {
 
         {tab === 'gateway' ? <UpstreamRetryPanel /> : null}
 
-        {tab === 'apiKeys' && canManageMembers && orgId ? <ApiKeysPanel orgId={orgId} /> : null}
+        {tab === 'apiKeys' && canManageMembers && orgId ? (
+          <ApiKeysPanel
+            orgId={orgId}
+            created={createdApiKey?.orgId === orgId ? createdApiKey.key : null}
+            onCreatedChange={(key) => setCreatedApiKey(key ? { orgId, key } : null)}
+          />
+        ) : null}
 
         {tab === 'members' ? (
           <Panel title={t('org.page.members')} bodyClassName="flex flex-col gap-4">

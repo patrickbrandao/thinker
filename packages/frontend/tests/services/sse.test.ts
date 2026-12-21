@@ -36,6 +36,12 @@ describe('sse', { timeout: 20000 }, () => {
     expect(EventSource).toHaveBeenCalledWith('/api/v1/events');
   });
 
+  it('appends ?organization= when an active organization is pinned', async () => {
+    const { connectSse } = await import('../../src/services/sse');
+    connectSse('org-42');
+    expect(EventSource).toHaveBeenCalledWith('/api/v1/events?organization=org-42');
+  });
+
   it('returns a cleanup function that closes the connection', async () => {
     const { connectSse } = await import('../../src/services/sse');
     const cleanup = connectSse();
@@ -43,21 +49,10 @@ describe('sse', { timeout: 20000 }, () => {
     expect(mockEventSource.close).toHaveBeenCalled();
   });
 
-  it("bumps pingCount immediately but debounces messagePing on legacy 'ping'", async () => {
-    vi.useFakeTimers();
-    const { connectSse, pingCount, messagePing } = await import('../../src/services/sse');
+  it("does not register a legacy 'ping' listener", async () => {
+    const { connectSse } = await import('../../src/services/sse');
     connectSse();
-    const pingHandler = getHandler('ping');
-    expect(pingHandler).toBeDefined();
-    const beforePing = pingCount();
-    const beforeMessage = messagePing();
-    pingHandler();
-    // pingCount is the legacy counter — bumped synchronously.
-    expect(pingCount()).toBe(beforePing + 1);
-    // messagePing is coalesced — nothing until the 500ms window elapses.
-    expect(messagePing()).toBe(beforeMessage);
-    vi.advanceTimersByTime(500);
-    expect(messagePing()).toBe(beforeMessage + 1);
+    expect(getHandler('ping')).toBeUndefined();
   });
 
   it('refreshes messages after 500ms and analytics after the 30s cache TTL', async () => {
@@ -139,16 +134,23 @@ describe('sse', { timeout: 20000 }, () => {
     expect(analyticsPing()).toBe(beforeAnalytics);
   });
 
-  it("increments routingPing AND pingCount on 'routing' event", async () => {
-    const { connectSse, pingCount, routingPing } = await import('../../src/services/sse');
+  it("increments routingPing AND pingCount on 'routing' event without invalidating message/analytics", async () => {
+    vi.useFakeTimers();
+    const { connectSse, pingCount, routingPing, messagePing, analyticsPing } =
+      await import('../../src/services/sse');
     connectSse();
     const handler = getHandler('routing');
     expect(handler).toBeDefined();
     const beforePing = pingCount();
     const beforeRouting = routingPing();
+    const beforeMessage = messagePing();
+    const beforeAnalytics = analyticsPing();
     handler();
     expect(routingPing()).toBe(beforeRouting + 1);
     expect(pingCount()).toBe(beforePing + 1);
+    vi.advanceTimersByTime(30_000);
+    expect(messagePing()).toBe(beforeMessage);
+    expect(analyticsPing()).toBe(beforeAnalytics);
   });
 });
 
@@ -158,6 +160,7 @@ describe('sse', { timeout: 20000 }, () => {
 // ordering that keeps live dashboard updates working with caching in place.
 describe('sse cache invalidation', () => {
   let mockEventSource: any;
+  const invalidateAll = vi.fn();
   const invalidateGroup = vi.fn();
   const invalidateCustomProvidersCache = vi.fn();
   // Records the order of invalidateGroup vs ping-bump observations.
@@ -179,11 +182,13 @@ describe('sse cache invalidation', () => {
       }),
     );
     vi.resetModules();
+    invalidateAll.mockReset();
     invalidateGroup.mockReset();
     invalidateCustomProvidersCache.mockReset();
     invalidateGroup.mockImplementation((g: string) => order.push(`invalidate:${g}`));
     vi.doMock('../../src/services/api/cache.js', () => ({
       DEFAULT_TTL_MS: 30_000,
+      invalidateAll,
       invalidateGroup,
     }));
     vi.doMock('../../src/services/api/routing.js', () => ({
@@ -277,5 +282,145 @@ describe('sse cache invalidation', () => {
     expect(messagePing()).toBe(before);
     expect(analyticsPing()).toBe(beforeAnalytics);
     expect(invalidateGroup).not.toHaveBeenCalled();
+  });
+
+  it('reconnects with exponential backoff when EventSource transitions to CLOSED (e.g. HTTP 502) and invalidates all caches on reopen', async () => {
+    vi.useFakeTimers();
+    const instances: Array<{
+      url: string;
+      readyState: number;
+      listeners: Record<string, () => void>;
+      addEventListener: ReturnType<typeof vi.fn>;
+      close: ReturnType<typeof vi.fn>;
+    }> = [];
+    const FakeEventSource = Object.assign(
+      vi.fn(function (this: unknown, url: string) {
+        const listeners: Record<string, () => void> = {};
+        const inst = {
+          url,
+          readyState: 1,
+          listeners,
+          addEventListener: vi.fn((type: string, cb: () => void) => {
+            listeners[type] = cb;
+          }),
+          close: vi.fn(),
+        };
+        instances.push(inst);
+        return inst;
+      }),
+      { CONNECTING: 0, OPEN: 1, CLOSED: 2 },
+    );
+    vi.stubGlobal('EventSource', FakeEventSource);
+
+    const { connectSse, pingCount, messagePing, analyticsPing, agentPing, routingPing } =
+      await import('../../src/services/sse');
+    const cleanup = connectSse('org-1');
+    expect(instances).toHaveLength(1);
+
+    // Initial open should NOT invalidate caches.
+    instances[0].listeners.open();
+    expect(invalidateAll).not.toHaveBeenCalled();
+
+    // Simulate HTTP 502: browser puts EventSource into CLOSED state.
+    instances[0].readyState = FakeEventSource.CLOSED;
+    instances[0].listeners.error();
+    expect(instances[0].close).toHaveBeenCalledTimes(1);
+
+    // First retry after 1s.
+    vi.advanceTimersByTime(999);
+    expect(instances).toHaveLength(1);
+    vi.advanceTimersByTime(1);
+    expect(instances).toHaveLength(2);
+    expect(instances[1].url).toBe('/api/v1/events?organization=org-1');
+
+    // Second failure -> 2s backoff.
+    instances[1].readyState = FakeEventSource.CLOSED;
+    instances[1].listeners.error();
+    vi.advanceTimersByTime(1_999);
+    expect(instances).toHaveLength(2);
+    vi.advanceTimersByTime(1);
+    expect(instances).toHaveLength(3);
+
+    // Reopen triggers full cache invalidation + all ping bumps and resets backoff.
+    const before = {
+      ping: pingCount(),
+      msg: messagePing(),
+      ana: analyticsPing(),
+      agent: agentPing(),
+      routing: routingPing(),
+    };
+    instances[2].listeners.open();
+    expect(invalidateAll).toHaveBeenCalledTimes(1);
+    expect(invalidateCustomProvidersCache).toHaveBeenCalledTimes(1);
+    expect(pingCount()).toBe(before.ping + 1);
+    expect(messagePing()).toBe(before.msg + 1);
+    expect(analyticsPing()).toBe(before.ana + 1);
+    expect(agentPing()).toBe(before.agent + 1);
+    expect(routingPing()).toBe(before.routing + 1);
+
+    // Backoff was reset to 1s after successful open; cleanup cancels pending timer.
+    instances[2].readyState = FakeEventSource.CLOSED;
+    instances[2].listeners.error();
+    cleanup();
+    vi.advanceTimersByTime(30_000);
+    expect(instances).toHaveLength(3);
+  });
+
+  it('defers SSE pings while document.hidden is true and flushes once when visible again', async () => {
+    vi.useFakeTimers();
+    let hidden = true;
+    const origHidden = Object.getOwnPropertyDescriptor(document, 'hidden');
+    Object.defineProperty(document, 'hidden', {
+      configurable: true,
+      get: () => hidden,
+    });
+    try {
+      const { connectSse, pingCount, messagePing, analyticsPing, agentPing, routingPing } =
+        await import('../../src/services/sse');
+      const cleanup = connectSse();
+      const before = {
+        ping: pingCount(),
+        msg: messagePing(),
+        ana: analyticsPing(),
+        agent: agentPing(),
+        routing: routingPing(),
+      };
+
+      // Multiple events arrive while the tab is hidden: no invalidations or signal bumps happen.
+      getHandler('message')();
+      getHandler('message')();
+      getHandler('agent')();
+      getHandler('routing')();
+      vi.advanceTimersByTime(60_000);
+
+      expect(pingCount()).toBe(before.ping);
+      expect(messagePing()).toBe(before.msg);
+      expect(analyticsPing()).toBe(before.ana);
+      expect(agentPing()).toBe(before.agent);
+      expect(routingPing()).toBe(before.routing);
+      expect(invalidateGroup).not.toHaveBeenCalled();
+
+      // Returning to the tab flushes each dirty channel exactly once.
+      hidden = false;
+      document.dispatchEvent(new Event('visibilitychange'));
+
+      expect(pingCount()).toBe(before.ping + 1);
+      expect(messagePing()).toBe(before.msg + 1);
+      expect(analyticsPing()).toBe(before.ana + 1);
+      expect(agentPing()).toBe(before.agent + 1);
+      expect(routingPing()).toBe(before.routing + 1);
+      expect(invalidateGroup).toHaveBeenCalledWith('message');
+      expect(invalidateGroup).toHaveBeenCalledWith('analytics');
+      expect(invalidateGroup).toHaveBeenCalledWith('agent');
+      expect(invalidateGroup).toHaveBeenCalledWith('routing');
+
+      // A second visibilitychange without new events does nothing.
+      document.dispatchEvent(new Event('visibilitychange'));
+      expect(pingCount()).toBe(before.ping + 1);
+      cleanup();
+    } finally {
+      if (origHidden) Object.defineProperty(document, 'hidden', origHidden);
+      else delete (document as unknown as Record<string, unknown>).hidden;
+    }
   });
 });

@@ -1669,6 +1669,14 @@
         "base.css"
       ]
     },
+    "provider-detail": {
+      "classes": [
+        "provider-detail__input--masked"
+      ],
+      "files": [
+        "base.css"
+      ]
+    },
     "provider-type-card": {
       "classes": [
         "provider-type-card"
@@ -2313,8 +2321,8 @@
   "stats": {
     "tokens": 59,
     "darkOverrides": 51,
-    "blocks": 230,
-    "classes": 248,
+    "blocks": 231,
+    "classes": 249,
     "canonicalRules": 5,
     "ghostRules": 5
   }

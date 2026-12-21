@@ -25,8 +25,13 @@ import { isHttpTrigger, type TriggerConfig, type TriggerSecrets } from './trigge
 import type { TemplateVars } from './trigger-template';
 
 const POLL_MS = 10_000;
-const BATCH = 50;
 const CONCURRENCY = 10;
+/**
+ * Claim at most one concurrent wave per pass so every claimed row starts
+ * delivering immediately and finishes well inside the 5-minute lease
+ * (1 × max timeout_seconds + grace <= 65s << 300s).
+ */
+const BATCH = CONCURRENCY;
 /** A row left in `delivering` this long belonged to a replica that died mid-send. */
 const STALE_DELIVERING = `INTERVAL '5 minutes'`;
 
@@ -37,6 +42,7 @@ interface QueueRow {
   event_type: string;
   payload: TemplateVars | string;
   attempts: number;
+  claim_id?: string | null;
 }
 
 interface TriggerRow {
@@ -132,16 +138,39 @@ export class TriggerWorkerService implements OnApplicationBootstrap, OnModuleDes
   }
 
   private async claim(): Promise<QueueRow[]> {
+    const claimId = randomUUID();
     const result = (await this.ds.query(
-      `UPDATE trigger_events SET status = 'delivering', updated_at = NOW()
+      `WITH by_trigger AS (
+         SELECT id, tenant_id, next_attempt_at,
+                ROW_NUMBER() OVER (
+                  PARTITION BY tenant_id, COALESCE(trigger_id, '')
+                  ORDER BY next_attempt_at ASC, id ASC
+                ) AS trigger_rank
+           FROM trigger_events
+          WHERE (status = 'pending' AND next_attempt_at <= NOW())
+             OR (status = 'delivering' AND updated_at < NOW() - ${STALE_DELIVERING})
+       ),
+       ranked AS (
+         SELECT id, next_attempt_at,
+                ROW_NUMBER() OVER (
+                  PARTITION BY tenant_id
+                  ORDER BY trigger_rank ASC, next_attempt_at ASC, id ASC
+                ) AS tenant_rank
+           FROM by_trigger
+       )
+       UPDATE trigger_events
+          SET status = 'delivering', claim_id = $1, updated_at = NOW()
         WHERE id IN (
-          SELECT id FROM trigger_events
-           WHERE (status = 'pending' AND next_attempt_at <= NOW())
-              OR (status = 'delivering' AND updated_at < NOW() - ${STALE_DELIVERING})
-           ORDER BY next_attempt_at
+          SELECT te.id
+            FROM trigger_events te
+            JOIN ranked ON ranked.id = te.id
+           WHERE (te.status = 'pending' AND te.next_attempt_at <= NOW())
+              OR (te.status = 'delivering' AND te.updated_at < NOW() - ${STALE_DELIVERING})
+           ORDER BY ranked.tenant_rank ASC, ranked.next_attempt_at ASC
            LIMIT ${BATCH}
-           FOR UPDATE SKIP LOCKED)
-        RETURNING id, tenant_id, trigger_id, event_type, payload, attempts`,
+           FOR UPDATE OF te SKIP LOCKED)
+        RETURNING id, tenant_id, trigger_id, event_type, payload, attempts, claim_id`,
+      [claimId],
     )) as unknown;
     const rows = Array.isArray(result) && Array.isArray(result[0]) ? result[0] : result;
     return (rows ?? []) as QueueRow[];
@@ -234,29 +263,32 @@ export class TriggerWorkerService implements OnApplicationBootstrap, OnModuleDes
       ],
     );
 
+    const claimId = row.claim_id ?? null;
     if (result.success) {
       await this.ds.query(
         `UPDATE trigger_events
-            SET status = 'delivered', attempts = $2, last_error = NULL,
+            SET status = 'delivered', claim_id = NULL, attempts = $2, last_error = NULL,
                 delivered_at = NOW(), next_attempt_at = NULL, updated_at = NOW()
-          WHERE id = $1`,
-        [row.id, attempt],
+          WHERE id = $1 AND status = 'delivering' AND claim_id IS NOT DISTINCT FROM $3`,
+        [row.id, attempt, claimId],
       );
     } else if (final || !trigger || attempt > trigger.max_retries) {
       await this.ds.query(
         `UPDATE trigger_events
-            SET status = 'failed', attempts = $2, last_error = $3, next_attempt_at = NULL, updated_at = NOW()
-          WHERE id = $1`,
-        [row.id, attempt, result.error],
+            SET status = 'failed', claim_id = NULL, attempts = $2, last_error = $3,
+                next_attempt_at = NULL, updated_at = NOW()
+          WHERE id = $1 AND status = 'delivering' AND claim_id IS NOT DISTINCT FROM $4`,
+        [row.id, attempt, result.error, claimId],
       );
       if (!manual) this.alertFailure(row, trigger, attempt, result);
     } else {
       await this.ds.query(
         `UPDATE trigger_events
-            SET status = 'pending', attempts = $2, last_error = $3, updated_at = NOW(),
+            SET status = 'pending', claim_id = NULL, attempts = $2, last_error = $3,
+                updated_at = NOW(),
                 next_attempt_at = NOW() + ($4::int * INTERVAL '1 second')
-          WHERE id = $1`,
-        [row.id, attempt, result.error, trigger.retry_delay_seconds],
+          WHERE id = $1 AND status = 'delivering' AND claim_id IS NOT DISTINCT FROM $5`,
+        [row.id, attempt, result.error, trigger.retry_delay_seconds, claimId],
       );
     }
     return result;
@@ -298,11 +330,12 @@ export class TriggerWorkerService implements OnApplicationBootstrap, OnModuleDes
 
   /** Claims and delivers one specific row now (the test button). */
   async deliverNow(eventId: string, tenantId: string): Promise<DeliveryResult | null> {
+    const claimId = randomUUID();
     const result = (await this.ds.query(
-      `UPDATE trigger_events SET status = 'delivering', updated_at = NOW()
+      `UPDATE trigger_events SET status = 'delivering', claim_id = $3, updated_at = NOW()
         WHERE id = $1 AND tenant_id = $2 AND status = 'pending'
-        RETURNING id, tenant_id, trigger_id, event_type, payload, attempts`,
-      [eventId, tenantId],
+        RETURNING id, tenant_id, trigger_id, event_type, payload, attempts, claim_id`,
+      [eventId, tenantId, claimId],
     )) as unknown;
     const rows = (
       Array.isArray(result) && Array.isArray(result[0]) ? result[0] : result

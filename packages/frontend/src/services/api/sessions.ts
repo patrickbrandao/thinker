@@ -75,10 +75,16 @@ export type SessionFilters = {
   has_subagents?: string;
 };
 
-export function getSessions(params: SessionFilters & { limit?: string; offset?: string }) {
-  return fetchJson<{ items: SessionSummary[]; has_more: boolean }>('/sessions', params, {
-    cache: false,
-  });
+export function getSessions(
+  params: SessionFilters & { limit?: string; offset?: string; cursor?: string },
+) {
+  return fetchJson<{ items: SessionSummary[]; has_more: boolean; next_cursor?: string | null }>(
+    '/sessions',
+    params,
+    {
+      cache: false,
+    },
+  );
 }
 
 /** One session of the glance: main sessions and their subagent sessions. */
@@ -113,17 +119,19 @@ export interface SessionEventsPage {
   session: LiveSessionMeta;
   events: LiveEvent[];
   next_after: number | null;
+  snapshot?: string;
 }
 
 /** `GET /sessions/:id/events`: the session's events, oldest first, in pages. */
 export function getSessionEvents(
   id: string,
-  params: { after?: number; until?: number; limit?: number } = {},
+  params: { after?: number; until?: number; limit?: number; snapshot?: string } = {},
 ) {
   const q: Record<string, string | undefined> = {
     after: params.after != null ? String(params.after) : undefined,
     until: params.until != null ? String(params.until) : undefined,
     limit: params.limit != null ? String(params.limit) : undefined,
+    snapshot: params.snapshot,
   };
   return fetchJson<SessionEventsPage>(`/sessions/${encodeURIComponent(id)}/events`, q, {
     cache: false,

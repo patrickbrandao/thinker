@@ -22,6 +22,7 @@ import { QuotaModule } from './quota/quota.module';
 import { InstanceSettingsModule } from './instance-settings/instance-settings.module';
 import { AuthModule } from './auth/auth.module';
 import { HealthModule } from './health/health.module';
+import { MetricsModule } from './metrics/metrics.module';
 import { AnalyticsModule } from './analytics/analytics.module';
 import { OtlpModule } from './otlp/otlp.module';
 import { ModelPricesModule } from './model-prices/model-prices.module';
@@ -87,6 +88,7 @@ const mcpImports = mcpAvailability().enabled ? [McpModule] : [];
     TypeOrmModule.forFeature([ApiKey]),
     AuthModule,
     HealthModule,
+    MetricsModule,
     AnalyticsModule,
     OtlpModule,
     ModelPricesModule,

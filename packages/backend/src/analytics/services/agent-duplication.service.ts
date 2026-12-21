@@ -7,7 +7,7 @@ import { AgentApiKey } from '../../entities/agent-api-key.entity';
 import { AgentEnabledProvider } from '../../entities/agent-enabled-provider.entity';
 import { TierAssignment } from '../../entities/tier-assignment.entity';
 import { AgentModelParams } from '../../entities/agent-model-params.entity';
-import { hashKey, keyPrefix } from '../../common/utils/hash.util';
+import { hashKeyFast, keyPrefix } from '../../common/utils/hash.util';
 import { encrypt, getEncryptionSecret } from '../../common/utils/crypto.util';
 import { sqlNow } from '../../common/utils/postgres-sql';
 import { API_KEY_PREFIX } from '../../common/constants/api-key.constants';
@@ -126,7 +126,7 @@ export class AgentDuplicationService {
       await manager.getRepository(AgentApiKey).insert({
         id: randomUUID(),
         key: encrypt(rawKey, secret),
-        key_hash: hashKey(rawKey),
+        key_hash: hashKeyFast(rawKey),
         key_prefix: keyPrefix(rawKey),
         label: `${params.name} ingest key`,
         tenant_id: source.tenant_id,

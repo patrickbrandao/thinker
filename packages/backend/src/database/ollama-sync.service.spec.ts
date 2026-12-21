@@ -293,5 +293,22 @@ describe('OllamaSyncService', () => {
       expect(mockDiscovery.discoverModels).not.toHaveBeenCalled();
       expect(global.fetch).toHaveBeenCalledTimes(1);
     });
+
+    it('scopes provider query to tenant_id when tenantId is provided (086)', async () => {
+      mockProviderRepo.find.mockResolvedValue([]);
+      global.fetch = mockFetchSuccess([]);
+
+      await service.sync('tenant-abc');
+
+      expect(mockProviderRepo.find).toHaveBeenCalledWith({
+        where: { provider: 'ollama', is_active: true, tenant_id: 'tenant-abc' },
+      });
+    });
+
+    it('returns zero without querying when tenantId is null (086)', async () => {
+      const result = await service.sync(null);
+      expect(result).toEqual({ count: 0 });
+      expect(mockProviderRepo.find).not.toHaveBeenCalled();
+    });
   });
 });

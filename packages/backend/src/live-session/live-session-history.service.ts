@@ -1,4 +1,5 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
 import { InjectDataSource } from '@nestjs/typeorm';
 import type { DataSource } from 'typeorm';
 import {
@@ -38,7 +39,10 @@ const PAGE_BODY_BUDGET = 8 * 1024 * 1024;
 const SEED_BODIES = 10;
 const RECORDING_CONCURRENCY = 6;
 const CACHE_TTL_MS = 60 * 1000;
-const CACHE_MAX = 8;
+const CACHE_MAX = 32;
+/** Pinned replay snapshots survive active-session updates during pagination. */
+const SNAPSHOT_TTL_MS = 5 * 60 * 1000;
+const SNAPSHOT_MAX = 32;
 
 type Row = Record<string, unknown>;
 
@@ -83,6 +87,18 @@ function parseJson<T>(raw: unknown): T | null {
 export class LiveSessionHistoryService {
   private readonly logger = new Logger(LiveSessionHistoryService.name);
   private readonly cache = new Map<string, { at: number; fingerprint: string; value: Synthesis }>();
+  private readonly snapshots = new Map<
+    string,
+    {
+      at: number;
+      tenantId: string;
+      sessionId: string;
+      headers: boolean;
+      session: LiveSessionMeta;
+      events: LiveEvent[];
+      synthesis: Synthesis | null;
+    }
+  >();
 
   constructor(
     @InjectDataSource() private readonly ds: DataSource,
@@ -129,32 +145,75 @@ export class LiveSessionHistoryService {
     tenantId: string,
     sessionId: string,
     access: LiveViewerAccess,
-    page: { after: number; until: number | null; limit: number },
-  ): Promise<{ session: LiveSessionMeta; events: LiveEvent[]; next_after: number | null }> {
-    const entry = this.hub.find(tenantId, sessionId);
+    page: { after: number; until: number | null; limit: number; snapshot?: string },
+  ): Promise<{
+    session: LiveSessionMeta;
+    events: LiveEvent[];
+    next_after: number | null;
+    snapshot: string;
+  }> {
     let all: LiveEvent[];
     let session: LiveSessionMeta;
     let synthesis: Synthesis | null = null;
-    if (entry && !entry.dropped && entry.events.length > 0) {
-      synthesis = await this.synthesize(tenantId, sessionId, entry);
-      const buffered = entry.events.map((e) => eventForViewer(e.event, access));
-      const lastSeed = synthesis.events.at(-1)?.id ?? 0;
-      all = lastSeed < entry.firstBufferedId ? [...synthesis.events, ...buffered] : buffered;
-      session = entry.meta;
-    } else {
-      synthesis = await this.synthesize(tenantId, sessionId, null);
-      all = synthesis.events;
-      session = synthesis.meta;
+    let snapshotId: string | null = null;
+
+    if (page.snapshot) {
+      const pinned = this.snapshots.get(page.snapshot);
+      if (
+        pinned &&
+        pinned.tenantId === tenantId &&
+        pinned.sessionId === sessionId &&
+        pinned.headers === access.headers &&
+        Date.now() - pinned.at < SNAPSHOT_TTL_MS
+      ) {
+        all = pinned.events;
+        session = pinned.session;
+        synthesis = pinned.synthesis;
+        snapshotId = page.snapshot;
+        // Refresh LRU order.
+        this.snapshots.delete(page.snapshot);
+        this.snapshots.set(page.snapshot, pinned);
+      }
     }
-    const inRange = all.filter(
+
+    if (!snapshotId) {
+      const entry = this.hub.find(tenantId, sessionId);
+      if (entry && !entry.dropped && entry.events.length > 0) {
+        synthesis = await this.synthesize(tenantId, sessionId, entry);
+        const buffered = entry.events.map((e) => eventForViewer(e.event, access));
+        const lastSeed = synthesis.events.at(-1)?.id ?? 0;
+        all = lastSeed < entry.firstBufferedId ? [...synthesis.events, ...buffered] : buffered;
+        session = entry.meta;
+      } else {
+        synthesis = await this.synthesize(tenantId, sessionId, null);
+        all = synthesis.events;
+        session = synthesis.meta;
+      }
+      snapshotId = randomUUID();
+      this.snapshots.set(snapshotId, {
+        at: Date.now(),
+        tenantId,
+        sessionId,
+        headers: access.headers,
+        session,
+        events: all,
+        synthesis,
+      });
+      while (this.snapshots.size > SNAPSHOT_MAX) {
+        this.snapshots.delete(this.snapshots.keys().next().value!);
+      }
+    }
+
+    const inRange = all!.filter(
       (e) => e.id > page.after && (page.until === null || e.id <= page.until),
     );
     const slice = inRange.slice(0, page.limit);
     const events = await this.withBodies(synthesis, slice, access, Infinity);
     return {
-      session,
+      session: session!,
       events,
       next_after: inRange.length > slice.length && slice.length > 0 ? slice.at(-1)!.id : null,
+      snapshot: snapshotId,
     };
   }
 
@@ -169,30 +228,56 @@ export class LiveSessionHistoryService {
     const wanted = events
       .filter((e) => e.type === 'request.started' && synthesis.bodies.has(e.id))
       .slice(Number.isFinite(maxBodies) ? -maxBodies : 0);
-    const loaded = new Map<number, unknown>();
-    await mapLimit(wanted, RECORDING_CONCURRENCY, async (e) => {
-      const recording = await this.loadRecording(synthesis.bodies.get(e.id)!);
-      if (recording) loaded.set(e.id, redactInlineImageDataUrls(recording.request_body));
-    });
+    const wantedIds = new Set(wanted.map((e) => e.id));
+    const resolved = new Map<number, unknown>();
     let budget = PAGE_BODY_BUDGET;
-    return events.map((e) => {
-      if (!loaded.has(e.id)) return e;
-      const body = loaded.get(e.id);
+    let budgetExhausted = false;
+
+    for (const e of wanted) {
+      if (budget <= 0) {
+        budgetExhausted = true;
+        break;
+      }
+      const recording = await this.loadRecording(synthesis.bodies.get(e.id)!);
+      if (!recording) continue;
+      const body = redactInlineImageDataUrls(recording.request_body);
       const size = JSON.stringify(body).length;
-      if (size > LIVE_MAX_BODY_BYTES || size > budget) {
+      if (size > LIVE_MAX_BODY_BYTES) {
+        resolved.set(e.id, {
+          _thinker: 'Body omitted from this page; see the attempt recording.',
+          bytes: size,
+        });
+        continue;
+      }
+      if (size > budget) {
+        resolved.set(e.id, {
+          _thinker: 'Body omitted from this page; see the attempt recording.',
+          bytes: size,
+        });
+        budgetExhausted = true;
+        break;
+      }
+      budget -= size;
+      resolved.set(e.id, body);
+    }
+
+    return events.map((e) => {
+      if (!wantedIds.has(e.id)) return e;
+      if (resolved.has(e.id)) {
+        return { ...e, data: { ...e.data, body: resolved.get(e.id) } };
+      }
+      if (budgetExhausted) {
         return {
           ...e,
           data: {
             ...e.data,
             body: {
               _thinker: 'Body omitted from this page; see the attempt recording.',
-              bytes: size,
             },
           },
         };
       }
-      budget -= size;
-      return { ...e, data: { ...e.data, body } };
+      return e;
     });
   }
 

@@ -24,10 +24,18 @@ export interface ProviderUrlConnection {
   region?: string | null;
   /** `tenant_providers.url_overrides`: slot id → URL. */
   urlOverrides?: Record<string, string> | null;
+  /** `tenant_providers.url_overrides_private`: slot id → private-destination permission. */
+  urlOverridesPrivate?: Record<string, boolean> | null;
   /** Legacy `tenant_providers.base_url` (API-key connections): the inference slot. */
   baseUrl?: string | null;
   /** `tenant_providers.allow_private_destination` (absent = allowed). */
   allowPrivate?: boolean | null;
+}
+
+/** Per-slot private-destination permission, falling back to the legacy row-level boolean. */
+export function slotAllowsPrivate(conn: ProviderUrlConnection, slotId: string): boolean {
+  const perSlot = conn.urlOverridesPrivate?.[slotId];
+  return allowsPrivateDestination(perSlot !== undefined ? perSlot : conn.allowPrivate);
 }
 
 export interface ResolvedProviderUrl {
@@ -129,7 +137,7 @@ export function scopedProviderUrl(
   return {
     url: value,
     overridden: true,
-    allowPrivate: allowsPrivateDestination(conn.allowPrivate),
+    allowPrivate: slotAllowsPrivate(conn, slotId),
   };
 }
 
@@ -186,6 +194,7 @@ export function keyUrlConnection(
   key: {
     region?: string | null;
     urlOverrides?: Record<string, string> | null;
+    urlOverridesPrivate?: Record<string, boolean> | null;
     baseUrl?: string | null;
     baseUrlAllowsPrivate?: boolean;
   },
@@ -195,6 +204,7 @@ export function keyUrlConnection(
     authType,
     region: key.region ?? null,
     urlOverrides: key.urlOverrides ?? null,
+    urlOverridesPrivate: key.urlOverridesPrivate ?? null,
     baseUrl: key.baseUrl ?? null,
     allowPrivate: key.baseUrlAllowsPrivate !== false,
   };

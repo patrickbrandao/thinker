@@ -140,22 +140,22 @@ fly postgres attach "$POSTGRES_APP_NAME" \
   --yes
 
 echo "Setting Thinker secrets..."
-thinker_secret_args=(--app "$APP_NAME" --stage)
+secret_lines=""
 
 if secret_exists "BETTER_AUTH_SECRET"; then
   echo "BETTER_AUTH_SECRET already exists; leaving it unchanged."
 else
-  thinker_secret_args+=("BETTER_AUTH_SECRET=$(openssl rand -hex 32)")
+  secret_lines+="BETTER_AUTH_SECRET=$(openssl rand -hex 32)"$'\n'
 fi
 
 if secret_exists "THINKER_ENCRYPTION_KEY"; then
   echo "THINKER_ENCRYPTION_KEY already exists; leaving it unchanged."
 else
-  thinker_secret_args+=("THINKER_ENCRYPTION_KEY=$(openssl rand -hex 32)")
+  secret_lines+="THINKER_ENCRYPTION_KEY=$(openssl rand -hex 32)"$'\n'
 fi
 
-if [ "${#thinker_secret_args[@]}" -gt 3 ]; then
-  fly secrets set "${thinker_secret_args[@]}"
+if [ -n "$secret_lines" ]; then
+  printf '%s' "$secret_lines" | fly secrets import --app "$APP_NAME" --stage
 else
   echo "Thinker secrets already exist."
 fi

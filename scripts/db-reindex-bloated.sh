@@ -12,10 +12,13 @@
 # The guard below cancels the build when that happens.
 #
 # Usage:
-#   DATABASE_URL=postgresql://...direct, not PgBouncer... scripts/db-reindex-bloated.sh [index ...]
-#   PSQL="docker run --rm -i --network host postgres:18 psql" DATABASE_URL=... scripts/db-reindex-bloated.sh
+#   DATABASE_URL=postgresql://...direct, not PgBouncer... scripts/db-reindex-bloated.sh --yes [index ...]
+#   CONFIRM_DB=thinker DATABASE_URL=postgresql://... scripts/db-reindex-bloated.sh [index ...]
+#   PSQL="docker run --rm -i --network host -e PGPASSWORD postgres:18 psql" DATABASE_URL=... scripts/db-reindex-bloated.sh --yes
 #
-# With no arguments it rebuilds the default list below, smallest first. It
+# Without --yes or a matching CONFIRM_DB=<current_database>, the script only
+# prints the target database, server address, and PostgreSQL version and exits.
+# With no index arguments it rebuilds the default list below, smallest first. It
 # stops at the first failure after dropping the "<name>_ccnew" leftover, and
 # refuses to start while a transaction older than MAX_XACT_AGE is open,
 # because REINDEX CONCURRENTLY would wait for it.
@@ -65,9 +68,49 @@ DEFAULT_INDEXES=(
   IDX_requests_tenant_agent_timestamp
   IDX_agent_messages_provider_usage
 )
-if [ "$#" -gt 0 ]; then INDEXES=("$@"); else INDEXES=("${DEFAULT_INDEXES[@]}"); fi
+CONFIRMED=0
+POSITIONAL=()
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --yes)
+      CONFIRMED=1
+      shift
+      ;;
+    --)
+      shift
+      POSITIONAL+=("$@")
+      break
+      ;;
+    *)
+      POSITIONAL+=("$1")
+      shift
+      ;;
+  esac
+done
+if [ "${#POSITIONAL[@]}" -gt 0 ]; then INDEXES=("${POSITIONAL[@]}"); else INDEXES=("${DEFAULT_INDEXES[@]}"); fi
 
-q() { $PSQL "$DATABASE_URL" -X -At -v ON_ERROR_STOP=1 -c "$1"; }
+# Move any password out of DATABASE_URL into PGPASSWORD so psql never receives
+# credentials in argv (visible in ps / /proc).
+split_db_url() {
+  local raw=$1
+  # Match scheme://user:pass@rest (avoiding any external interpreter dependency).
+  if [[ "$raw" =~ ^([a-zA-Z][a-zA-Z0-9+.-]*://[^/:@]+):([^@]*)@(.+)$ ]]; then
+    local prefix="${BASH_REMATCH[1]}"
+    local encoded_pass="${BASH_REMATCH[2]}"
+    local rest="${BASH_REMATCH[3]}"
+    # Percent-decode the URI password for libpq PGPASSWORD.
+    local decoded_pass="${encoded_pass//+/ }"
+    printf -v PGPASSWORD '%b' "${decoded_pass//%/\\x}"
+    export PGPASSWORD
+    SAFE_DATABASE_URL="${prefix}@${rest}"
+  else
+    SAFE_DATABASE_URL="$raw"
+  fi
+}
+
+split_db_url "$DATABASE_URL"
+
+q() { $PSQL "$SAFE_DATABASE_URL" -X -At -v ON_ERROR_STOP=1 -c "$1"; }
 
 # Prints "<calls> <total_ms>" for the proxy's request INSERTs.
 insert_stats() {
@@ -128,6 +171,19 @@ guard() {
 }
 log() { echo "[$(date -u +%H:%M:%S)] $*"; }
 
+target_info=$(q "SELECT current_database() || '|' || COALESCE(inet_server_addr()::text, 'local-socket') || '|' || version()")
+IFS='|' read -r target_db target_addr target_version <<<"$target_info"
+log "TARGET: database=${target_db} server=${target_addr} version=${target_version}"
+
+if [ "$CONFIRMED" -ne 1 ] && [ "${CONFIRM_DB:-}" != "$target_db" ]; then
+  if [ -n "${CONFIRM_DB:-}" ]; then
+    log "ABORT: CONFIRM_DB='${CONFIRM_DB}' does not match target database '${target_db}'"
+  else
+    log "ABORT: confirmation required. Re-run with --yes or CONFIRM_DB=${target_db} to reindex."
+  fi
+  exit 1
+fi
+
 invalid=$(q "SELECT string_agg(indexrelid::regclass::text, ', ') FROM pg_index WHERE NOT indisvalid")
 if [ -n "$invalid" ]; then
   log "ABORT: invalid indexes already present: $invalid"
@@ -135,7 +191,7 @@ if [ -n "$invalid" ]; then
 fi
 
 guard_pid=
-trap '[ -n "$guard_pid" ] && kill "$guard_pid" 2>/dev/null' EXIT INT TERM
+trap '[ -n "$guard_pid" ] && kill "$guard_pid" 2>/dev/null || true' EXIT INT TERM
 
 total_before=0
 total_after=0
@@ -154,7 +210,7 @@ for idx in "${INDEXES[@]}"; do
   guard_pid=$!
   # Separate -c flags: a multi-statement -c string runs as one implicit
   # transaction, which REINDEX CONCURRENTLY refuses.
-  if ! $PSQL "$DATABASE_URL" -X -q -v ON_ERROR_STOP=1 \
+  if ! $PSQL "$SAFE_DATABASE_URL" -X -q -v ON_ERROR_STOP=1 \
     -c "SET maintenance_work_mem = '$MAINTENANCE_WORK_MEM'" -c "SET statement_timeout = 0" \
     -c "SET max_parallel_maintenance_workers = $PARALLEL_WORKERS" \
     -c "REINDEX INDEX CONCURRENTLY \"$idx\""; then
@@ -166,6 +222,7 @@ for idx in "${INDEXES[@]}"; do
     exit 1
   fi
   kill "$guard_pid" 2>/dev/null || true
+  guard_pid=
   after=$(q "SELECT pg_relation_size('\"$idx\"'::regclass)")
   total_before=$((total_before + before))
   total_after=$((total_after + after))

@@ -64,8 +64,8 @@ function AdminKeyField(props: {
       <input
         id={props.id}
         className="field provider-detail__input--masked font-mono"
-        type="text"
-        autoComplete="off"
+        type="password"
+        autoComplete="new-password"
         placeholder={t('providers.detail.newAdminKeyPlaceholder')}
         aria-label={t('providers.detail.adminKey')}
         aria-invalid={adminKeyInvalid(props.value.trim()) || undefined}
@@ -563,8 +563,8 @@ const ProviderKeyForm = (props: ProviderKeyFormProps) => {
             ref={connectInputRef}
             className="field provider-detail__input--masked font-mono"
             aria-invalid={!!props.validationError || undefined}
-            type="text"
-            autoComplete="off"
+            type="password"
+            autoComplete="new-password"
             placeholder={placeholder}
             aria-label={inputAriaLabel}
             value={props.keyInput}
@@ -698,8 +698,8 @@ const ProviderKeyForm = (props: ProviderKeyFormProps) => {
           <input
             className="field provider-detail__input--masked font-mono"
             aria-invalid={!!props.validationError || undefined}
-            type="text"
-            autoComplete="off"
+            type="password"
+            autoComplete="new-password"
             placeholder={placeholder}
             aria-label={editAriaLabel}
             value={props.keyInput}
@@ -971,8 +971,8 @@ export function AddAnotherKeyAction(props: AddAnotherKeyActionProps) {
             ref={apiKeyInputRef}
             id="add-key-value"
             className="field provider-detail__input--masked font-mono"
-            type="text"
-            autoComplete="off"
+            type="password"
+            autoComplete="new-password"
             aria-label={t('providerSetup.keyForm.newCredential', {
               owner: props.credentialOwnerName,
               noun: props.credentialNoun,

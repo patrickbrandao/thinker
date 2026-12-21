@@ -6,13 +6,12 @@ import { isSignupValveOpen, runAsServerUserCreation } from '../auth/signup-polic
 import { getContainerHostAlias } from '../common/utils/container-host';
 import { isEmailConfigured } from '../notifications/services/email-providers/send-email';
 import { mcpAvailability } from '../auth/mcp-availability';
+import { ADVISORY_LOCK_KEYS } from '../database/advisory-locks';
 
 /**
  * Postgres advisory lock key reserved for the first-run setup wizard.
- * A random-ish constant — collisions only matter if another call site
- * uses the same key, which we control.
  */
-const SETUP_ADVISORY_LOCK_KEY = 9001;
+const SETUP_ADVISORY_LOCK_KEY = ADVISORY_LOCK_KEYS.setup;
 
 @Injectable()
 export class SetupService {
@@ -131,23 +130,37 @@ export class SetupService {
 
         if (count > 0) {
           // Recovery branch: a previous attempt may have created the user
-          // but crashed before setting emailVerified. If there's exactly
-          // one user, it's unverified, and its email matches the DTO,
-          // finish the verification step instead of returning 409.
+          // but crashed before setting emailVerified or is_instance_admin.
+          // If there's exactly one user matching the DTO email that is still
+          // unverified or lacks instance-admin status, finish both steps
+          // instead of returning 409.
           if (count === 1) {
-            const unverified = (await queryRunner.query(
-              `SELECT email FROM "user" WHERE "emailVerified" = false AND lower(email) = $1`,
+            const incomplete = (await queryRunner.query(
+              `SELECT u.email
+                 FROM "user" u
+                 LEFT JOIN user_profiles p ON p.user_id = u.id
+                WHERE lower(u.email) = $1
+                  AND (u."emailVerified" = false OR COALESCE(p.is_instance_admin, false) = false)`,
               [email],
             )) as Array<{ email: string }>;
-            if (unverified.length === 1) {
+            if (incomplete.length === 1) {
               // Completing a half-created admin is still setup: it needs the
-              // token too, or anyone knowing the email could verify it.
+              // token too, or anyone knowing the email could finish it.
               this.assertSetupToken(dto.setupToken);
               await queryRunner.query(
                 `UPDATE "user" SET "emailVerified" = true WHERE lower(email) = $1`,
                 [email],
               );
-              this.logger.log(`First-run setup recovery — completed verification for ${email}`);
+              await queryRunner.query(
+                `INSERT INTO user_profiles (user_id, is_instance_admin)
+                 SELECT id, true FROM "user" WHERE lower(email) = $1
+                 ON CONFLICT (user_id) DO UPDATE SET is_instance_admin = true`,
+                [email],
+              );
+              this.setupToken.consume();
+              this.logger.log(
+                `First-run setup recovery — completed verification and instance-admin promotion for ${email}`,
+              );
               return;
             }
           }

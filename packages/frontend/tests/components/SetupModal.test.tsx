@@ -44,6 +44,7 @@ describe('SetupModal', () => {
     const { baseElement: container } = render(
       <SetupModal open={false} agentName="test-agent" onClose={onClose} />,
     );
+    expect(container.querySelector('.floating-window')).toBeNull();
     expect(container.querySelector('.overlay')).toBeNull();
   });
 
@@ -115,20 +116,17 @@ describe('SetupModal', () => {
     expect(container.textContent).toContain('Connect your harness to Thinker');
   });
 
-  it('does not close on an overlay click', () => {
+  it('renders inside a FloatingWindow with no blocking overlay', () => {
     const { baseElement: container } = render(
       <SetupModal open={true} agentName="test-agent" onClose={onClose} />,
     );
-    fireEvent.mouseDown(container.querySelector('.overlay')!);
-    fireEvent.click(container.querySelector('.overlay')!);
-    expect(onClose).not.toHaveBeenCalled();
+    expect(container.querySelector('.overlay')).toBeNull();
+    expect(container.querySelector('.floating-window')).not.toBeNull();
   });
 
-  it('closes when Escape key is pressed on the overlay', () => {
-    const { baseElement: container } = render(
-      <SetupModal open={true} agentName="test-agent" onClose={onClose} />,
-    );
-    fireEvent.keyDown(container.querySelector('.overlay')!, { key: 'Escape' });
+  it('closes when Escape key is pressed', () => {
+    render(<SetupModal open={true} agentName="test-agent" onClose={onClose} />);
+    fireEvent.keyDown(document, { key: 'Escape' });
     expect(onClose).toHaveBeenCalled();
   });
 
@@ -164,22 +162,21 @@ describe('SetupModal', () => {
     });
   });
 
-  it('has role dialog and aria-modal', () => {
+  it('has role dialog with aria-modal false (floating window)', () => {
     const { baseElement: container } = render(
       <SetupModal open={true} agentName="test-agent" onClose={onClose} />,
     );
     const dialog = container.querySelector('[role="dialog"]');
     expect(dialog).not.toBeNull();
-    expect(dialog!.getAttribute('aria-modal')).toBe('true');
+    expect(dialog!.getAttribute('aria-modal')).toBe('false');
   });
 
-  it('has aria-labelledby pointing to title', () => {
+  it('has an accessible aria-label naming the harness', () => {
     const { baseElement: container } = render(
       <SetupModal open={true} agentName="test-agent" onClose={onClose} />,
     );
     const dialog = container.querySelector('[role="dialog"]');
-    expect(dialog!.getAttribute('aria-labelledby')).toBe('setup-modal-title');
-    expect(container.querySelector('#setup-modal-title')).not.toBeNull();
+    expect(dialog!.getAttribute('aria-label')).toContain('test-agent');
   });
 
   it('shows error state when API key fetch fails', async () => {

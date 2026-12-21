@@ -8,7 +8,7 @@ A terminologia do Thinker tem direção:
 
 - **Thinker Request** (Requisição): uma requisição lógica de um agente ao Thinker. Fica em `requests`.
 - **Provider Attempt** (Tentativa): uma requisição do Thinker a um provedor de IA. Fica em `agent_messages`.
-- **Tenant**: a fronteira de dados de um usuário. É criado a partir de `user.id` na primeira criação de agente.
+- **Tenant**: organização (`tenants`, [ADR 0006](../adr/0006-organizacoes-e-papeis.md)) — a fronteira de dados compartilhada pelos seus membros (`organization_members`).
 - **Agent** (agente): um agente de IA pertencente a um tenant. O dashboard o chama de **Harness** (navegação em `/harnesses`; as URLs antigas `/agents/*` redirecionam). É só texto de interface: código, tabelas e rotas de API continuam dizendo *agent*.
 - **Global virtual model** (modelo virtual global): modelo virtual definido uma vez para o tenant, em `global_virtual_models` ([ADR 0019](../adr/0019-modelos-virtuais-globais.md)). O modelo virtual criado dentro de um harness é o **local** (ou "do harness").
 - **Link** (vínculo, modelo virtual **vinculado**): linha de `virtual_models` com `global_id`; publica um global num harness, com cadeia só leitura.
@@ -42,14 +42,14 @@ Toda chamada a um provedor conta como Tentativa, inclusive as que falham e as de
 
 ### Trigger (Gatilho)
 
-Destino de entrega de eventos do workspace: e-mail (Resend, Mailgun, SendGrid), webhook HTTP, Telegram ou log remoto (Syslog). O harness aponta para os gatilhos e escolhe quais eventos manda para cada um; o gatilho não guarda nada de harness.
+Destino de entrega de eventos do workspace: e-mail (Resend, Mailgun, SendGrid), webhook HTTP, Telegram ou log remoto (Syslog, GELF, RELP). O harness aponta para os gatilhos e escolhe quais eventos manda para cada um; o gatilho não guarda nada de harness.
 
 - Tabelas: `triggers` (cadastro), `agent_triggers` (vínculo harness → gatilho com os eventos), `trigger_events` (fila, uma linha por evento e gatilho) e `trigger_event_logs` (uma linha por tentativa de entrega).
 - Uma **entrega** (`trigger_events`) não é uma Tentativa (`agent_messages`): nada aqui fala com provedor de IA.
 
 ### Servidor Proxy (Proxy Server)
 
-Proxy HTTP/HTTPS de saída cadastrado no workspace (guia "Proxy servers" de "Proxy configuration" no dashboard). Um **Perfil de saída** (Outbound profile) é uma **cadeia** nomeada: um proxy e até 5 itens de fallback, que podem ser outros proxies ou **Direct** (a internet do próprio container). Cada padrão de provedor (separado em **locais**, **por uso** e **assinatura**), Conexão de provedor e gatilho HTTP (webhook, Telegram, e-mail) sai pelo **Padrão global** (o proxy global, ou direto se não houver), **Direto - Sem proxy** ou por um perfil. O caminho efetivo de uma Conexão é a escolha dela (no diálogo Manage), senão o **Padrão do provedor** para o tipo de conta dela, senão o proxy global (`THINKER_HTTP_PROXY`), senão direto.
+Proxy HTTP/HTTPS de saída cadastrado no workspace (guia "Proxy servers" de "Proxy configuration" no dashboard). Um **Perfil de saída** (Outbound profile) é uma **cadeia** nomeada: um proxy e até 5 itens de fallback, que podem ser outros proxies ou **Direct** (a internet do próprio container). Cada padrão de provedor (separado em **locais**, **por uso** e **assinatura**), Conexão de provedor e gatilho HTTP (webhook, Telegram, e-mail) sai pelo **Padrão global** (o proxy global, ou direto se não houver), **Direto - Sem proxy**, por um perfil ou por um **servidor proxy específico** (sem perfil e sem fallback: se ele estiver offline ou desativado, a requisição falha e não sai pela internet padrão). O caminho efetivo de uma Conexão é a escolha dela (no diálogo Manage), senão o **Padrão do provedor** para o tipo de conta dela, senão o proxy global (`THINKER_HTTP_PROXY`), senão direto.
 
 - Tabelas: `proxy_servers` (cadastro), `proxy_profiles` e `proxy_bindings` (perfis e seus itens), `proxy_assignments` (o que cada objeto usa), `proxy_logs` (uma linha por conexão ao proxy; só falhas, tudo com debug) e `proxy_usage_daily` (estatísticas diárias, nunca apagadas pela retenção).
 - **Saída** (`egress`) de uma Tentativa: por onde ela saiu (`proxy` com id e nome, `direct` ou `global`). **Saltos** (`egress_hops`): cada item da cadeia tentado, com resultado (`ok`, `auth_407`, `refused`, `timeout`, `tls`, `connect_status`, `dns`, `blocked`, `upstream_429`, `skipped_disabled`, `error`) e tempo.

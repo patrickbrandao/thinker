@@ -1,4 +1,4 @@
-import { hashKey, keyPrefix, verifyKey } from './hash.util';
+import { hashKey, hashKeyFast, keyPrefix, verifyKey, verifyKeyAsync } from './hash.util';
 
 describe('hashKey', () => {
   it('returns salt:hash format', () => {
@@ -66,5 +66,29 @@ describe('keyPrefix', () => {
 
   it('returns full string when shorter than 12 chars', () => {
     expect(keyPrefix('short')).toBe('short');
+  });
+});
+
+describe('hashKeyFast and verifyKeyAsync (139)', () => {
+  it('produces versioned hmac256:<salt>:<digest> hashes and verifies both sync and async', async () => {
+    const hash = hashKeyFast('thk_random_256bit_key');
+    expect(hash).toMatch(/^hmac256:[0-9a-f]{32}:[0-9a-f]{64}$/);
+    expect(hash).not.toBe(hashKeyFast('thk_random_256bit_key'));
+    expect(verifyKey('thk_random_256bit_key', hash)).toBe(true);
+    expect(verifyKey('thk_wrong_key', hash)).toBe(false);
+    await expect(verifyKeyAsync('thk_random_256bit_key', hash)).resolves.toBe(true);
+    await expect(verifyKeyAsync('thk_wrong_key', hash)).resolves.toBe(false);
+  });
+
+  it('verifies legacy salted scrypt and static-salt scrypt hashes asynchronously', async () => {
+    const scryptHash = hashKey('thk_legacy_salted');
+    await expect(verifyKeyAsync('thk_legacy_salted', scryptHash)).resolves.toBe(true);
+    await expect(verifyKeyAsync('thk_wrong', scryptHash)).resolves.toBe(false);
+
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { scryptSync: scryptLegacy } = require('crypto');
+    const staticHash = scryptLegacy('legacy-key', 'manifest-api-key-salt', 32).toString('hex');
+    await expect(verifyKeyAsync('legacy-key', staticHash)).resolves.toBe(true);
+    await expect(verifyKeyAsync('wrong-key', staticHash)).resolves.toBe(false);
   });
 });

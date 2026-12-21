@@ -300,4 +300,25 @@ describe('MessagesQueryService — cost filter edge cases', () => {
     expect(result.total_count).toBe(99);
     expect(mockGetRawOne).toHaveBeenCalledTimes(2);
   });
+
+  it('defaults range to 30d when cost_min/cost_max is passed without range or session (079)', async () => {
+    const repo = (service as unknown as { turnRepo: { createQueryBuilder: jest.Mock } }).turnRepo;
+    const mockQb = repo.createQueryBuilder();
+    const whereSpy = mockQb.where as jest.Mock;
+    const andWhereSpy = mockQb.andWhere as jest.Mock;
+    whereSpy.mockClear();
+    andWhereSpy.mockClear();
+
+    await service.getMessages({
+      tenantId: 'test-user',
+      limit: 20,
+      cost_min: 0,
+    });
+
+    const allWhereCalls = [...whereSpy.mock.calls, ...andWhereSpy.mock.calls];
+    const cutoffCall = allWhereCalls.find(
+      ([clause]) => typeof clause === 'string' && clause.includes('timestamp >='),
+    );
+    expect(cutoffCall).toBeDefined();
+  });
 });

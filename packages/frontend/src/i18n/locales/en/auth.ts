@@ -115,6 +115,8 @@ export default {
     invalidTitle: 'Invalid authorization request',
     title: 'Authorize this MCP client?',
     wantsToConnect: 'wants to connect to your Thinker workspace.',
+    organizationLabel: 'Organization',
+    organizationHint: 'This token will stay scoped to the selected organization.',
     allowing: 'Allowing…',
     allow: 'Allow access',
     denying: 'Denying…',

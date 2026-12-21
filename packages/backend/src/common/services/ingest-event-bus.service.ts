@@ -17,7 +17,9 @@ export class IngestEventBusService implements OnModuleDestroy {
   private readonly logger = new Logger(IngestEventBusService.name);
   private readonly subject = new Subject<IngestEvent>();
   private readonly debounceTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  private readonly firstQueuedAt = new Map<string, number>();
   private readonly DEBOUNCE_MS = 250;
+  private readonly MAX_WAIT_MS = 1_000;
 
   constructor(private readonly agentListCache: AgentListCacheService) {}
 
@@ -48,15 +50,31 @@ export class IngestEventBusService implements OnModuleDestroy {
    */
   emit(tenantId: string, kind: IngestEventKind = 'message', userId?: string | null): void {
     const debounceKey = `${tenantId}:${kind}`;
+    const now = Date.now();
+    const firstAt = this.firstQueuedAt.get(debounceKey) ?? now;
+    if (!this.firstQueuedAt.has(debounceKey)) {
+      this.firstQueuedAt.set(debounceKey, firstAt);
+    }
+
     const existing = this.debounceTimers.get(debounceKey);
     if (existing) clearTimeout(existing);
 
+    const remainingMaxWait = this.MAX_WAIT_MS - (now - firstAt);
+    if (remainingMaxWait <= 0) {
+      this.debounceTimers.delete(debounceKey);
+      this.firstQueuedAt.delete(debounceKey);
+      void this.publish({ tenantId, kind, userId });
+      return;
+    }
+
+    const delay = Math.min(this.DEBOUNCE_MS, remainingMaxWait);
     this.debounceTimers.set(
       debounceKey,
       setTimeout(() => {
         this.debounceTimers.delete(debounceKey);
+        this.firstQueuedAt.delete(debounceKey);
         void this.publish({ tenantId, kind, userId });
-      }, this.DEBOUNCE_MS),
+      }, delay),
     );
   }
 
@@ -74,6 +92,7 @@ export class IngestEventBusService implements OnModuleDestroy {
       clearTimeout(timer);
     }
     this.debounceTimers.clear();
+    this.firstQueuedAt.clear();
     this.subject.complete();
   }
 }

@@ -23,6 +23,14 @@ import {
 export type ModelParamsBodyDto = RequestParamDefaults;
 
 const MAX_REQUEST_PARAM_DEPTH = 100;
+const MAX_SCOPE_LENGTH = 80;
+const MAX_PROVIDER_LENGTH = 100;
+const MAX_MODEL_LENGTH = 256;
+
+/** Active scopes accepted on writes (`tier:<name>` or `virtual:<id>`). */
+export const SET_MODEL_PARAMS_SCOPE_PATTERN = /^(?:tier|virtual):[\w:-]{1,64}$/;
+/** Scopes accepted on deletes, including legacy `specificity:*` rows for cleanup. */
+export const DELETE_MODEL_PARAMS_SCOPE_PATTERN = /^(?:tier|specificity|virtual):[\w:-]{1,64}$/;
 
 @ValidatorConstraint({ name: 'requestParamDefaults', async: false })
 class RequestParamDefaultsConstraint implements ValidatorConstraintInterface {
@@ -38,10 +46,15 @@ class RequestParamDefaultsConstraint implements ValidatorConstraintInterface {
 export class SetModelParamsBodyDto {
   @IsString()
   @IsNotEmpty()
+  @MaxLength(MAX_SCOPE_LENGTH)
+  @Matches(SET_MODEL_PARAMS_SCOPE_PATTERN, {
+    message: 'scope must match tier:<name> or virtual:<id>',
+  })
   scope!: string;
 
   @IsString()
   @IsNotEmpty()
+  @MaxLength(MAX_PROVIDER_LENGTH)
   provider!: string;
 
   @IsIn(AUTH_TYPES)
@@ -49,6 +62,7 @@ export class SetModelParamsBodyDto {
 
   @IsString()
   @IsNotEmpty()
+  @MaxLength(MAX_MODEL_LENGTH)
   model!: string;
 
   // Always required on PUT — to clear params, call DELETE instead. Routing
@@ -66,10 +80,15 @@ export class SetModelParamsBodyDto {
 export class DeleteModelParamsBodyDto {
   @IsString()
   @IsNotEmpty()
+  @MaxLength(MAX_SCOPE_LENGTH)
+  @Matches(DELETE_MODEL_PARAMS_SCOPE_PATTERN, {
+    message: 'scope must match tier:<name>, virtual:<id>, or legacy specificity:<name>',
+  })
   scope!: string;
 
   @IsString()
   @IsNotEmpty()
+  @MaxLength(MAX_PROVIDER_LENGTH)
   provider!: string;
 
   @IsIn(AUTH_TYPES)
@@ -77,6 +96,7 @@ export class DeleteModelParamsBodyDto {
 
   @IsString()
   @IsNotEmpty()
+  @MaxLength(MAX_MODEL_LENGTH)
   model!: string;
 }
 
@@ -86,6 +106,7 @@ export class DeleteModelParamsBodyDto {
 export class ModelParamSpecsQueryDto {
   @IsString()
   @IsNotEmpty()
+  @MaxLength(MAX_PROVIDER_LENGTH)
   provider!: string;
 
   @IsIn(AUTH_TYPES)
@@ -93,6 +114,7 @@ export class ModelParamSpecsQueryDto {
 
   @IsString()
   @IsNotEmpty()
+  @MaxLength(MAX_MODEL_LENGTH)
   model!: string;
 }
 

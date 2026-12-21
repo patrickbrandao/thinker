@@ -40,11 +40,11 @@ Quando todos os modelos do tier falham, o cliente recebe o erro do provedor da �
 
 ## Provedores
 
-**`provider_url_blocked` (HTTP 502).** A URL do provedor customizado aponta para um endereço de metadata de nuvem ou resolve para um. Use o endereço real do servidor; LAN, loopback e `http://` são aceitos.
+**`provider_url_blocked` (HTTP 502) ou `private_destination_forbidden` (HTTP 403).** A URL do provedor aponta para um endereço de metadata de nuvem (sempre bloqueado) ou para um endereço privado/LAN/`http://` fora da política `THINKER_PROVIDER_PRIVATE_URLS`. Por padrão (`admin-only`), apenas o admin da instância e o owner da organização podem cadastrar e usar URLs privadas/LAN; para liberar também para admins da organização, ajuste `THINKER_PROVIDER_PRIVATE_URLS=allow` (veja [Configuração](configuracao.md#provedores-locais)).
 
 **Modelo local não aparece.** O servidor precisa escutar em `0.0.0.0` (não `127.0.0.1`) e responder em `host.docker.internal:<porta>`. Veja [Modelos locais](provedores-e-roteamento.md#modelos-locais).
 
-**Custos aparecem como `$0`.** Com `THINKER_CATALOG_SYNC=false` os preços vêm só dos dados embutidos, que cobrem poucos modelos. Religue a sincronização ou aceite os custos zerados. Veja [Privacidade](privacidade.md).
+**Custos aparecem como `$0`.** Com `THINKER_CATALOG_SYNC=false`, os preços vêm do snapshot embutido na imagem (OpenRouter e models.dev do dia do build); modelos lançados depois do build ou não presentes no snapshot ficam sem preço (`$0`). Religue a sincronização ou atualize a imagem para renovar o snapshot. Veja [Privacidade](privacidade.md).
 
 **Gravações antigas indisponíveis.** A chave de cifragem mudou: as gravações feitas com a chave antiga não são regravadas e ficam ilegíveis até a retenção apagá-las.
 

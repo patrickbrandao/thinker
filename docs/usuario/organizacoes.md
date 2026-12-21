@@ -9,7 +9,7 @@ Desde a v0.3, cada instância do Thinker tem **organizações**. Agentes, proved
 | Ver painéis, custos e logs | sim | sim | sim | sim |
 | Criar e editar agentes e chaves de agente, usar o playground | — | sim | sim | sim |
 | Conectar provedores e credenciais, mexer no roteamento e nas notificações | — | — | sim | sim |
-| Adicionar membros e criar contas na organização | — | — | sim (não mexe em owners) | sim |
+| Adicionar membros (contas existentes) na organização | — | — | sim (não mexe em owners) | sim |
 | Renomear ou apagar a organização | — | — | — | sim |
 
 Uma pessoa pode estar em várias organizações e troca entre elas pelo seletor no topo da barra lateral.

@@ -35,6 +35,7 @@ import { AgentNameParamDto } from '../dto/routing.dto';
 import { MinRole } from '../../common/decorators/roles.decorator';
 import { providerKeyDisplay } from '../../common/utils/provider-key-mask';
 import { canUsePrivateDestinations } from '../../common/utils/private-url-policy';
+import { canRedirectStoredCredential } from '../provider-urls/provider-urls';
 import type { TenantProvider } from '../../entities/tenant-provider.entity';
 import { PROVIDER_CONNECTION_SCOPE } from '../routing-core/resolve-agent.service';
 
@@ -184,11 +185,30 @@ export class CustomProviderController {
             localConfig ? 'openai' : body.api_kind,
           )
         : undefined);
-    // An existing provider is probed through its outbound proxy chain.
-    const throughProxy = <T>(run: () => Promise<T>): Promise<T> =>
+    // An existing provider is probed through its connection's outbound proxy chain
+    // (preserving connection-level fail-closed assignments and local:<type> defaults);
+    // a brand-new local server respects the local:<type> default.
+    const connectionId =
       body.provider_id && this.egress
-        ? this.egress.runForConnection(agent.tenant_id, `custom:${body.provider_id}`, null, run)
-        : run();
+        ? await this.customProviderService.primaryConnectionId(agent.tenant_id, body.provider_id)
+        : null;
+    const authKind = body.local_type ? 'local' : 'api_key';
+    const throughProxy = <T>(run: () => Promise<T>): Promise<T> => {
+      if (!this.egress) return run();
+      if (body.provider_id) {
+        return this.egress.runForConnection(
+          agent.tenant_id,
+          `custom:${body.provider_id}`,
+          connectionId,
+          run,
+          authKind,
+        );
+      }
+      if (body.local_type) {
+        return this.egress.runForConnection(agent.tenant_id, body.local_type, null, run, 'local');
+      }
+      return run();
+    };
     if (body.local_type && localConfig) {
       const type = body.local_type;
       const result = await throughProxy(() =>
@@ -248,6 +268,7 @@ export class CustomProviderController {
     );
     const cp = await this.customProviderService.update(id, agent.tenant_id, body, ctx.userId, {
       allowPrivate: canUsePrivateDestinations(ctx),
+      canRedirectCredential: canRedirectStoredCredential(ctx),
     });
     return toResponse(cp, await this.providerService.getProviders(agent.tenant_id));
   }

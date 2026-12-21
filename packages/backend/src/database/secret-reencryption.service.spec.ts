@@ -147,6 +147,7 @@ describe('SecretReencryptionService', () => {
     await new SecretReencryptionService(ds.dataSource).run();
     expect(ds.query).toHaveBeenCalledTimes(1);
     expect(ds.query.mock.calls[0][0]).toContain('pg_try_advisory_lock');
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('advisory lock'));
     expect(ds.release).toHaveBeenCalled();
   });
 
@@ -245,6 +246,23 @@ describe('SecretReencryptionService', () => {
     expect(providerSelects[1][1]).toEqual([`id-${String(BATCH_SIZE - 1).padStart(4, '0')}`]);
     expect(ds.updates).toHaveLength(0);
     expect(log).toHaveBeenCalledWith(expect.stringContaining('can be removed'));
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining('THINKER_ENCRYPTION_KEY_PREVIOUS is still set'),
+    );
+  });
+
+  it('emits an emphasized warning when migration is complete and PREVIOUS equals BETTER_AUTH_SECRET', async () => {
+    process.env['THINKER_ENCRYPTION_KEY'] = CURRENT;
+    process.env['THINKER_ENCRYPTION_KEY_PREVIOUS'] = PREVIOUS;
+    process.env['BETTER_AUTH_SECRET'] = PREVIOUS;
+    const ds = buildDataSource({ pages: {} });
+
+    await new SecretReencryptionService(ds.dataSource).run();
+
+    expect(log).toHaveBeenCalledWith(expect.stringContaining('Nothing left under an older secret'));
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringMatching(/THINKER_ENCRYPTION_KEY_PREVIOUS.*equals BETTER_AUTH_SECRET/),
+    );
   });
 
   it('keeps going when one table fails and reports it in the summary', async () => {

@@ -10,6 +10,7 @@ import {
 } from '../services/api/console.js';
 import { analyticsPing } from '../services/sse.js';
 import { useResource } from '../lib/use-resource.js';
+import { usePolling } from '../lib/use-polling.js';
 import { useSignal } from '../lib/signal.js';
 import { t } from '../i18n/index.js';
 import {
@@ -149,12 +150,11 @@ export default function Topology() {
   }, [ping]);
 
   // Link widths follow the last minute: refresh so they settle once traffic
-  // stops. Live follows the requests in flight, so it asks every second.
-  useEffect(() => {
-    const timer = window.setInterval(() => void topology.reload(), live ? LIVE_POLL_MS : 30_000);
-    return () => window.clearInterval(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [range, live]);
+  // stops. Live follows the requests in flight, so it asks every second after
+  // the previous response settles (never piling up overlapping requests).
+  usePolling(() => topology.reload(), live ? LIVE_POLL_MS : 30_000, {
+    deps: [range, live],
+  });
 
   const graph = useMemo(
     () =>

@@ -49,6 +49,10 @@ describe('ApiKeyGeneratorService', () => {
   let mockKeyInsert: jest.Mock;
   let mockKeyUpdate: jest.Mock;
   let mockKeyDelete: jest.Mock;
+  let mockKeyCount: jest.Mock;
+  let mockKeyFindOneBy: jest.Mock;
+  let mockKeyFindOneByOrFail: jest.Mock;
+  let mockKeyQuery: jest.Mock;
   let mockKeyGetOne: jest.Mock;
   let mockKeyQb: Record<string, jest.Mock>;
   let mockAgentGetOne: jest.Mock;
@@ -62,6 +66,10 @@ describe('ApiKeyGeneratorService', () => {
     mockKeyInsert = jest.fn().mockResolvedValue({});
     mockKeyUpdate = jest.fn().mockResolvedValue({});
     mockKeyDelete = jest.fn().mockResolvedValue({});
+    mockKeyCount = jest.fn().mockResolvedValue(1);
+    mockKeyFindOneBy = jest.fn().mockResolvedValue(null);
+    mockKeyFindOneByOrFail = jest.fn();
+    mockKeyQuery = jest.fn().mockResolvedValue([]);
     mockKeyGetOne = jest.fn();
     mockAgentGetOne = jest.fn();
 
@@ -104,8 +112,10 @@ describe('ApiKeyGeneratorService', () => {
             insert: mockKeyInsert,
             update: mockKeyUpdate,
             delete: mockKeyDelete,
-            findOneBy: jest.fn().mockResolvedValue(null),
-            query: jest.fn().mockResolvedValue([]),
+            count: mockKeyCount,
+            findOneBy: mockKeyFindOneBy,
+            findOneByOrFail: mockKeyFindOneByOrFail,
+            query: mockKeyQuery,
             createQueryBuilder: jest.fn().mockReturnValue(mockKeyQb),
           },
         },
@@ -553,6 +563,194 @@ describe('ApiKeyGeneratorService', () => {
       await service.rotateKey('tenant-1', 'my-agent');
 
       expect(mockClearCache).toHaveBeenCalledTimes(1);
+    });
+
+    it('preserves name, disabled status, and IP restriction links when rotating primary key', async () => {
+      mockAgentGetOne.mockResolvedValue(existingAgent);
+      mockKeyFindOneBy.mockResolvedValueOnce({
+        id: 'old-primary',
+        name: 'Primary prod',
+        is_active: false,
+        ip_restriction_enabled: true,
+      });
+      mockKeyQuery
+        .mockResolvedValueOnce([{ list_id: 'list-a', tenant_id: 'tenant-id-1' }])
+        .mockResolvedValueOnce([]);
+
+      await service.rotateKey('tenant-1', 'my-agent');
+
+      expect(mockKeyInsert).toHaveBeenCalledWith(
+        expect.objectContaining({
+          name: 'Primary prod',
+          label: 'Primary prod',
+          is_active: false,
+          is_primary: true,
+          ip_restriction_enabled: true,
+        }),
+      );
+      expect(mockKeyQuery).toHaveBeenCalledWith(
+        expect.stringContaining('INSERT INTO agent_api_key_ip_prefix_lists'),
+        [expect.any(String), 'list-a', 'tenant-id-1'],
+      );
+    });
+
+    it('runs rotation inside a transaction with FOR UPDATE and leaves old key intact when insert fails', async () => {
+      mockAgentGetOne.mockResolvedValue(existingAgent);
+
+      let committedRows = [
+        {
+          id: 'old-primary',
+          agent_id: 'agent-id-1',
+          is_primary: true,
+          is_active: false,
+          name: 'Keep me',
+          ip_restriction_enabled: true,
+        },
+      ];
+      const setLock = jest.fn().mockReturnThis();
+      const txQb = {
+        setLock,
+        where: jest.fn().mockReturnThis(),
+        andWhere: jest.fn().mockReturnThis(),
+        getOne: jest.fn().mockImplementation(async () => committedRows[0] ?? null),
+      };
+
+      const txManager = {
+        transaction: jest.fn(async (cb: (tx: unknown) => Promise<unknown>) => {
+          const snapshot = [...committedRows];
+          const txRepo = {
+            createQueryBuilder: jest.fn().mockReturnValue(txQb),
+            query: jest.fn().mockResolvedValue([{ list_id: 'list-1', tenant_id: 'tenant-id-1' }]),
+            delete: jest.fn().mockImplementation(async () => {
+              committedRows = [];
+            }),
+            insert: jest.fn().mockRejectedValue(new Error('insert boom')),
+          };
+          try {
+            return await cb({ getRepository: () => txRepo });
+          } catch (err) {
+            committedRows = snapshot;
+            throw err;
+          }
+        }),
+      };
+
+      const txService = new ApiKeyGeneratorService(
+        { findOne: mockTenantFindOne, insert: mockTenantInsert } as never,
+        {
+          insert: mockAgentInsert,
+          createQueryBuilder: jest.fn().mockReturnValue(mockAgentQb),
+        } as never,
+        { manager: txManager } as never,
+        { clearCache: mockClearCache } as never,
+        { invalidate: jest.fn() } as never,
+      );
+
+      await expect(txService.rotateKey('tenant-1', 'my-agent')).rejects.toThrow('insert boom');
+      expect(txManager.transaction).toHaveBeenCalledTimes(1);
+      expect(setLock).toHaveBeenCalledWith('pessimistic_write');
+      expect(committedRows).toHaveLength(1);
+      expect(committedRows[0].id).toBe('old-primary');
+      expect(committedRows[0].ip_restriction_enabled).toBe(true);
+      expect(mockClearCache).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('createKey IP ACL inheritance', () => {
+    const existingAgent = { id: 'agent-id-1', name: 'my-agent', tenant_id: 'tenant-id-1' };
+
+    it('inherits ip_restriction_enabled and prefix list links from the primary key', async () => {
+      mockAgentGetOne.mockResolvedValue(existingAgent);
+      mockedRandomUUID.mockReset().mockReturnValueOnce('new-extra-key-id');
+      mockKeyFindOneBy.mockResolvedValueOnce({
+        id: 'primary-key-id',
+        ip_restriction_enabled: true,
+      });
+      mockKeyQuery
+        .mockResolvedValueOnce([
+          { list_id: 'list-1', tenant_id: 'tenant-id-1' },
+          { list_id: 'list-2', tenant_id: 'tenant-id-1' },
+        ])
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([
+          { key_id: 'new-extra-key-id', list_id: 'list-1' },
+          { key_id: 'new-extra-key-id', list_id: 'list-2' },
+        ]);
+      mockKeyFindOneByOrFail.mockResolvedValueOnce({
+        id: 'new-extra-key-id',
+        name: 'ci-runner',
+        label: 'ci-runner',
+        key_prefix: 'thk_YWFh',
+        is_primary: false,
+        is_active: true,
+        ip_restriction_enabled: true,
+        created_at: '2026-12-16 00:00:00',
+        expires_at: null,
+        last_used_at: null,
+        revoked_at: null,
+      });
+
+      const result = await service.createKey('tenant-id-1', 'my-agent', {
+        name: 'ci-runner',
+        expiresAt: null,
+      });
+
+      expect(mockKeyInsert).toHaveBeenCalledWith(
+        expect.objectContaining({
+          id: 'new-extra-key-id',
+          is_primary: false,
+          ip_restriction_enabled: true,
+        }),
+      );
+      expect(mockKeyQuery).toHaveBeenCalledWith(
+        `INSERT INTO agent_api_key_ip_prefix_lists (key_id, list_id, tenant_id) VALUES ($1, $2, $3)`,
+        ['new-extra-key-id', 'list-1', 'tenant-id-1'],
+      );
+      expect(mockKeyQuery).toHaveBeenCalledWith(
+        `INSERT INTO agent_api_key_ip_prefix_lists (key_id, list_id, tenant_id) VALUES ($1, $2, $3)`,
+        ['new-extra-key-id', 'list-2', 'tenant-id-1'],
+      );
+      expect(result.key.ipRestriction).toEqual({
+        enabled: true,
+        listIds: ['list-1', 'list-2'],
+      });
+    });
+
+    it('defaults ip_restriction_enabled to false when the primary key has no restriction', async () => {
+      mockAgentGetOne.mockResolvedValue(existingAgent);
+      mockedRandomUUID.mockReset().mockReturnValueOnce('new-extra-key-id');
+      mockKeyFindOneBy.mockResolvedValueOnce({
+        id: 'primary-key-id',
+        ip_restriction_enabled: false,
+      });
+      mockKeyQuery.mockResolvedValue([]);
+      mockKeyFindOneByOrFail.mockResolvedValueOnce({
+        id: 'new-extra-key-id',
+        name: 'local-dev',
+        label: 'local-dev',
+        key_prefix: 'thk_YWFh',
+        is_primary: false,
+        is_active: true,
+        ip_restriction_enabled: false,
+        created_at: '2026-12-16 00:00:00',
+        expires_at: null,
+        last_used_at: null,
+        revoked_at: null,
+      });
+
+      const result = await service.createKey('tenant-id-1', 'my-agent', {
+        name: 'local-dev',
+        expiresAt: null,
+      });
+
+      expect(mockKeyInsert).toHaveBeenCalledWith(
+        expect.objectContaining({
+          id: 'new-extra-key-id',
+          ip_restriction_enabled: false,
+        }),
+      );
+      expect(result.key.ipRestriction).toEqual({ enabled: false, listIds: [] });
     });
   });
 

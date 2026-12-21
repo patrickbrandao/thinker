@@ -203,20 +203,24 @@ describe('AgentKeyAuthGuard edge cases', () => {
   });
 
   describe('dev loopback seed-tenant lookup failure', () => {
+    const originalNodeEnv = process.env['NODE_ENV'];
+    const originalLoopbackFlag = process.env['THINKER_DEV_LOOPBACK_AUTH'];
+
     beforeEach(() => {
+      process.env['NODE_ENV'] = 'development';
+      process.env['THINKER_DEV_LOOPBACK_AUTH'] = '1';
       guard.onModuleDestroy();
       guard = createGuard({ 'app.nodeEnv': 'development' });
     });
 
-    // The seed-tenant lookup at lines 229-235 of the source has no try/catch.
-    // If the DB connection drops or the query rejects, the rejection
-    // propagates up through resolveDevContext -> handleDevLoopback ->
-    // canActivate. The current fallback (`seedKey ?? findOne(...)`) only
-    // covers the case where getOne() resolves to null — it does NOT cover
-    // a rejected promise. This test pins that propagation so a future fix
-    // (e.g. wrapping getOne in try/catch and falling back to findOne) has a
-    // failing assertion to flip.
-    it('propagates the error when seed-tenant getOne() rejects (no fallback today)', async () => {
+    afterEach(() => {
+      if (originalNodeEnv === undefined) delete process.env['NODE_ENV'];
+      else process.env['NODE_ENV'] = originalNodeEnv;
+      if (originalLoopbackFlag === undefined) delete process.env['THINKER_DEV_LOOPBACK_AUTH'];
+      else process.env['THINKER_DEV_LOOPBACK_AUTH'] = originalLoopbackFlag;
+    });
+
+    it('propagates the error when seed-tenant getOne() rejects', async () => {
       const dbError = new Error('Connection lost');
       mockGetOne.mockRejectedValue(dbError);
       mockFindOne.mockResolvedValue({
@@ -228,11 +232,6 @@ describe('AgentKeyAuthGuard edge cases', () => {
 
       const { ctx } = makeContext({ authorization: 'Bearer dev-no-auth' }, '127.0.0.1');
       await expect(guard.canActivate(ctx)).rejects.toThrow('Connection lost');
-
-      // The findOne fallback is never reached because getOne rejected first.
-      // If a future patch adds try/catch around getOne and falls through to
-      // findOne, this assertion will fail loudly and force the test author
-      // to update both this expectation and the one above.
       expect(mockFindOne).not.toHaveBeenCalled();
     });
 
@@ -250,12 +249,10 @@ describe('AgentKeyAuthGuard edge cases', () => {
       expect(devContext).toBeNull();
     });
 
-    it('falls back to findOne when seed-tenant getOne() resolves to null', async () => {
-      // This covers the documented happy path of the `seedKey ?? findOne(...)`
-      // fallback at line 237-242 — getOne returns null (seed tenant doesn't
-      // exist in this DB), so the guard uses the first active key from
-      // findOne. Pinned here because the rejection test above is the
-      // pathological sibling — both branches need explicit assertions.
+    it('does not fall back to findOne when seed-tenant getOne() resolves to null', async () => {
+      // Dev loopback auth is strictly scoped to seed-tenant-001 so a real or
+      // shared DB never routes unauthenticated loopback traffic to an arbitrary
+      // organization's key.
       mockGetOne.mockResolvedValue(null);
       mockFindOne.mockResolvedValue({
         tenant_id: 'first-tenant',
@@ -264,18 +261,10 @@ describe('AgentKeyAuthGuard edge cases', () => {
         tenant: { owner_user_id: 'first-user' },
       });
 
-      const { ctx, req } = makeContext({ authorization: 'Bearer dev-no-auth' }, '127.0.0.1');
-      const result = await guard.canActivate(ctx);
-
-      expect(result).toBe(true);
-      expect(req.ingestionContext).toEqual({
-        tenantId: 'first-tenant',
-        agentId: 'first-agent',
-        agentName: 'first-agent-name',
-        userId: 'first-user',
-      });
+      const { ctx } = makeContext({ authorization: 'Bearer dev-no-auth' }, '127.0.0.1');
+      await expect(guard.canActivate(ctx)).rejects.toThrow(UnauthorizedException);
       expect(mockGetOne).toHaveBeenCalledTimes(1);
-      expect(mockFindOne).toHaveBeenCalledTimes(1);
+      expect(mockFindOne).not.toHaveBeenCalled();
     });
   });
 });

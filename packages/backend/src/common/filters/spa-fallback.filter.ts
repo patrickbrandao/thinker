@@ -51,6 +51,8 @@ export class SpaFallbackFilter implements ExceptionFilter {
     if (
       req.method !== 'GET' ||
       !this.indexContent ||
+      req.originalUrl === '/metrics' ||
+      req.originalUrl.startsWith('/metrics?') ||
       NON_SPA_PREFIXES.some((p) => req.originalUrl.startsWith(p))
     ) {
       const response = exception.getResponse();

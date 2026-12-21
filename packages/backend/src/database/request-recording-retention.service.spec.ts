@@ -58,7 +58,9 @@ describe('RequestRecordingRetentionService', () => {
     const select = query.mock.calls.find(([sql]) => String(sql).includes('FROM agent_messages'));
     expect(select).toBeDefined();
     expect(select![0]).toContain('COALESCE(a.log_retention_days, t.log_retention_days, $1)');
-    expect(select![1]).toEqual([30, 1000]);
+    expect(select![0]).toContain("m.timestamp < CURRENT_TIMESTAMP - ($2 * INTERVAL '1 day')");
+    expect(select![0]).toContain('(m.timestamp, m.id) > ($4::timestamp, $5::varchar)');
+    expect(select![1]).toEqual([30, 30, 1000, null, null]);
     expect(storage.delete).toHaveBeenCalledWith(expired.storage_key);
     const deleteCall = query.mock.calls.findIndex(([sql]) =>
       String(sql).includes('UPDATE agent_messages'),
@@ -78,7 +80,7 @@ describe('RequestRecordingRetentionService', () => {
 
     await expect(service.deleteExpiredRecordings()).resolves.toBe(0);
 
-    expect(query).toHaveBeenCalledWith(expect.stringContaining('FROM agent_messages'), [7]);
+    expect(query).toHaveBeenCalledWith(expect.stringContaining('FROM agent_messages'), [7, 7]);
   });
 
   it('logs the effective retention and storage backend at boot', () => {
@@ -133,15 +135,25 @@ describe('RequestRecordingRetentionService', () => {
     expect(requestBatches).toBe(2);
     const strip = query.mock.calls.find(([sql]) => String(sql).includes('UPDATE requests'));
     expect(strip![0]).toContain(
-      'SET request_headers = NULL, request_params = NULL, timeline = NULL',
+      'SET request_headers = NULL, request_params = NULL, timeline = NULL, caller_attribution =',
     );
+    for (const key of ['clientIp', 'clientIpSource', 'peerIp', 'peerPort', 'userAgent']) {
+      expect(strip![0]).toContain(`'${key}'`);
+    }
     expect(strip![0]).not.toMatch(/DELETE/);
-    expect(strip![1]).toEqual([30]);
-    expect(
-      query.mock.calls.some(([sql]) =>
-        String(sql).includes('UPDATE agent_messages SET request_headers = NULL'),
-      ),
-    ).toBe(true);
+    expect(strip![0]).toContain('ORDER BY r.timestamp ASC');
+    expect(strip![0]).toContain("r.timestamp < CURRENT_TIMESTAMP - ($2 * INTERVAL '1 day')");
+    expect(strip![1]).toEqual([30, 30]);
+    const attemptStrip = query.mock.calls.find(([sql]) =>
+      String(sql).includes('UPDATE agent_messages SET request_headers = NULL'),
+    );
+    expect(attemptStrip).toBeDefined();
+    expect(attemptStrip![0]).toContain('ORDER BY m.timestamp ASC');
+    expect(attemptStrip![0]).toContain("m.timestamp < CURRENT_TIMESTAMP - ($2 * INTERVAL '1 day')");
+    expect(attemptStrip![0]).toContain('caller_attribution =');
+    for (const key of ['clientIp', 'clientIpSource', 'peerIp', 'peerPort', 'userAgent']) {
+      expect(attemptStrip![0]).toContain(`'${key}'`);
+    }
   });
 
   it('does no work when another replica owns the advisory lock', async () => {
@@ -173,6 +185,49 @@ describe('RequestRecordingRetentionService', () => {
     expect(query.mock.calls.some(([sql]) => String(sql).includes('SET recording_key = NULL'))).toBe(
       false,
     );
+  });
+
+  it('advances the keyset cursor past 1000 failing recordings so newer expired recordings are still deleted (082)', async () => {
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation();
+    const firstBatch = Array.from({ length: 1000 }, (_, i) => ({
+      attempt_id: `fail-${String(i).padStart(4, '0')}`,
+      storage_key: `key-fail-${i}`,
+      attempt_timestamp: '2025-01-01T00:00:00.000Z',
+    }));
+    const secondBatch = [
+      {
+        attempt_id: 'ok-1',
+        storage_key: 'key-ok-1',
+        attempt_timestamp: '2025-01-02T00:00:00.000Z',
+      },
+    ];
+    let selectCalls = 0;
+    query.mockImplementation(async (sql: string) => {
+      if (sql.includes('pg_try_advisory_lock')) return [{ acquired: true }];
+      if (sql.includes('SELECT m.id AS attempt_id')) {
+        selectCalls++;
+        return selectCalls === 1 ? firstBatch : secondBatch;
+      }
+      if (sql.includes('SET recording_key = NULL')) return [[{ id: 'ok-1' }], 1];
+      return [];
+    });
+    storage.delete.mockImplementation(async (key: string) => {
+      if (key.startsWith('key-fail-')) throw new Error('legacy s3 error');
+    });
+
+    await expect(service.deleteExpiredRecordings()).resolves.toBe(1);
+
+    const selectQueries = query.mock.calls.filter(([sql]) =>
+      String(sql).includes('SELECT m.id AS attempt_id'),
+    );
+    expect(selectQueries).toHaveLength(2);
+    expect(selectQueries[0]![1]).toEqual([30, 30, 1000, null, null]);
+    expect(selectQueries[1]![1]).toEqual([30, 30, 1000, '2025-01-01T00:00:00.000Z', 'fail-0999']);
+    const deleteWarnings = warn.mock.calls.filter(([msg]) =>
+      String(msg).includes('Could not delete Provider Attempt recording'),
+    );
+    expect(deleteWarnings).toHaveLength(1000);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('1 stalled batch(es)'));
   });
 
   it('logs and swallows cleanup failures', async () => {
@@ -218,5 +273,45 @@ describe('RequestRecordingRetentionService', () => {
     expect(purge![0]).toContain("$1 * INTERVAL '1 hour'");
     expect(purge![1]).toEqual([6]);
     expect(query.mock.calls.some(([sql]) => String(sql).includes('pg_advisory_unlock'))).toBe(true);
+  });
+
+  it('logs batch counts and duration and raises a maintenance.stalled alert when a batch makes no progress', async () => {
+    const log = jest.spyOn(Logger.prototype, 'log').mockImplementation();
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation();
+    const alerts = { record: jest.fn() };
+    service = new RequestRecordingRetentionService(
+      { createQueryRunner } as never,
+      { get } as never,
+      storage as never,
+      undefined,
+      alerts as never,
+    );
+    query.mockImplementation(async (sql: string) => {
+      if (sql.includes('pg_try_advisory_lock')) return [{ acquired: true }];
+      if (sql.includes('SELECT m.id AS attempt_id')) {
+        return [
+          {
+            attempt_id: 'stuck-1',
+            storage_key: 'key-stuck-1',
+            attempt_timestamp: '2025-01-01T00:00:00.000Z',
+          },
+        ];
+      }
+      return [];
+    });
+    storage.delete.mockRejectedValue(new Error('storage offline'));
+
+    await expect(service.deleteExpiredRecordings()).resolves.toBe(0);
+
+    expect(alerts.record).toHaveBeenCalledWith(
+      expect.objectContaining({
+        tenantId: null,
+        level: 'warning',
+        type: 'maintenance.stalled',
+        dedupeKey: 'maintenance.stalled:recording-retention',
+      }),
+    );
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('stalled batch(es)'));
+    expect(log).toHaveBeenCalledWith(expect.stringMatching(/Retention run finished in \d+ms/));
   });
 });

@@ -1,6 +1,7 @@
 import { Logger } from '@nestjs/common';
 import { Request, Response, NextFunction } from 'express';
 import { clientIpLogFields } from '../utils/client-ip';
+import { redactQuery } from '../utils/redact-query';
 
 const logger = new Logger('HttpErrors');
 
@@ -32,8 +33,9 @@ export function httpErrorLogger(req: Request, res: Response, next: NextFunction)
 
     const elapsed = Date.now() - start;
     const ua = stripControlChars((req.headers['user-agent'] ?? '').slice(0, 120));
+    const safeUrl = stripControlChars(redactQuery(req.originalUrl ?? req.url ?? ''));
     logger.warn(
-      `${res.statusCode} ${req.method} ${req.originalUrl} ${elapsed}ms ${clientIpLogFields(req)} ua=${ua}`,
+      `${res.statusCode} ${req.method} ${safeUrl} ${elapsed}ms ${clientIpLogFields(req)} ua=${ua}`,
     );
   });
 

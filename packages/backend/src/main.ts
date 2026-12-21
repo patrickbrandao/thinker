@@ -27,6 +27,7 @@ import {
   bodyParserErrorHandler,
   createProxyBodyBudgetMiddleware,
   createProxyPreAuthMiddleware,
+  onlyAuthenticatedProxyBodies,
   skipPassthroughBodies,
   skipRefusedProxyBodies,
 } from './common/middleware/body-parser-limits';
@@ -39,7 +40,7 @@ import {
   createProtocolRouteMiddleware,
 } from './routing/protocols/protocol-middleware';
 import { createSystemOneBodyMiddleware } from './common/middleware/systemone-body.middleware';
-import { AgentKeyAuthGuard } from './otlp/guards/agent-key-auth.guard';
+import { AgentKeyAuthGuard, isDevLoopbackAuthEnabled } from './otlp/guards/agent-key-auth.guard';
 import {
   applyPrivateNetworkAllow,
   buildCorsOptions,
@@ -78,9 +79,18 @@ export async function bootstrap() {
     throw err;
   }
   setTrustedProxies(trusted);
-  logger.log(
-    `Trusted proxies (${trusted.mode === 'env' ? 'TRUSTED_PROXIES' : 'default private ranges'}): ${trusted.prefixes.join(', ')}`,
-  );
+  if (trusted.mode === 'none') {
+    logger.log('Trusted proxies (TRUSTED_PROXIES=none): disabled — forwarding headers are ignored');
+  } else {
+    logger.log(
+      `Trusted proxies (${trusted.mode === 'env' ? 'TRUSTED_PROXIES' : 'default private ranges'}): ${trusted.prefixes.join(', ')}`,
+    );
+  }
+  if (trusted.mode === 'default') {
+    logger.warn(
+      'TRUSTED_PROXIES is not set — all private/reserved ranges are trusted for X-Forwarded-For and X-Real-IP. Clients on a LAN, VPN, or Docker network can spoof source IP and bypass IP ACLs. Set TRUSTED_PROXIES=<proxy-ip> behind a reverse proxy or TRUSTED_PROXIES=none when exposed directly.',
+    );
+  }
   if (process.env['TRUST_PROXY']) {
     logger.warn('TRUST_PROXY is no longer read; set TRUSTED_PROXIES instead.');
   }
@@ -281,24 +291,27 @@ export async function bootstrap() {
   // System One routes accept single-layer zstd/gzip compression, multipart/form-data
   // with binary image parts, and chunked transfer encoding up to 32 MiB.
   const systemOneBodyMiddleware = createSystemOneBodyMiddleware();
-  expressApp.use('/v1/systemone', systemOneBodyMiddleware);
-  expressApp.use('/typesafe/v1/systemone', systemOneBodyMiddleware);
+  expressApp.use('/v1/systemone', onlyAuthenticatedProxyBodies(systemOneBodyMiddleware));
+  expressApp.use('/typesafe/v1/systemone', onlyAuthenticatedProxyBodies(systemOneBodyMiddleware));
   expressApp.use('/v1', createProxyBodyBudgetMiddleware());
-  expressApp.use('/v1', skipRefusedProxyBodies(express.json({ limit: PROXY_BODY_LIMIT })));
   expressApp.use(
     '/v1',
-    skipRefusedProxyBodies(express.urlencoded({ extended: true, limit: PROXY_BODY_LIMIT })),
+    onlyAuthenticatedProxyBodies(express.json({ limit: PROXY_BODY_LIMIT, inflate: false })),
+  );
+  expressApp.use(
+    '/v1',
+    onlyAuthenticatedProxyBodies(
+      express.urlencoded({ extended: true, limit: PROXY_BODY_LIMIT, inflate: false }),
+    ),
   );
   expressApp.use('/v1', createAzureDeploymentModelMiddleware());
   expressApp.use(createProtocolRequestMiddleware());
   expressApp.use(
     skipPassthroughBodies(skipRefusedProxyBodies(express.json({ limit: API_BODY_LIMIT }))),
   );
-  expressApp.use(
-    skipPassthroughBodies(
-      skipRefusedProxyBodies(express.urlencoded({ extended: true, limit: API_BODY_LIMIT })),
-    ),
-  );
+  // Only OAuth device/token endpoints accept form-urlencoded bodies outside
+  // `/v1`; dashboard `/api/v1/*` routes take JSON only (CSRF hardening).
+  expressApp.use('/connect/oauth', express.urlencoded({ extended: true, limit: API_BODY_LIMIT }));
   expressApp.use(bodyParserErrorHandler);
 
   // Both the OAuth discovery documents and the MCP module go together: with the
@@ -317,10 +330,17 @@ export async function bootstrap() {
   await app.listen(port, host);
   logger.log(`Server running on http://${host}:${port}`);
 
+  if (isDevLoopbackAuthEnabled()) {
+    logger.warn(
+      'THINKER_DEV_LOOPBACK_AUTH=1 is enabled in development mode — unauthenticated loopback ' +
+        'requests to /v1 and /otlp are accepted as the seed tenant. Never enable this in ' +
+        'production or shared environments.',
+    );
+  }
+
   if (isDev && host !== '127.0.0.1' && host !== 'localhost' && host !== '::1') {
     logger.warn(
-      `Development mode with BIND_ADDRESS=${host} — auth guards are relaxed for loopback IPs. ` +
-        'Ensure this server is not exposed to untrusted networks.',
+      `Development mode with BIND_ADDRESS=${host} — ensure this server is not exposed to untrusted networks.`,
     );
   }
 

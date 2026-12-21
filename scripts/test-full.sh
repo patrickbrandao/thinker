@@ -82,6 +82,9 @@ summary() {
 }
 
 stage_static() {
+  # Backend and CLI resolve thinker-shared's types from its compiled dist/,
+  # so build shared before running typechecks (matching .github/workflows/ci.yml).
+  step static "shared build" npm run build --workspace=packages/shared
   step static "eslint" npm run lint
   step static "i18n catalogs" npm run check:i18n --workspace=thinker-frontend
   step static "design registry" npm run design:registry:check

@@ -10,6 +10,7 @@ import {
   ToggleVirtualModelDto,
   UpdateVirtualModelDto,
 } from '../virtual-model.dto';
+import { OverrideBody } from '../../dto/routing.dto';
 
 function makeController() {
   const service = {
@@ -103,6 +104,24 @@ describe('VirtualModelController', () => {
       authType: undefined,
       keyLabel: 'K',
     });
+    await controller.setOverride(ctx, 'a', 'vm-1', {
+      model: 'gpt-4o',
+      providerKeyLabel: 'Flat',
+      route: { model: 'gpt-4o', provider: 'openai', authType: 'api_key', keyLabel: null },
+    });
+    expect(service.setOverride).toHaveBeenLastCalledWith('agent-1', 'tenant-1', 'vm-1', {
+      model: 'gpt-4o',
+      provider: 'openai',
+      authType: 'api_key',
+      keyLabel: null,
+    });
+    await controller.setOverride(ctx, 'a', 'vm-1', { model: 'gpt-4o', providerKeyLabel: null });
+    expect(service.setOverride).toHaveBeenLastCalledWith('agent-1', 'tenant-1', 'vm-1', {
+      model: 'gpt-4o',
+      provider: undefined,
+      authType: undefined,
+      keyLabel: null,
+    });
   });
 
   it('fallback and override clears delegate', async () => {
@@ -153,6 +172,18 @@ describe('virtual model DTOs', () => {
       fallback_routes: [{ model: 'm', keyLabel: ' Work ' }],
     });
     expect(dto.fallback_routes?.[0].keyLabel).toBe('Work');
+  });
+
+  it('accepts explicit null keyLabel on OverrideBody and route to unpin keys', async () => {
+    expect(
+      await errorsOf(OverrideBody, {
+        model: 'gpt-4o',
+        provider: 'openai',
+        authType: 'api_key',
+        providerKeyLabel: null,
+        route: { model: 'gpt-4o', provider: 'openai', authType: 'api_key', keyLabel: null },
+      }),
+    ).toEqual([]);
   });
 
   it('rejects bad field types and more than 9 fallbacks', async () => {

@@ -114,7 +114,7 @@ When startup succeeds, open:
 http://localhost:2099
 ```
 
-On first boot, complete the setup wizard at `/setup` to create the admin account.
+On first boot, complete the setup wizard at `/setup` to create the admin account. The wizard requires the one-time setup token printed in the container logs (`container logs thinker | grep -i "setup token"`) — or set `THINKER_SETUP_TOKEN` (16+ characters) beforehand (see [Primeiro acesso](../../docs/usuario/instalacao-docker.md#primeiro-acesso-o-token-de-setup)).
 
 ## Manage the Stack
 

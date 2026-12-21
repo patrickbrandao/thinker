@@ -1,4 +1,11 @@
-import { createCipheriv, createDecipheriv, randomBytes, scryptSync, timingSafeEqual } from 'crypto';
+import {
+  createCipheriv,
+  createDecipheriv,
+  hkdfSync,
+  randomBytes,
+  scryptSync,
+  timingSafeEqual,
+} from 'crypto';
 
 /**
  * Constant-time string comparison for shared secrets sent in headers.
@@ -19,6 +26,7 @@ const ALGORITHM = 'aes-256-gcm';
 // use 12 bytes; legacy 16-byte IVs from older versions still decrypt fine.
 const IV_LENGTH = 12;
 const SALT_LENGTH = 16;
+const TAG_LENGTH = 16;
 const KEY_LENGTH = 32;
 // Cheap scrypt fingerprint for cache indexing only — N=2 keeps it ~10µs while
 // remaining the same approved KDF family as the actual derivation below.
@@ -32,6 +40,19 @@ const FINGERPRINT_SCRYPT_OPTS = { N: 2, r: 1, p: 1 } as const;
 // IVs remains safe (the (key, IV) pair is unique per ciphertext).
 const keyCache = new Map<string, Buffer>();
 const KEY_CACHE_MAX = 1024;
+const MASTER_KEY_SALT = Buffer.from('thinker-master-kdf-v2', 'utf8');
+const HKDF_INFO_V2 = Buffer.from('thinker-aes256gcm-v2', 'utf8');
+const STRING_ENVELOPE_V2_PREFIX = 'v2';
+
+/**
+ * Derives a single master key per configured secret (cached by secret
+ * fingerprint) and expands per-value salts via HKDF-SHA256 in microseconds,
+ * eliminating per-ciphertext `scryptSync` stalls on the request path.
+ */
+function deriveKeyV2(secret: string, salt: Buffer): Buffer {
+  const masterKey = deriveKey(secret, MASTER_KEY_SALT);
+  return Buffer.from(hkdfSync('sha256', masterKey, salt, HKDF_INFO_V2, KEY_LENGTH));
+}
 
 /**
  * Cheap scrypt fingerprint of a secret, for use as an in-memory cache index so
@@ -180,12 +201,13 @@ export function assertEncryptionKeyConfig(env: NodeJS.ProcessEnv = process.env):
 
 export function encrypt(plaintext: string, secret: string): string {
   const salt = randomBytes(SALT_LENGTH);
-  const key = deriveKey(secret, salt);
+  const key = deriveKeyV2(secret, salt);
   const iv = randomBytes(IV_LENGTH);
   const cipher = createCipheriv(ALGORITHM, key, iv);
   const encrypted = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final()]);
   const tag = cipher.getAuthTag();
   return [
+    STRING_ENVELOPE_V2_PREFIX,
     salt.toString('base64'),
     iv.toString('base64'),
     tag.toString('base64'),
@@ -195,16 +217,30 @@ export function encrypt(plaintext: string, secret: string): string {
 
 export function decrypt(ciphertext: string, secret: string): string {
   const parts = ciphertext.split(':');
-  if (parts.length !== 4) {
+  let isV2 = false;
+  let saltB64: string;
+  let ivB64: string;
+  let tagB64: string;
+  let encryptedB64: string;
+
+  if (parts.length === 5 && parts[0] === STRING_ENVELOPE_V2_PREFIX) {
+    isV2 = true;
+    [, saltB64, ivB64, tagB64, encryptedB64] = parts;
+  } else if (parts.length === 4) {
+    [saltB64, ivB64, tagB64, encryptedB64] = parts;
+  } else {
     throw new Error('Invalid ciphertext format');
   }
-  const [saltB64, ivB64, tagB64, encryptedB64] = parts;
+
   const salt = Buffer.from(saltB64, 'base64');
   const iv = Buffer.from(ivB64, 'base64');
   const tag = Buffer.from(tagB64, 'base64');
+  if (tag.length !== TAG_LENGTH) {
+    throw new Error('Invalid authentication tag length');
+  }
   const encrypted = Buffer.from(encryptedB64, 'base64');
-  const key = deriveKey(secret, salt);
-  const decipher = createDecipheriv(ALGORITHM, key, iv);
+  const key = isV2 ? deriveKeyV2(secret, salt) : deriveKey(secret, salt);
+  const decipher = createDecipheriv(ALGORITHM, key, iv, { authTagLength: TAG_LENGTH });
   decipher.setAuthTag(tag);
   const decrypted = Buffer.concat([decipher.update(encrypted), decipher.final()]);
   return decrypted.toString('utf8');
@@ -238,9 +274,16 @@ export function decryptWithAny(
 
 export function isEncrypted(value: string): boolean {
   const parts = value.split(':');
-  if (parts.length !== 4) return false;
+  let b64Parts: string[];
+  if (parts.length === 5 && parts[0] === STRING_ENVELOPE_V2_PREFIX) {
+    b64Parts = parts.slice(1);
+  } else if (parts.length === 4) {
+    b64Parts = parts;
+  } else {
+    return false;
+  }
   try {
-    for (const part of parts) {
+    for (const part of b64Parts) {
       const buf = Buffer.from(part, 'base64');
       if (buf.toString('base64') !== part) return false;
     }
@@ -264,7 +307,6 @@ export const BINARY_ENVELOPE_MAGIC = Buffer.from('MRE1', 'ascii');
 // Frozen storage-format constant inherited from upstream: changing it would
 // make every existing recording unreadable, so it keeps its original name.
 const BINARY_KDF_SALT = Buffer.from('manifest-recording-envelope-v1', 'utf8');
-const TAG_LENGTH = 16;
 const BINARY_HEADER_LENGTH = BINARY_ENVELOPE_MAGIC.length + IV_LENGTH + TAG_LENGTH;
 
 export function hasBinaryEnvelope(blob: Buffer): boolean {
@@ -290,7 +332,9 @@ export function decryptBuffer(blob: Buffer, secret: string): Buffer {
   const iv = blob.subarray(offset, (offset += IV_LENGTH));
   const tag = blob.subarray(offset, (offset += TAG_LENGTH));
   const encrypted = blob.subarray(offset);
-  const decipher = createDecipheriv(ALGORITHM, deriveKey(secret, BINARY_KDF_SALT), iv);
+  const decipher = createDecipheriv(ALGORITHM, deriveKey(secret, BINARY_KDF_SALT), iv, {
+    authTagLength: TAG_LENGTH,
+  });
   decipher.setAuthTag(tag);
   return Buffer.concat([decipher.update(encrypted), decipher.final()]);
 }

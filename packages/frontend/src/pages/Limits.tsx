@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState, type MouseEvent } from 'react';
-import { useParams } from 'react-router';
 import { Info, Plus, TriangleAlert } from 'lucide-react';
 import LimitRuleModal from '../components/LimitRuleModal.js';
 import type { LimitRuleData } from '../components/LimitRuleModal.js';
@@ -13,6 +12,7 @@ import { t } from '../i18n/index.js';
 import { roleCan } from '../services/session-store.js';
 import { agentDisplayName } from '../services/agent-display-name.js';
 import { useResource } from '../lib/use-resource.js';
+import { useAgentNameParam } from '../lib/route-params.js';
 import { getHarnessTriggers, listTriggers } from '../services/api/triggers.js';
 import {
   getNotificationRules,
@@ -26,8 +26,7 @@ import {
 
 /** Guardrails tab of a harness: spend/token rules and alert history. Triggers have their own tab. */
 export default function Limits() {
-  const params = useParams<{ agentName: string }>();
-  const agentName = decodeURIComponent(params.agentName ?? '');
+  const agentName = useAgentNameParam();
 
   const rules = useResource(() => getNotificationRules(agentName), [agentName]);
   const logs = useResource(() => getNotificationLogs(agentName), [agentName]);
@@ -98,7 +97,7 @@ export default function Limits() {
     setShowModal(true);
   };
 
-  const handleSave = async (data: LimitRuleData) => {
+  const handleSave = async (data: LimitRuleData): Promise<boolean> => {
     try {
       if (editRule) {
         await updateNotificationRule(editRule.id, { ...data });
@@ -110,8 +109,10 @@ export default function Limits() {
       await rules.reload();
       setShowModal(false);
       setEditRule(null);
+      return true;
     } catch {
-      // error toast from fetchMutate
+      // error toast from fetchMutate; return false so LimitRuleModal keeps user inputs
+      return false;
     }
   };
 

@@ -49,10 +49,43 @@ describe('passthrough end to end', () => {
       local_type: null,
       models: [],
     };
+    const localCustom = {
+      id: '00000000-0000-4000-8000-000000000002',
+      name: 'Local Ollama',
+      alias: 'my-ollama',
+      base_url: `${base}/v1`,
+      api_kind: 'openai',
+      auth_header: null,
+      local_type: 'ollama',
+      allow_private_destination: true,
+      models: [],
+    };
+    const legacyLocalCustom = {
+      id: '00000000-0000-4000-8000-000000000003',
+      name: 'Ollama',
+      alias: 'legacy-ollama',
+      base_url: `${base}/v1`,
+      api_kind: 'openai',
+      auth_header: null,
+      local_type: null,
+      allow_private_destination: true,
+      models: [],
+    };
+    const deniedPrivateCustom = {
+      id: '00000000-0000-4000-8000-000000000004',
+      name: 'Private Blocked',
+      alias: 'blocked-local',
+      base_url: `${base}/v1`,
+      api_kind: 'openai',
+      auth_header: null,
+      local_type: 'ollama',
+      allow_private_destination: false,
+      models: [],
+    };
     const service = new PassthroughService(
       requests as never,
       messages as never,
-      { find: async () => [custom] } as never,
+      { find: async () => [custom, localCustom, legacyLocalCustom, deniedPrivateCustom] } as never,
       { resolveRouteCredentialsFor } as never,
       { getByModel } as never,
       { checkLimits: async () => limit } as never,
@@ -238,5 +271,55 @@ describe('passthrough end to end', () => {
     expect(await status('/passthrough/acme/v1/models')).toBe(429);
     expect(lastRequest()).toMatchObject({ status: 'failed', error_code: 'M200' });
     expect(seen).toBeNull();
+  });
+
+  it('refuses built-in local-only provider names (ollama/lmstudio/llamacpp) and enforces local admin & private-URL rules', async () => {
+    // Built-in localOnly providers must not resolve synthetically to OLLAMA_HOST / local defaults.
+    for (const name of ['ollama', 'lmstudio', 'llamacpp']) {
+      const res = await fetch(`${gatewayUrl}/passthrough/${name}/api/pull`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: '{"name":"llama3"}',
+      });
+      expect(res.status).toBe(404);
+    }
+    expect(resolveRouteCredentialsFor).not.toHaveBeenCalled();
+    expect(seen).toBeNull();
+
+    // A registered local server enforces LOCAL_ADMIN_SEGMENTS (blocks /api/pull, /api/create, etc.).
+    const regPull = await fetch(`${gatewayUrl}/passthrough/my-ollama/api/pull`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: '{"name":"llama3"}',
+    });
+    expect(regPull.status).toBe(403);
+    expect(seen).toBeNull();
+
+    // Legacy local custom provider (local_type: null, name: 'Ollama') also enforces isLocal: true.
+    const legacyPull = await fetch(`${gatewayUrl}/passthrough/legacy-ollama/api/pull`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: '{"name":"llama3"}',
+    });
+    expect(legacyPull.status).toBe(403);
+    expect(seen).toBeNull();
+
+    // A local server with allow_private_destination: false refuses loopback/private destinations.
+    const blocked = await fetch(`${gatewayUrl}/passthrough/blocked-local/api/tags`);
+    expect(blocked.status).toBe(502);
+    expect(seen).toBeNull();
+
+    // Non-admin route on the registered local server works when credentials are active.
+    answer = (_req, _body, res) => {
+      res.setHeader('content-type', 'application/json');
+      res.end('{"models":[]}');
+    };
+    const tags = await fetch(`${gatewayUrl}/passthrough/my-ollama/api/tags`);
+    expect(tags.status).toBe(200);
+    expect(resolveRouteCredentialsFor).toHaveBeenLastCalledWith('a', 't', {
+      provider: 'custom:00000000-0000-4000-8000-000000000002',
+      authType: 'local',
+      model: '',
+    });
   });
 });

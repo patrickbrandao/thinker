@@ -2,7 +2,9 @@ import { reduceLiveEvents, type LiveEvent } from 'thinker-shared';
 import type { Logger } from '@nestjs/common';
 import {
   LIVE_BUFFER_MAX_EVENTS,
+  LIVE_MAX_ENTRIES,
   LiveSessionHubService,
+  STATE_MAX_BYTES,
   type LiveSubscriber,
 } from './live-session-hub.service';
 import type { ProviderAttemptRef } from '../routing/proxy/proxy-types';
@@ -141,6 +143,51 @@ describe('LiveSessionHubService', () => {
     const entry = hub.entryFor('t1', 'idle', meta);
     hub.sweep(entry.lastActivityMs + 11 * 60 * 1000);
     expect(hub.find('t1', 'idle')).toBeUndefined();
+    expect(hub.memoryBytes).toBe(0);
+  });
+
+  it('accounts for reducer state bytes, enforces per-entry STATE_MAX_BYTES, and ignores orphan emissions after eviction', () => {
+    const entry = hub.entryFor('t1', 's1', meta);
+    const bigBody = { payload: 'x'.repeat(1_000_000) };
+    // Emit 6 requests of ~1 MB each; STATE_MAX_BYTES (4 MB) should drop older bodies from state.
+    for (let i = 1; i <= 6; i++) {
+      hub.emit(entry, 'request.started', {
+        requestId: `r${i}`,
+        attemptId: `r${i}.1`,
+        attempt: 1,
+        model: 'm',
+        provider: 'p',
+        body: bigBody,
+      });
+    }
+    expect(entry.stateBytes).toBeGreaterThan(0);
+    expect(entry.stateBytes).toBeLessThanOrEqual(STATE_MAX_BYTES);
+    expect(hub.memoryBytes).toBe(entry.bytes + entry.stateBytes);
+
+    // Drop entry via sweep (simulating eviction while an in-flight capture still holds `entry`).
+    hub.sweep(entry.lastActivityMs + 11 * 60 * 1000);
+    expect(hub.find('t1', 's1')).toBeUndefined();
+    expect(hub.memoryBytes).toBe(0);
+
+    // Subsequent emissions on the orphaned entry must NOT leak into memoryBytes.
+    hub.emit(entry, 'block.delta', { attemptId: 'r6.1', index: 0, delta: 'late chunk' });
+    expect(hub.memoryBytes).toBe(0);
+  });
+
+  it('prefers evicting idle entries before in-flight entries when reaching LIVE_MAX_ENTRIES', () => {
+    const inFlight = hub.entryFor('t1', 'busy-0', meta);
+    inFlight.inFlight = 1;
+    inFlight.lastActivityMs = 1; // oldest timestamp, but in-flight!
+    const idle = hub.entryFor('t1', 'idle-1', meta);
+    idle.lastActivityMs = 2;
+    for (let i = 2; i < LIVE_MAX_ENTRIES; i++) {
+      const e = hub.entryFor('t1', `s-${i}`, meta);
+      e.lastActivityMs = 100 + i;
+    }
+    // Adding one more forces eviction: idle-1 should leave, NOT busy-0.
+    hub.entryFor('t1', 'overflow', meta);
+    expect(hub.find('t1', 'busy-0')).toBe(inFlight);
+    expect(hub.find('t1', 'idle-1')).toBeUndefined();
   });
 });
 
@@ -340,5 +387,49 @@ describe('LiveRequestCapture (proxy tap)', () => {
     expect(recording.appendRaw).toHaveBeenCalledWith('data: {}\n\n');
     expect(recording.setJson).toHaveBeenCalledWith({ ok: 1 });
     live.close();
+  });
+
+  it('runs zero JSON.stringify calls without subscribers and preserves message.appended before request.started', () => {
+    const stringifySpy = jest.spyOn(JSON, 'stringify');
+    try {
+      const live = open(true);
+      const entry = hub.find('t1', 'sess-1')!;
+      // Conversation normalization is deferred off openRequest's synchronous hot path.
+      expect(entry.events).toHaveLength(0);
+      expect(stringifySpy).not.toHaveBeenCalled();
+
+      const r = ref(1);
+      live.attemptStarted(r, { provider: 'openai', model: 'gpt-4o' });
+      live.attemptRequest(r, {
+        requestBody: { model: 'gpt-4o', messages: [{ role: 'user', content: 'hello' }] },
+        wireFormat: 'openai_chat_completions',
+        url: 'https://api.openai.com/v1/chat/completions',
+        headers: { authorization: 'Bearer sk-secret' },
+      });
+      // Still zero JSON.stringify on the synchronous hot path before setImmediate runs.
+      expect(stringifySpy).not.toHaveBeenCalled();
+
+      jest.advanceTimersByTime(0);
+      // Even after setImmediate runs, with zero subscribers, neither liveBody, trimState, nor emit()
+      // serializes the request body or any LiveEvent with JSON.stringify.
+      for (const [arg] of stringifySpy.mock.calls) {
+        expect(arg).not.toMatchObject({ model: 'gpt-4o' });
+        expect(arg).not.toHaveProperty('type', 'request.started');
+        expect(arg).not.toHaveProperty('type', 'conversation.reset');
+      }
+      expect(entry.events.map((e) => e.event.type)).toEqual([
+        'message.appended',
+        'request.started',
+      ]);
+      expect(entry.events[0]!.fullJson).toBeNull();
+
+      // Reading a frame on demand lazily serializes fullJson.
+      const sse = hub.frame(entry.events[1]!, { bodies: true, headers: true });
+      expect(entry.events[1]!.fullJson).toEqual(expect.any(String));
+      expect(sse).toContain('event: request.started');
+      live.close();
+    } finally {
+      stringifySpy.mockRestore();
+    }
   });
 });

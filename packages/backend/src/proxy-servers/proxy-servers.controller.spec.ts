@@ -64,9 +64,9 @@ describe('ProxyServersController delegation', () => {
     await controller.updateProfile(ctx, 'pr1', { name: 'n' });
     await controller.removeProfile(ctx, 'pr1', 'remove');
     await controller.setAssignment(ctx, 'trigger', 'tr1', { mode: 'direct' });
-    expect(proxies.update).toHaveBeenCalledWith('t1', 'p1', { name: 'x' });
+    expect(proxies.update).toHaveBeenCalledWith('t1', 'p1', { name: 'x' }, ctx);
     expect(proxies.remove).toHaveBeenCalledWith('t1', 'p1', 'replace', 'p2');
-    expect(proxies.test).toHaveBeenCalledWith('t1', 'p1', { url: 'http://x' });
+    expect(proxies.test).toHaveBeenCalledWith('t1', 'p1', { url: 'http://x' }, ctx);
     expect(proxies.updateProfile).toHaveBeenCalledWith('t1', 'pr1', { name: 'n' });
     expect(proxies.removeProfile).toHaveBeenCalledWith('t1', 'pr1', 'remove');
     expect(proxies.setAssignment).toHaveBeenCalledWith('t1', 'trigger', 'tr1', {
@@ -86,7 +86,7 @@ describe('ProxyServersController delegation', () => {
     const { controller, proxies, tenantCache } = build();
     await controller.create(ctx, { name: 'A' });
     await controller.createProfile(ctx, { name: 'P', chain: ['p1'] });
-    expect(proxies.create).toHaveBeenCalledWith('t1', 'u1', { name: 'A' });
+    expect(proxies.create).toHaveBeenCalledWith('t1', 'u1', { name: 'A' }, ctx);
     expect(proxies.createProfile).toHaveBeenCalledWith('t1', { name: 'P', chain: ['p1'] });
     expect(tenantCache.ensureForUser).not.toHaveBeenCalled();
   });
@@ -97,7 +97,7 @@ describe('ProxyServersController delegation', () => {
     await controller.createProfile(noOrg, { name: 'P', chain: [] });
     expect(tenantCache.ensureForUser).toHaveBeenCalledTimes(2);
     expect(tenantCache.ensureForUser).toHaveBeenCalledWith('u9');
-    expect(proxies.create).toHaveBeenCalledWith('personal-org', 'u9', { name: 'A' });
+    expect(proxies.create).toHaveBeenCalledWith('personal-org', 'u9', { name: 'A' }, noOrg);
     expect(proxies.createProfile).toHaveBeenCalledWith('personal-org', { name: 'P', chain: [] });
   });
 
@@ -107,8 +107,8 @@ describe('ProxyServersController delegation', () => {
     await controller.update(ctx, 'p1', undefined as never);
     await controller.createProfile(ctx, undefined as never);
     await controller.updateProfile(ctx, 'pr1', undefined as never);
-    expect(proxies.create).toHaveBeenCalledWith('t1', 'u1', {});
-    expect(proxies.update).toHaveBeenCalledWith('t1', 'p1', {});
+    expect(proxies.create).toHaveBeenCalledWith('t1', 'u1', {}, ctx);
+    expect(proxies.update).toHaveBeenCalledWith('t1', 'p1', {}, ctx);
     expect(proxies.createProfile).toHaveBeenCalledWith('t1', {});
     expect(proxies.updateProfile).toHaveBeenCalledWith('t1', 'pr1', {});
   });

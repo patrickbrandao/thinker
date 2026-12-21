@@ -41,6 +41,7 @@ import {
   FailedFallback,
   normalizeProviderModel,
 } from './proxy-fallback.service';
+import { proxyMetrics } from '../../metrics/proxy-metrics';
 import {
   ProxyApiMode,
   ProxyRequestOptions,
@@ -91,6 +92,8 @@ import { RouteWireFitService } from './route-wire-fit.service';
 import { planCapabilityFit } from './route-capability-fit';
 import { opencodeCallerHeaders } from './opencode-free-caller';
 import { catalogModelMatchesRoute } from '../virtual-models/model-list-scope';
+import { resolveEndpointKey } from './provider-endpoints';
+import { resolveSubscriptionEndpointKey } from './provider-hooks';
 
 type ResolvedRouting = Awaited<ReturnType<ResolveService['resolveAuto']>> & {
   explicit_model_override?: boolean;
@@ -531,6 +534,7 @@ export class ProxyService {
       providerBaseUrl: credentials.providerBaseUrl,
       providerBaseUrlAllowsPrivate: credentials.providerBaseUrlAllowsPrivate,
       providerUrlOverrides: credentials.providerUrlOverrides,
+      providerUrlOverridesPrivate: credentials.providerUrlOverridesPrivate,
       signatureLookup,
       thinkingLookup,
       clientAnthropicBeta: headers?.['anthropic-beta'],
@@ -593,6 +597,7 @@ export class ProxyService {
       if (fallbackResult) return fallbackResult;
     }
 
+    proxyMetrics.observeRequestHops(1);
     return {
       forward,
       meta: this.buildBaseMeta(resolved, primaryModel, {
@@ -1059,8 +1064,10 @@ export class ProxyService {
 
   /**
    * The agent's credential for a passthrough route (embeddings, transcription,
-   * count_tokens): an API key first, then a subscription. Null when the agent
-   * has neither for the provider.
+   * count_tokens): an API key first, then a subscription (only when the
+   * provider shares its API-key endpoint with subscriptions, never sending a
+   * separate subscription token to the API-key host). Null when the agent has
+   * neither for the provider.
    */
   async resolvePassthroughCredentials(
     agentId: string,
@@ -1070,20 +1077,40 @@ export class ProxyService {
     apiKey: string;
     authType: AuthType;
     providerRegion?: string | null;
+    providerBaseUrl?: string | null;
+    providerBaseUrlAllowsPrivate?: boolean;
+    providerUrlOverrides?: Record<string, string> | null;
+    providerUrlOverridesPrivate?: Record<string, boolean> | null;
+    resourceUrl?: string;
+    tenantProviderId?: string | null;
+    keyLabel?: string;
     egressScope?: OutboundScope;
   } | null> {
+    const endpointKey = resolveEndpointKey(provider);
+    const hasSeparateSubscriptionHost = Boolean(
+      endpointKey && resolveSubscriptionEndpointKey(endpointKey),
+    );
     for (const authType of ['api_key', 'subscription'] as AuthType[]) {
+      if (authType === 'subscription' && hasSeparateSubscriptionHost) continue;
       const credentials = await this.resolveCredentials(agentId, tenantId, {
         provider,
         auth_type: authType,
       });
-      // The egress scope travels with the key: the passthrough call must leave
-      // through the connection's outbound profile, like the chat routes do.
+      // The egress scope and account URL overrides travel with the key: the
+      // passthrough call must leave through the connection's outbound profile
+      // and configured URL/region, like the chat routes do.
       if (credentials.ok) {
         return {
           apiKey: credentials.apiKey,
           authType,
           providerRegion: credentials.providerRegion ?? null,
+          providerBaseUrl: credentials.providerBaseUrl ?? null,
+          providerBaseUrlAllowsPrivate: credentials.providerBaseUrlAllowsPrivate,
+          providerUrlOverrides: credentials.providerUrlOverrides ?? null,
+          providerUrlOverridesPrivate: credentials.providerUrlOverridesPrivate ?? null,
+          ...(credentials.resourceUrl ? { resourceUrl: credentials.resourceUrl } : {}),
+          tenantProviderId: credentials.tenantProviderId ?? null,
+          keyLabel: credentials.keyLabel,
           ...(credentials.egressScope ? { egressScope: credentials.egressScope } : {}),
         };
       }
@@ -1307,6 +1334,7 @@ export class ProxyService {
     );
 
     if (success) {
+      proxyMetrics.observeRequestHops(1 + failures.length + 1);
       // Re-snapshot for the fallback's actual provider — its model-scoped
       // params row (if any) is what was actually applied. The scope is the
       // winning route's own.
@@ -1354,6 +1382,7 @@ export class ProxyService {
     }
 
     // All fallbacks exhausted — preserve the primary provider's real HTTP status.
+    proxyMetrics.observeRequestHops(1 + failures.length);
     // The gateway uses the X-Thinker-Fallback-Exhausted header (set by the
     // response handler) to detect this case.
     const safeHeaders = new Headers(forward.response.headers);

@@ -34,7 +34,7 @@ Environment variables:
 - `FLY_ORG`: Fly organization. Defaults to `personal`.
 - `FLY_RECORDING_BUCKET_NAME`: private Tigris bucket name. Defaults to `<app-name>-recordings`. Keep the same value on reruns; changing an attached bucket requires a manual recording migration.
 
-The script uses [`fly.toml`](fly.toml) as a template and deploys `docker.io/tmsoftbrasil/thinker:0.61`. It creates a private Tigris bucket and lets Fly stage the bucket's `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` secrets on the app; Thinker uses those credentials with the bucket name, Tigris endpoint, and `auto` region from `fly.toml`. Re-running the script keeps that bucket and the existing `BETTER_AUTH_SECRET` and `THINKER_ENCRYPTION_KEY` values; rotate those secrets manually only if you intend to invalidate sessions and encrypted provider credentials.
+The script uses [`fly.toml`](fly.toml) as a template and deploys `docker.io/tmsoftbrasil/thinker:0.62`. It creates a private Tigris bucket and lets Fly stage the bucket's `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` secrets on the app; Thinker uses those credentials with the bucket name, Tigris endpoint, and `auto` region from `fly.toml`. Re-running the script keeps that bucket and the existing `BETTER_AUTH_SECRET` and `THINKER_ENCRYPTION_KEY` values; rotate those secrets manually only if you intend to invalidate sessions and encrypted provider credentials.
 
 ## Manual Deploy
 
@@ -92,7 +92,7 @@ fly deploy --app "$APP_NAME" --config fly.toml
 
 ## Open Thinker
 
-Open the deployed app and create the first admin account:
+Open the deployed app and create the first admin account using the one-time setup token printed in the logs (`fly logs -a <app-name> | grep -i "setup token"`) — or set `THINKER_SETUP_TOKEN` (16+ characters) as a Fly secret beforehand (see [Primeiro acesso](../../docs/usuario/instalacao-docker.md#primeiro-acesso-o-token-de-setup)):
 
 ```text
 https://<your-fly-app>.fly.dev
@@ -112,7 +112,7 @@ fly logs --app <your-fly-app>
 
 ## What Gets Provisioned
 
-- Fly app running `docker.io/tmsoftbrasil/thinker:0.61`.
+- Fly app running `docker.io/tmsoftbrasil/thinker:0.62`.
 - Fly Postgres app.
 - Private Tigris S3-compatible bucket for compressed request recordings.
 - `DATABASE_URL` secret from `fly postgres attach`.

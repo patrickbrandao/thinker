@@ -1,7 +1,7 @@
 import { Controller, Sse } from '@nestjs/common';
 import { SkipThrottle } from '@nestjs/throttler';
 import { Observable } from 'rxjs';
-import { mergeMap } from 'rxjs/operators';
+import { map } from 'rxjs/operators';
 import { TenantCtx, TenantContext } from '../common/decorators/tenant-context.decorator';
 import { IngestEventBusService } from '../common/services/ingest-event-bus.service';
 
@@ -23,15 +23,11 @@ export class SseController {
 
   @Sse('events')
   events(@TenantCtx() ctx: TenantContext): Observable<MessageEvent> {
-    // Each bus event fans out as TWO SSE messages: the typed one (so new
-    // clients can target by kind) AND the legacy 'ping' (so older frontends
-    // listening on 'ping' still see every change during a partial upgrade).
+    // Emit only the typed bus event so routing/agent updates do not invalidate
+    // unrelated message-feed or analytics caches on open dashboards.
     // A null tenantId (fresh account) keeps the stream open but never emits.
-    return this.eventBus.forTenant(ctx.tenantId).pipe(
-      mergeMap((evt) => [
-        { type: evt.kind, data: evt.kind },
-        { type: 'ping', data: 'ping' },
-      ]),
-    );
+    return this.eventBus
+      .forTenant(ctx.tenantId)
+      .pipe(map((evt) => ({ type: evt.kind, data: evt.kind })));
   }
 }

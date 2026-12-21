@@ -36,7 +36,10 @@ import Select, { type SelectOption } from '../components/Select.js';
 import { ThemedIcon } from '../components/setup-ui.js';
 import { Switch, cx } from '../components/ui.js';
 import HexLiveWindow from '../components/live-session/HexLiveWindow.js';
+import { useLiveSessions } from '../components/live-session/LiveSessionWindows.js';
 import '../components/live-session/hex-live.css';
+import { isHttp2OrHigher } from '../lib/http-protocol.js';
+import { usePolling } from '../lib/use-polling.js';
 import {
   AutoCloser,
   cascadePosition,
@@ -52,6 +55,8 @@ import type { LiveTab } from '../components/live-session/live-windows-store.js';
 import { PROVIDERS } from '../services/providers.js';
 import { LiveDot } from '../components/live-session/WatchLiveButton.js';
 import type { LiveWindowPrefs } from '../components/live-session/live-windows-store.js';
+import { getActiveOrganizationId } from '../services/org-context.js';
+import { me } from '../services/session-store.js';
 import { t } from '../i18n/index.js';
 import { useSignal } from '../lib/signal.js';
 import { effectiveTheme, themePreference, toggleTheme } from '../lib/theme.js';
@@ -239,15 +244,12 @@ export const WALL_MAX_TILES = 16;
 export const WALL_MAX_TILES_HTTP1 = 3;
 
 /** How many tiles this tab can keep live, from the protocol the page came over. */
-export function wallTileBudget(): number {
-  try {
-    const nav = performance.getEntriesByType('navigation')[0] as
-      PerformanceNavigationTiming | undefined;
-    const proto = nav?.nextHopProtocol ?? '';
-    return /^(h2|h3)/.test(proto) ? WALL_MAX_TILES : WALL_MAX_TILES_HTTP1;
-  } catch {
-    return WALL_MAX_TILES_HTTP1;
-  }
+export function wallTileBudget(embedded = false, floatingWindows = 0): number {
+  const base = isHttp2OrHigher() ? WALL_MAX_TILES : WALL_MAX_TILES_HTTP1;
+  if (!embedded || isHttp2OrHigher()) return base;
+  // Embedded in the dashboard shell over HTTP/1.1: subtract the shell SSE
+  // connection (/api/v1/events) and any open floating live windows.
+  return Math.max(1, base - 1 - floatingWindows);
 }
 
 /** A tile whose session was busy this recently keeps its slot. */
@@ -398,7 +400,9 @@ export default function LiveAgents({
   /** Test seam: tiles open at once (default from the connection protocol). */
   maxTiles?: number;
 }) {
-  const [budget] = useState(() => maxTiles ?? wallTileBudget());
+  const liveSessions = useLiveSessions();
+  const floatingCount = liveSessions?.openSessionIds.length ?? 0;
+  const budget = maxTiles ?? wallTileBudget(embedded, floatingCount);
   // Name this tab so every "Live agents" link brings it forward instead of opening another.
   useEffect(() => {
     if (!embedded) window.name = LIVE_AGENTS_TAB;
@@ -491,6 +495,32 @@ export default function LiveAgents({
   const feeds = useRef(new Map<string, LiveSessionFeed>());
   const createRef = useRef(createFeed);
   createRef.current = createFeed;
+  const profile = useSignal(me);
+  const activeOrgId = profile?.organization?.id ?? getActiveOrganizationId();
+  const wallOrgRef = useRef(activeOrgId);
+
+  const resetWallForOrgChange = useCallback((nextOrgId: string | null) => {
+    wallOrgRef.current = nextOrgId;
+    for (const feed of feeds.current.values()) feed.dispose();
+    feeds.current.clear();
+    dismissed.current.clear();
+    manual.current.clear();
+    providerOf.current.clear();
+    touchedAt.current.clear();
+    shownAt.current.clear();
+    itemsRef.current = [];
+    setTiles([]);
+    setSessions([]);
+    setLingering(new Map());
+    setChipPos(new Map());
+    setProviders([]);
+    setGlance(new Map());
+  }, []);
+
+  useEffect(() => {
+    if (wallOrgRef.current === activeOrgId) return;
+    resetWallForOrgChange(activeOrgId);
+  }, [activeOrgId, resetWallForOrgChange]);
 
   useEffect(() => {
     document.title = t('sessions.wall.pageTitle');
@@ -542,13 +572,21 @@ export default function LiveAgents({
     [budget],
   );
 
-  // Poll the running sessions; each answer reconciles the wall.
+  // Poll the running sessions sequentially and pause while the tab is hidden.
+  const wallMountedRef = useRef(true);
   useEffect(() => {
-    let alive = true;
-    let busy = false;
-    const poll = async () => {
-      if (busy) return;
-      busy = true;
+    wallMountedRef.current = true;
+    return () => {
+      wallMountedRef.current = false;
+    };
+  }, []);
+
+  usePolling(
+    async () => {
+      const storedOrg = getActiveOrganizationId();
+      if (storedOrg && storedOrg !== wallOrgRef.current) {
+        resetWallForOrgChange(storedOrg);
+      }
       try {
         const res = await getSessions({
           running: 'true',
@@ -556,7 +594,7 @@ export default function LiveAgents({
           agent_name: agent || undefined,
           limit: WALL_LIMIT,
         });
-        if (!alive) return;
+        if (!wallMountedRef.current) return;
         const all = res.items ?? [];
         for (const s of all) providerOf.current.set(s.id, s.providers ?? []);
         setProviders((prev) => {
@@ -568,8 +606,14 @@ export default function LiveAgents({
         const ids = new Set(items.map((s) => s.id));
         // A closed session that stopped may open again when it restarts.
         const known = new Set([...ids, ...allKids().map((k) => k.id)]);
+        const retained = new Set([...known, ...feeds.current.keys()]);
         for (const id of dismissed.current) if (!known.has(id)) dismissed.current.delete(id);
         for (const id of manual.current) if (!known.has(id)) manual.current.delete(id);
+        for (const id of providerOf.current.keys())
+          if (!retained.has(id)) providerOf.current.delete(id);
+        for (const id of shownAt.current.keys()) if (!retained.has(id)) shownAt.current.delete(id);
+        for (const id of touchedAt.current.keys())
+          if (!retained.has(id)) touchedAt.current.delete(id);
         // A dragged chip outlives its session's stay in the running set.
         const gone = itemsRef.current.filter((s) => !ids.has(s.id) && chipPosRef.current.has(s.id));
         const nowMs = Date.now();
@@ -595,18 +639,12 @@ export default function LiveAgents({
         setLoaded(true);
         setFailed(false);
       } catch {
-        if (alive) setFailed(true);
-      } finally {
-        busy = false;
+        if (wallMountedRef.current) setFailed(true);
       }
-    };
-    void poll();
-    const timer = setInterval(() => void poll(), WALL_POLL_MS);
-    return () => {
-      alive = false;
-      clearInterval(timer);
-    };
-  }, [agent, provider, budget, applyItems]);
+    },
+    WALL_POLL_MS,
+    { immediate: true, deps: [agent, provider, budget, applyItems, resetWallForOrgChange] },
+  );
 
   // Turning "show automatically" on opens the windows right away.
   useEffect(() => {
@@ -614,21 +652,16 @@ export default function LiveAgents({
   }, [prefs.autoShow, applyItems]);
 
   // What each session ends with, for the chips.
-  useEffect(() => {
-    let alive = true;
-    const load = () =>
+  usePolling(
+    () =>
       getLiveGlance()
         .then((res) => {
-          if (alive) setGlance(new Map((res.items ?? []).map((g) => [g.id, g])));
+          if (wallMountedRef.current) setGlance(new Map((res.items ?? []).map((g) => [g.id, g])));
         })
-        .catch(() => undefined);
-    void load();
-    const timer = setInterval(() => void load(), WALL_GLANCE_MS);
-    return () => {
-      alive = false;
-      clearInterval(timer);
-    };
-  }, []);
+        .catch(() => undefined),
+    WALL_GLANCE_MS,
+    { immediate: true },
+  );
 
   // One feed per tile: opened when the tile appears, closed when it goes.
   const [, setFeedsVersion] = useState(0);
@@ -680,31 +713,8 @@ export default function LiveAgents({
   const onPrefs = useCallback((id: string, patch: LiveWindowPrefs) => {
     touchedAt.current.set(id, Date.now());
     setTiles((prev) =>
-      prev.map((tile) => {
-        // One maximized tile at a time.
-        if (tile.id !== id)
-          return patch.maximized && tile.prefs.maximized
-            ? { ...tile, prefs: { ...tile.prefs, maximized: false } }
-            : tile;
-        return { ...tile, prefs: { ...tile.prefs, ...patch } };
-      }),
+      prev.map((tile) => (tile.id === id ? { ...tile, prefs: { ...tile.prefs, ...patch } } : tile)),
     );
-  }, []);
-
-  // Escape restores a maximized tile.
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
-      setTiles((prev) =>
-        prev.some((tile) => tile.prefs.maximized)
-          ? prev.map((tile) =>
-              tile.prefs.maximized ? { ...tile, prefs: { ...tile.prefs, maximized: false } } : tile,
-            )
-          : prev,
-      );
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
   }, []);
 
   // A harness change keeps only that harness's tiles.

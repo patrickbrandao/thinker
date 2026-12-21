@@ -53,7 +53,7 @@ describe('live windows store', () => {
     expect(closeLiveWindow(next, 'a').open.map((e) => e.sessionId)).toEqual(['b']);
   });
 
-  it('persists open windows and per-session prefs, and restores them', () => {
+  it('persists open windows and per-session prefs, and drops removed compact/maximized prefs', () => {
     const storage = memoryStorage();
     let s = open(['a', 'b']);
     s = patchLiveWindowPrefs(s, 'a', {
@@ -61,10 +61,10 @@ describe('live windows store', () => {
       y: 20,
       w: 500,
       h: 400,
-      mode: 'compact',
+      mode: 'minimized',
       tab: 'inspector',
     });
-    s = patchLiveWindowPrefs(s, 'b', { maximized: true });
+    s = patchLiveWindowPrefs(s, 'b', { tab: 'details' });
     s = closeLiveWindow(s, 'b');
     writeLiveWindows(s, storage);
     const back = readLiveWindows(storage);
@@ -75,11 +75,22 @@ describe('live windows store', () => {
       y: 20,
       w: 500,
       h: 400,
-      mode: 'compact',
+      mode: 'minimized',
       tab: 'inspector',
     });
     // A closed session keeps its prefs for the next time it opens.
-    expect(back.prefs.b).toEqual({ maximized: true });
+    expect(back.prefs.b).toEqual({ tab: 'details' });
+
+    // Legacy saved compact/maximized prefs from older versions are dropped cleanly.
+    storage.setItem(
+      LIVE_WINDOWS_KEY,
+      JSON.stringify({
+        open: [{ sessionId: 'a', live: true, slot: 0 }],
+        stack: ['a'],
+        prefs: { a: { mode: 'compact', maximized: true, tab: 'chat' } },
+      }),
+    );
+    expect(readLiveWindows(storage).prefs.a).toEqual({ tab: 'chat' });
   });
 
   it('drops malformed data and survives blocked storage', () => {
@@ -110,5 +121,17 @@ describe('live windows store', () => {
     } as unknown as Storage;
     expect(readLiveWindows(blocked)).toEqual(emptyLiveWindows());
     expect(() => writeLiveWindows(open(['a']), blocked)).not.toThrow();
+  });
+
+  it('isolates persisted windows per organization key', () => {
+    const storage = memoryStorage();
+    writeLiveWindows(open(['sess-org-1']), storage, 'org-1');
+    writeLiveWindows(open(['sess-org-2']), storage, 'org-2');
+
+    expect(storage.getItem(`${LIVE_WINDOWS_KEY}.org-1`)).toBeTruthy();
+    expect(storage.getItem(`${LIVE_WINDOWS_KEY}.org-2`)).toBeTruthy();
+    expect(readLiveWindows(storage, 'org-1').open.map((e) => e.sessionId)).toEqual(['sess-org-1']);
+    expect(readLiveWindows(storage, 'org-2').open.map((e) => e.sessionId)).toEqual(['sess-org-2']);
+    expect(readLiveWindows(storage, 'org-3')).toEqual(emptyLiveWindows());
   });
 });

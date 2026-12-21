@@ -79,7 +79,7 @@ docker compose pull
 docker compose up -d
 ```
 
-Fixe `THINKER_VERSION=0.1` no `.env` para controlar quando atualizar. Leia as [notas de release](https://github.com/patrickbrandao/thinker/tree/main/docs/releases) antes de subir de versão.
+Fixe `THINKER_VERSION=<X.Y em uso>` (por exemplo, a versão minor atual em vez de `latest`) no `.env` para controlar quando atualizar. **Atenção:** não faça downgrade para uma versão mais antiga sobre um banco já migrado sem restaurar o backup do PostgreSQL antes. Leia as [notas de release](https://github.com/patrickbrandao/thinker/tree/main/docs/releases) antes de subir de versão.
 
 ### Trocar a chave de cifragem (rotação)
 
@@ -90,7 +90,7 @@ Vale para uma rotação e para quem atualiza uma instalação que dependia do an
 3. Suba e espere no log a mensagem `Secret re-encryption complete` e a linha `Nothing left under an older secret`.
 4. Remova `THINKER_ENCRYPTION_KEY_PREVIOUS`.
 
-Chaves de provedores e tokens OAuth são regravados; as gravações de requisições não, e ficam ilegíveis até a retenção apagá-las.
+Chaves de provedores e tokens OAuth são regravados; gravações antigas armazenadas em disco ou S3 não são regravadas e ficam ilegíveis até a retenção apagá-las (no modo padrão `postgres`, ADR 0013, as gravações ficam em JSON legível no banco e não dependem da chave).
 
 ## Backup
 
@@ -106,7 +106,7 @@ O PostgreSQL é o 18: o volume `thinker_pgdata` é montado em `/var/lib/postgres
 
 ## Acesso pela rede e proxy reverso
 
-O compose publica a porta só em `127.0.0.1`. Para a LAN, ponha `HOST_BIND_ADDRESS=0.0.0.0` e `BETTER_AUTH_URL` com a URL exata do navegador no `.env`. Atrás de proxy reverso, defina `TRUSTED_PROXIES` com o IP do proxy e uma `BETTER_AUTH_URL` HTTPS. `BETTER_AUTH_URL` precisa ser alcançável de dentro do container (o MCP busca o JWKS nela). Detalhes: [instalação com Docker](https://github.com/patrickbrandao/thinker/blob/main/docs/usuario/instalacao-docker.md).
+O compose publica a porta só em `127.0.0.1`. Para exposição direta na LAN (sem proxy reverso), ponha `HOST_BIND_ADDRESS=0.0.0.0`, `TRUSTED_PROXIES=none` e `BETTER_AUTH_URL` com a URL exata do navegador no `.env` (sem `TRUSTED_PROXIES`, clientes em faixas privadas podem forjar `X-Forwarded-For` e contornar ACLs IP). Atrás de proxy reverso, defina `TRUSTED_PROXIES` com o IP exato do proxy e uma `BETTER_AUTH_URL` HTTPS. `BETTER_AUTH_URL` precisa ser alcançável de dentro do container (o MCP busca o JWKS nela). Detalhes: [instalação com Docker](https://github.com/patrickbrandao/thinker/blob/main/docs/usuario/instalacao-docker.md).
 
 ## Modelos locais
 
@@ -139,10 +139,10 @@ O container não faz nenhuma chamada de saída por conta própria: sem telemetri
 | --- | --- |
 | `openrouter.ai` (`/api/v1/models`) | No boot e uma vez por dia |
 | `models.dev` (`/api.json`) | No boot e uma vez por dia |
-| `opencode.ai` (catálogo do OpenCode e do OpenCode Go) | Só com um provedor OpenCode cadastrado; cache de 1 hora |
+| `models.opencode.ai` (catálogo do OpenCode e do OpenCode Go) | Só enquanto existe uma conta OpenCode ou OpenCode Go ativa: no boot e a cada 5 minutos (busca condicional) |
 | URL de metadados do cliente MCP (CIMD) | Quando um cliente MCP faz login por OAuth: o servidor busca o documento na URL HTTPS que o cliente informa como `client_id`. Só endereços públicos, salvo `THINKER_CIMD_ALLOW_PRIVATE=true`. Desligue o MCP com `MCP_ENABLED=false`. |
 
-`THINKER_CATALOG_SYNC=false` desliga os três primeiros, por exemplo num host isolado da internet; os preços passam a vir só dos dados embutidos, e a maioria dos modelos aparece com `$0`. Lista completa em [privacidade](https://github.com/patrickbrandao/thinker/blob/main/docs/usuario/privacidade.md).
+`THINKER_CATALOG_SYNC=false` desliga as buscas nos três primeiros destinos (indicado para hosts isolados da internet): os custos passam a vir do snapshot de preços embutido na imagem (OpenRouter e models.dev capturados no dia do build), e o catálogo do OpenCode/OpenCode Go vem do host de inferência do próprio provedor no primeiro uso. Lista completa em [privacidade](https://github.com/patrickbrandao/thinker/blob/main/docs/usuario/privacidade.md).
 
 ## Links
 

@@ -13,6 +13,8 @@ const ptBR: Catalog<typeof en> = {
   restoreSize: 'Restaurar tamanho',
   close: 'Fechar',
   retry: 'Tentar de novo',
+  paused: 'Pausada para economizar conexões (aberta em outra aba ou limite HTTP/1.1).',
+  resume: 'Retomar',
   connecting: 'Conectando…',
   connectionLost: 'Conexão perdida. Reconectando…',
   empty: 'Nenhuma atividade ainda. O chat aparece enquanto o harness conversa com o provedor.',

@@ -415,3 +415,51 @@ describe('SessionsService zero_cost', () => {
     expect(page.items[0].zero_cost).toBe(expected);
   });
 });
+
+describe('SessionsService keyset pagination and tie-breaker (095)', () => {
+  it('orders deterministically by (seen, root, agent_id) and emits a keyset next_cursor', async () => {
+    const rowA = summaryRow({ id: 'sess-b', agent_id: 'a1', seen: '2026-11-05T10:00:00.000Z' });
+    const rowB = summaryRow({ id: 'sess-a', agent_id: 'a1', seen: '2026-11-05T10:00:00.000Z' });
+    const { service, query } = build(() => [rowA, rowB]);
+
+    const first = await service.list({ tenantId: TENANT, limit: 1, offset: 0 });
+    expect(first.has_more).toBe(true);
+    expect(first.next_cursor).toEqual(expect.any(String));
+    const [firstSql] = query.mock.calls[0] as [string, unknown[]];
+    expect(firstSql).toContain("ORDER BY seen DESC, s.root DESC, COALESCE(s.agent_id, '') DESC");
+    expect(firstSql).toContain("ORDER BY seen DESC, q.root DESC, COALESCE(q.agent_id, '') DESC");
+
+    // Passing next_cursor uses HAVING keyset predicate without OFFSET.
+    await service.list({ tenantId: TENANT, limit: 1, offset: 0, cursor: first.next_cursor! });
+    const [secondSql, secondArgs] = query.mock.calls[1] as [string, unknown[]];
+    expect(secondSql).toContain("(MAX(s.timestamp), s.root, COALESCE(s.agent_id, '')) <");
+    expect(secondSql).not.toContain('OFFSET');
+    expect(secondArgs).toContain('2026-11-05T10:00:00.000Z');
+    expect(secondArgs).toContain('sess-b');
+    expect(secondArgs).toContain('a1');
+  });
+
+  it('bounds agent_messages joins by tenant_id (and 1-day window in timeline)', async () => {
+    const { service, query } = build(() => []);
+
+    await service.timeline({ tenantId: TENANT, range: '30d' });
+    const timelineSql = String(query.mock.calls[0][0]);
+    expect(timelineSql).toContain('m.tenant_id = $1');
+    expect(timelineSql).toContain("m.timestamp >= CAST($2 AS timestamp) - interval '1 day'");
+
+    await service.list({ tenantId: TENANT, range: '30d', limit: 5, offset: 0 });
+    const listSql = String(query.mock.calls[1][0]);
+    expect(listSql).toContain('ON m.request_id = q.id AND m.tenant_id = $1');
+
+    const { service: detailSvc, query: detailQuery } = build((sql: string) =>
+      sql.includes('GROUP BY q.root') ? [summaryRow()] : [],
+    );
+    await detailSvc.get(TENANT, 'sess-1', false);
+    expect(String(detailQuery.mock.calls[0][0])).toContain(
+      'ON m.request_id = q.id AND m.tenant_id = $1',
+    );
+    expect(String(detailQuery.mock.calls[1][0])).toContain(
+      'ON m.request_id = q.id AND m.tenant_id = $1',
+    );
+  });
+});

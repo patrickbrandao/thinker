@@ -52,6 +52,7 @@ export const SYSTEM_EVENT_TYPES = [
   'user.login_failed',
   'user.password_changed',
   'catalog.sync_failed',
+  'maintenance.stalled',
 ] as const;
 export type SystemEventType = (typeof SYSTEM_EVENT_TYPES)[number];
 
@@ -78,6 +79,7 @@ export const SYSTEM_EVENT_CATEGORY: Record<SystemEventType, SystemEventCategory>
   'user.login_failed': 'auth',
   'user.password_changed': 'auth',
   'catalog.sync_failed': 'catalog',
+  'maintenance.stalled': 'catalog',
 };
 
 /** Days alerts are kept by default (`THINKER_ALERTS_RETENTION_DAYS`). */

@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
+  ApiError,
   fetchJson,
   fetchMutate,
   parseErrorMessage,
@@ -33,10 +34,10 @@ function makeResponse(opts: {
 }
 
 describe('core api helpers', () => {
-  let location: { origin: string; pathname: string; href?: string };
+  let location: { origin: string; pathname: string; search?: string; href?: string };
 
   beforeEach(() => {
-    location = { origin: 'http://localhost', pathname: '/dashboard', href: '' };
+    location = { origin: 'http://localhost', pathname: '/dashboard', search: '', href: '' };
     vi.stubGlobal('window', { location });
     mockToastError.mockReset();
     // Start each test with an empty SWR cache so cached payloads from a prior
@@ -90,14 +91,16 @@ describe('core api helpers', () => {
       expect(url).not.toContain('cursor=');
     });
 
-    it('redirects to /login on a session-expiry 401 (empty body)', async () => {
+    it('redirects to /login preserving pathname and search on a session-expiry 401 (empty body)', async () => {
+      location.pathname = '/harnesses/x/keys';
+      location.search = '?tab=active';
       const fetchMock = vi
         .fn()
         .mockResolvedValue(makeResponse({ ok: false, status: 401, text: '' }));
       vi.stubGlobal('fetch', fetchMock);
 
       await expect(fetchJson('/anything')).rejects.toThrow('Session expired');
-      expect(location.href).toBe('/login');
+      expect(location.href).toBe('/login?redirect=%2Fharnesses%2Fx%2Fkeys%3Ftab%3Dactive');
     });
 
     it('rejects without the login redirect on a session-expiry 401 when loginRedirect is false', async () => {
@@ -133,7 +136,7 @@ describe('core api helpers', () => {
       vi.stubGlobal('fetch', fetchMock);
 
       await expect(fetchJson('/anything')).rejects.toThrow('Session expired');
-      expect(location.href).toBe('/login');
+      expect(location.href).toBe('/login?redirect=%2Fdashboard');
     });
 
     it('treats the backend 401 for a missing credential (code unauthenticated) as session expiry', async () => {
@@ -149,7 +152,7 @@ describe('core api helpers', () => {
       );
 
       await expect(fetchJson('/anything')).rejects.toThrow('Session expired');
-      expect(location.href).toBe('/login');
+      expect(location.href).toBe('/login?redirect=%2Fdashboard');
     });
 
     it('throws Unauthorized without redirect on a 401 with non-session body', async () => {
@@ -169,6 +172,42 @@ describe('core api helpers', () => {
       vi.stubGlobal('fetch', fetchMock);
 
       await expect(fetchJson('/anything')).rejects.toThrow('boom');
+    });
+
+    it('extracts message and code from JSON error bodies into ApiError on GET failures', async () => {
+      const body = JSON.stringify({
+        message: 'This action needs the admin role',
+        statusCode: 403,
+        code: 'role_required',
+      });
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue(makeResponse({ ok: false, status: 403, text: body })),
+      );
+
+      let caught: unknown;
+      try {
+        await fetchJson('/admin/only');
+      } catch (err) {
+        caught = err;
+      }
+      expect(caught).toBeInstanceOf(ApiError);
+      expect((caught as ApiError).message).toBe('This action needs the admin role');
+      expect((caught as ApiError).status).toBe(403);
+      expect((caught as ApiError).code).toBe('role_required');
+    });
+
+    it('joins validation message arrays from JSON error bodies on GET failures', async () => {
+      const body = JSON.stringify({
+        message: ['range is invalid', 'limit must be positive'],
+        statusCode: 400,
+      });
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue(makeResponse({ ok: false, status: 400, text: body })),
+      );
+
+      await expect(fetchJson('/bad')).rejects.toThrow('range is invalid, limit must be positive');
     });
 
     it('throws a generic message when body is empty', async () => {
@@ -324,6 +363,23 @@ describe('core api helpers', () => {
       const out = await fetchJson<{ v: number }>('/overview');
       expect(out).toEqual({ v: 1 });
       expect(getRes2).not.toHaveBeenCalled();
+    });
+
+    it('redirects to /login preserving the current path on a session-expiry 401', async () => {
+      location.pathname = '/harnesses/x/keys';
+      location.search = '?view=all';
+      const baseRes = makeResponse({
+        ok: false,
+        status: 401,
+        text: JSON.stringify({ code: 'unauthenticated' }),
+      });
+      const cloneableRes = { ...baseRes, clone: () => baseRes } as Response;
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue(cloneableRes));
+
+      await expect(fetchMutate('/something', { method: 'POST' })).rejects.toThrow(
+        'Session expired',
+      );
+      expect(location.href).toBe('/login?redirect=%2Fharnesses%2Fx%2Fkeys%3Fview%3Dall');
     });
 
     it('throws and toasts the parsed message on failure', async () => {

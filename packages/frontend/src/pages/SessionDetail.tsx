@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import ErrorState from '../components/ErrorState.js';
 import MessageTable from '../components/MessageTable.js';
@@ -69,34 +69,58 @@ export default function SessionDetail() {
   const [total, setTotal] = useState(0);
   const [loadingMore, setLoadingMore] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
+  const generationRef = useRef(0);
+  const activeSessionRef = useRef(sessionId);
+  activeSessionRef.current = sessionId;
+
+  useEffect(() => {
+    generationRef.current += 1;
+    setRows([]);
+    setCursor(null);
+    setTotal(0);
+    setLoadingMore(false);
+    setSelected(null);
+  }, [sessionId]);
 
   const firstPage = useResource(async () => {
+    const sid = sessionId;
+    const gen = ++generationRef.current;
     const res = (await getMessages({
-      session: sessionId,
+      session: sid,
       limit: PAGE_SIZE,
       include_filter_options: 'false',
     })) as MessagePage;
-    setRows(res.items);
-    setCursor(res.next_cursor);
-    setTotal(res.total_count);
+    if (activeSessionRef.current === sid && generationRef.current === gen) {
+      setRows(res.items);
+      setCursor(res.next_cursor);
+      setTotal(res.total_count);
+    }
     return res;
   }, [sessionId]);
 
   const loadMore = async () => {
-    if (!cursor) return;
+    if (!cursor || loadingMore) return;
+    const sid = sessionId;
+    const gen = generationRef.current;
     setLoadingMore(true);
     try {
       const res = (await getMessages({
-        session: sessionId,
+        session: sid,
         limit: PAGE_SIZE,
         cursor,
         include_total: 'false',
         include_filter_options: 'false',
       })) as MessagePage;
-      setRows((prev) => [...prev, ...res.items]);
-      setCursor(res.next_cursor);
+      if (activeSessionRef.current === sid && generationRef.current === gen) {
+        setRows((prev) => [...prev, ...res.items]);
+        setCursor(res.next_cursor);
+      }
+    } catch {
+      // Keep the already loaded rows intact; the user can retry Next.
     } finally {
-      setLoadingMore(false);
+      if (activeSessionRef.current === sid && generationRef.current === gen) {
+        setLoadingMore(false);
+      }
     }
   };
 

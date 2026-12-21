@@ -1,9 +1,14 @@
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
 import {
   applyAssignment,
   connection,
   hopsToLines,
+  key,
   proxy,
   providerLocal,
+  readBody,
   trigger,
   limit,
 } from './manage';
@@ -97,6 +102,15 @@ describe('proxy assign set', () => {
     expect(calls[1].method).toBe('PUT');
     expect(calls[1].url).toBe(`${HOST}/api/v1/proxy-assignments/connection/c1`);
     expect(JSON.parse(calls[1].body!)).toEqual({ mode: 'profile', profile_id: 'p1' });
+  });
+
+  it('resolves a proxy server name to its id', async () => {
+    const { io, calls } = setup([
+      { status: 200, body: { proxies: [{ id: 's1', name: 'Account A' }] } },
+      { status: 200, body: {} },
+    ]);
+    await proxy['assign set'](io, ['connection', 'c1', '--mode', 'proxy', '--proxy', 'account a']);
+    expect(JSON.parse(calls[1].body!)).toEqual({ mode: 'proxy', proxy_id: 's1' });
   });
 });
 
@@ -240,5 +254,51 @@ describe('connection set', () => {
     ]);
     expect(JSON.parse(calls[0].body!)).toEqual({ stream_loop_guard: true });
     await expect(connection.set(io, ['c1', '--loop-guard', 'yes'])).rejects.toThrow('on');
+  });
+});
+
+describe('secret hygiene in CLI argv and key create (084)', () => {
+  it('rejects secrets in --set and inline --data', async () => {
+    expect(() => applyAssignment({}, 'secrets.hmacSecret=topsecret')).toThrow(/secret field/);
+    expect(() => applyAssignment({}, 'password=hunter2')).toThrow(/secret field/);
+    expect(() => applyAssignment({}, 'apiKey=sk-123')).toThrow(/secret field/);
+    const { io } = setup([]);
+    await expect(
+      readBody(io, {
+        positionals: [],
+        strings: { data: '{"secrets":{"botToken":"123"}}' },
+        booleans: {},
+        lists: {},
+      }),
+    ).rejects.toThrow(/secret field/);
+  });
+
+  it('writes admin API key to 0600 file and omits raw key from stdout when --key-file is passed', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'thk-key-'));
+    const dest = path.join(dir, 'admin.key');
+    try {
+      const { io } = setup([
+        { status: 201, body: { id: 'k1', name: 'ci', key: 'thk_adm_supersecret123456' } },
+      ]);
+      await key.create(io, ['--name', 'ci', '--key-file', dest]);
+
+      expect(fs.readFileSync(dest, 'utf8')).toBe('thk_adm_supersecret123456');
+      expect(fs.statSync(dest).mode & 0o777).toBe(0o600);
+      const out = io.lastJson() as Record<string, unknown>;
+      expect(out['key']).toBeUndefined();
+      expect(out['key_file']).toBe(dest);
+      expect(out['key_prefix']).toBe('thk_adm_su');
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('warns on stderr when key create prints key to stdout without --key-file', async () => {
+    const { io } = setup([
+      { status: 201, body: { id: 'k1', name: 'ci', key: 'thk_adm_supersecret123456' } },
+    ]);
+    await key.create(io, ['--name', 'ci']);
+    expect(io.errLines.join('\n')).toContain('--key-file');
+    expect((io.lastJson() as Record<string, unknown>)['key']).toBe('thk_adm_supersecret123456');
   });
 });

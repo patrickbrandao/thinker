@@ -202,10 +202,10 @@ Outbound proxies
     (each --hop is one line, at most 6: <proxy-id>, direct, or balanced affinity:<id>,<id> / request:<id>,<id>
      with ?on_failure=next_member|next_line&no_session=request|agent|first; a proxy appears once per profile)
   thinker proxy assign list [--target-type <t>] | get <target-type> <target-id>
-  thinker proxy assign set <target-type> <target-id> --mode inherit|global|direct|profile [--profile <id|name>]
+  thinker proxy assign set <target-type> <target-id> --mode inherit|global|direct|profile|proxy [--profile <id|name>] [--proxy <id|name>]
 
 API keys (REST API, CLI and MCP; every use is logged)
-  thinker key list | thinker key create --name <n> [--expires-days <d>] (default: never expires)
+  thinker key list | thinker key create --name <n> [--expires-days <d>] [--key-file <path>] (default: never expires)
   thinker key revoke <id|name> --yes
 
 Alerts

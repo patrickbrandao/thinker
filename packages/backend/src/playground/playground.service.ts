@@ -145,6 +145,7 @@ export class PlaygroundService {
         authType: authType ?? 'api_key',
         region: key.region,
         urlOverrides: key.urlOverrides ?? null,
+        urlOverridesPrivate: key.urlOverridesPrivate ?? null,
         baseUrl: key.baseUrl ?? null,
         allowPrivate: key.baseUrlAllowsPrivate !== false,
       };

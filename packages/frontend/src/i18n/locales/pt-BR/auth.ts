@@ -117,6 +117,8 @@ const ptBR: Catalog<typeof en> = {
     invalidTitle: 'Solicitação de autorização inválida',
     title: 'Autorizar este cliente MCP?',
     wantsToConnect: 'quer se conectar ao seu workspace do Thinker.',
+    organizationLabel: 'Organização',
+    organizationHint: 'Este token permanecerá vinculado à organização selecionada.',
     allowing: 'Permitindo…',
     allow: 'Permitir acesso',
     denying: 'Negando…',

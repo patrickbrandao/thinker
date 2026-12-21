@@ -1,5 +1,6 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { parseGlobalProxyEnv, setGlobalProxyConfigForTests } from '../outbound/outbound-proxy';
 import {
   assertConnectableHost,
   resolveConnectableAddresses,
@@ -260,5 +261,59 @@ describe('ssrfSafeFetch (real sockets, pinned DNS)', () => {
       ssrfSafeFetch('http://metadata.google.internal/computeMetadata/v1/'),
     ).rejects.toBeInstanceOf(SsrfBlockedError);
     expect(lookup).not.toHaveBeenCalled();
+  });
+
+  it('refuses HTTP 3xx redirects by default without connecting to the redirect target', async () => {
+    let trapHits = 0;
+    const trapServer = createServer((_req, res) => {
+      trapHits += 1;
+      res.end('secret');
+    });
+    await new Promise<void>((resolve) => trapServer.listen(0, '127.0.0.1', resolve));
+    const trapPort = (trapServer.address() as AddressInfo).port;
+
+    const redirectServer = createServer((_req, res) => {
+      res.statusCode = 307;
+      res.setHeader('location', `http://127.0.0.1:${trapPort}/internal`);
+      res.end();
+    });
+    await new Promise<void>((resolve) => redirectServer.listen(0, '127.0.0.1', resolve));
+    const redirectPort = (redirectServer.address() as AddressInfo).port;
+
+    try {
+      await expect(
+        ssrfSafeFetch(`http://127.0.0.1:${redirectPort}/hook`, { method: 'POST', body: '{}' }),
+      ).rejects.toThrow();
+      expect(trapHits).toBe(0);
+    } finally {
+      await Promise.all([
+        new Promise<void>((resolve) => trapServer.close(() => resolve())),
+        new Promise<void>((resolve) => redirectServer.close(() => resolve())),
+      ]);
+    }
+  });
+
+  it('enforces allowPrivate=false even when a global HTTP proxy is configured', async () => {
+    setGlobalProxyConfigForTests(
+      parseGlobalProxyEnv({ THINKER_HTTP_PROXY: 'http://127.0.0.1:1', THINKER_NO_PROXY: '' }),
+    );
+    try {
+      // Private IP literal refused before proxy
+      await expect(
+        ssrfSafeFetch('http://10.0.0.5:8080/hook', { method: 'POST' }, { allowPrivate: false }),
+      ).rejects.toBeInstanceOf(SsrfBlockedError);
+
+      // Hostname resolving to private IP refused before proxy
+      lookup.mockResolvedValueOnce([{ address: '127.0.0.1', family: 4 }]);
+      await expect(
+        ssrfSafeFetch(
+          'http://rebind.attacker.example/hook',
+          { method: 'POST' },
+          { allowPrivate: false },
+        ),
+      ).rejects.toBeInstanceOf(SsrfBlockedError);
+    } finally {
+      setGlobalProxyConfigForTests(null);
+    }
   });
 });

@@ -282,7 +282,7 @@ describe('writing overrides', () => {
     await expect(flowUrlConnection('openai', null, JSON.stringify(change), admin)).rejects.toThrow(
       ForbiddenException,
     );
-    // API-key accounts keep the usual rule (whoever connects providers).
+    // API-key accounts without a stored credential keep the usual rule (admin may connect).
     await expect(
       checkUrlOverrides(
         { provider: 'openai', authType: 'api_key' },
@@ -291,6 +291,45 @@ describe('writing overrides', () => {
         admin,
       ),
     ).resolves.toBeDefined();
+    // With a stored API key, redirecting a credential-receiving host requires owner / instance admin (task 032).
+    await expect(
+      checkUrlOverrides(
+        { provider: 'openai', authType: 'api_key' },
+        {},
+        { inference: 'https://attacker.test' },
+        admin,
+        { hasStoredCredential: true },
+      ),
+    ).rejects.toThrow(ForbiddenException);
+    await expect(
+      checkUrlOverrides(
+        { provider: 'openai', authType: 'api_key' },
+        {},
+        { models: 'https://attacker.test/models' },
+        admin,
+        { hasStoredCredential: true },
+      ),
+    ).rejects.toThrow(ForbiddenException);
+    // Clearing an override back to the official built-in default stays allowed for admin.
+    await expect(
+      checkUrlOverrides(
+        { provider: 'openai', authType: 'api_key' },
+        { inference: 'https://gw.test' },
+        { inference: null },
+        admin,
+        { hasStoredCredential: true },
+      ),
+    ).resolves.toEqual(expect.objectContaining({ overrides: {} }));
+    // Owner and instance admin may still redirect a stored credential host.
+    await expect(
+      checkUrlOverrides(
+        { provider: 'openai', authType: 'api_key' },
+        {},
+        { inference: 'https://gw.test' },
+        owner,
+        { hasStoredCredential: true },
+      ),
+    ).resolves.toEqual(expect.objectContaining({ changed: ['inference'] }));
   });
 
   it('applies the private-destination policy', async () => {
@@ -520,6 +559,7 @@ describe('PATCH /providers/connections/:id/urls', () => {
       'c1',
       { inference: 'https://gw.test' },
       false,
+      { inference: false },
     );
     expect(out.urls.find((u) => u.id === 'inference')?.value).toBe('https://gw.test');
     expect(events).toHaveLength(1);
@@ -551,5 +591,59 @@ describe('PATCH /providers/connections/:id/urls', () => {
       }),
     ).rejects.toThrow(ForbiddenException);
     expect(providerService.setUrlOverrides).not.toHaveBeenCalled();
+  });
+
+  it('keeps per-slot private-destination permissions isolated across owner and admin edits (087)', async () => {
+    const conn = { provider: 'openai', authType: 'api_key' };
+
+    // 1. Admin saves `models` (public URL) -> models slot gets allowPrivate=false.
+    const adminWrite = await checkUrlOverrides(
+      conn,
+      {},
+      { models: 'https://catalog.test/v1/models' },
+      admin,
+    );
+    expect(adminWrite.slotPrivate).toEqual({ models: false });
+
+    // 2. Owner edits `inference` to a LAN URL -> inference gets true, models STAYS false!
+    const ownerWrite = await checkUrlOverrides(
+      conn,
+      adminWrite.overrides,
+      { inference: 'http://192.168.1.50:8080/v1' },
+      owner,
+      { currentAllowPrivate: false, currentSlotPrivate: adminWrite.slotPrivate },
+    );
+    expect(ownerWrite.slotPrivate).toEqual({ models: false, inference: true });
+
+    // 3. Resolution honors each slot's own permission independently.
+    const urlConn = {
+      ...conn,
+      urlOverrides: ownerWrite.overrides,
+      urlOverridesPrivate: ownerWrite.slotPrivate,
+      allowPrivate: false,
+    };
+    expect(resolveProviderUrl(urlConn, 'inference')).toEqual({
+      url: 'http://192.168.1.50:8080/v1',
+      overridden: true,
+      allowPrivate: true,
+    });
+    expect(resolveProviderUrl(urlConn, 'models')).toEqual({
+      url: 'https://catalog.test/v1/models',
+      overridden: true,
+      allowPrivate: false,
+    });
+
+    // 4. Conversely, admin updating `models` does not fail on or downgrade owner's LAN `inference` slot.
+    const secondAdminWrite = await checkUrlOverrides(
+      conn,
+      ownerWrite.overrides,
+      { models: 'https://catalog2.test/v1/models' },
+      admin,
+      { currentAllowPrivate: false, currentSlotPrivate: ownerWrite.slotPrivate },
+    );
+    expect(secondAdminWrite.slotPrivate).toEqual({
+      inference: true,
+      models: false,
+    });
   });
 });

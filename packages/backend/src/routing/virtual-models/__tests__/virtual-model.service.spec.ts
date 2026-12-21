@@ -549,6 +549,35 @@ describe('VirtualModelService', () => {
       expect(view.context_length).toBe(200000);
     });
 
+    it('unpins a previously pinned primary keyLabel when caller sends keyLabel: null', async () => {
+      repo.findOne.mockResolvedValue(
+        row({ override_route: { ...route('openai', 'gpt-4o'), keyLabel: 'Work' } }),
+      );
+      const view = await svc.setOverride('agent-1', 'tenant-1', 'vm-1', {
+        model: 'gpt-4o',
+        provider: 'openai',
+        authType: 'api_key',
+        keyLabel: null,
+      });
+      expect(view.override_route).toEqual(route('openai', 'gpt-4o'));
+      expect(view.override_route).not.toHaveProperty('keyLabel');
+    });
+
+    it('unpins a previously pinned fallback keyLabel when caller sends keyLabel: null', async () => {
+      repo.findOne.mockResolvedValue(
+        row({ fallback_routes: [{ ...route('openai', 'gpt-4o-mini'), keyLabel: 'Work' }] }),
+      );
+      const out = await svc.setFallbacks(
+        'agent-1',
+        'tenant-1',
+        'vm-1',
+        ['gpt-4o-mini'],
+        [{ ...route('openai', 'gpt-4o-mini'), keyLabel: null }],
+      );
+      expect(out).toEqual([route('openai', 'gpt-4o-mini')]);
+      expect(out[0]).not.toHaveProperty('keyLabel');
+    });
+
     it('rejects an unresolvable primary instead of storing it as given', async () => {
       await expect(
         svc.setOverride('agent-1', 'tenant-1', 'vm-1', {

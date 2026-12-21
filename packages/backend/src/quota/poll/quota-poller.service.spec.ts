@@ -1,3 +1,5 @@
+import { currentOutboundScope, runWithOutboundScope } from '../../common/outbound/outbound-proxy';
+import { currentProviderUrls } from '../../routing/provider-urls/provider-url-scope';
 import { QuotaSnapshotService } from '../quota-snapshot.service';
 import {
   QuotaPollerService,
@@ -184,6 +186,7 @@ describe('QuotaPollerService', () => {
     expect(snapshot?.poll).toMatchObject({ ok: true, status: 'ok' });
     // Authoritative and shows balance: quota cooldowns of the connection go.
     expect(fallback.clearConnectionCooldowns).toHaveBeenCalledWith({
+      tenantId: 'tenant-1',
       provider: 'deepseek',
       authType: 'api_key',
       providerKeyLabel: 'Default',
@@ -343,5 +346,83 @@ describe('QuotaPollerService', () => {
     expect(poll).not.toHaveBeenCalled();
     await jest.advanceTimersByTimeAsync(6_000);
     expect(poll).toHaveBeenCalledTimes(1);
+  });
+
+  it('runs OAuth token refresh inside egress.runForConnection and runWithProviderUrls (task 185)', async () => {
+    let observedScopeId: string | null = null;
+    let observedOverride: string | null = null;
+    const openaiOauth = {
+      unwrapToken: jest.fn(async () => {
+        observedScopeId = currentOutboundScope()?.sourceId ?? null;
+        observedOverride = currentProviderUrls()?.urlOverrides?.oauth_token ?? null;
+        return 'fresh-access';
+      }),
+    };
+    const egress = {
+      runForConnection: jest.fn(
+        async (tenantId: string, provider: string, connId: string, run: () => Promise<unknown>) =>
+          runWithOutboundScope(
+            {
+              tenantId,
+              sourceType: 'connection',
+              sourceId: connId,
+              sourceLabel: provider,
+              chain: [],
+              hops: [],
+            },
+            run,
+          ),
+      ),
+    };
+    const dummyOauth = {};
+    const oauthPoller = new QuotaPollerService(
+      providerRepo as never,
+      snapshots,
+      { get: () => fallback } as never,
+      openaiOauth as never,
+      dummyOauth as never,
+      dummyOauth as never,
+      dummyOauth as never,
+      dummyOauth as never,
+      dummyOauth as never,
+      dummyOauth as never,
+      egress as never,
+    );
+    (oauthPoller as unknown as { adapters: QuotaPollAdapter[] }).adapters = [
+      {
+        id: 'openai-oauth-test',
+        documented: true,
+        minIntervalMs: 60_000,
+        supports: () => true,
+        poll: async () => ({ status: 'ok', reading: { plan: 'plus' } }),
+      },
+    ];
+    const expiredBlob = JSON.stringify({
+      t: 'expired-access',
+      r: 'refresh-tok',
+      e: Date.now() - 60_000,
+    });
+    providerRepo.findOne.mockResolvedValue(
+      row({
+        id: 'conn-oauth-1',
+        provider: 'openai',
+        auth_type: 'subscription',
+        api_key_encrypted: `enc:${expiredBlob}`,
+        url_overrides: { oauth_token: 'https://oauth-proxy.corp.local/token' },
+      }),
+    );
+
+    const snapshot = await oauthPoller.refresh('tenant-1', 'conn-oauth-1');
+    expect(snapshot?.poll).toMatchObject({ ok: true, status: 'ok' });
+    expect(egress.runForConnection).toHaveBeenCalledWith(
+      'tenant-1',
+      'openai',
+      'conn-oauth-1',
+      expect.any(Function),
+    );
+    expect(openaiOauth.unwrapToken).toHaveBeenCalled();
+    expect(observedScopeId).toBe('conn-oauth-1');
+    expect(observedOverride).toBe('https://oauth-proxy.corp.local/token');
+    oauthPoller.onModuleDestroy();
   });
 });

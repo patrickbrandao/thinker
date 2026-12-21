@@ -10,7 +10,9 @@ import { useSyncExternalStore } from 'react';
 import {
   applyLiveEvent,
   emptyLiveState,
+  LIVE_STATE_MAX_ITEMS,
   reduceLiveEvents,
+  trimLiveState,
   type LiveEvent,
   type LiveEventType,
   type LiveSessionMeta,
@@ -38,6 +40,8 @@ export const LIVE_EVENT_TYPES: readonly LiveEventType[] = [
 
 const HISTORY_PAGE = 1000;
 const RETRY_MS = 3000;
+/** Max live events retained in memory per feed (matches server buffer cap). */
+export const LIVE_FEED_MAX_LOG_EVENTS = 5000;
 
 export interface LiveFeedOptions {
   /** false: a finished session, rebuilt from history only (no SSE). */
@@ -78,6 +82,12 @@ export class LiveSessionFeed {
   private raf = 0;
   private retry: ReturnType<typeof setTimeout> | null = null;
   private historyPromise: Promise<void> | null = null;
+  private replayCursor: {
+    history: LiveEvent[];
+    index: number;
+    id: number;
+    state: LiveState;
+  } | null = null;
   private opened = false;
   private readonly ES: typeof EventSource | undefined;
   private readonly fetchImpl: typeof fetch | undefined;
@@ -250,6 +260,7 @@ export class LiveSessionFeed {
       this.liveLog = [];
       if (this.historyStatus === 'ready') {
         this.history = null;
+        this.replayCursor = null;
         this.historyStatus = 'idle';
         this.historyPromise = null;
       }
@@ -257,8 +268,32 @@ export class LiveSessionFeed {
       // Replayed events after a reconnect may overlap what we already have.
       if (ev.id <= this.state.lastEventId) return;
       applyLiveEvent(this.state, ev);
-      if (this.history) this.history.push(ev);
-      else this.liveLog.push(ev);
+      if (
+        ev.type === 'request.started' ||
+        ev.type === 'conversation.reset' ||
+        this.state.items.length > LIVE_STATE_MAX_ITEMS
+      ) {
+        trimLiveState(this.state);
+      }
+      if (this.history) {
+        this.history.push(ev);
+        if (this.live && this.history.length > LIVE_FEED_MAX_LOG_EVENTS) {
+          // Drop the stale full history so replay reloads cleanly from the server on demand.
+          this.liveLog = this.history.slice(-LIVE_FEED_MAX_LOG_EVENTS);
+          this.history = null;
+          this.historyStatus = 'idle';
+          this.historyPromise = null;
+        }
+      } else {
+        this.liveLog.push(ev);
+        if (this.liveLog.length > LIVE_FEED_MAX_LOG_EVENTS) {
+          this.liveLog.splice(0, this.liveLog.length - LIVE_FEED_MAX_LOG_EVENTS);
+          if (this.historyStatus === 'ready') {
+            this.historyStatus = 'idle';
+            this.historyPromise = null;
+          }
+        }
+      }
     }
     this.conn = 'open';
     this.error = null;
@@ -280,6 +315,7 @@ export class LiveSessionFeed {
         const lastLoaded = events.at(-1)?.id ?? 0;
         const merged = [...events, ...this.liveLog.filter((e) => e.id > lastLoaded)];
         this.history = merged;
+        this.replayCursor = null;
         this.liveLog = [];
         this.historyStatus = 'ready';
         if (!this.live) {
@@ -300,9 +336,16 @@ export class LiveSessionFeed {
   private async loadAll(until?: number): Promise<LiveEvent[]> {
     const out: LiveEvent[] = [];
     let after: number | undefined = 0;
+    let snapshot: string | undefined;
     // Guard against a server that never ends the pagination.
     for (let page = 0; page < 1000 && after != null; page++) {
-      const res = await this.loadPage(this.sessionId, { after, until, limit: HISTORY_PAGE });
+      const res = await this.loadPage(this.sessionId, {
+        after,
+        until,
+        limit: HISTORY_PAGE,
+        snapshot,
+      });
+      if (res.snapshot) snapshot = res.snapshot;
       if (res.session && !this.session) this.session = res.session;
       for (const ev of res.events ?? []) if (ev.id > (out.at(-1)?.id ?? 0)) out.push(ev);
       const next: number | null = res.next_after ?? null;
@@ -316,10 +359,24 @@ export class LiveSessionFeed {
     return this.history ?? this.liveLog;
   }
 
-  /** The state at event `id` (a replay position), rebuilt from history. */
+  /**
+   * The state at event `id` (a replay position), rebuilt incrementally from
+   * history so forward playback stays O(delta) instead of O(n^2).
+   */
   stateAt(id: number): LiveState {
     if (!this.history) return this.state;
-    return reduceLiveEvents(this.history.filter((e) => e.id <= id));
+    const h = this.history;
+    let cursor = this.replayCursor;
+    if (!cursor || cursor.history !== h || id < cursor.id) {
+      cursor = { history: h, index: -1, id: -Infinity, state: emptyLiveState() };
+      this.replayCursor = cursor;
+    }
+    while (cursor.index + 1 < h.length && h[cursor.index + 1]!.id <= id) {
+      cursor.index += 1;
+      applyLiveEvent(cursor.state, h[cursor.index]!);
+    }
+    cursor.id = id;
+    return { ...cursor.state };
   }
 
   /** Id of the last event of a request (its final attempt's outcome), for "Open session". */

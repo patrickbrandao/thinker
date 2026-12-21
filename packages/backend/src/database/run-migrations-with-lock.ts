@@ -1,4 +1,5 @@
 import { DataSource } from 'typeorm';
+import { ADVISORY_LOCK_KEYS } from './advisory-locks';
 
 /**
  * Fixed key for the migration advisory lock. Every Thinker process that runs
@@ -7,7 +8,7 @@ import { DataSource } from 'typeorm';
  * time instead of deadlocking while acquiring DDL locks on the high-churn
  * agent_messages table (the multi-replica deploy deadlock this guards against).
  */
-export const MIGRATION_ADVISORY_LOCK_KEY = 4011985;
+export const MIGRATION_ADVISORY_LOCK_KEY = ADVISORY_LOCK_KEYS.migrations;
 
 /** How long a waiting runner sleeps between lock attempts. */
 export const MIGRATION_LOCK_POLL_MS = 2_000;

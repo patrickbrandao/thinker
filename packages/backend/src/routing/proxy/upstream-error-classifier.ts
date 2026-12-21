@@ -7,6 +7,8 @@
  * error sanitizer.
  */
 
+import { googleResponseFailure } from './google-adapter';
+
 /** Header stamped on a response rebuilt from an embedded or stream-start error. */
 export const EMBEDDED_UPSTREAM_ERROR_HEADER = 'x-thinker-embedded-upstream-error';
 
@@ -206,7 +208,12 @@ function choicesHaveContent(obj: Record<string, unknown>): boolean {
   for (const raw of obj.choices) {
     const choice = record(raw);
     if (!choice) continue;
-    if (choice.finish_reason != null && choice.finish_reason !== 'error') return true;
+    if (
+      choice.finish_reason != null &&
+      choice.finish_reason !== 'error' &&
+      choice.finish_reason !== 'network_error'
+    )
+      return true;
     const d = record(choice.delta) ?? record(choice.message);
     if (!d) continue;
     if (
@@ -297,7 +304,25 @@ export function scanSseStart(text: string): StreamStartVerdict {
       return streamError(error, obj);
     }
     if (type && PREAMBLE_EVENT_TYPES.has(type)) continue;
+    const googleFailure = googleResponseFailure(obj);
+    if (googleFailure) {
+      return {
+        state: 'error',
+        status: googleFailure.status,
+        body: JSON.stringify(googleFailure.body),
+        contextLength: false,
+      };
+    }
     if (!Array.isArray(obj.choices)) return { state: 'content' };
+    if (!choicesHaveContent(obj)) {
+      const hasNetworkError = obj.choices.some((c) => record(c)?.finish_reason === 'network_error');
+      if (hasNetworkError) {
+        return streamError(
+          { code: 502, message: 'Upstream provider reported finish_reason: network_error.' },
+          obj,
+        );
+      }
+    }
     if (obj.usage != null || choicesHaveContent(obj)) return { state: 'content' };
     // An OpenAI chunk with an empty delta (role only, or finish_reason "error"
     // alone): keep peeking.

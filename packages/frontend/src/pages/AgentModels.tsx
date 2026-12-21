@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, useParams } from 'react-router';
+import { Link } from 'react-router';
 import {
   getHarnessModelList,
   type HarnessModelEntry,
@@ -18,6 +18,7 @@ import { agentPath } from '../services/routing.js';
 import { agentDisplayName, agentDisplayNameSignal } from '../services/agent-display-name.js';
 import { toast } from '../services/toast-store.js';
 import { useResource } from '../lib/use-resource.js';
+import { useAgentNameParam } from '../lib/route-params.js';
 import { useSignal } from '../lib/signal.js';
 import { SortableTh, useTableSort } from '../lib/table-sort.js';
 import { t, tMaybe } from '../i18n/index.js';
@@ -79,8 +80,7 @@ function details(m: HarnessModelEntry): string {
  */
 export default function AgentModels() {
   useSignal(agentDisplayNameSignal);
-  const params = useParams<{ agentName: string }>();
-  const agentName = decodeURIComponent(params.agentName ?? '');
+  const agentName = useAgentNameParam();
   const name = agentDisplayName() ?? agentName;
   const [filter, setFilter] = useState('');
 

@@ -128,4 +128,20 @@ describe('scanSseStart', () => {
   it('ignores an incomplete trailing event', () => {
     expect(scanSseStart('data: {"error":{"code":500')).toEqual({ state: 'pending' });
   });
+
+  it('flags Gemini failure finishReason and OpenAI network_error before content as stream errors (077)', () => {
+    expect(
+      scanSseStart('data: {"candidates":[{"finishReason":"MALFORMED_FUNCTION_CALL"}]}\n\n'),
+    ).toMatchObject({ state: 'error', status: 502 });
+
+    expect(
+      scanSseStart(
+        'data: {"response":{"candidates":[{"finishReason":"UNEXPECTED_TOOL_CALL"}]}}\n\n',
+      ),
+    ).toMatchObject({ state: 'error', status: 502 });
+
+    expect(
+      scanSseStart('data: {"choices":[{"delta":{},"finish_reason":"network_error"}]}\n\n'),
+    ).toMatchObject({ state: 'error', status: 502 });
+  });
 });

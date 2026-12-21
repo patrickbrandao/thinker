@@ -7,6 +7,7 @@ vi.mock('../../../src/services/toast-store.js', () => ({ toast: toastMock }));
 
 const api = vi.hoisted(() => ({
   getProxyAssignment: vi.fn(),
+  listProxies: vi.fn(),
   listProxyProfiles: vi.fn(),
   setProxyAssignment: vi.fn(),
 }));
@@ -21,7 +22,7 @@ import OutboundProxyPanel, {
   modeLabel,
 } from '../../../src/components/proxy/OutboundProxyPanel';
 import { resetLocaleForTests, t } from '../../../src/i18n';
-import { profile } from './fixtures';
+import { profile, proxyView } from './fixtures';
 
 function assignment(over: Record<string, unknown> = {}) {
   return {
@@ -84,6 +85,7 @@ describe('OutboundProxyPanel', () => {
     vi.clearAllMocks();
     api.getProxyAssignment.mockResolvedValue(assignment());
     api.listProxyProfiles.mockResolvedValue({ profiles: [profile()] });
+    api.listProxies.mockResolvedValue({ proxies: [], global: null });
     api.setProxyAssignment.mockResolvedValue(assignment({ mode: 'direct' }));
   });
 
@@ -129,6 +131,34 @@ describe('OutboundProxyPanel', () => {
     expect(toastMock.success).toHaveBeenCalledWith('Outbound proxy saved');
     await waitFor(() => expect(saveBtn().disabled).toBe(true));
     expect(screen.getByText('Profile: Primary route (Alpha → Direct)')).toBeTruthy();
+  });
+
+  it('points to a specific proxy server and says it fails closed', async () => {
+    api.listProxies.mockResolvedValue({
+      proxies: [proxyView(), proxyView({ id: 'p2', name: 'Beta', enabled: false })],
+      global: null,
+    });
+    renderPanel();
+    await waitFor(() => expect(trigger().textContent).toContain('Global default'));
+    await waitFor(() => expect(api.listProxies).toHaveBeenCalled());
+    expect(screen.queryByText(/requests fail/)).toBeNull();
+    fireEvent.click(trigger());
+    expect(await screen.findByRole('menuitem', { name: 'Server: Beta (disabled)' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Server: Alpha' }));
+    expect(screen.getByText(/requests fail/)).toBeTruthy();
+    api.setProxyAssignment.mockResolvedValue(
+      assignment({
+        mode: 'proxy',
+        proxy_id: 'p1',
+        effective: { source: 'trigger', mode: 'proxy', proxy_name: 'Alpha', chain: [] },
+      }),
+    );
+    fireEvent.click(saveBtn());
+    await waitFor(() =>
+      expect(api.setProxyAssignment).toHaveBeenCalledWith('trigger', 't1', 'proxy', 'p1'),
+    );
+    await waitFor(() => expect(saveBtn().disabled).toBe(true));
+    expect(trigger().textContent).toContain('Server: Alpha');
   });
 
   it('sends direct without a profile id', async () => {
@@ -182,21 +212,21 @@ describe('OutboundProxyPanel', () => {
     ]);
   });
 
-  it('is read-only without manage rights: select disabled, no save, no profile hint', async () => {
+  it('is read-only without manage rights: select disabled, no save, no hint', async () => {
     api.listProxyProfiles.mockResolvedValue({ profiles: [] });
     renderPanel({ canManage: false });
     await waitFor(() => expect(trigger().textContent).toContain('Global default'));
     expect(trigger().disabled).toBe(true);
     expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
-    expect(screen.queryByText(/No outbound profiles yet/)).toBeNull();
+    expect(screen.queryByText(/No proxy servers yet/)).toBeNull();
   });
 
-  it('links to profile management when there are no profiles', async () => {
+  it('links to the proxy servers when there is nothing to choose', async () => {
     api.listProxyProfiles.mockResolvedValue({ profiles: [] });
     renderPanel();
-    expect(await screen.findByText(/No outbound profiles yet\./)).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'Create one' }).getAttribute('href')).toBe(
-      '/proxy-servers?tab=profiles',
+    expect(await screen.findByText(/No proxy servers yet\./)).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Add one' }).getAttribute('href')).toBe(
+      '/proxy-servers',
     );
   });
 

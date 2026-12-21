@@ -92,8 +92,8 @@ export default function CloudCredentialFields({ kind, disabled, onChange }: Prop
           <input
             id={`cloud-${field}`}
             className={`field font-mono${secret(field) ? ' provider-detail__input--masked' : ''}`}
-            type="text"
-            autoComplete="off"
+            type={secret(field) ? 'password' : 'text'}
+            autoComplete={secret(field) ? 'new-password' : 'off'}
             placeholder={AWS_PLACEHOLDERS[field]}
             value={aws[field]}
             disabled={disabled}

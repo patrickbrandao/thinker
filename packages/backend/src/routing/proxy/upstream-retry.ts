@@ -78,8 +78,9 @@ export function parseUpstreamRetryPolicy(
     : rawMode === 'always'
       ? 'always'
       : 'last-route';
+  const rawStatuses = (env.THINKER_UPSTREAM_RETRY_STATUSES ?? '').trim();
   const statuses = new Set(
-    (env.THINKER_UPSTREAM_RETRY_STATUSES ?? DEFAULT_STATUSES)
+    (rawStatuses || DEFAULT_STATUSES)
       .split(',')
       .map((s) => Number(s.trim()))
       .filter(isRetryStatus),

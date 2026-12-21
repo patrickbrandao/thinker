@@ -575,9 +575,9 @@ export function FloatingWindow({
     }
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return;
-      // A modal opened from the window takes Escape for itself; among stacked
+      // A modal or open dropdown/menu takes Escape for itself; among stacked
       // floating windows only the topmost (last opened) one closes.
-      if (document.querySelector('.overlay')) return;
+      if (document.querySelector('.overlay, [role="listbox"], [role="menu"]')) return;
       const windows = document.querySelectorAll('.floating-window');
       if (windows.length && windows[windows.length - 1] !== ref.current) return;
       event.stopImmediatePropagation();

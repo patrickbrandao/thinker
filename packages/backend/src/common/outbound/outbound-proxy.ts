@@ -7,7 +7,13 @@ import {
   fetch as undiciFetch,
   type RequestInit as UndiciRequestInit,
 } from 'undici';
-import { assertConnectableHost, pinnedDirectFetch, ssrfSafeLookup } from '../utils/ssrf-safe-fetch';
+import {
+  assertConnectableHost,
+  pinnedDirectFetch,
+  publicOnlyLookup,
+  resolveConnectableAddresses,
+  ssrfSafeLookup,
+} from '../utils/ssrf-safe-fetch';
 import { getContainerHostAlias } from '../utils/container-host';
 import { Logger } from '@nestjs/common';
 import { planGroup, quarantineProxy, type BalanceMode, type EgressGroup } from './egress-balance';
@@ -25,7 +31,8 @@ const logger = new Logger('OutboundProxy');
  *   (refused, timeout, 407, TLS with the proxy, non-2xx CONNECT) or a 429 from
  *   the provider moves on to the next item. "Direct" is the container's own
  *   internet and ignores the global proxy. When nothing succeeds the call
- *   fails closed with {@link ProviderProxyFailedError}.
+ *   fails closed with {@link ProviderProxyFailedError}. An object assigned
+ *   straight to one proxy server is a chain of that single item.
  * - no chain: the global proxy (`THINKER_HTTP_PROXY`) unless the host matches
  *   `THINKER_NO_PROXY`; a failure of the global proxy also fails closed.
  * - otherwise: a plain direct fetch, exactly as before.
@@ -67,6 +74,8 @@ export interface OutboundProxy {
   debug: boolean;
   /** Changes whenever the settings change, so a cached agent is never stale. */
   version: string;
+  /** False: refuse connecting to private/LAN/loopback proxy host addresses (ADR 0006). Default true. */
+  allowPrivate?: boolean;
 }
 
 /** One line of a chain: a proxy, Direct, or proxies balanced by affinity or per request. */
@@ -409,12 +418,14 @@ function agentKey(proxy: OutboundProxy): string {
     proxy.username ?? '',
     proxy.password ?? '',
     proxy.connectTimeoutMs,
+    proxy.allowPrivate === false ? 'pub' : 'priv',
   ].join('\u0000');
 }
 
 /** New ProxyAgent for `proxy`: CONNECT tunnel, pinned lookup, Basic auth. */
 export function buildProxyAgent(proxy: OutboundProxy): ProxyAgent {
-  assertConnectableHost(proxy.host);
+  const allowPrivate = proxy.allowPrivate !== false;
+  assertConnectableHost(proxy.host, { allowPrivate });
   const timeout = proxy.connectTimeoutMs;
   const hostPart = isIP(proxy.host) === 6 ? `[${proxy.host}]` : proxy.host;
   return new ProxyAgent({
@@ -426,7 +437,7 @@ export function buildProxyAgent(proxy: OutboundProxy): ProxyAgent {
       : {}),
     proxyTunnel: true,
     connectTimeout: timeout,
-    proxyTls: { lookup: ssrfSafeLookup } as never,
+    proxyTls: { lookup: allowPrivate ? ssrfSafeLookup : publicOnlyLookup } as never,
     clientFactory: (origin, opts) =>
       new TunnelPool(origin, { ...opts, headersTimeout: timeout, bodyTimeout: timeout }),
   });
@@ -641,13 +652,26 @@ export async function fetchViaProxy(
   url: string,
   init: FetchInit,
   agent?: ProxyAgent,
+  opts: { allowPrivate?: boolean; pinDestination?: boolean } = {},
 ): Promise<{ response: Response; tunnelMs: number | null }> {
-  assertConnectableHost(new URL(url).hostname);
+  const hostname = new URL(url).hostname;
+  const ssrfOpts = opts.allowPrivate === false ? { allowPrivate: false } : {};
+  assertConnectableHost(hostname, ssrfOpts);
+  if (opts.allowPrivate === false) {
+    // Prevent a hostname resolving to a private/loopback/metadata IP from
+    // bypassing allowPrivate=false through an outbound proxy.
+    await resolveConnectableAddresses(hostname, { allowPrivate: false });
+  }
   const probe: HopProbe = { tunnelMs: null };
   const dispatcher = agent ?? getProxyAgent(proxy);
-  const response = await probeStorage.run(probe, () =>
-    undiciFetch(url, { ...(init as unknown as UndiciRequestInit), dispatcher }),
-  );
+  const safeInit: UndiciRequestInit = {
+    ...(init as unknown as UndiciRequestInit),
+    ...(opts.pinDestination === true
+      ? { redirect: init.redirect === 'manual' ? 'manual' : 'error' }
+      : {}),
+    dispatcher,
+  };
+  const response = await probeStorage.run(probe, () => undiciFetch(url, safeInit));
   return { response: response as unknown as Response, tunnelMs: probe.tunnelMs };
 }
 
@@ -733,7 +757,10 @@ async function runChain(
         if (item.kind === 'direct') {
           response = await directFetch(url, init, pin, allowPrivate);
         } else {
-          ({ response, tunnelMs } = await fetchViaProxy(item.proxy, url, init));
+          ({ response, tunnelMs } = await fetchViaProxy(item.proxy, url, init, undefined, {
+            allowPrivate,
+            pinDestination: pin,
+          }));
         }
       } catch (error) {
         const ms = Math.round(performance.now() - started);
@@ -851,10 +878,15 @@ async function viaGlobal(
   scope: OutboundScope | null,
   url: string,
   init: FetchInit,
+  pin = false,
+  allowPrivate = true,
 ): Promise<Response> {
   const started = performance.now();
   try {
-    const { response, tunnelMs } = await fetchViaProxy(config.proxy, url, init);
+    const { response, tunnelMs } = await fetchViaProxy(config.proxy, url, init, undefined, {
+      allowPrivate,
+      pinDestination: pin,
+    });
     scope?.hops.push({
       kind: 'global',
       proxy_id: null,
@@ -909,7 +941,7 @@ export async function outboundFetch(
   const global = getGlobalProxyConfig();
   const hostname = new URL(href).hostname;
   if (global && !global.noProxy.matches(hostname)) {
-    return viaGlobal(global, scope, href, init);
+    return viaGlobal(global, scope, href, init, pin, allowPrivate);
   }
   const started = performance.now();
   const response = await directFetch(href, init, pin, allowPrivate);

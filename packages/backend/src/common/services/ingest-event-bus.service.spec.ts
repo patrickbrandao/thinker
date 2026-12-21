@@ -45,6 +45,20 @@ describe('IngestEventBusService', () => {
     expect(received).toEqual([{ tenantId: 'tenant-1', kind: 'message', userId: undefined }]);
   });
 
+  it('publishes at least once per max-wait window under continuous emissions', async () => {
+    const received: IngestEvent[] = [];
+    service.forTenant('tenant-1').subscribe((e) => received.push(e));
+
+    // Emit every 100 ms for 10 seconds — pure trailing debounce would starve forever.
+    for (let elapsed = 0; elapsed < 10_000; elapsed += 100) {
+      service.emit('tenant-1', 'message');
+      await jest.advanceTimersByTimeAsync(100);
+    }
+
+    expect(received.length).toBeGreaterThanOrEqual(9);
+    expect(received.length).toBeLessThanOrEqual(11);
+  });
+
   it('forwards the optional userId attribution', async () => {
     const received: IngestEvent[] = [];
     service.forTenant('tenant-1').subscribe((e) => received.push(e));

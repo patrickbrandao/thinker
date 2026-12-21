@@ -1,6 +1,19 @@
-import { Injectable, OnModuleDestroy, HttpStatus } from '@nestjs/common';
+import {
+  type CanActivate,
+  type ExecutionContext,
+  HttpStatus,
+  Injectable,
+  OnModuleDestroy,
+} from '@nestjs/common';
+import type { Request } from 'express';
 import { ThinkerError } from '../../common/errors/thinker-error';
 import { optionalPositiveInteger } from '../../config/env.util';
+import {
+  MAX_TENANT_GAUGE_SERIES,
+  proxyMetrics,
+  type GaugeSample,
+} from '../../metrics/proxy-metrics';
+import type { IngestionContext } from '../../otlp/interfaces/ingestion-context.interface';
 
 const RATE_WINDOW_MS = 60_000;
 const DEFAULT_RATE_MAX_REQUESTS = 200;
@@ -12,6 +25,22 @@ const CLEANUP_INTERVAL_MS = 60_000;
 interface RateEntry {
   count: number;
   windowStart: number;
+}
+
+const RATE_LIMIT_CHECKED = Symbol('thinker.proxyRateLimitChecked');
+type WithRateLimitChecked = { [RATE_LIMIT_CHECKED]?: boolean };
+
+/** Marks a request whose M201/M202 counters were already charged at entry (e.g. background/async). */
+export function markRateLimitChecked(req: object): void {
+  (req as WithRateLimitChecked)[RATE_LIMIT_CHECKED] = true;
+}
+
+/** True when M201/M202 was already enforced on this exact request object (not inherited via prototype). */
+export function isRateLimitChecked(req: object): boolean {
+  return (
+    Object.hasOwn(req, RATE_LIMIT_CHECKED) &&
+    (req as WithRateLimitChecked)[RATE_LIMIT_CHECKED] === true
+  );
 }
 
 @Injectable()
@@ -29,16 +58,21 @@ export class ProxyRateLimiter implements OnModuleDestroy {
     optionalPositiveInteger(process.env.THINKER_IP_RATE_MAX_REQUESTS) ??
     DEFAULT_IP_RATE_MAX_REQUESTS;
   private readonly cleanupTimer: ReturnType<typeof setInterval>;
+  private readonly unregisterMetrics: () => void;
 
   constructor() {
     this.cleanupTimer = setInterval(() => this.evictExpired(), CLEANUP_INTERVAL_MS);
     if (typeof this.cleanupTimer === 'object' && 'unref' in this.cleanupTimer) {
       this.cleanupTimer.unref();
     }
+    this.unregisterMetrics = proxyMetrics.registerGaugeCollector('proxy_rate_limiter', () =>
+      this.collectMetrics(),
+    );
   }
 
   onModuleDestroy(): void {
     clearInterval(this.cleanupTimer);
+    this.unregisterMetrics();
   }
 
   /**
@@ -54,6 +88,7 @@ export class ProxyRateLimiter implements OnModuleDestroy {
     }
 
     if (entry.count >= this.rateMaxRequests) {
+      proxyMetrics.recordRateLimitRejection('M201');
       throw new ThinkerError('M201', HttpStatus.TOO_MANY_REQUESTS);
     }
 
@@ -79,6 +114,7 @@ export class ProxyRateLimiter implements OnModuleDestroy {
     }
 
     if (entry.count >= this.ipRateMaxRequests) {
+      proxyMetrics.recordRateLimitRejection('M202');
       throw new ThinkerError('M202', HttpStatus.TOO_MANY_REQUESTS);
     }
 
@@ -92,9 +128,12 @@ export class ProxyRateLimiter implements OnModuleDestroy {
   acquireSlot(tenantId: string): void {
     const current = this.concurrency.get(tenantId) ?? 0;
     if (current >= this.concurrencyMax) {
+      proxyMetrics.recordRateLimitRejection('M203');
       throw new ThinkerError('M203', HttpStatus.TOO_MANY_REQUESTS);
     }
-    this.concurrency.set(tenantId, current + 1);
+    const next = current + 1;
+    this.concurrency.set(tenantId, next);
+    proxyMetrics.observeConcurrencySlotsAcquired(next);
   }
 
   releaseSlot(tenantId: string): void {
@@ -104,6 +143,62 @@ export class ProxyRateLimiter implements OnModuleDestroy {
     } else {
       this.concurrency.set(tenantId, current - 1);
     }
+  }
+
+  private collectMetrics(): GaugeSample[] {
+    let totalSlots = 0;
+    let maxSlots = 0;
+    const activeEntries: Array<[string, number]> = [];
+    for (const [tenantId, slots] of this.concurrency) {
+      if (slots <= 0) continue;
+      totalSlots += slots;
+      if (slots > maxSlots) maxSlots = slots;
+      activeEntries.push([tenantId, slots]);
+    }
+    const samples: GaugeSample[] = [
+      {
+        name: 'thinker_proxy_concurrency_slots_in_use_total',
+        help: 'Total concurrent in-flight proxy slots currently held across all tenants.',
+        value: totalSlots,
+      },
+      {
+        name: 'thinker_proxy_concurrency_active_tenants',
+        help: 'Number of tenants with at least one in-flight proxy slot.',
+        value: activeEntries.length,
+      },
+      {
+        name: 'thinker_proxy_concurrency_slots_max_per_tenant',
+        help: 'Highest number of concurrent in-flight slots currently held by any single tenant.',
+        value: maxSlots,
+      },
+      {
+        name: 'thinker_proxy_concurrency_limit',
+        help: 'Configured per-tenant concurrent in-flight request limit (THINKER_CONCURRENCY_MAX).',
+        value: this.concurrencyMax,
+      },
+      {
+        name: 'thinker_memory_cache_entries',
+        help: 'Current entry count of in-memory backend caches and maps.',
+        labels: { cache: 'rate_limit_tenants' },
+        value: this.rates.size,
+      },
+      {
+        name: 'thinker_memory_cache_entries',
+        help: 'Current entry count of in-memory backend caches and maps.',
+        labels: { cache: 'rate_limit_ips' },
+        value: this.ipRates.size,
+      },
+    ];
+    activeEntries.sort((a, b) => b[1] - a[1]);
+    for (const [tenantId, slots] of activeEntries.slice(0, MAX_TENANT_GAUGE_SERIES)) {
+      samples.push({
+        name: 'thinker_proxy_tenant_in_flight_slots',
+        help: 'Current in-flight proxy slots for an active tenant (capped at top 50 active tenants).',
+        labels: { tenant_id: tenantId },
+        value: slots,
+      });
+    }
+    return samples;
   }
 
   private evictExpired(): void {
@@ -132,5 +227,28 @@ export class ProxyRateLimiter implements OnModuleDestroy {
       const oldest = this.ipRates.keys().next().value as string;
       this.ipRates.delete(oldest);
     }
+  }
+}
+
+/**
+ * Guard that runs after `AgentKeyAuthGuard` and BEFORE route interceptors
+ * (such as Multer file upload interceptors), enforcing M201/M202 before any
+ * multipart payload is buffered in RAM and marking the request so downstream
+ * handlers do not double-charge.
+ */
+@Injectable()
+export class ProxyRateLimitGuard implements CanActivate {
+  constructor(private readonly rateLimiter: ProxyRateLimiter) {}
+
+  canActivate(context: ExecutionContext): boolean {
+    const req = context
+      .switchToHttp()
+      .getRequest<Request & { ingestionContext?: IngestionContext }>();
+    const tenantId = req.ingestionContext?.tenantId;
+    if (!tenantId || isRateLimitChecked(req)) return true;
+    this.rateLimiter.checkLimit(tenantId);
+    this.rateLimiter.checkIpLimit(req.ip ?? '');
+    markRateLimitChecked(req);
+    return true;
   }
 }

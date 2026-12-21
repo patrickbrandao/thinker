@@ -6,6 +6,8 @@
  */
 import { markToolError } from './tool-error-marker';
 import { randomUUID } from 'crypto';
+import { extractSseDataPayloads } from './sse-parser';
+import { readCacheTokens, readUsageTotals } from './usage-normalizer';
 import { resolveToolCallIndex } from 'thinker-shared';
 
 import { OpenAIMessage } from './proxy-types';
@@ -508,10 +510,13 @@ export function messagesToChatCompletionsRequest(body: JsonRecord): JsonRecord {
 const STOP_REASON_MAP: Record<string, string> = {
   stop: 'end_turn',
   length: 'max_tokens',
+  model_context_window_exceeded: 'max_tokens',
+  repetition_truncation: 'max_tokens',
   tool_calls: 'tool_use',
   // A provider safety filter cut the reply short; Anthropic reports its own
   // policy stops as `refusal`, so clients don't treat it as a finished turn.
   content_filter: 'refusal',
+  sensitive: 'refusal',
 };
 
 function toAnthropicStopReason(finishReason: unknown): string {
@@ -520,33 +525,13 @@ function toAnthropicStopReason(finishReason: unknown): string {
 }
 
 function toAnthropicUsage(usage: unknown): JsonRecord {
-  const u = isRecord(usage) ? usage : {};
-  const promptTokens = typeof u.prompt_tokens === 'number' ? u.prompt_tokens : 0;
-  const outputTokens = typeof u.completion_tokens === 'number' ? u.completion_tokens : 0;
-  const promptDetails = isRecord(u.prompt_tokens_details) ? u.prompt_tokens_details : undefined;
-  // OpenAI-compat providers (OpenAI chat-completions, DeepSeek, Z.AI, MiniMax, etc.)
-  // report cached input under nested `prompt_tokens_details.cached_tokens` instead
-  // of the top-level Anthropic-converted key — fall back to it.
-  const cacheRead =
-    typeof u.cache_read_tokens === 'number'
-      ? u.cache_read_tokens
-      : typeof u.prompt_cache_hit_tokens === 'number'
-        ? u.prompt_cache_hit_tokens
-        : typeof u.cached_tokens === 'number'
-          ? u.cached_tokens
-          : typeof promptDetails?.cached_tokens === 'number'
-            ? promptDetails.cached_tokens
-            : 0;
-  const cacheCreation =
-    typeof u.cache_creation_tokens === 'number'
-      ? u.cache_creation_tokens
-      : typeof u.cache_creation_input_tokens === 'number'
-        ? u.cache_creation_input_tokens
-        : typeof promptDetails?.cache_write_tokens === 'number'
-          ? promptDetails.cache_write_tokens
-          : typeof promptDetails?.cache_creation_input_tokens === 'number'
-            ? promptDetails.cache_creation_input_tokens
-            : 0;
+  const totals = readUsageTotals(usage);
+  const cache = readCacheTokens(usage);
+  const promptTokens = totals?.promptTokens ?? 0;
+  const outputTokens = totals?.completionTokens ?? 0;
+  const cacheRead = totals?.cacheRead ?? cache.cacheRead ?? 0;
+  const cacheCreation = totals?.cacheCreation ?? cache.cacheCreation ?? 0;
+  const cacheCreation1h = totals?.cacheCreation1h ?? cache.cacheCreation1h;
   // Chat-shape prompt_tokens is the full input total (uncached + cache reads +
   // cache creation). Anthropic Messages' input_tokens is the uncached portion
   // only, with cache_read_input_tokens / cache_creation_input_tokens reported
@@ -557,6 +542,14 @@ function toAnthropicUsage(usage: unknown): JsonRecord {
     output_tokens: outputTokens,
     cache_creation_input_tokens: cacheCreation,
     cache_read_input_tokens: cacheRead,
+    ...(cacheCreation1h > 0
+      ? {
+          cache_creation: {
+            ephemeral_5m_input_tokens: Math.max(0, cacheCreation - cacheCreation1h),
+            ephemeral_1h_input_tokens: cacheCreation1h,
+          },
+        }
+      : {}),
   };
 }
 
@@ -652,7 +645,12 @@ export function chatCompletionsResponseToMessages(
     }
   }
 
-  const stopReason = toAnthropicStopReason(firstChoice.finish_reason);
+  const hasToolCalls = content.some((b) => b.type === 'tool_use');
+  const mappedStop = toAnthropicStopReason(firstChoice.finish_reason);
+  // Some OpenAI-compat providers (e.g. Xiaomi/Z.ai) emit finish_reason="stop"
+  // alongside tool_calls; Anthropic clients require stop_reason="tool_use" to
+  // execute the tool calls instead of ending the turn.
+  const stopReason = hasToolCalls && mappedStop === 'end_turn' ? 'tool_use' : mappedStop;
 
   return {
     id: typeof body.id === 'string' ? body.id : `msg_${randomUUID().replace(/-/g, '')}`,
@@ -1016,9 +1014,13 @@ function closeStream(state: StreamState): string[] {
     formatMessagesEvent('message_delta', {
       type: 'message_delta',
       delta: {
-        // Some upstreams end the stream without a finish_reason even after emitting
-        // tool calls; reporting end_turn would make the harness skip the tools.
-        stop_reason: state.stopReason ?? (state.toolCalls.size > 0 ? 'tool_use' : 'end_turn'),
+        // Some upstreams omit finish_reason or send finish_reason="stop" even
+        // after emitting tool calls; reporting end_turn would make the harness
+        // skip the tools.
+        stop_reason:
+          state.toolCalls.size > 0 && (!state.stopReason || state.stopReason === 'end_turn')
+            ? 'tool_use'
+            : (state.stopReason ?? 'end_turn'),
         stop_sequence: null,
       },
       usage: state.finalUsage ?? toAnthropicUsage({}),
@@ -1030,10 +1032,7 @@ function closeStream(state: StreamState): string[] {
 }
 
 function extractDataPayloads(chunk: string): string[] {
-  const lines = chunk.split('\n').map((line) => line.trim());
-  const dataLines = lines.filter((line) => line.startsWith('data:'));
-  if (dataLines.length > 0) return dataLines.map((line) => line.slice(5).trim());
-  return [chunk.trim()].filter(Boolean);
+  return extractSseDataPayloads(chunk);
 }
 
 function safeParse(data: string): JsonRecord | null {

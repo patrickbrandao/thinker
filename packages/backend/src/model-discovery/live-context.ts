@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import type { DiscoveredModel } from './model-fetcher';
 import { ssrfSafeFetch } from '../common/utils/ssrf-safe-fetch';
+import { ResponseBodyTooLargeError, readTextCapped } from './read-capped-body';
 
 /**
  * Live `n_ctx` of llama.cpp servers (report from NOC Norte, P7). The
@@ -170,17 +171,23 @@ export class LiveContextService {
   }
 
   private async read(url: string, timeoutMs: number): Promise<number> {
+    const signal = AbortSignal.timeout(timeoutMs);
     const res = await this.fetchImpl(url, {
       method: 'GET',
       redirect: 'error',
-      signal: AbortSignal.timeout(timeoutMs),
+      signal,
     });
     if (res.status >= 400 && res.status < 500) throw new DefinitiveFailure(`HTTP ${res.status}`);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const length = Number(res.headers.get('content-length') ?? '0');
-    if (length > MAX_PROPS_BYTES) throw new DefinitiveFailure('props body too large');
-    const text = await res.text();
-    if (text.length > MAX_PROPS_BYTES) throw new DefinitiveFailure('props body too large');
+    let text: string;
+    try {
+      text = await readTextCapped(res, MAX_PROPS_BYTES, { signal });
+    } catch (err) {
+      if (err instanceof ResponseBodyTooLargeError) {
+        throw new DefinitiveFailure('props body too large');
+      }
+      throw err;
+    }
     let body: { default_generation_settings?: { n_ctx?: unknown } };
     try {
       body = JSON.parse(text) as typeof body;

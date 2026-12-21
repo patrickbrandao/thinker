@@ -400,7 +400,19 @@ export class RequestRecordingStorageService implements OnModuleInit {
       return;
     }
     await this.db().query(DELETE_RECORDING_SQL, [key]);
-    if (this.legacy) await this.legacy.delete(key);
+    if (this.legacy) {
+      try {
+        await this.legacy.delete(key);
+      } catch (error) {
+        // The PostgreSQL row is already gone; log the legacy cleanup error
+        // without blocking metadata clearing or later retention batches.
+        this.logger.warn(
+          `Legacy recording delete failed for ${key} after PostgreSQL removal: ${
+            error instanceof Error ? error.message : String(error)
+          }`,
+        );
+      }
+    }
   }
 
   /**

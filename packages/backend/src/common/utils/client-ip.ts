@@ -7,8 +7,9 @@ import type { IncomingMessage } from 'node:http';
  * client cannot forge; `X-Forwarded-For` and `X-Real-IP` are read only when
  * that peer is a trusted proxy, and XFF is walked right to left.
  *
- * The trusted set is either the default private ranges below or, when
- * `TRUSTED_PROXIES` has a value, only the prefixes it lists.
+ * The trusted set is either the default private ranges below, empty when
+ * `TRUSTED_PROXIES=none` (never trust forwarding headers), or, when
+ * `TRUSTED_PROXIES` lists addresses/CIDRs, only the prefixes it lists.
  */
 
 export const DEFAULT_TRUSTED_PROXIES = [
@@ -33,7 +34,7 @@ export const DEFAULT_TRUSTED_PROXIES = [
   '8000::/1',
 ] as const;
 
-export type TrustedProxiesMode = 'default' | 'env';
+export type TrustedProxiesMode = 'default' | 'env' | 'none';
 export type ClientIpSource = 'x-forwarded-for' | 'x-real-ip' | 'tcp';
 
 export interface TrustedProxies {
@@ -60,7 +61,7 @@ const MAX_XFF_HOPS = 30;
 export class TrustedProxiesError extends Error {
   constructor(entry: string) {
     super(
-      `TRUSTED_PROXIES has an invalid entry: "${entry}". Use IPv4/IPv6 addresses or CIDR prefixes separated by commas.`,
+      `TRUSTED_PROXIES has an invalid entry: "${entry}". Use "none" or IPv4/IPv6 addresses or CIDR prefixes separated by commas.`,
     );
     this.name = 'TrustedProxiesError';
   }
@@ -116,6 +117,9 @@ function buildSet(entries: readonly string[], mode: TrustedProxiesMode): Trusted
 /** Builds the trusted set from `TRUSTED_PROXIES`; throws on any invalid entry. */
 export function loadTrustedProxies(raw: string | undefined): TrustedProxies {
   if (raw === undefined || raw.trim() === '') return buildSet(DEFAULT_TRUSTED_PROXIES, 'default');
+  if (raw.trim().toLowerCase() === 'none') {
+    return { mode: 'none', prefixes: [], contains: () => false };
+  }
   return buildSet(
     raw.split(',').map((item) => item.trim()),
     'env',

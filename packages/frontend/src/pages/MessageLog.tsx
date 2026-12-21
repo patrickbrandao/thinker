@@ -8,6 +8,7 @@ import {
   type MouseEvent,
 } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
+import { safeDecodeURIComponent } from '../lib/route-params.js';
 import { Ban, Download, Sprout } from 'lucide-react';
 import ErrorState from '../components/ErrorState.js';
 import MessageTable from '../components/MessageTable.js';
@@ -387,7 +388,7 @@ export default function MessageLog() {
   );
 
   const routingStatus = useResource(
-    () => getRoutingStatus(decodeURIComponent(routeAgent)),
+    () => getRoutingStatus(safeDecodeURIComponent(routeAgent)),
     [routeAgent],
     { enabled: !!routeAgent },
   );
@@ -675,7 +676,7 @@ export default function MessageLog() {
     closeDrawer();
   };
 
-  const agentLabel = agentDisplayName ?? decodeURIComponent(routeAgent);
+  const agentLabel = agentDisplayName ?? safeDecodeURIComponent(routeAgent);
   const filterBox = 'w-full sm:w-44';
 
   const renderBody = () => {
@@ -908,7 +909,7 @@ export default function MessageLog() {
       {routeAgent ? (
         <SetupModal
           open={setupOpen}
-          agentName={decodeURIComponent(routeAgent)}
+          agentName={safeDecodeURIComponent(routeAgent)}
           agentPlatform={agentPlatformInfo.platform}
           agentCategory={agentPlatformInfo.category}
           onClose={() => setSetupOpen(false)}

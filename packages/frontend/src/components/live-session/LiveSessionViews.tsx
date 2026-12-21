@@ -1,4 +1,4 @@
-/* Views of a live session: Chat, Details, Inspector, Compact and the per-attempt timeline. */
+/* Views of a live session: Chat, Details, Inspector and the per-attempt timeline. */
 import {
   createContext,
   useContext,
@@ -23,7 +23,6 @@ import {
   liveProviderFrames,
   type LiveAttempt,
   type LiveBlock,
-  type LiveItem,
   type LiveMessage,
   type LiveState,
 } from 'thinker-shared';
@@ -82,14 +81,21 @@ export function useToolResults(state: LiveState) {
   }, [state.items, state.items.length, state.lastEventId]);
 }
 
+const toolSummaryCache = new WeakMap<LiveBlock, { len: number; value: string }>();
+
 const toolSummary = (b: LiveBlock) => {
+  const cached = toolSummaryCache.get(b);
+  if (cached && cached.len === b.text.length) return cached.value;
+  let value: string;
   try {
     const v = JSON.parse(b.text) as Record<string, unknown>;
     const first = Object.values(v)[0];
-    return Array.isArray(first) ? first.join(' ') : String(first ?? '');
+    value = Array.isArray(first) ? first.join(' ') : String(first ?? '');
   } catch {
-    return b.text.slice(0, 60);
+    value = b.text.slice(0, 60);
   }
+  toolSummaryCache.set(b, { len: b.text.length, value });
+  return value;
 };
 
 /** Blocks may have holes (an index whose block.started never arrived). */
@@ -448,17 +454,27 @@ function UserBubble({ text }: { text: string }) {
   );
 }
 
-const hasCall = (items: LiveItem[], id?: string) =>
-  items.some((a) => a.kind === 'attempt' && a.blocks.some((b) => b?.toolCallId === id));
+function useToolCallIds(state: LiveState): Set<string> {
+  return useMemo(() => {
+    const ids = new Set<string>();
+    for (const it of state.items) {
+      if (it.kind !== 'attempt') continue;
+      for (const b of it.blocks) if (b?.toolCallId) ids.add(b.toolCallId);
+    }
+    return ids;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state.items, state.items.length, state.lastEventId]);
+}
 
 export function DetailsView({ state, opts }: { state: LiveState; opts: ViewOpts }) {
   const results = useToolResults(state);
+  const callIds = useToolCallIds(state);
   return (
     <>
       {state.items.map((it) => {
         if (it.kind === 'attempt')
           return <AttemptDetails key={it.attemptId} a={it} results={results} opts={opts} />;
-        if (it.role === 'tool' && hasCall(state.items, it.toolCallId)) return null;
+        if (it.role === 'tool' && it.toolCallId && callIds.has(it.toolCallId)) return null;
         if (it.role === 'system')
           return (
             <Collapsible
@@ -613,10 +629,12 @@ function ChatAssistantTurn({
   results: Map<string, LiveMessage>;
   opts: ViewOpts;
 }) {
-  const now = useNow(true);
   // A failed attempt is replaced by the next one: only what reached the harness counts.
   const shown = attempts.filter((a) => a.status !== 'failed' || a === attempts.at(-1));
   const last = attempts.at(-1)!;
+  const waiting =
+    last.status === 'waiting' || (last.status === 'failed' && last.error?.next === 'fallback');
+  const now = useNow(waiting);
   const retrying = last.status === 'waiting' && last.attempt > 1;
   return (
     <div className="flex gap-2.5">
@@ -693,13 +711,29 @@ function Code({ children, max = 'max-h-64' }: { children: ReactNode; max?: strin
   );
 }
 
+const requestTextCache = new WeakMap<
+  LiveAttempt,
+  { body: unknown; headers: unknown; endpoint: string | null; text: string }
+>();
+
 /** The request line, headers and body Thinker sent upstream (wire text, not UI copy). */
 function requestText(a: LiveAttempt): string {
+  const cached = requestTextCache.get(a);
+  if (
+    cached &&
+    cached.body === a.body &&
+    cached.headers === a.headers &&
+    cached.endpoint === a.endpoint
+  ) {
+    return cached.text;
+  }
   const head = Object.entries(a.headers ?? {})
     .map(([k, v]) => `${k}: ${v}`)
     .join('\n');
   const body = typeof a.body === 'string' ? a.body : JSON.stringify(a.body, null, 2);
-  return `POST ${a.endpoint ?? ''}\n${head}\n\n${body ?? ''}`;
+  const text = `POST ${a.endpoint ?? ''}\n${head}\n\n${body ?? ''}`;
+  requestTextCache.set(a, { body: a.body, headers: a.headers, endpoint: a.endpoint, text });
+  return text;
 }
 
 /** The provider's answer: HTTP error JSON, or the stream rebuilt from the deltas. */
@@ -717,9 +751,49 @@ function responseText(a: LiveAttempt, frames: string[]): string {
   return `HTTP/1.1 200\ncontent-type: text/event-stream\n\n${frames.join('\n')}${tail}`;
 }
 
-function AttemptInspector({ a, open }: { a: LiveAttempt; open: boolean }) {
-  const frames = liveProviderFrames(a);
+/** Rendered only while its Collapsible is open so closed attempts never serialize bodies/frames. */
+function AttemptWire({ a }: { a: LiveAttempt }) {
   const recorded = a.headers !== undefined || a.body !== undefined;
+  const frames = recorded ? liveProviderFrames(a) : [];
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted">
+        <span className="font-mono">{a.requestId}</span>
+        <a
+          className="link-action inline-flex items-center gap-1"
+          href={`/requests/${encodeURIComponent(a.requestId)}`}
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          <ExternalLink size={12} /> {t('liveSession.inspector.openRequest')}
+        </a>
+      </div>
+      {recorded ? (
+        <>
+          <div>
+            <div className="mb-1 flex items-center justify-between text-[11px] font-semibold uppercase tracking-wide text-muted">
+              <span>{t('liveSession.inspector.requestTitle')}</span>
+              <span className="font-mono normal-case tracking-normal">{a.upstream}</span>
+            </div>
+            <Code max="max-h-80">{requestText(a)}</Code>
+          </div>
+          <div>
+            <div className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-muted">
+              {t('liveSession.inspector.responseTitle', { n: frames.length })}
+            </div>
+            <Code max="max-h-80">{responseText(a, frames)}</Code>
+          </div>
+        </>
+      ) : (
+        <div className="rounded-md border border-line bg-s2 px-3 py-2 text-[12px] text-muted">
+          {t('liveSession.inspector.notRecorded')}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function AttemptInspector({ a, open }: { a: LiveAttempt; open: boolean }) {
   const status =
     a.status === 'failed'
       ? `${a.error?.status ?? '—'}${a.error?.interrupted ? ` ${t('liveSession.inspector.streamCut')}` : ''}`
@@ -755,40 +829,7 @@ function AttemptInspector({ a, open }: { a: LiveAttempt; open: boolean }) {
       meta={status}
       defaultOpen={open}
     >
-      <div className="space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted">
-          <span className="font-mono">{a.requestId}</span>
-          <a
-            className="link-action inline-flex items-center gap-1"
-            href={`/requests/${encodeURIComponent(a.requestId)}`}
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <ExternalLink size={12} /> {t('liveSession.inspector.openRequest')}
-          </a>
-        </div>
-        {recorded ? (
-          <>
-            <div>
-              <div className="mb-1 flex items-center justify-between text-[11px] font-semibold uppercase tracking-wide text-muted">
-                <span>{t('liveSession.inspector.requestTitle')}</span>
-                <span className="font-mono normal-case tracking-normal">{a.upstream}</span>
-              </div>
-              <Code max="max-h-80">{requestText(a)}</Code>
-            </div>
-            <div>
-              <div className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-muted">
-                {t('liveSession.inspector.responseTitle', { n: frames.length })}
-              </div>
-              <Code max="max-h-80">{responseText(a, frames)}</Code>
-            </div>
-          </>
-        ) : (
-          <div className="rounded-md border border-line bg-s2 px-3 py-2 text-[12px] text-muted">
-            {t('liveSession.inspector.notRecorded')}
-          </div>
-        )}
-      </div>
+      <AttemptWire a={a} />
     </Collapsible>
   );
 }
@@ -809,122 +850,5 @@ export function InspectorView({ state }: { state: LiveState }) {
         <AttemptInspector key={a.attemptId} a={a} open={i === attempts.length - 1} />
       ))}
     </>
-  );
-}
-
-// ------------------------------------------------------------------ compact
-
-interface Entry {
-  key: string;
-  icon: ReactNode;
-  text: string;
-  live: boolean;
-  tone?: 'danger' | 'muted';
-}
-
-/** Everything that happened, as one line each (the short view shows the last three). */
-export function compactEntries(state: LiveState, showThinking: boolean): Entry[] {
-  const out: Entry[] = [];
-  const results = new Map<string, LiveMessage>();
-  for (const it of state.items)
-    if (it.kind === 'message' && it.role === 'tool' && it.toolCallId)
-      results.set(it.toolCallId, it);
-  for (const it of state.items) {
-    if (it.kind === 'message') {
-      if (it.role === 'user')
-        out.push({
-          key: `u${it.seq}`,
-          icon: <CircleUser size={13} className="text-accent" />,
-          text: it.text,
-          live: false,
-        });
-      continue;
-    }
-    if (it.status === 'waiting')
-      out.push({
-        key: `${it.attemptId}w`,
-        icon: <Bot size={13} className="text-muted" />,
-        text: t('liveSession.compact.waiting', { model: it.model }),
-        live: true,
-        tone: 'muted',
-      });
-    it.blocks.forEach((b, i) => {
-      if (!b) return;
-      const live = !b.done && !b.endedTs;
-      const key = `${it.attemptId}.${i}`;
-      if (b.type === 'thinking') {
-        if (showThinking)
-          out.push({
-            key,
-            icon: <Brain size={13} className="text-[var(--port-2)]" />,
-            text: b.redacted && !b.text ? t('liveSession.thinking.encrypted') : b.text.slice(-220),
-            live,
-            tone: 'muted',
-          });
-      } else if (b.type === 'tool_use') {
-        const r = b.toolCallId ? results.get(b.toolCallId) : undefined;
-        out.push({
-          key,
-          icon: <Wrench size={13} className="text-warn" />,
-          text: `${b.name ?? ''} ${toolSummary(b)}${r ? ' ✓' : b.done ? ` · ${t('liveSession.compact.running')}` : ''}`,
-          live: live || (b.done && !r),
-        });
-      } else
-        out.push({
-          key,
-          icon: <Bot size={13} className="text-ok" />,
-          text: b.text.slice(-300),
-          live,
-        });
-    });
-    if (it.status === 'failed')
-      out.push({
-        key: `${it.attemptId}f`,
-        icon: <TriangleAlert size={13} className="text-danger" />,
-        text: `${it.provider}: ${it.error?.status ?? ''} ${it.error?.message ?? ''}`,
-        live: false,
-        tone: 'danger',
-      });
-    if (it.status === 'cancelled')
-      out.push({
-        key: `${it.attemptId}c`,
-        icon: <OctagonX size={13} className="text-muted" />,
-        text: t('liveSession.compact.cancelled'),
-        live: false,
-        tone: 'muted',
-      });
-  }
-  return out;
-}
-
-/** Short mode: only the last three things that happened, updating live. */
-export function CompactView({ state, showThinking }: { state: LiveState; showThinking: boolean }) {
-  const last = compactEntries(state, showThinking).slice(-3);
-  if (!last.length)
-    return <div className="px-3 py-3 text-[12px] text-muted">{t('liveSession.compact.empty')}</div>;
-  return (
-    <div className="divide-y divide-line">
-      {last.map((e) => (
-        <div
-          key={e.key}
-          className={cx(
-            'flex gap-2 px-3 py-2 text-[12px] leading-snug',
-            e.tone === 'danger' && 'bg-danger-tint',
-            e.tone === 'muted' && 'italic text-muted',
-          )}
-        >
-          <span className="mt-0.5 shrink-0">{e.icon}</span>
-          <span
-            className={cx(
-              'line-clamp-3 min-w-0 flex-1 whitespace-pre-wrap break-words',
-              !e.tone && 'text-ink',
-            )}
-          >
-            {e.text}
-            {e.live && <Caret />}
-          </span>
-        </div>
-      ))}
-    </div>
   );
 }

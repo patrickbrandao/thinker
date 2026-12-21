@@ -6,6 +6,7 @@
 import { unmarkToolError } from './tool-error-marker';
 import { FALLBACK_ANTHROPIC_MAX_TOKENS } from './anthropic-max-tokens';
 import { randomUUID } from 'crypto';
+import { parseTransformerPayload } from './sse-parser';
 import type { StreamUsage } from './stream-writer';
 
 import { GENERATED_IMAGE_PLACEHOLDER, omittedFileNote, readFilePart } from './media-parts';
@@ -924,20 +925,12 @@ function makeChunkSse(
 function parseStreamEvent(
   chunk: string,
 ): { eventType: string; data: Record<string, unknown> } | null {
-  if (!chunk.trim()) return null;
-
-  const lines = chunk.split('\n');
-  let eventType = '';
-  let jsonPayload = '';
-  for (const line of lines) {
-    const trimmed = line.trim();
-    if (trimmed.startsWith('event:')) eventType = trimmed.slice(6).trim();
-    else if (trimmed) jsonPayload = trimmed;
-  }
-
-  if (!jsonPayload) return null;
+  const frame = parseTransformerPayload(chunk);
+  if (!frame) return null;
   try {
-    return { eventType, data: JSON.parse(jsonPayload) };
+    const data = JSON.parse(frame.data) as Record<string, unknown>;
+    const eventType = frame.event ?? (typeof data.type === 'string' ? data.type : '');
+    return { eventType, data };
   } catch {
     return null;
   }

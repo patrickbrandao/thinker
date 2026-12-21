@@ -13,14 +13,19 @@ import {
 import { AgentMessage } from '../../entities/agent-message.entity';
 import { CustomProvider } from '../../entities/custom-provider.entity';
 import { ThinkerRequest } from '../../entities/request.entity';
-import { VirtualModel } from '../../entities/virtual-model.entity';
 import { ProviderKeyService } from '../routing-core/provider-key.service';
+import { VirtualModelService } from '../virtual-models/virtual-model.service';
 import { toSqlTimestamp } from '../../common/utils/postgres-sql';
 import {
+  childScope,
   type EgressItem,
+  isProviderProxyFailedError,
   outboundFetch,
   runWithOutboundScope,
+  summarizeEgress,
 } from '../../common/outbound/outbound-proxy';
+import { PROVIDER_PROXY_FAILED_MESSAGE } from '../proxy/proxy-error-sanitizer';
+import { PROVIDER_PROXY_FAILED_CODE } from '../proxy/proxy-transport';
 import { allowsPrivateDestination } from '../../common/utils/private-url-policy';
 import { formatThinkerError } from '../../common/errors/error-codes';
 import { ModelPricingCacheService } from '../../model-prices/model-pricing-cache.service';
@@ -36,6 +41,7 @@ import {
   PROVIDER_ENDPOINTS,
   resolveEndpointKey,
 } from '../proxy/provider-endpoints';
+import { resolveSubscriptionEndpointKey } from '../proxy/provider-hooks';
 import type { ServiceOutput } from '../../model-discovery/service-models';
 import { ProxyService } from '../proxy/proxy.service';
 import { authorizeCloudRequest } from '../cloud-credentials/authorize-request';
@@ -101,13 +107,20 @@ export interface ServiceHop {
   authHeaders: Record<string, string>;
   /** Outbound profile of the connection; null or empty leaves directly. */
   egress: readonly EgressItem[] | null;
+  /** Whether the upstream URL was user-overridden and whether private IPs are allowed. */
+  urlSecurity?: { overridden: boolean; allowPrivate: boolean };
 }
 
 function errorBody(message: string, status: number, code: string | null = null) {
   return {
     error: {
       message,
-      type: status >= 500 ? 'server_error' : 'invalid_request_error',
+      type:
+        code === PROVIDER_PROXY_FAILED_CODE
+          ? PROVIDER_PROXY_FAILED_CODE
+          : status >= 500
+            ? 'server_error'
+            : 'invalid_request_error',
       code,
     },
   };
@@ -155,13 +168,12 @@ export class ServiceProxyService {
     private readonly messageRepo: Repository<AgentMessage>,
     @InjectRepository(CustomProvider)
     private readonly customProviderRepo: Repository<CustomProvider>,
-    @InjectRepository(VirtualModel)
-    private readonly virtualModelRepo: Repository<VirtualModel>,
+    private readonly virtualModelService: VirtualModelService,
     private readonly providerKeyService: ProviderKeyService,
     private readonly proxyService: ProxyService,
     private readonly pricingCache: ModelPricingCacheService,
     @Optional()
-    private readonly limitCheck: LimitCheckService | null = null,
+    private readonly limitCheck?: LimitCheckService,
   ) {}
 
   async execute<R extends ServiceRequest>(
@@ -346,6 +358,10 @@ export class ServiceProxyService {
         target: resolved.target,
         authHeaders: resolved.authHeaders,
         egress: credentials.egressScope?.chain ?? null,
+        urlSecurity: {
+          overridden: resolved.resolved.overridden,
+          allowPrivate: resolved.resolved.allowPrivate,
+        },
       });
     }
     return { hops, virtualModel };
@@ -371,9 +387,9 @@ export class ServiceProxyService {
       return { routes, virtualModel: null };
     }
     const wanted = model.toLowerCase();
-    const virtuals = await this.virtualModelRepo.find({
-      where: { tenant_id: input.tenantId, agent_id: input.agentId, enabled: true },
-    });
+    const virtuals = (await this.virtualModelService.list(input.agentId)).filter(
+      (v) => v.enabled && v.tenant_id === input.tenantId,
+    );
     const vm = virtuals.find((v) => v.name.toLowerCase() === wanted);
     if (vm) {
       const chain = [
@@ -470,12 +486,27 @@ export class ServiceProxyService {
       }),
     );
 
+    const egressScope =
+      credentials.ok && credentials.egressScope
+        ? childScope(credentials.egressScope, {
+            requestId: params.requestId,
+            agentMessageId: attemptId,
+          })
+        : null;
+    const egressColumns = () =>
+      egressScope && egressScope.hops.length > 0
+        ? { egress: summarizeEgress(egressScope.hops), egress_hops: egressScope.hops }
+        : {};
+
+    let settled = false;
     const failAttempt = async (failure: AttemptFailure, thinkerOrigin: boolean) => {
+      settled = true;
       await this.messageRepo.update(
         { id: attemptId },
         {
           status: FAILED_STATUS,
           duration_ms: Math.max(0, Date.now() - startedMs),
+          ...egressColumns(),
           error_message: failure.message.slice(0, 500),
           error_http_status: failure.status,
           error_code: failure.code && /^M\d{3}$/.test(failure.code) ? failure.code : null,
@@ -521,9 +552,14 @@ export class ServiceProxyService {
     input.signal?.addEventListener('abort', forwardAbort, { once: true });
 
     const cancelled = async () => {
+      settled = true;
       await this.messageRepo.update(
         { id: attemptId, status: PENDING_STATUS },
-        { status: CANCELLED_STATUS, duration_ms: Math.max(0, Date.now() - startedMs) },
+        {
+          status: CANCELLED_STATUS,
+          duration_ms: Math.max(0, Date.now() - startedMs),
+          ...egressColumns(),
+        },
       );
     };
 
@@ -547,7 +583,7 @@ export class ServiceProxyService {
           headers['Content-Type'] = encoded.headers.get('content-type') ?? 'multipart/form-data';
           body = Buffer.from(await encoded.arrayBuffer());
         }
-        response = await runWithOutboundScope(credentials.egressScope, async () => {
+        const send = async () => {
           const init: RequestInit = {
             method: 'POST',
             headers: await authorizeCloudRequest(credentials.apiKey, {
@@ -563,7 +599,8 @@ export class ServiceProxyService {
           return resolved.resolved.overridden
             ? fetchProviderUrl(resolved.resolved, init, upstream.url)
             : outboundFetch(upstream.url, init);
-        });
+        };
+        response = egressScope ? await runWithOutboundScope(egressScope, send) : await send();
       } catch (err) {
         if (input.signal?.aborted) {
           await cancelled();
@@ -571,6 +608,17 @@ export class ServiceProxyService {
             ok: false,
             failure: { status: 499, message: 'Client disconnected.', stop: true },
           };
+        }
+        if (isProviderProxyFailedError(err)) {
+          this.logger.warn(`${def.label} to ${route.provider} proxy failed: ${err.message}`);
+          return failAttempt(
+            {
+              status: 502,
+              code: PROVIDER_PROXY_FAILED_CODE,
+              message: PROVIDER_PROXY_FAILED_MESSAGE,
+            },
+            false,
+          );
         }
         if (err instanceof CloudCredentialError) {
           return failAttempt({ status: err.status, message: err.message }, false);
@@ -624,19 +672,41 @@ export class ServiceProxyService {
         );
       }
 
-      // From here the route is committed: the answer goes to the caller.
-      res.setHeader('X-Thinker-Provider', route.provider);
       let outcome: ServiceOutcome = {};
       let aborted = false;
+      let streamError: unknown = null;
 
       if (/text\/event-stream/i.test(contentType)) {
+        res.setHeader('X-Thinker-Provider', route.provider);
         outcome = await this.relayEventStream(response, res, def, ctx).catch((err) => {
           aborted = true;
+          streamError = err;
           this.logger.warn(`${def.label} stream from ${route.provider} broke: ${String(err)}`);
           return {};
         });
       } else if (/json/i.test(contentType)) {
-        const text = await response.text();
+        let text: string;
+        try {
+          text = await response.text();
+        } catch (err) {
+          if (input.signal?.aborted) {
+            await cancelled();
+            return {
+              ok: false,
+              failure: { status: 499, message: 'Client disconnected.', stop: true },
+            };
+          }
+          this.logger.warn(`${def.label} body from ${route.provider} failed: ${String(err)}`);
+          return failAttempt(
+            {
+              status: isAbortError(err) ? 504 : 502,
+              message: isAbortError(err)
+                ? `Provider ${route.provider} timed out reading ${def.label} response.`
+                : `Provider ${route.provider} interrupted ${def.label} response.`,
+            },
+            false,
+          );
+        }
         let json: unknown;
         try {
           json = text ? JSON.parse(text) : undefined;
@@ -654,6 +724,7 @@ export class ServiceProxyService {
         }
         outcome = def.read ? def.read(json, ctx) : {};
         if (outcome.failure) return failAttempt(outcome.failure, false);
+        res.setHeader('X-Thinker-Provider', route.provider);
         const cost = this.costOf(def, ctx, outcome, route);
         if (cost !== null) res.setHeader('X-Thinker-Cost-USD', formatCostHeader(cost));
         if (outcome.clientEvents) {
@@ -669,6 +740,7 @@ export class ServiceProxyService {
           else res.send(text);
         }
       } else {
+        res.setHeader('X-Thinker-Provider', route.provider);
         // What a binary answer bills (characters) is known before its bytes:
         // the cost header has to go out ahead of the body.
         if (def.readBinary) {
@@ -677,17 +749,33 @@ export class ServiceProxyService {
         }
         await this.relayBinary(response, res, contentType).catch((err) => {
           aborted = true;
+          streamError = err;
           this.logger.warn(`${def.label} body from ${route.provider} broke: ${String(err)}`);
         });
-        outcome = def.readBinary ? def.readBinary(ctx) : {};
+        if (!aborted) {
+          outcome = def.readBinary ? def.readBinary(ctx) : {};
+        }
       }
 
-      if (aborted && input.signal?.aborted) {
-        await cancelled();
-        return { ok: true, cancelled: true };
+      if (aborted) {
+        if (input.signal?.aborted) {
+          await cancelled();
+          return { ok: true, cancelled: true };
+        }
+        return failAttempt(
+          {
+            status: isAbortError(streamError) ? 504 : 502,
+            message: isAbortError(streamError)
+              ? `Provider ${route.provider} timed out during ${def.label} stream.`
+              : `Provider ${route.provider} interrupted ${def.label} stream.`,
+            stop: true,
+          },
+          false,
+        );
       }
 
       const costUsd = this.costOf(def, ctx, outcome, route);
+      settled = true;
       await this.messageRepo.update(
         { id: attemptId },
         {
@@ -698,6 +786,7 @@ export class ServiceProxyService {
           cost_usd: costUsd,
           served_model: outcome.servedModel?.slice(0, 200) ?? null,
           upstream_generation_id: outcome.upstreamId?.slice(0, 128) ?? null,
+          ...egressColumns(),
           ...(outcome.description ? { description: outcome.description.slice(0, 500) } : {}),
         },
       );
@@ -705,6 +794,29 @@ export class ServiceProxyService {
     } finally {
       clearTimeout(timer);
       input.signal?.removeEventListener('abort', forwardAbort);
+      if (!settled) {
+        settled = true;
+        await this.messageRepo
+          .update(
+            { id: attemptId, status: PENDING_STATUS },
+            input.signal?.aborted
+              ? {
+                  status: CANCELLED_STATUS,
+                  duration_ms: Math.max(0, Date.now() - startedMs),
+                  ...egressColumns(),
+                }
+              : {
+                  status: FAILED_STATUS,
+                  duration_ms: Math.max(0, Date.now() - startedMs),
+                  ...egressColumns(),
+                  error_message: `Unexpected error while serving ${def.label}.`,
+                  error_http_status: 500,
+                  error_origin: 'request',
+                  error_class: 'server_error',
+                },
+          )
+          .catch(() => undefined);
+      }
     }
   }
 
@@ -881,12 +993,18 @@ export class ServiceProxyService {
     const key = resolveEndpointKey(route.provider);
     const endpoint = key ? PROVIDER_ENDPOINTS[key] : undefined;
     if (!key || !endpoint) return null;
+    // A subscription whose provider uses a separate subscription endpoint
+    // (e.g. ChatGPT / Code Assist) must never send its OAuth token to the API-key host.
+    if (route.authType === 'subscription' && resolveSubscriptionEndpointKey(key)) {
+      return null;
+    }
     const resolved = resolveProviderUrl(
       {
         provider: route.provider,
         authType: route.authType,
         region: credentials.providerRegion ?? null,
         urlOverrides: credentials.providerUrlOverrides ?? null,
+        urlOverridesPrivate: credentials.providerUrlOverridesPrivate ?? null,
         baseUrl: credentials.providerBaseUrl ?? null,
         allowPrivate: credentials.providerBaseUrlAllowsPrivate,
       },

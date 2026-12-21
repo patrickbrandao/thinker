@@ -20,7 +20,7 @@ import { ApiKey } from '../entities/api-key.entity';
 import { TenantCtx, TenantContext } from '../common/decorators/tenant-context.decorator';
 import { MinRole } from '../common/decorators/roles.decorator';
 import { Audit } from '../alerts/audit.decorator';
-import { hashKey, keyPrefix } from '../common/utils/hash.util';
+import { hashKeyFast, keyPrefix } from '../common/utils/hash.util';
 import { toLocalSqlTimestamp } from '../common/utils/postgres-sql';
 import { clientIpLogFields } from '../common/utils/client-ip';
 import { CLI_KEY_NAME } from './cli-auth.service';
@@ -110,7 +110,7 @@ export class ApiKeysController {
     await this.repo.insert({
       id,
       key: null,
-      key_hash: hashKey(key),
+      key_hash: hashKeyFast(key),
       key_prefix: keyPrefix(key),
       tenant_id: ctx.tenantId,
       created_by_user_id: ctx.userId,

@@ -10,7 +10,7 @@ import {
   requireString,
   requireYes,
 } from '../args';
-import { readCredential } from '../secrets';
+import { keyPrefixOf, readCredential, validateKeyFileDestination, writeKeyFile } from '../secrets';
 import { resolveDiscoveryAgent } from './provider';
 
 /**
@@ -52,6 +52,38 @@ function parseJsonObject(text: string, source: string): Record<string, unknown> 
   return value as Record<string, unknown>;
 }
 
+const SECRET_ARGV_SEGMENTS = new Set([
+  'secrets',
+  'password',
+  'apikey',
+  'api_key',
+  'bottoken',
+  'bot_token',
+  'hmacsecret',
+  'hmac_secret',
+  'clientsecret',
+  'client_secret',
+]);
+
+const FORBIDDEN_PATH_SEGMENTS = new Set(['__proto__', 'constructor', 'prototype']);
+
+function containsSecretField(value: unknown): string | null {
+  if (!value || typeof value !== 'object') return null;
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      const found = containsSecretField(item);
+      if (found) return found;
+    }
+    return null;
+  }
+  for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+    if (SECRET_ARGV_SEGMENTS.has(k.toLowerCase())) return k;
+    const nested = containsSecretField(v);
+    if (nested) return `${k}.${nested}`;
+  }
+  return null;
+}
+
 /** `a.b.c=value`: the value is JSON when it parses, else a string. */
 export function applyAssignment(target: Record<string, unknown>, raw: string): void {
   const eq = raw.indexOf('=');
@@ -62,6 +94,19 @@ export function applyAssignment(target: Record<string, unknown>, raw: string): v
       'Example: --set config.port=12201',
     );
   }
+  const path = raw.slice(0, eq).split('.');
+  for (const segment of path) {
+    if (FORBIDDEN_PATH_SEGMENTS.has(segment)) {
+      throw new CliError('invalid_flag', `Refusing unsafe --set path segment "${segment}"`);
+    }
+    if (SECRET_ARGV_SEGMENTS.has(segment.toLowerCase())) {
+      throw new CliError(
+        'secret_in_argv',
+        `Refusing to accept secret field "${path.join('.')}" on the command line`,
+        'Pass secrets via --data-stdin or --data-file (mode 0600) instead of --set',
+      );
+    }
+  }
   const text = raw.slice(eq + 1);
   let value: unknown = text;
   try {
@@ -69,7 +114,6 @@ export function applyAssignment(target: Record<string, unknown>, raw: string): v
   } catch {
     // Not JSON: keep the literal string.
   }
-  const path = raw.slice(0, eq).split('.');
   let node = target;
   for (const key of path.slice(0, -1)) {
     const next = node[key];
@@ -128,8 +172,17 @@ export async function readBody(
     throw new CliError('invalid_flag', 'Use only one of --data, --data-file, --data-stdin');
   }
   let body: Record<string, unknown> = {};
-  if (args.strings['data'] !== undefined) body = parseJsonObject(args.strings['data'], '--data');
-  else if (args.strings['data-file'] !== undefined) {
+  if (args.strings['data'] !== undefined) {
+    body = parseJsonObject(args.strings['data'], '--data');
+    const secretField = containsSecretField(body);
+    if (secretField) {
+      throw new CliError(
+        'secret_in_argv',
+        `Refusing to accept secret field "${secretField}" in inline --data`,
+        'Pass secrets via --data-stdin or --data-file (mode 0600) instead of --data',
+      );
+    }
+  } else if (args.strings['data-file'] !== undefined) {
     let text: string;
     try {
       text = readFileSync(args.strings['data-file'], 'utf8');
@@ -548,10 +601,13 @@ export const proxy: Record<string, Handler> = {
     { maxPositionals: 2 },
   ),
   'assign set': async (io, argv) => {
-    const args = parseArgs(argv, { strings: ['url', 'mode', 'profile'], maxPositionals: 2 });
+    const args = parseArgs(argv, {
+      strings: ['url', 'mode', 'profile', 'proxy'],
+      maxPositionals: 2,
+    });
     const targetType = requirePositional(args, 0, '<target-type>');
     const targetId = requirePositional(args, 1, '<target-id>');
-    const mode = oneOf(args, 'mode', ['inherit', 'global', 'direct', 'profile'] as const);
+    const mode = oneOf(args, 'mode', ['inherit', 'global', 'direct', 'profile', 'proxy'] as const);
     if (!mode) throw new CliError('missing_flag', '--mode is required');
     let profileId: string | undefined;
     if (mode === 'profile') {
@@ -560,11 +616,22 @@ export const proxy: Record<string, Handler> = {
       const rows = rowsOf(await client.request('GET', '/proxy-profiles'), 'profiles');
       profileId = findRow(rows, needle, 'proxy profile', 'See thinker proxy profile list').id;
     }
+    let proxyId: string | undefined;
+    if (mode === 'proxy') {
+      const needle = requireString(args, 'proxy');
+      const { client } = clientFromFlags(io, args);
+      const rows = rowsOf(await client.request('GET', '/proxy-servers'), 'proxies');
+      proxyId = findRow(rows, needle, 'proxy server', 'See thinker proxy server list').id;
+    }
     const { client } = clientFromFlags(io, args);
     printJson(
       io,
       await client.request('PUT', `/proxy-assignments/${enc(targetType)}/${enc(targetId)}`, {
-        body: { mode, ...(profileId ? { profile_id: profileId } : {}) },
+        body: {
+          mode,
+          ...(profileId ? { profile_id: profileId } : {}),
+          ...(proxyId ? { proxy_id: proxyId } : {}),
+        },
       }),
     );
   },
@@ -1073,13 +1140,35 @@ export const user: Record<string, Handler> = {
 export const key: Record<string, Handler> = {
   list: simple('GET', () => '/api-keys', { maxPositionals: 0 }),
   create: async (io, argv) => {
-    const args = parseArgs(argv, { strings: ['name', 'expires-days', 'url'], maxPositionals: 0 });
+    const args = parseArgs(argv, {
+      strings: ['name', 'expires-days', 'key-file', 'url'],
+      maxPositionals: 0,
+    });
     const name = requireString(args, 'name');
+    const keyFile = args.strings['key-file'];
+    const dest = keyFile !== undefined ? validateKeyFileDestination(keyFile) : null;
     const { client } = clientFromFlags(io, args);
     const body: Record<string, unknown> = { name };
     const days = intFlag(args, 'expires-days');
     if (days !== undefined) body['expires_in_days'] = days;
-    printJson(io, await client.request('POST', '/api-keys', { body }));
+    const created = (await client.request('POST', '/api-keys', { body })) as Record<
+      string,
+      unknown
+    >;
+    const rawKey = typeof created['key'] === 'string' ? created['key'] : null;
+    if (dest && rawKey) {
+      writeKeyFile(dest, rawKey);
+      const { key: _omitted, ...rest } = created;
+      void _omitted;
+      printJson(io, { ...rest, key_file: dest, key_prefix: keyPrefixOf(rawKey) });
+      return;
+    }
+    if (!dest && rawKey) {
+      io.stderr(
+        'Warning: printing API key to stdout. Pass --key-file <path> to write it to a 0600 file instead.',
+      );
+    }
+    printJson(io, created);
   },
   revoke: async (io, argv) => {
     const args = parseArgs(argv, { strings: ['url'], booleans: ['yes'], maxPositionals: 1 });

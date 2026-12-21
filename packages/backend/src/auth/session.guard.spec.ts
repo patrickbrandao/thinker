@@ -10,14 +10,20 @@ jest.mock('./auth.instance', () => ({
   },
 }));
 
-import { ExecutionContext } from '@nestjs/common';
+import { ExecutionContext, ForbiddenException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import { SessionGuard } from './session.guard';
+import { SessionGuard, assertTrustedSessionOrigin } from './session.guard';
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const { auth } = require('./auth.instance');
 
-function createMockContext(overrides: { ip?: string; headers?: Record<string, string> }): {
+function createMockContext(overrides: {
+  ip?: string;
+  method?: string;
+  headers?: Record<string, string>;
+  originalUrl?: string;
+  query?: Record<string, unknown>;
+}): {
   context: ExecutionContext;
   request: Record<string, unknown>;
 } {
@@ -26,8 +32,11 @@ function createMockContext(overrides: { ip?: string; headers?: Record<string, st
   const peerIp = overrides.ip ?? '127.0.0.1';
   const request: Record<string, unknown> = {
     ip: peerIp,
+    method: overrides.method ?? 'GET',
     socket: { remoteAddress: peerIp },
     headers: overrides.headers ?? {},
+    ...(overrides.originalUrl ? { originalUrl: overrides.originalUrl } : {}),
+    ...(overrides.query ? { query: overrides.query } : {}),
   };
 
   const context = {
@@ -444,6 +453,117 @@ describe('SessionGuard', () => {
       // 'c' is still cached
       await guard.canActivate(createMockContext({ headers: { cookie: 'c' } }).context);
       expect(auth.api.getSession).toHaveBeenCalledTimes(4);
+    });
+  });
+
+  describe('organization query parameter for EventSource routes', () => {
+    it('accepts ?organization= on /api/v1/events', async () => {
+      jest.spyOn(reflector, 'getAllAndOverride').mockReturnValue(false);
+      (auth.api.getSession as jest.Mock).mockResolvedValue({
+        user: { id: 'u-org', name: 'A', email: 'a@b.c' },
+        session: { id: 's-org' },
+      });
+      const { context } = createMockContext({
+        headers: { cookie: 'session=ev' },
+        originalUrl: '/api/v1/events?organization=org-2',
+        query: { organization: 'org-2' },
+      });
+
+      await guard.canActivate(context);
+
+      expect(tenantCache.resolveAccess).toHaveBeenCalledWith('u-org', 'org-2');
+    });
+  });
+
+  describe('CSRF Origin / Sec-Fetch-Site protection on session mutations', () => {
+    const originalBetterAuthUrl = process.env['BETTER_AUTH_URL'];
+    const originalNodeEnv = process.env['NODE_ENV'];
+
+    beforeEach(() => {
+      process.env['BETTER_AUTH_URL'] = 'https://app.example.com';
+      process.env['NODE_ENV'] = 'production';
+      jest.spyOn(reflector, 'getAllAndOverride').mockReturnValue(false);
+      (auth.api.getSession as jest.Mock).mockResolvedValue({
+        user: { id: 'user-csrf', name: 'A', email: 'a@b.c' },
+        session: { id: 'sess-csrf' },
+      });
+    });
+
+    afterEach(() => {
+      if (originalBetterAuthUrl === undefined) delete process.env['BETTER_AUTH_URL'];
+      else process.env['BETTER_AUTH_URL'] = originalBetterAuthUrl;
+      if (originalNodeEnv === undefined) delete process.env['NODE_ENV'];
+      else process.env['NODE_ENV'] = originalNodeEnv;
+    });
+
+    it('rejects a session POST from an untrusted or sibling-subdomain Origin with 403', async () => {
+      const { context } = createMockContext({
+        method: 'POST',
+        headers: {
+          cookie: 'better-auth.session_token=abc',
+          origin: 'https://evil.example.com',
+        },
+      });
+      await expect(guard.canActivate(context)).rejects.toBeInstanceOf(ForbiddenException);
+
+      // Cached session path must also reject untrusted origins.
+      const { context: cachedCtx } = createMockContext({
+        method: 'DELETE',
+        headers: {
+          cookie: 'better-auth.session_token=abc',
+          origin: 'null',
+        },
+      });
+      await expect(guard.canActivate(cachedCtx)).rejects.toBeInstanceOf(ForbiddenException);
+    });
+
+    it('rejects a session POST when Origin is missing and Sec-Fetch-Site is same-site or cross-site', async () => {
+      const { context } = createMockContext({
+        method: 'POST',
+        headers: {
+          cookie: 'better-auth.session_token=abc',
+          'sec-fetch-site': 'same-site',
+        },
+      });
+      await expect(guard.canActivate(context)).rejects.toBeInstanceOf(ForbiddenException);
+    });
+
+    it('allows a session POST from the configured BETTER_AUTH_URL origin', async () => {
+      const { context } = createMockContext({
+        method: 'POST',
+        headers: {
+          cookie: 'better-auth.session_token=abc',
+          origin: 'https://app.example.com',
+        },
+      });
+      await expect(guard.canActivate(context)).resolves.toBe(true);
+    });
+
+    it('allows safe GET requests regardless of Origin', async () => {
+      const { context } = createMockContext({
+        method: 'GET',
+        headers: {
+          cookie: 'better-auth.session_token=abc',
+          origin: 'https://other.example.org',
+        },
+      });
+      await expect(guard.canActivate(context)).resolves.toBe(true);
+    });
+
+    it('allows same-host LAN origin when BETTER_AUTH_URL is unset and rejects sibling host', () => {
+      const lanReq = {
+        method: 'POST',
+        headers: { origin: 'http://192.168.1.50:2099', host: '192.168.1.50:2099' },
+      } as never;
+      expect(() => assertTrustedSessionOrigin(lanReq, { NODE_ENV: 'production' })).not.toThrow();
+
+      const evilReq = {
+        method: 'POST',
+        headers: { origin: 'http://192.168.1.99:2099', host: '192.168.1.50:2099' },
+      } as never;
+      expect(() => assertTrustedSessionOrigin(evilReq, { NODE_ENV: 'production' })).toThrow(
+        ForbiddenException,
+      );
     });
   });
 });

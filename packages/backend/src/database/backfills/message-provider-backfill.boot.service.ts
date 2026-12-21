@@ -10,11 +10,12 @@ import {
 } from './backfill-message-providers';
 import { TypeOrmBackfillGateway } from './backfill-message-providers.gateway';
 import { BootBackfillConnection } from './boot-backfill-connection';
+import { ADVISORY_LOCK_KEYS } from '../advisory-locks';
 
 /** Marker name in `backfill_state`; presence == this backfill has finished. */
 export const MESSAGE_PROVIDER_BACKFILL_NAME = 'agent_message_provider_attribution';
 /** Shared lock key so only one post-deploy backfill runs at once. */
-export const MESSAGE_PROVIDER_BACKFILL_LOCK_KEY = 1792000000;
+export const MESSAGE_PROVIDER_BACKFILL_LOCK_KEY = ADVISORY_LOCK_KEYS.bootBackfill;
 const LOCK_RETRY_MS = 30_000;
 
 const wait = (ms: number): Promise<void> =>

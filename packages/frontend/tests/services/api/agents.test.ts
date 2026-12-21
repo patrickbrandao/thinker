@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import * as agents from '../../../src/services/api/agents';
+import { getAgentKeySecret } from '../../../src/services/api/agent-keys';
 
 vi.mock('../../../src/services/toast-store.js', () => ({
   toast: { error: vi.fn(), success: vi.fn(), warning: vi.fn() },
@@ -69,12 +70,22 @@ describe('agents API client', () => {
     expect(url).toContain('/agents/my%20agent');
   });
 
-  it('getAgentKey GETs the agent key endpoint', async () => {
+  it('getAgentKey GETs the agent key endpoint with cache: no-store', async () => {
     const fetchMock = setupFetch({ keyPrefix: 'thk_abc' });
     const out = await agents.getAgentKey('demo');
     expect(out).toEqual({ keyPrefix: 'thk_abc' });
-    const url = fetchMock.mock.calls[0][0] as string;
-    expect(url).toContain('/api/v1/agents/demo/key');
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url as string).toContain('/api/v1/agents/demo/key');
+    expect((init as RequestInit).cache).toBe('no-store');
+  });
+
+  it('getAgentKeySecret GETs the key secret endpoint with cache: no-store', async () => {
+    const fetchMock = setupFetch({ keyPrefix: 'thk_abc', apiKey: 'thk_secret' });
+    const out = await getAgentKeySecret('demo', 'key-1');
+    expect(out).toEqual({ keyPrefix: 'thk_abc', apiKey: 'thk_secret' });
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url as string).toContain('/api/v1/agents/demo/keys/key-1/secret');
+    expect((init as RequestInit).cache).toBe('no-store');
   });
 
   it('rotateAgentKey POSTs to the rotate endpoint', async () => {

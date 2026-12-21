@@ -1,6 +1,15 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { LiveAttempt, LiveEvent, LiveEventType } from 'thinker-shared';
-import { LiveSessionFeed } from '../../src/services/live-session-feed';
+import {
+  LIVE_STATE_BODIES_KEPT,
+  LIVE_STATE_MAX_ITEMS,
+  type LiveAttempt,
+  type LiveEvent,
+  type LiveEventType,
+} from 'thinker-shared';
+import {
+  LIVE_FEED_MAX_LOG_EVENTS,
+  LiveSessionFeed,
+} from '../../src/services/live-session-feed';
 
 /** A controllable EventSource: tests push frames with `emit`. */
 class FakeEventSource {
@@ -164,17 +173,20 @@ describe('LiveSessionFeed', () => {
 
   it('loads history lazily in pages and merges the live events after it', async () => {
     const events = session();
-    const loadPage = vi.fn(async (_id: string, p: { after?: number; until?: number }) => {
-      const page = events
-        .filter((e) => e.id > (p.after ?? 0) && e.id <= (p.until ?? 99))
-        .slice(0, 2);
-      const last = page.at(-1)?.id ?? null;
-      return {
-        session: { sessionId: 's1', agentName: null, harness: null },
-        events: page,
-        next_after: last != null && last < (p.until ?? 99) ? last : null,
-      };
-    });
+    const loadPage = vi.fn(
+      async (_id: string, p: { after?: number; until?: number; snapshot?: string }) => {
+        const page = events
+          .filter((e) => e.id > (p.after ?? 0) && e.id <= (p.until ?? 99))
+          .slice(0, 2);
+        const last = page.at(-1)?.id ?? null;
+        return {
+          session: { sessionId: 's1', agentName: null, harness: null },
+          events: page,
+          next_after: last != null && last < (p.until ?? 99) ? last : null,
+          snapshot: 'snap-1',
+        };
+      },
+    );
     const feed = new LiveSessionFeed('s1', { live: true, EventSource: ES, loadPage });
     feed.open();
     const es = lastES();
@@ -189,6 +201,7 @@ describe('LiveSessionFeed', () => {
     es.emit(events[6]!); // arrives while history loads
     await p;
     expect(loadPage.mock.calls.map((c) => c[1].after)).toEqual([0, 2, 4]);
+    expect(loadPage.mock.calls.map((c) => c[1].snapshot)).toEqual([undefined, 'snap-1', 'snap-1']);
     expect(loadPage.mock.calls[0]![1].until).toBe(6);
     expect(feed.history!.map((e) => e.id)).toEqual([1, 2, 3, 4, 5, 6, 7]);
     expect(feed.historyStatus).toBe('ready');
@@ -214,6 +227,72 @@ describe('LiveSessionFeed', () => {
     expect(feed.state.lastEventId).toBe(7);
     expect(feed.session?.agentName).toBe('h');
     expect(feed.conn).toBe('closed');
+    feed.dispose();
+  });
+
+  it('bounds state items (3000), retained bodies (10), and liveLog (5000) across 10,000 events while preserving replay', async () => {
+    const loadPage = vi.fn(async () => ({
+      session: { sessionId: 's1', agentName: 'h', harness: null },
+      events: [
+        {
+          id: 1,
+          type: 'message.appended' as const,
+          ts: 1000,
+          data: { seq: 0, role: 'user', text: 'first' },
+        },
+      ],
+      next_after: null,
+    }));
+    const feed = new LiveSessionFeed('s1', { live: true, EventSource: ES, loadPage });
+    let nextId = 0;
+    // 2500 requests × 4 events = 10,000 events with request bodies and block deltas.
+    for (let i = 0; i < 2500; i++) {
+      const attemptId = `r${i}.1`;
+      feed.receive({
+        id: ++nextId,
+        type: 'request.started',
+        ts: 1000 + nextId,
+        data: {
+          requestId: `r${i}`,
+          attemptId,
+          attempt: 1,
+          model: 'm',
+          provider: 'P',
+          body: { i },
+        },
+      });
+      feed.receive({
+        id: ++nextId,
+        type: 'block.started',
+        ts: 1000 + nextId,
+        data: { requestId: `r${i}`, attemptId, index: 0, type: 'text' },
+      });
+      feed.receive({
+        id: ++nextId,
+        type: 'block.delta',
+        ts: 1000 + nextId,
+        data: { requestId: `r${i}`, attemptId, index: 0, delta: 'hi' },
+      });
+      feed.receive({
+        id: ++nextId,
+        type: 'message.appended',
+        ts: 1000 + nextId,
+        data: { seq: i, role: 'user', text: `msg-${i}` },
+      });
+    }
+    expect(nextId).toBe(10_000);
+    expect(feed.state.items.length).toBeLessThanOrEqual(LIVE_STATE_MAX_ITEMS);
+    const attemptsWithBody = feed.state.items.filter(
+      (item): item is LiveAttempt => item.kind === 'attempt' && item.body !== undefined,
+    );
+    expect(attemptsWithBody.length).toBeLessThanOrEqual(LIVE_STATE_BODIES_KEPT);
+    expect(feed.liveLog.length).toBeLessThanOrEqual(LIVE_FEED_MAX_LOG_EVENTS);
+
+    // Replay still reloads cleanly from the server after trimming.
+    await feed.ensureHistory();
+    expect(loadPage).toHaveBeenCalledTimes(1);
+    expect(feed.historyStatus).toBe('ready');
+    expect(feed.history![0]!.id).toBe(1);
     feed.dispose();
   });
 });

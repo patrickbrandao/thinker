@@ -318,6 +318,8 @@ export class AggregationService {
                 BOOL_OR(${sqlIsFailedStatus('pa.status')}) AS had_failure
          FROM agent_messages pa
          JOIN scoped_requests r ON r.id = pa.request_id
+         WHERE pa.tenant_id = $1
+           AND pa.timestamp >= CAST($2 AS timestamp) - interval '1 day'
          GROUP BY pa.request_id
          UNION ALL
          SELECT r.id,
@@ -327,6 +329,8 @@ export class AggregationService {
          FROM agent_messages pa
          JOIN scoped_requests r ON r.id = 'unlinked:' || pa.id
          WHERE pa.request_id IS NULL
+           AND pa.tenant_id = $1
+           AND pa.timestamp >= CAST($2 AS timestamp)
        )
        SELECT
          COUNT(*) FILTER (WHERE r.timestamp >= $3)::int AS total,

@@ -5,6 +5,7 @@ import {
   MESSAGE_STATUS_FILTER_VALUES,
 } from '../../analytics/dto/messages-query.dto';
 import { RANGE_VALUES } from '../../common/utils/range.util';
+import { hasRole } from '../../common/guards/roles.guard';
 import { McpOperator } from '../mcp-auth';
 import { McpToolDeps } from '../tool-deps';
 import { result } from '../tool-result';
@@ -48,6 +49,7 @@ export function registerRequestTools(
             cursor,
             // The handler discards filter metadata; do not build it.
             include_filter_options: false,
+            include_client_ip: hasRole(operator.role, 'admin'),
           })) as {
             items?: unknown[];
             next_cursor?: string | null;

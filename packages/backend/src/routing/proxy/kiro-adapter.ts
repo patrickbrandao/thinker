@@ -1177,8 +1177,27 @@ export async function forwardKiroChat(opts: {
   /** The connection's `inference` slot (ADR 0012); the built-in Kiro host otherwise. */
   endpoint?: ResolvedProviderUrl;
 }): Promise<Response> {
-  const timeoutSignal = AbortSignal.timeout(opts.timeoutMs);
-  const fetchSignal = opts.signal ? AbortSignal.any([timeoutSignal, opts.signal]) : timeoutSignal;
+  let fetchSignal: AbortSignal;
+  let clearHeaderTimeout: (() => void) | undefined;
+  if (opts.stream) {
+    // Mirror ProviderClient.executeFetch: for streaming hops, timeoutMs caps
+    // only the wait for response headers; once the stream opens, clear the
+    // timer so active streams longer than PROVIDER_TIMEOUT_MS are not aborted
+    // mid-response (idle timeouts are enforced by pipeStream).
+    const timeoutController = new AbortController();
+    const timer = setTimeout(() => {
+      timeoutController.abort(
+        new DOMException('The operation was aborted due to timeout', 'TimeoutError'),
+      );
+    }, opts.timeoutMs);
+    clearHeaderTimeout = () => clearTimeout(timer);
+    fetchSignal = opts.signal
+      ? AbortSignal.any([timeoutController.signal, opts.signal])
+      : timeoutController.signal;
+  } else {
+    const timeoutSignal = AbortSignal.timeout(opts.timeoutMs);
+    fetchSignal = opts.signal ? AbortSignal.any([timeoutSignal, opts.signal]) : timeoutSignal;
+  }
   // The Kiro headers carry the stored OAuth token and pick the AWS operation;
   // extra headers never replace or duplicate any of them.
   const headers = mergeExtraHeaders(
@@ -1192,13 +1211,18 @@ export async function forwardKiroChat(opts: {
   // Kiro reports no token counts, so seed the estimated usage with the prompt
   // size of the conversation we are about to send.
   const promptTokens = estimateKiroPromptTokens(body);
-  const upstream = await fetchProviderUrl(opts.endpoint ?? builtInProviderUrl(KIRO_BASE_URL), {
-    method: 'POST',
-    headers,
-    body: JSON.stringify(body),
-    signal: fetchSignal,
-    redirect: 'error',
-  });
+  let upstream: Response;
+  try {
+    upstream = await fetchProviderUrl(opts.endpoint ?? builtInProviderUrl(KIRO_BASE_URL), {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(body),
+      signal: fetchSignal,
+      redirect: 'error',
+    });
+  } finally {
+    clearHeaderTimeout?.();
+  }
 
   if (!upstream.ok || !upstream.body) return upstream;
   if (opts.stream) {

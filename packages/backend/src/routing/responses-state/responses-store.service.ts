@@ -71,6 +71,8 @@ const S_COLUMNS = COLUMN_NAMES.map((name) => `s.${name}`).join(', ');
 
 /** A chain longer than this is cut at its oldest end. */
 const MAX_CHAIN = 1000;
+/** Hard cap on items read or kept in a single conversation. */
+export const MAX_CONVERSATION_ITEMS = 10_000;
 /** A running job whose heartbeat stopped this long ago died with its process. */
 const STALE_JOB_SECONDS = 120;
 
@@ -334,10 +336,80 @@ export class ResponsesStoreService {
   async conversationItems(id: string): Promise<Array<Json & { id: string }>> {
     await this.writing.get(id);
     const rows = (await this.db.query(
-      `SELECT id, item FROM gateway_conversation_items WHERE conversation_id = $1 ORDER BY seq`,
-      [id],
+      `SELECT id, item FROM gateway_conversation_items WHERE conversation_id = $1 ORDER BY seq LIMIT $2`,
+      [id, MAX_CONVERSATION_ITEMS],
     )) as Array<{ id: string; item: Json }>;
     return rows.map((r) => ({ ...r.item, id: r.id }));
+  }
+
+  /** Keyset-paginated slice of conversation items directly in SQL via `(conversation_id, seq)`. */
+  async listConversationItems(id: string, query: PageQuery): Promise<Page<Json & { id: string }>> {
+    await this.writing.get(id);
+    const limit = pageLimit(query.limit);
+    const asc = query.order === 'asc';
+    const dir = asc ? 'ASC' : 'DESC';
+    let afterSeq: string | number | null = null;
+    if (query.after) {
+      const cursor = (await this.db.query(
+        `SELECT seq FROM gateway_conversation_items
+         WHERE conversation_id = $1 AND id = $2
+         ORDER BY seq ${dir}
+         LIMIT 1`,
+        [id, query.after],
+      )) as Array<{ seq: string | number }>;
+      afterSeq = cursor[0]?.seq ?? null;
+    }
+    const rows = (
+      afterSeq !== null
+        ? await this.db.query(
+            `SELECT id, item FROM gateway_conversation_items
+             WHERE conversation_id = $1 AND seq ${asc ? '>' : '<'} $2
+             ORDER BY seq ${dir}
+             LIMIT $3`,
+            [id, afterSeq, limit + 1],
+          )
+        : await this.db.query(
+            `SELECT id, item FROM gateway_conversation_items
+             WHERE conversation_id = $1
+             ORDER BY seq ${dir}
+             LIMIT $2`,
+            [id, limit + 1],
+          )
+    ) as Array<{ id: string; item: Json }>;
+    const data = rows.slice(0, limit).map((r) => ({ ...r.item, id: r.id }));
+    return {
+      object: 'list',
+      data,
+      first_id: data[0]?.id ?? null,
+      last_id: data[data.length - 1]?.id ?? null,
+      has_more: rows.length > limit,
+    };
+  }
+
+  /** Fetches a single conversation item by `(conversation_id, id)` without scanning the conversation. */
+  async conversationItem(
+    conversationId: string,
+    itemId: string,
+  ): Promise<(Json & { id: string }) | null> {
+    await this.writing.get(conversationId);
+    const rows = (await this.db.query(
+      `SELECT id, item FROM gateway_conversation_items
+       WHERE conversation_id = $1 AND id = $2
+       ORDER BY seq ASC
+       LIMIT 1`,
+      [conversationId, itemId],
+    )) as Array<{ id: string; item: Json }>;
+    const row = rows[0];
+    return row ? { ...row.item, id: row.id } : null;
+  }
+
+  async conversationItemCount(conversationId: string): Promise<number> {
+    await this.writing.get(conversationId);
+    const rows = (await this.db.query(
+      `SELECT count(*)::int AS count FROM gateway_conversation_items WHERE conversation_id = $1`,
+      [conversationId],
+    )) as Array<{ count: number | string }>;
+    return Number(rows[0]?.count ?? 0);
   }
 
   async appendItems(conversationId: string, items: Json[]): Promise<Json[]> {

@@ -5,11 +5,11 @@ import {
   HttpException,
   HttpStatus,
   NotFoundException,
+  Optional,
   Post,
   Query,
-  UseInterceptors,
 } from '@nestjs/common';
-import { OutboundProviderScope } from '../../../proxy-servers/outbound-provider-scope.interceptor';
+import { ProxyEgressService } from '../../../proxy-servers/proxy-egress.service';
 import { TenantCtx, TenantContext } from '../../../common/decorators/tenant-context.decorator';
 import { OpencodeOauthService, type OpencodeConsoleProvider } from './opencode-oauth.service';
 import { ResolveAgentService } from '../../routing-core/resolve-agent.service';
@@ -21,7 +21,6 @@ import { PROVIDER_CONNECTION_SCOPE } from '../../routing-core/resolve-agent.serv
 import { flowUrlConnection } from '../../provider-urls/provider-urls';
 
 @MinRole('admin', { includeReads: true })
-@UseInterceptors(OutboundProviderScope('opencode-go'))
 @Controller('api/v1/oauth/opencode')
 export class OpencodeOauthController {
   constructor(
@@ -29,6 +28,7 @@ export class OpencodeOauthController {
     private readonly resolveAgent: ResolveAgentService,
     private readonly providerService: ProviderService,
     private readonly providerKeys: ProviderKeyService,
+    @Optional() private readonly egress?: ProxyEgressService,
   ) {}
 
   @Post('start')
@@ -49,14 +49,24 @@ export class OpencodeOauthController {
     );
     const consoleKind = consoleProvider(provider);
     const urls = await flowUrlConnection(consoleKind, null, urlOverrides, ctx);
-    try {
-      return await this.oauthService.startAuthorization(
+    const runStart = () =>
+      this.oauthService.startAuthorization(
         agent.id,
         agent.tenant_id,
         ctx.userId,
         consoleKind,
         urls,
       );
+    try {
+      return this.egress
+        ? await this.egress.runForConnection(
+            agent.tenant_id,
+            consoleKind,
+            null,
+            runStart,
+            'subscription',
+          )
+        : await runStart();
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Failed to start OpenCode login';
       throw new HttpException(message, HttpStatus.SERVICE_UNAVAILABLE);
@@ -71,8 +81,13 @@ export class OpencodeOauthController {
     if (!ctx.tenantId) {
       throw new NotFoundException('Tenant not found');
     }
+    const tenantId = ctx.tenantId;
+    const flowProvider = this.oauthService.getFlowProvider?.(flowId, tenantId) ?? 'opencode-go';
+    const runPoll = () => this.oauthService.pollAuthorization(flowId, tenantId);
     try {
-      return await this.oauthService.pollAuthorization(flowId, ctx.tenantId);
+      return this.egress
+        ? await this.egress.runForConnection(tenantId, flowProvider, null, runPoll, 'subscription')
+        : await runPoll();
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Failed to poll OpenCode login';
       throw new HttpException(message, HttpStatus.SERVICE_UNAVAILABLE);
